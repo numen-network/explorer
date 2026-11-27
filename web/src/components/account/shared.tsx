@@ -69,6 +69,31 @@ export const vestedAt = (s: Schedule, head: number) => {
     return done > s.locked ? s.locked : done
 }
 
+export interface ScheduleSplit {
+    unlocked: bigint
+    unlockable: bigint
+    stillVesting: bigint
+}
+
+// every pallet_vesting write sets the lock to the sum of locked_at at that
+// block, and each locked_at is non-increasing, so the earliest block reaching
+// inLock gives each schedule's unlocked share
+export function vestingSplit(vest: Schedule[], inLock: bigint, height: number): ScheduleSplit[] {
+    const lockedAt = (t: number) => vest.reduce((n, v) => n + v.locked - vestedAt(v, t), 0n)
+    let lo = 0
+    let hi = Math.max(0, height)
+    while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2)
+        if (lockedAt(mid) <= inLock) hi = mid
+        else lo = mid + 1
+    }
+    return vest.map(v => {
+        const done = vestedAt(v, height)
+        const unlocked = vestedAt(v, lo)
+        return {unlocked, unlockable: done - unlocked, stillVesting: v.locked - done}
+    })
+}
+
 const LOCK_LABEL: Record<string, string> = {
     vesting: 'Vesting',
     validatr: 'Validator stake',
