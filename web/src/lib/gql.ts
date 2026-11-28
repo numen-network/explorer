@@ -2915,3 +2915,19 @@ export function searchNames(q: string, page: Slice) {
         {q, limit: page.limit, offset: page.offset}
     )
 }
+
+export interface SupplyData {
+    chainInfos: {decimals: number}[]
+    blocks: {issuanceTotal: string; issuanceInactive: string}[]
+    dailyStats: {issuanceTransferable: string; issuanceInactive: string}[]
+}
+
+export function supplyData() {
+    return gql<SupplyData>(
+        `query {
+            chainInfos(limit: 1) { decimals }
+            blocks(orderBy: height_DESC, limit: 1) { issuanceTotal issuanceInactive }
+            dailyStats(orderBy: date_DESC, limit: 1) { issuanceTransferable issuanceInactive }
+        }`
+    )
+}

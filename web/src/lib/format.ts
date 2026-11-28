@@ -52,6 +52,12 @@ export function fmtBalance(planck: string | bigint, decimals: number, symbol?: s
     return signed(neg, fmtInt(whole) + (frac ? '.' + frac : ''), symbol)
 }
 
+export function fmtDecimal(planck: string | bigint, decimals: number): string {
+    const {neg, v, base, whole} = planckParts(planck, decimals)
+    const frac = (v % base).toString().padStart(decimals, '0').replace(/0+$/, '')
+    return signed(neg, String(whole) + (frac ? '.' + frac : ''))
+}
+
 export function planckToNum(planck: string | bigint, decimals: number): number {
     const shift = Math.max(0, decimals - 6)
     return Number(BigInt(planck) / 10n ** BigInt(shift)) / 10 ** (decimals - shift)
