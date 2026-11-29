@@ -12,7 +12,7 @@ import {TabNav} from '@/components/Tabs'
 import {Tip} from '@/components/Tip'
 import {FilterSelect} from '@/components/pills'
 import {ThresholdChart} from '@/components/charts'
-import {ReferendumByline, ThresholdBar} from '@/components/referenda'
+import {FinalTally, ReferendumByline, ThresholdBar} from '@/components/referenda'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Separator} from '@/components/ui/separator'
 import {governanceFiltersUrl, loadGovernanceFilters, SPEND_KINDS} from '@/lib/actionFilters'
@@ -150,7 +150,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                         </div>
                         <Separator className="my-3" />
                         <ReferendumByline r={r} chain={chain} countdown={countdown} />
-                        {need && (
+                        {need ? (
                             <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-3 sm:grid-cols-2">
                                 <ThresholdBar
                                     label="Approval"
@@ -179,6 +179,8 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                                     }
                                 />
                             </div>
+                        ) : (
+                            r.status !== 'Ongoing' && <FinalTally ayes={ayes} nays={nays} support={BigInt(r.support)} issuance={activeIssuanceOf(r)} chain={chain} />
                         )}
                     </Card>
                 )

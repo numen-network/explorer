@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react'
 import {cn} from 'cn'
 import AccountLink from '@/components/AccountLink'
+import Approx from '@/components/Approx'
 import {NONE} from '@/components/Detail'
 import DotRow from '@/components/DotRow'
 import {TimeCell} from '@/components/TimeCell'
@@ -142,6 +143,67 @@ export function ThresholdPair({ayes, nays, support, issuance, need}: {ayes: bigi
             <div data-slot="threshold-pair" className="flex w-10 shrink-0 flex-col gap-[3px] self-center">
                 <Gauge value={cast > 0n ? pctToNum(ayes, cast) : null} need={need.approval} variant="split" thin />
                 <Gauge value={issuance > 0n ? pctToNum(support, issuance) : null} need={need.support} variant="solid" thin />
+            </div>
+        </Tip>
+    )
+}
+
+export function FinalTally({
+    ayes,
+    nays,
+    support,
+    issuance,
+    chain,
+}: {
+    ayes: bigint
+    nays: bigint
+    support: bigint
+    issuance: bigint
+    chain: {decimals: number; symbol: string}
+}) {
+    const cast = ayes + nays
+    const parts = [
+        {v: ayes, bg: 'bg-good'},
+        {v: nays, bg: 'bg-destructive'},
+    ].filter(p => p.v > 0n)
+    const row = (label: string, planck: bigint, share?: string) => (
+        <>
+            <span className="font-semibold">{label}</span>
+            <span className="text-right font-mono">
+                <Approx planck={planck} decimals={chain.decimals} symbol={chain.symbol} />
+                {share && ` (${share})`}
+            </span>
+        </>
+    )
+    return (
+        <Tip
+            text={
+                <div className="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5">
+                    {row('Aye', ayes, cast > 0n ? fmtPct(ayes, cast) : undefined)}
+                    {row('Nay', nays, cast > 0n ? fmtPct(nays, cast) : undefined)}
+                    {row('Support', support)}
+                    {row('Active issuance', issuance)}
+                </div>
+            }
+        >
+            <div data-slot="final-tally" className="mt-3 flex w-fit max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                <div data-slot="tally-bar" className="flex h-1 w-12 shrink-0 gap-0.5 overflow-hidden rounded-full">
+                    {parts.length === 0 ? (
+                        <div className="flex-1 bg-border" />
+                    ) : (
+                        parts.map(p => <div key={p.bg} className={`min-w-1 basis-0 ${p.bg}`} style={{flexGrow: pctToNum(p.v, cast)}} />)
+                    )}
+                </div>
+                <DotRow>
+                    <span className="whitespace-nowrap">
+                        <span className="text-muted-foreground">Approval </span>
+                        <span className="font-mono">{fmtPct(ayes, cast)}</span>
+                    </span>
+                    <span className="whitespace-nowrap">
+                        <span className="text-muted-foreground">Support </span>
+                        <span className="font-mono">{fmtPct(support, issuance)}</span>
+                    </span>
+                </DotRow>
             </div>
         </Tip>
     )

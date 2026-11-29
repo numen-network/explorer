@@ -42,7 +42,8 @@ const referendumCardsFit: Play = async ({canvasElement}) => {
     }
     for (const card of cards) {
         const byline = card.querySelector('[data-slot=separator] + div')!
-        expectInContentBox(card, byline.lastElementChild!)
+        const finalTally = card.querySelector('[data-slot=final-tally]')
+        expectInContentBox(card, byline.lastElementChild!, ...(finalTally ? [finalTally] : []))
         for (const fact of byline.firstElementChild!.children) expect(overlap(fact, byline.lastElementChild!)).toBe(false)
     }
     expectNoHangingDots(canvasElement)
@@ -317,4 +318,106 @@ export const FilteredEmpty: StoryObj = {
             'Big Spender 0',
         ])
     },
+}
+
+const tallyFacts = (el: Element) => [...el.querySelectorAll('[data-slot=dot-row] > span')].map(s => s.lastElementChild!.textContent!)
+
+export const FinalTalliesOnEndedCards: StoryObj = {
+    ...referendaTab([
+        CONFIRMING,
+        DECIDING,
+        byIndex(9),
+        byIndex(8),
+        queued,
+        awaitingEnactment,
+        byIndex(0),
+        failedEnactment,
+        callUnavailable,
+        overweight,
+        byIndex(1),
+        byIndex(11),
+        byIndex(3),
+        byIndex(2),
+        byIndex(4),
+    ]),
+    play: all(async ({canvasElement}) => {
+        const cards = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(a => a.closest('[data-slot=card]')!)
+        const tallied = cards.flatMap(card => {
+            const el = card.querySelector('[data-slot=final-tally]')
+            return el ? [[card.querySelector('a')!.firstElementChild!.textContent!, ...tallyFacts(el)]] : []
+        })
+        expect(tallied).toEqual([
+            ['#24', 'Approval 88.88%', 'Support 4.95%'],
+            ['#0', 'Approval 88.88%', 'Support 4.95%'],
+            ['#25', 'Approval 95.23%', 'Support 6.66%'],
+            ['#26', 'Approval 88.88%', 'Support 4.95%'],
+            ['#27', 'Approval 88.88%', 'Support 4.95%'],
+            ['#1', 'Approval 27.27%', 'Support 1.33%'],
+            ['#11', 'Approval 73.68%', 'Support 1.04%'],
+            ['#3', 'Approval —', 'Support 0.00%'],
+            ['#2', 'Approval 75.00%', 'Support 0.47%'],
+            ['#4', 'Approval 4.65%', 'Support 0.28%'],
+        ])
+    }, referendumCardsFit),
+}
+
+export const FinalTallyTip: StoryObj = {
+    ...referendaTab([byIndex(0), byIndex(3)]),
+    play: async ({canvasElement, userEvent}) => {
+        const tallies = [...canvasElement.querySelectorAll('[data-slot=final-tally]')]
+        const rowsOf = async (el: Element) => {
+            await userEvent.hover(el)
+            return waitFor(() => {
+                const id = el.getAttribute('aria-describedby')
+                expect(id).toBeTruthy()
+                const cells = [...document.getElementById(id!)!.firstElementChild!.children].map(c => c.textContent!)
+                return Array.from({length: cells.length / 2}, (_, i) => [cells[i * 2], cells[i * 2 + 1]])
+            })
+        }
+        expect(await rowsOf(tallies[0])).toEqual([
+            ['Aye', '3.2M NUMN (88.88%)'],
+            ['Nay', '400K NUMN (11.11%)'],
+            ['Support', '2.6M NUMN'],
+            ['Active issuance', '≈52.51M NUMN'],
+        ])
+        expect(await rowsOf(tallies[1])).toEqual([
+            ['Aye', '0 NUMN'],
+            ['Nay', '0 NUMN'],
+            ['Support', '0 NUMN'],
+            ['Active issuance', '≈52.51M NUMN'],
+        ])
+        await userEvent.unhover(tallies[1])
+    },
+}
+
+const barTones = (bar: Element) => [...bar.children].map(c => ['bg-good', 'bg-destructive', 'bg-border'].find(bg => c.classList.contains(bg)))
+
+export const FinalTallyBarBoundaries: StoryObj = {
+    ...referendaTab([
+        {...byIndex(3), id: '40', index: 40, ayes: '0', nays: '0', support: '0'},
+        {...byIndex(0), id: '41', index: 41, ayes: '1', nays: '0', support: '1'},
+        {...byIndex(1), id: '42', index: 42, ayes: '0', nays: '1', support: '0'},
+        {...byIndex(0), id: '43', index: 43, ayes: String(BigInt(numn(3_200_000)) - 1n), nays: '1'},
+        {...byIndex(1), id: '44', index: 44, ayes: '1', nays: String(BigInt(numn(3_200_000)) - 1n)},
+    ]),
+    play: all(async ({canvasElement}) => {
+        const tallies = [...canvasElement.querySelectorAll('[data-slot=final-tally]')]
+        const bars = tallies.map(t => t.querySelector('[data-slot=tally-bar]')!)
+        expect(bars.map(barTones)).toEqual([
+            ['bg-border'],
+            ['bg-good'],
+            ['bg-destructive'],
+            ['bg-good', 'bg-destructive'],
+            ['bg-good', 'bg-destructive'],
+        ])
+        expect(tallies.map(tallyFacts)).toEqual([
+            ['Approval —', 'Support 0.00%'],
+            ['Approval 100.00%', 'Support <0.01%'],
+            ['Approval 0.00%', 'Support 0.00%'],
+            ['Approval 99.99%', 'Support 4.95%'],
+            ['Approval <0.01%', 'Support 1.33%'],
+        ])
+        expect(bars[3].lastElementChild!.getBoundingClientRect().width).toBeGreaterThanOrEqual(3.5)
+        expect(bars[4].firstElementChild!.getBoundingClientRect().width).toBeGreaterThanOrEqual(3.5)
+    }, referendumCardsFit),
 }
