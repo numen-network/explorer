@@ -1,4 +1,5 @@
 import {curveAt, delay, ONE, perbill, threshold, type Curve} from './curves'
+import {fmtInt, fmtSpan} from './format'
 import {variantName, variantValue} from './variant'
 
 // a system origin is one variant deep, a custom origin nests its name one level down
@@ -89,6 +90,34 @@ export function phaseOf(r: RefPhaseFields): Phase {
 
 // still on the clock, so its bars and thresholds move with the head
 export const isLive = (r: RefPhaseFields) => r.status === 'Ongoing' && r.decidingSince != null
+
+export interface ReferendumCountdown {
+    text: string
+    tip: string
+}
+
+export interface CountdownFields extends RefPhaseFields {
+    submittedAt: number
+    trackParams: {preparePeriod: number; decisionPeriod: number; confirmPeriod: number}
+}
+
+export function referendumCountdown(r: CountdownFields, head: number, undecidingTimeout: number, blockTime: number): ReferendumCountdown | null {
+    const phase = phaseOf(r)
+    const target =
+        phase === 'WaitingForDeposit'
+            ? ([r.submittedAt + undecidingTimeout, 'Timeout in'] as const)
+            : phase === 'Preparing'
+              ? ([r.submittedAt + r.trackParams.preparePeriod, 'Preparing ends in'] as const)
+              : phase === 'Deciding'
+                ? ([r.decidingSince! + r.trackParams.decisionPeriod, 'Deciding ends in'] as const)
+                : phase === 'Confirming'
+                  ? ([r.confirmingSince! + r.trackParams.confirmPeriod, 'Confirming ends in'] as const)
+                  : null
+    if (!target || target[0] <= head) return null
+    const [due, lead] = target
+    const span = fmtSpan((due - head) * blockTime)
+    return {text: `ends in ${span}`, tip: `${lead} ${span} · #${fmtInt(due)}`}
+}
 
 // how far a phase has run, past one once its period is over, null before it starts
 export const phaseFraction = (since: number | null, period: number, head: number) => (since !== null && period > 0 ? (head - since) / period : null)

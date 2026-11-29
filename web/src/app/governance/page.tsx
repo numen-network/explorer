@@ -19,10 +19,10 @@ import {governanceFiltersUrl, loadGovernanceFilters, SPEND_KINDS} from '@/lib/ac
 import {chainDbHead, chainProps, windowStart} from '@/lib/chain'
 import {fmtCount, fmtInt, shortHash, trackLabel, truncFixed} from '@/lib/format'
 import type {Curve} from '@/lib/curves'
-import {activeIssuanceOf, needsNow, PHASE_LABEL, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, type Phase, type ReferendumType} from '@/lib/referendum'
+import {activeIssuanceOf, needsNow, PHASE_LABEL, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, referendumCountdown, type Phase, type ReferendumType} from '@/lib/referendum'
 import {delegatesPage, firstBlockSince, governanceSummary, preimagesPage, referendaPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
 import {paging} from '@/lib/paging'
-import {loadRuntimes} from '@/lib/runtime'
+import {blockTimeAt, blocksConstant, loadRuntimes} from '@/lib/runtime'
 import {SPEND_KIND_LABEL, SPEND_STATES} from '@/lib/spends'
 import {DelegatesTable, PreimagesTable, TracksTable, TreasuryTable, VotersTable} from './tables'
 import {withHeads} from '@/components/withHeads'
@@ -103,6 +103,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
         </div>
     )
 
+    const undecidingTimeout = refs ? blocksConstant(head.specVersion, 'Referenda.UndecidingTimeout') : 0
     const referenda = refs && (
         <div className="space-y-3">
             {refs.rows.length === 0 && (
@@ -114,6 +115,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                 const ayes = BigInt(r.ayes)
                 const nays = BigInt(r.nays)
                 const need = needsNow(r, head.height)
+                const countdown = referendumCountdown(r, head.height, undecidingTimeout, blockTimeAt(r.trackParams.runtime.specVersion))
                 const title = r.title ?? `[${trackLabel(r.track.name)}] Referendum #${r.index}`
                 return (
                     <Card key={r.id} size="flush" className="px-7 py-5">
@@ -147,7 +149,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                             </span>
                         </div>
                         <Separator className="my-3" />
-                        <ReferendumByline r={r} chain={chain} />
+                        <ReferendumByline r={r} chain={chain} countdown={countdown} />
                         {need && (
                             <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-3 sm:grid-cols-2">
                                 <ThresholdBar

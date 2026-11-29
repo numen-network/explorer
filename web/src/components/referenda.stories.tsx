@@ -1,11 +1,13 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import type {ReactNode} from 'react'
-import {expect, within} from 'storybook/test'
+import {expect, waitFor, within} from 'storybook/test'
 import type {ReferendumRow} from '@/lib/gql'
-import {PHASE_LABEL, PHASE_TIP, type Phase} from '@/lib/referendum'
+import {PHASE_LABEL, PHASE_TIP, phaseOf, referendumCountdown, type Phase} from '@/lib/referendum'
+import {blockTimeAt, blocksConstant} from '@/lib/runtime'
 import {referenda} from '../../../mock/data.js'
 import {CHAIN} from '../../../mock/fixtures/accounts.js'
-import {at, person} from '../../../mock/fixtures.js'
+import {at, block, HEAD, person} from '../../../mock/fixtures.js'
+import {expectFits} from '../../.storybook/fit'
 import {Gauge, ReferendumByline, StatusBadge, StatusTag, ThresholdBar} from './referenda'
 
 const meta = {title: 'Components/Referenda'} satisfies Meta
@@ -56,6 +58,54 @@ export const PhaseTip: Story = {
     play: async ({canvas, userEvent}) => {
         await userEvent.hover(canvas.getByText('Exec failed'))
         await expect(await within(document.body).findByRole('tooltip')).toHaveTextContent(PHASE_TIP.ExecutedWithError)
+    },
+}
+
+const byIndex = (index: number) => referenda.find(r => r.index === index)!
+const countdownOf = (r: (typeof referenda)[number]) =>
+    referendumCountdown(r, HEAD, blocksConstant(block(HEAD).specVersion, 'Referenda.UndecidingTimeout'), blockTimeAt(r.trackParams.runtime.specVersion))
+const COUNTDOWN_ROWS = [byIndex(8), byIndex(9), {...byIndex(9), id: '23', inQueue: true}, byIndex(5), byIndex(6)]
+
+export const PhaseCountdowns: Story = {
+    render: () => (
+        <div className="flex flex-wrap gap-2">
+            {COUNTDOWN_ROWS.map(r => (
+                <StatusBadge key={r.id} phase={phaseOf(r)} countdown={countdownOf(r)} />
+            ))}
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        const items = [...canvasElement.querySelector('.flex-wrap')!.children]
+        expectFits(...items)
+        expect(items.map(el => [(el.firstElementChild ?? el).textContent, el.querySelector('[data-slot=referendum-countdown]')?.textContent ?? null])).toEqual([
+            ['Awaiting deposit', 'ends in 7d 1h'],
+            ['Preparing', 'ends in 1h 10m'],
+            ['Queueing', null],
+            ['Deciding', 'ends in 22d 9h'],
+            ['Confirming', 'ends in 1d 20h'],
+        ])
+        expect(items.flatMap(el => (el.querySelector('[data-slot=referendum-countdown]') ? [el.querySelector('[data-slot=referendum-countdown]')!.className.includes('bg-warn-soft')] : []))).toEqual([
+            true,
+            true,
+            false,
+            false,
+        ])
+    },
+}
+
+export const CountdownTip: Story = {
+    render: () => <StatusBadge phase="WaitingForDeposit" countdown={countdownOf(byIndex(8))} />,
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const tipOf = async (el: Element) => {
+            await userEvent.hover(el)
+            return waitFor(() => {
+                const id = el.getAttribute('aria-describedby')
+                expect(id).toBeTruthy()
+                return document.getElementById(id!)!.textContent
+            })
+        }
+        await expect(await tipOf(canvas.getByText('Awaiting deposit'))).toBe(PHASE_TIP.WaitingForDeposit)
+        await expect(await tipOf(canvasElement.querySelector('[data-slot=referendum-countdown]')!)).toBe('Timeout in 7d 1h · #1,060,960')
     },
 }
 
@@ -111,6 +161,14 @@ export const BylineWithoutSubmitter: Story = {
     play: async ({canvas, canvasElement}) => {
         await expect(canvasElement.querySelector('a[href^="/account/"]')).toBeNull()
         await expect(canvas.getByText('—')).toBeInTheDocument()
+    },
+}
+
+export const BylineWithCountdown: Story = {
+    render: () => <ReferendumByline r={{...byIndex(6), submitter: person(0)} as unknown as ReferendumRow} chain={CHAIN} countdown={countdownOf(byIndex(6))} />,
+    play: async ({canvasElement}) => {
+        expect(canvasElement.querySelector('[data-slot=status-countdown]')?.firstElementChild).toHaveTextContent('Confirming')
+        expect(canvasElement.querySelector('[data-slot=referendum-countdown]')).toHaveTextContent('ends in 1d 20h')
     },
 }
 

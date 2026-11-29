@@ -9,7 +9,7 @@ import {Badge} from '@/components/ui/badge'
 import type {ChainProps} from '@/lib/chain'
 import {fmtPct, pctToNum, trackLabel} from '@/lib/format'
 import type {ReferendumDepositRow, ReferendumRow} from '@/lib/gql'
-import {PHASE_LABEL, PHASE_TIP, phaseOf, type Phase} from '@/lib/referendum'
+import {PHASE_LABEL, PHASE_TIP, phaseOf, type Phase, type ReferendumCountdown} from '@/lib/referendum'
 import {ss58Encode} from '@/lib/ss58'
 
 const FRAMED = 'bg-destructive shadow-[inset_0_0_0_2px_var(--destructive),inset_0_0_0_3px_var(--card)]'
@@ -31,11 +31,25 @@ const PHASE_BG: Record<Phase, string> = {
     Killed: FRAMED,
 }
 
-export function StatusBadge({phase, className}: {phase: Phase; className?: string}) {
+export function StatusBadge({phase, countdown, className}: {phase: Phase; countdown?: ReferendumCountdown | null; className?: string}) {
+    if (!countdown)
+        return (
+            <Tip text={PHASE_TIP[phase]}>
+                <Badge className={cn('block min-w-0 shrink rounded-md px-3 py-1.5 text-xs leading-none font-semibold text-ellipsis', PHASE_BG[phase], className)}>{PHASE_LABEL[phase]}</Badge>
+            </Tip>
+        )
+    const soft = PHASE_TONE[phase] === 'warn' ? 'bg-warn-soft text-warn' : 'bg-primary-soft text-primary'
     return (
-        <Tip text={PHASE_TIP[phase]}>
-            <Badge className={cn('block min-w-0 shrink rounded-md px-3 py-1.5 text-xs leading-none font-semibold text-ellipsis', PHASE_BG[phase], className)}>{PHASE_LABEL[phase]}</Badge>
-        </Tip>
+        <div data-slot="status-countdown" className={cn('inline-flex min-w-0 shrink items-center overflow-hidden rounded-md text-xs leading-none', className)}>
+            <Tip text={PHASE_TIP[phase]}>
+                <Badge className={cn('block min-w-0 shrink rounded-none px-3 py-1.5 text-xs leading-none font-semibold text-ellipsis max-sm:px-2', PHASE_BG[phase])}>{PHASE_LABEL[phase]}</Badge>
+            </Tip>
+            <Tip text={countdown.tip}>
+                <span data-slot="referendum-countdown" className={cn('block shrink-0 px-2.5 py-1.5 font-mono text-xs leading-none font-medium whitespace-nowrap max-sm:px-2', soft)}>
+                    {countdown.text}
+                </span>
+            </Tip>
+        </div>
     )
 }
 
@@ -69,9 +83,9 @@ export function StatusTag({phase}: {phase: Phase}) {
     )
 }
 
-export function ReferendumByline({r, chain, className}: {r: ReferendumRow; chain: ChainProps; className?: string}) {
+export function ReferendumByline({r, chain, countdown, className}: {r: ReferendumRow; chain: ChainProps; countdown?: ReferendumCountdown | null; className?: string}) {
     return (
-        <div className={cn('flex flex-wrap items-center gap-2 text-xs', className)}>
+        <div className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 text-xs', className)}>
             <DotRow className="min-w-0">
                 {r.submitter ? <AccountLink addr={ss58Encode(r.submitter.id, chain.ss58)} acc={r.submitter} /> : NONE}
                 <Badge variant="secondary" className="rounded-full px-3 py-1 text-xs text-muted-foreground">
@@ -81,7 +95,7 @@ export function ReferendumByline({r, chain, className}: {r: ReferendumRow; chain
                     <TimeCell iso={r.submittedTimestamp} cycle />
                 </span>
             </DotRow>
-            <StatusBadge phase={phaseOf(r)} className="ml-auto" />
+            <StatusBadge phase={phaseOf(r)} countdown={countdown} className="ml-auto" />
         </div>
     )
 }

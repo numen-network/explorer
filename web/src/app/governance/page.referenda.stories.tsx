@@ -1,10 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
-import {expect, within} from 'storybook/test'
+import {expect, waitFor, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
 import {chainInfo, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {counted, listed, proposal, step} from '../../../../mock/fixtures/governance.js'
-import {all, expectFits, expectNoHangingDots, expectTimesFit, filterOptions, type Play} from '../../../.storybook/fit'
+import {all, expectFits, expectInContentBox, expectNoHangingDots, expectTimesFit, filterOptions, type Play} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
 
@@ -34,13 +34,15 @@ const overlap = (a: Element, b: Element) => {
 const referendumCardsFit: Play = async ({canvasElement}) => {
     const cards = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(title => title.closest('[data-slot=card]')!)
     const heads = cards.map(card => card.firstElementChild!)
-    expectFits(...heads)
+    expectFits(...cards, ...heads)
     const narrow = matchMedia('(width < 40rem)').matches
     for (const head of heads) {
         const title = head.querySelector('a')!
         if (narrow && title.scrollWidth > title.clientWidth) expect(head.lastElementChild!.getBoundingClientRect().top).toBeGreaterThanOrEqual(title.getBoundingClientRect().bottom)
     }
-    for (const byline of cards.map(card => card.querySelector('[data-slot=separator] + div')!)) {
+    for (const card of cards) {
+        const byline = card.querySelector('[data-slot=separator] + div')!
+        expectInContentBox(card, byline.lastElementChild!)
         for (const fact of byline.firstElementChild!.children) expect(overlap(fact, byline.lastElementChild!)).toBe(false)
     }
     expectNoHangingDots(canvasElement)
@@ -72,7 +74,7 @@ export const EveryCase: StoryObj = {
     ...referendaTab([unsigned, staged, queued, awaitingEnactment, failedEnactment, ...referenda]),
     play: all(async ({canvas, canvasElement}) => {
         const bylines = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(title => title.closest('[data-slot=card]')!.querySelector('[data-slot=separator] + div')!)
-        expect([...new Set(bylines.map(byline => byline.lastElementChild!.textContent!))].sort()).toEqual(PHASES)
+        expect([...new Set(bylines.map(byline => (byline.lastElementChild!.firstElementChild ?? byline.lastElementChild!).textContent!))].sort()).toEqual(PHASES)
         await expect(canvas.getByText('· 4 payouts')).toBeVisible()
         expect(canvasElement.querySelectorAll('.lucide-file-text')).toHaveLength(1)
         expect(bylines.filter(byline => byline.firstElementChild!.firstElementChild!.lastElementChild!.textContent === '—')).toHaveLength(1)
@@ -93,7 +95,59 @@ export const IndexBehind: StoryObj = {
     play: async ({canvasElement}) => {
         const needs = [...canvasElement.querySelectorAll('span')].filter(el => el.children.length === 0 && el.textContent!.startsWith(' need ')).map(el => el.textContent!.trim())
         await expect(needs).toEqual(['need 87.50%', 'need 3.19%'])
+        await expect(canvasElement.querySelector('[data-slot=referendum-countdown]')).toHaveTextContent('ends in 21d')
     },
+}
+
+const CONFIRMING = byIndex(6)
+
+export const Countdowns: StoryObj = {
+    ...referendaTab([CONFIRMING, DECIDING, byIndex(9), byIndex(8), queued, awaitingEnactment, byIndex(0), byIndex(2)]),
+    play: all(async ({canvasElement, userEvent}) => {
+        const cards = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(a => a.closest('[data-slot=card]')!)
+        const active = cards.flatMap(card => {
+            const el = card.querySelector('[data-slot=referendum-countdown]')
+            return el ? [{index: card.querySelector('a')!.firstElementChild!.textContent!, text: el.textContent!, el}] : []
+        })
+        expect(active.map(({index, text}) => `${index} ${text}`)).toEqual(['#6 ends in 1d 20h', '#5 ends in 22d 9h', '#9 ends in 1h 10m', '#8 ends in 7d 1h'])
+        const tips: string[] = []
+        for (const {el} of active) {
+            await userEvent.hover(el)
+            tips.push(
+                await waitFor(() => {
+                    const id = el.getAttribute('aria-describedby')
+                    expect(id).toBeTruthy()
+                    return document.getElementById(id!)!.textContent!
+                })
+            )
+        }
+        await userEvent.unhover(active.at(-1)!.el)
+        expect(tips).toEqual(['Confirming ends in 1d 20h · #1,015,920', 'Deciding ends in 22d 9h · #1,193,360', 'Preparing ends in 1h 10m · #1,000,420', 'Timeout in 7d 1h · #1,060,960'])
+    }, referendumCardsFit),
+}
+
+export const CountdownAtDueBoundary: StoryObj = {
+    ...referendaTab([
+        {...CONFIRMING, id: '32', index: 32, confirmingSince: HEAD - CONFIRMING.trackParams.confirmPeriod + 1},
+        {...CONFIRMING, id: '31', index: 31, confirmingSince: HEAD - CONFIRMING.trackParams.confirmPeriod},
+        {...CONFIRMING, id: '30', index: 30, confirmingSince: HEAD - CONFIRMING.trackParams.confirmPeriod - 1},
+    ]),
+    play: all(async ({canvasElement, userEvent}) => {
+        const cards = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(a => a.closest('[data-slot=card]')!)
+        expect(cards.map(card => card.querySelector('[data-slot=referendum-countdown]')?.textContent ?? null)).toEqual(['ends in 10s', null, null])
+        const remaining = cards[0].querySelector('[data-slot=referendum-countdown]')!
+        await userEvent.hover(remaining)
+        await waitFor(() => expect(document.getElementById(remaining.getAttribute('aria-describedby')!)!).toHaveTextContent('Confirming ends in 10s · #1,000,001'))
+        await userEvent.unhover(remaining)
+    }, referendumCardsFit),
+}
+
+export const CountdownAtJudgedRuntime: StoryObj = {
+    ...pageStory(
+        {...data, chainInfos: [{...chainInfo, blockTime: 20}], referendums: listed([CONFIRMING]), referendumsConnection: counted([CONFIRMING])},
+        {searchParams: {tab: 'referenda'}}
+    ),
+    play: async ({canvasElement}) => expect(canvasElement.querySelector('[data-slot=referendum-countdown]')).toHaveTextContent('ends in 1d 20h'),
 }
 
 // a proposal just short of ten billion whole tokens, a tally ending on the last
