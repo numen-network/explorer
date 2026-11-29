@@ -1,14 +1,14 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import type {ReactNode} from 'react'
 import {expect, waitFor, within} from 'storybook/test'
-import type {ReferendumRow} from '@/lib/gql'
-import {PHASE_LABEL, PHASE_TIP, phaseOf, referendumCountdown, type Phase} from '@/lib/referendum'
+import type {OngoingReferendumSummary, ReferendumRow} from '@/lib/gql'
+import {MAX_TRACK_SLOTS, PHASE_LABEL, PHASE_TIP, phaseOf, referendumCountdown, type Phase} from '@/lib/referendum'
 import {blockTimeAt, blocksConstant} from '@/lib/runtime'
 import {referenda} from '../../../mock/data.js'
 import {CHAIN} from '../../../mock/fixtures/accounts.js'
 import {at, block, HEAD, person} from '../../../mock/fixtures.js'
 import {expectFits} from '../../.storybook/fit'
-import {Gauge, ReferendumByline, StatusBadge, StatusTag, ThresholdBar} from './referenda'
+import {Gauge, ReferendumByline, StatusBadge, StatusTag, ThresholdBar, TrackDeciding, TrackPhaseCount} from './referenda'
 
 const meta = {title: 'Components/Referenda'} satisfies Meta
 export default meta
@@ -268,5 +268,99 @@ export const EveryThresholdOutcome: Story = {
             'text-destructive',
             'text-muted-foreground',
         ])
+    },
+}
+
+const makeOngoing = (index: number, overrides: Partial<OngoingReferendumSummary> = {}): OngoingReferendumSummary => ({
+    ...(byIndex(5) as unknown as OngoingReferendumSummary),
+    index,
+    title: `Proposal ${index}`,
+    submitter: person(index % 4),
+    ...overrides,
+})
+
+export const TrackSlots: Story = {
+    render: () => {
+        const twelve = Array.from({length: MAX_TRACK_SLOTS + 2}, (_, i) => makeOngoing(i + 1))
+        const two = twelve.slice(0, 2)
+        const ten = twelve.slice(0, MAX_TRACK_SLOTS)
+        return (
+            <>
+                <Case label="zero capacity">
+                    <TrackDeciding refs={[]} max={0} ss58={CHAIN.ss58} />
+                </Case>
+                <Case label="single slot idle">
+                    <TrackDeciding refs={[]} max={1} ss58={CHAIN.ss58} />
+                </Case>
+                <Case label="single slot full">
+                    <TrackDeciding refs={two.slice(0, 1)} max={1} ss58={CHAIN.ss58} />
+                </Case>
+                <Case label="stacked partial">
+                    <TrackDeciding refs={two} max={MAX_TRACK_SLOTS} ss58={CHAIN.ss58} />
+                </Case>
+                <Case label="inline partial">
+                    <TrackDeciding refs={two} max={MAX_TRACK_SLOTS} ss58={CHAIN.ss58} inline />
+                </Case>
+                <Case label="exact slot cap">
+                    <TrackDeciding refs={ten} max={MAX_TRACK_SLOTS} ss58={CHAIN.ss58} />
+                </Case>
+                <Case label="overflow past slot cap">
+                    <TrackDeciding refs={twelve} max={20} ss58={CHAIN.ss58} />
+                </Case>
+            </>
+        )
+    },
+    play: async ({canvasElement, userEvent}) => {
+        const items = [...canvasElement.querySelectorAll('[data-slot=track-deciding]')]
+        const shape = (el: Element) => ({
+            text: el.querySelector('[data-slot=track-deciding-count]')!.textContent,
+            dots: [...(el.querySelector('[data-slot=track-slots]')?.children ?? [])].map(d =>
+                d.matches('[data-slot=track-slot-idle]') ? 'idle' : 'used'
+            ),
+        })
+        expect(items.map(shape)).toEqual([
+            {text: '0 / 0', dots: []},
+            {text: '0 / 1', dots: ['idle']},
+            {text: '1 / 1', dots: ['used']},
+            {text: `2 / ${MAX_TRACK_SLOTS}`, dots: [...Array(MAX_TRACK_SLOTS - 2).fill('idle'), 'used', 'used']},
+            {text: `2 / ${MAX_TRACK_SLOTS}`, dots: ['used', 'used', ...Array(MAX_TRACK_SLOTS - 2).fill('idle')]},
+            {text: `${MAX_TRACK_SLOTS} / ${MAX_TRACK_SLOTS}`, dots: Array(MAX_TRACK_SLOTS).fill('used')},
+            {text: `${MAX_TRACK_SLOTS + 2} / 20`, dots: Array(MAX_TRACK_SLOTS).fill('used')},
+        ])
+        const lastDot = items[6].querySelectorAll('[data-slot=track-slot-used]')[MAX_TRACK_SLOTS - 1]
+        await userEvent.hover(lastDot)
+        const tip = await within(document.body).findByRole('tooltip')
+        expect([...tip.querySelectorAll('a')].map(a => a.textContent)).toEqual(['#10 · Proposal 10', '#11 · Proposal 11', '#12 · Proposal 12'])
+        await userEvent.unhover(lastDot)
+    },
+}
+
+export const TrackPhaseCounts: Story = {
+    render: () => (
+        <div className="flex items-center gap-6">
+            <TrackPhaseCount refs={[]} ss58={CHAIN.ss58} />
+            <TrackPhaseCount
+                refs={[
+                    makeOngoing(30, {title: null, decidingSince: null, inQueue: true, submitter: null}),
+                    makeOngoing(31, {decidingSince: null, inQueue: true, submitter: person(0)}),
+                ]}
+                ss58={CHAIN.ss58}
+            />
+        </div>
+    ),
+    play: async ({canvasElement, userEvent}) => {
+        expect(canvasElement.querySelector('[data-slot=track-phase-count]')).toHaveTextContent('2')
+        const active = canvasElement.querySelector('[data-slot=track-phase-count]')!
+        await userEvent.hover(active)
+        const tip = await within(document.body).findByRole('tooltip')
+        expect([...tip.querySelectorAll('a')].map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+            ['#30 · [Big Spender] Referendum #30', '/referendum/30'],
+            ['#31 · Proposal 31', '/referendum/31'],
+        ])
+        expect([...tip.querySelectorAll('a')].map(a => a.nextElementSibling!.textContent)).toEqual([
+            'Queueing',
+            'Proposer: Polaris Guild · Queueing',
+        ])
+        await userEvent.unhover(active)
     },
 }

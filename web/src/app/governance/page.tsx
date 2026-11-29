@@ -1,10 +1,12 @@
 import Link from 'next/link'
+import type {ReactNode} from 'react'
 import {FileText} from 'lucide-react'
 import {qualified} from '@/components/calls'
 import {describePreimage} from '@/lib/args'
 import {markArgs} from '@/lib/argMarks'
 import {PARTICIPATION_DAYS, participationFrom} from '@/components/account/shared'
 import Approx from '@/components/Approx'
+import {NONE} from '@/components/Detail'
 import EmptyList from '@/components/EmptyList'
 import Pager from '@/components/Pager'
 import StatTile, {type StatChip} from '@/components/StatTile'
@@ -12,14 +14,14 @@ import {TabNav} from '@/components/Tabs'
 import {Tip} from '@/components/Tip'
 import {FilterSelect} from '@/components/pills'
 import {ThresholdChart} from '@/components/charts'
-import {FinalTally, ReferendumByline, ThresholdBar} from '@/components/referenda'
+import {FinalTally, ReferendumByline, ThresholdBar, TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Separator} from '@/components/ui/separator'
 import {governanceFiltersUrl, loadGovernanceFilters, SPEND_KINDS} from '@/lib/actionFilters'
 import {chainDbHead, chainProps, windowStart} from '@/lib/chain'
-import {fmtCount, fmtInt, shortHash, trackLabel, truncFixed} from '@/lib/format'
+import {fmtBalance, fmtCount, fmtInt, fmtSpan, shortHash, trackLabel, truncFixed} from '@/lib/format'
 import type {Curve} from '@/lib/curves'
-import {activeIssuanceOf, needsNow, ONGOING_PHASES, PHASE_LABEL, phaseOf, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, referendumCountdown, type Phase, type ReferendumType} from '@/lib/referendum'
+import {activeIssuanceOf, EMPTY_TRACK_OCCUPANCY, needsNow, ONGOING_PHASES, PHASE_LABEL, phaseOf, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, referendumCountdown, trackOccupancy, type Phase, type ReferendumType} from '@/lib/referendum'
 import {delegatesPage, firstBlockSince, governanceSummary, preimagesPage, referendaPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {blockTimeAt, blocksConstant, loadRuntimes} from '@/lib/runtime'
@@ -127,6 +129,70 @@ async function GovernancePage(props: PageProps<'/governance'>) {
             <FacetRow label="Type" field="type" values={[...REFERENDUM_TYPES]} counts={refs.counts.type} labelOf={v => REFERENDUM_TYPE_LABEL[v as ReferendumType]} />
             <FacetRow label="Track" field="track" values={trackIds} counts={refs.counts.track} labelOf={trackName} />
         </div>
+    )
+
+    const byTrack = trackOccupancy(sum.ongoing)
+    const selectedTrack = tab === 'referenda' && track ? sum.trackList.find(t => t.id === track) : null
+    const selectedOcc = selectedTrack ? (byTrack[selectedTrack.id] ?? EMPTY_TRACK_OCCUPANCY) : EMPTY_TRACK_OCCUPANCY
+    const periodSpan = (blocks: number) => (
+        <Tip text={fmtCount(blocks, 'block')}>
+            <span>{fmtSpan(blocks * chain.blockTime)}</span>
+        </Tip>
+    )
+    const selectedTrackParams: [label: string, value: ReactNode][] = selectedTrack
+        ? [
+              ['Max spend', selectedTrack.maxSpend ? fmtBalance(selectedTrack.maxSpend, chain.decimals, chain.symbol) : NONE],
+              ['Decision deposit', fmtBalance(selectedTrack.decisionDeposit, chain.decimals, chain.symbol)],
+              ['Prepare period', periodSpan(selectedTrack.preparePeriod)],
+              ['Decision period', periodSpan(selectedTrack.decisionPeriod)],
+              ['Confirm period', periodSpan(selectedTrack.confirmPeriod)],
+              ['Min enact period', periodSpan(selectedTrack.minEnactmentPeriod)],
+          ]
+        : []
+    const selectedTrackCard = selectedTrack && (
+        <Card className="mb-4 gap-0 py-4 [--card-spacing:--spacing(5)]">
+            <CardContent data-slot="track-summary">
+                <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-7">
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3 sm:gap-x-6">
+                        {selectedTrackParams.map(([label, value]) => (
+                            <div key={label} className="min-w-0">
+                                <div className="text-xs text-muted-foreground">{label}</div>
+                                <div className="mt-1 font-mono text-[15px] font-semibold wrap-anywhere">{value}</div>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="min-w-0">
+                        <div className="mb-1 text-xs text-muted-foreground">Threshold curves</div>
+                        <ThresholdChart
+                            approval={selectedTrack.minApproval as Curve}
+                            support={selectedTrack.minSupport as Curve}
+                            seconds={selectedTrack.decisionPeriod * chain.blockTime}
+                            height={156}
+                        />
+                    </div>
+                </div>
+                <Separator className="my-3" />
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                        <span className="inline-flex flex-wrap items-center gap-2">
+                            <span className="text-muted-foreground">Deciding</span>
+                            <TrackDeciding refs={selectedOcc.deciding} max={selectedTrack.maxDeciding} ss58={chain.ss58} inline />
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="text-muted-foreground">Queueing</span>
+                            <TrackPhaseCount refs={selectedOcc.queueing} ss58={chain.ss58} />
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="text-muted-foreground">Preparing</span>
+                            <TrackPhaseCount refs={selectedOcc.preparing} ss58={chain.ss58} />
+                        </span>
+                    </div>
+                    <Link href="/governance?tab=tracks" className="text-primary hover:underline">
+                        View track status
+                    </Link>
+                </div>
+            </CardContent>
+        </Card>
     )
 
     const undecidingTimeout = refs ? blocksConstant(head.specVersion, 'Referenda.UndecidingTimeout') : 0
@@ -260,6 +326,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                 />
                 <div className="mt-4">
                     {referendaFilter}
+                    {selectedTrackCard}
                     {referenda}
                     {spendFilter}
                     {spends && (
@@ -269,7 +336,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                     )}
                     {tracks && (
                         <Card size="flush">
-                            <TracksTable rows={tracks.tracks} chain={chain} />
+                            <TracksTable rows={tracks.tracks} ongoing={byTrack} chain={chain} />
                         </Card>
                     )}
                     {trackCurves}

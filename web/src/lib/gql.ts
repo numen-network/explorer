@@ -2156,7 +2156,12 @@ export function accountRefs(ids: string[]) {
 }
 
 export interface OngoingReferendumSummary extends RefPhaseFields {
+    index: number
+    title: string | null
+    ayes: string
     proposalAmount: string | null
+    track: {id: string; name: string}
+    submitter: AccountRef | null
 }
 
 export function governanceSummary() {
@@ -2169,18 +2174,18 @@ export function governanceSummary() {
         voters: {totalCount: number}
         delegates: {totalCount: number}
         preimages: {totalCount: number}
-        trackList: {id: string; name: string}[]
+        trackList: TrackRow[]
     }>(
         `query {
             dailyStats(orderBy: date_DESC, limit: 1) { issuanceTotal issuanceInactive treasuryPot }
             refs: referendumsConnection(orderBy: index_ASC) { totalCount }
-            ongoing: referendums(where: {status_eq: Ongoing}, orderBy: index_ASC) { status decidingSince confirmingSince inQueue timeline proposalAmount }
+            ongoing: referendums(where: {status_eq: Ongoing}, orderBy: index_ASC) { index title status decidingSince confirmingSince inQueue timeline ayes proposalAmount track { id name } submitter { ${ACCOUNT_REF} } }
             spends: treasurySpendsConnection(orderBy: block_DESC) { totalCount }
             tracks: tracksConnection(orderBy: index_ASC) { totalCount }
             voters: accountsConnection(where: ${VOTERS_WHERE}, orderBy: id_ASC) { totalCount }
             delegates: delegatesConnection(orderBy: id_ASC) { totalCount }
             preimages: preimagesConnection(orderBy: id_ASC) { totalCount }
-            trackList: tracks(orderBy: index_ASC) { id name }
+            trackList: tracks(orderBy: index_ASC) { ${TRACK_FIELDS} }
         }`
     )
 }

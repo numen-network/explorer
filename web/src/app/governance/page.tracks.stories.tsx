@@ -1,15 +1,19 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, waitFor} from 'storybook/test'
-import data from '../../../../mock/data.js'
-import {numn} from '../../../../mock/fixtures.js'
+import {MAX_TRACK_SLOTS} from '@/lib/referendum'
+import data, {referenda, referendaCount} from '../../../../mock/data.js'
+import {numn, person} from '../../../../mock/fixtures.js'
 import {linear, listed, reciprocal, stepped, track} from '../../../../mock/fixtures/governance.js'
-import {axesLegible, columnTexts, expectLegibleAxes} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, columnTexts, expectLegibleAxes} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
 
 export default {title: 'Pages/Governance/Tracks', ...pageMeta(GovernancePage)}
 
-const tracksTab = (rows: object[]): StoryObj => ({...pageStory({...data, tracks: listed(rows), tracksConnection: {totalCount: rows.length}}, {searchParams: {tab: 'tracks'}}), play: rows.length ? axesLegible : undefined})
+const tracksTab = (rows: object[], extra: object = {}): StoryObj => ({
+    ...pageStory({...data, tracks: listed(rows), tracksConnection: {totalCount: rows.length}, ...extra}, {searchParams: {tab: 'tracks'}}),
+    play: rows.length ? axesLegible : undefined,
+})
 
 const CURVES = [linear(5e8, 5e8, 1e9), reciprocal('222222224', '333333335', '333333332'), stepped(1e9, 5e8, 1e8, 2e8)]
 
@@ -32,17 +36,84 @@ const extremeTracks = tracksTab([
     }),
 ])
 
-// the widest values keep their separators and a period of one block hovers in the singular
+// the widest values keep their separators, slot dots cap at MAX_TRACK_SLOTS, 1 block uses singular
 export const Extremes: StoryObj = {
     ...extremeTracks,
     play: async context => {
         await extremeTracks.play!(context)
-        const {canvas, userEvent} = context
-        await expect(canvas.getByRole('cell', {name: '2,147,483,647'})).toBeVisible()
-        const prepare = canvas.getByRole('cell', {name: 'Fast Track'}).closest('tr')!.children[5]
+        const {canvas, canvasElement, userEvent} = context
+        expect(columnTexts(canvasElement, 'Deciding')).toEqual(['0 / 10', '0 / 2,147,483,647'])
+        expect(canvasElement.querySelectorAll('tbody tr')[1].querySelectorAll('[data-slot=track-slot-idle]')).toHaveLength(MAX_TRACK_SLOTS)
+        const headers = [...canvasElement.querySelectorAll('thead th')].map(th => th.textContent)
+        const prepare = canvas.getByRole('cell', {name: 'Fast Track'}).closest('tr')!.children[headers.indexOf('Prepare')]
         await userEvent.hover(prepare.querySelector('[data-slot=tooltip-trigger]')!)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent(/^1 block$/)
+        await userEvent.unhover(prepare.querySelector('[data-slot=tooltip-trigger]')!)
     },
+}
+
+const byIndex = (index: number) => referenda.find(r => r.index === index)!
+const occupancyRefs = [
+    {...byIndex(6), submitter: person(0)},
+    {...byIndex(5), id: '21', index: 21, title: 'Second deciding proposal on medium spender', track: byIndex(6).track, submitter: person(1)},
+    {...byIndex(9), id: '22', index: 22, title: 'Lower aye queued proposal', track: byIndex(5).track, inQueue: true, ayes: numn(500_000), submitter: person(2)},
+    {...byIndex(9), id: '23', index: 23, title: 'Higher aye queued proposal', track: byIndex(5).track, inQueue: true, ayes: numn(2_000_000), submitter: person(3)},
+    ...referenda.filter(r => r.index !== 6),
+]
+
+export const Occupancy: StoryObj = {
+    ...tracksTab(data.tracks, {
+        referendums: ({where}: {where?: {status_eq?: string}}) => occupancyRefs.filter(r => !where?.status_eq || r.status === where.status_eq),
+        referendumsConnection: referendaCount(occupancyRefs),
+    }),
+    play: all(axesLegible, cardsFit, async ({canvasElement, userEvent}) => {
+        expect(columnTexts(canvasElement, 'Deciding')).toEqual([
+            '0 / 1',
+            '0 / 1',
+            '0 / 10',
+            '0 / 10',
+            '0 / 1,000',
+            '0 / 1,000',
+            '0 / 100',
+            '2 / 20',
+            '1 / 2',
+        ])
+        expect(columnTexts(canvasElement, 'Queueing')).toEqual(['0', '0', '0', '0', '0', '0', '0', '0', '2'])
+        expect(columnTexts(canvasElement, 'Preparing')).toEqual(['0', '0', '1', '0', '0', '0', '0', '0', '0'])
+
+        const table = canvasElement.querySelector('[data-slot=table]')!
+        const trackLinks = [...table.querySelectorAll('tbody tr td:first-child a')]
+        expect(trackLinks.map(a => a.getAttribute('href'))).toEqual(data.tracks.map(t => `/governance?track=${t.id}`))
+
+        const th = [...table.querySelectorAll('thead th')][2]
+        const thRight = Math.round(th.getBoundingClientRect().right - parseFloat(getComputedStyle(th).paddingRight))
+        const rowRights = [...table.querySelectorAll('[data-slot=track-deciding]')].map(el => Math.round(el.getBoundingClientRect().right))
+        expect(new Set(rowRights)).toEqual(new Set([thRight]))
+
+        const tipLinks = async (el: Element) => {
+            await userEvent.hover(el)
+            const links = await waitFor(() => {
+                const id = el.getAttribute('aria-describedby')
+                expect(id).toBeTruthy()
+                return [...document.getElementById(id!)!.querySelectorAll('a')].map(a => [a.textContent, a.nextElementSibling!.textContent])
+            })
+            await userEvent.unhover(el)
+            return links
+        }
+
+        const rows = [...table.querySelectorAll('tbody tr')]
+        expect(await tipLinks(rows[7].querySelector('[data-slot=track-deciding-count]')!)).toEqual([
+            ['#6 · Confirming with approval and support both above their curves', 'Proposer: Polaris Guild · Confirming'],
+            ['#21 · Second deciding proposal on medium spender', 'Proposer: Orbit Labs · Deciding'],
+        ])
+        expect(await tipLinks(rows[8].children[3].querySelector('[data-slot=track-phase-count]')!)).toEqual([
+            ['#23 · Higher aye queued proposal', 'Proposer: Redshift · Queueing'],
+            ['#22 · Lower aye queued proposal', expect.stringMatching(/^Proposer: nu\w{5}…\w{4} · Queueing$/)],
+        ])
+        expect(await tipLinks(rows[2].children[4].querySelector('[data-slot=track-phase-count]')!)).toEqual([
+            ['#9 · Voting inside the prepare period with the decision deposit already in', expect.stringMatching(/· Preparing$/)],
+        ])
+    }),
 }
 
 // periods that stop between two whole units of time

@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import {useMemo} from 'react'
 import {FileText} from 'lucide-react'
 import {cn} from 'cn'
@@ -17,14 +18,17 @@ import HashText from '@/components/HashText'
 import {INLINE_ICON_BUTTON} from '@/components/inlineIconButton'
 import {useHeads} from '@/components/blockStatus'
 import {BlockLink} from '@/components/links'
+import {TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import RefList from '@/components/RefList'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
 import {Button} from '@/components/ui/button'
+import {governanceFiltersUrl} from '@/lib/actionFilters'
 import type {ArgNode} from '@/lib/args'
 import type {ChainProps} from '@/lib/chain'
 import {fmtBalance, fmtCount, fmtInt, fmtPct, fmtSpan, trackLabel} from '@/lib/format'
-import type {DelegateRow, PreimageRow, TrackRow, TreasurySpendRow, VoterRow} from '@/lib/gql'
+import type {DelegateRow, OngoingReferendumSummary, PreimageRow, TrackRow, TreasurySpendRow, VoterRow} from '@/lib/gql'
+import {EMPTY_TRACK_OCCUPANCY, type TrackOccupancy} from '@/lib/referendum'
 import {SPEND_KIND_LABEL, SPEND_STATE_TONE, spendState} from '@/lib/spends'
 import {ss58Encode} from '@/lib/ss58'
 
@@ -62,7 +66,7 @@ export function TreasuryTable({rows, chain, filtered}: {rows: TreasurySpendRow[]
 const tcol = columnsFor<TrackRow>()
 const num = {align: 'right', cellClassName: 'font-mono'} as const
 
-export function TracksTable({rows, chain}: {rows: TrackRow[]; chain: ChainProps}) {
+export function TracksTable({rows, ongoing, chain}: {rows: TrackRow[]; ongoing: Record<string, TrackOccupancy<OngoingReferendumSummary>>; chain: ChainProps}) {
     const columns = useMemo(() => {
         // periods are stored in blocks, the block count stays on hover
         const span = (blocks: number) => (
@@ -70,10 +74,27 @@ export function TracksTable({rows, chain}: {rows: TrackRow[]; chain: ChainProps}
                 <span>{fmtSpan(blocks * chain.blockTime)}</span>
             </Tip>
         )
+        const occ = (id: string) => ongoing[id] ?? EMPTY_TRACK_OCCUPANCY
         return tcol.columns([
-            tcol.display({id: 'track', header: 'Track', meta: {className: 'w-full', cellClassName: 'text-[13px] font-medium'}, cell: ({row}) => trackLabel(row.original.name)}),
+            tcol.display({
+                id: 'track',
+                header: 'Track',
+                meta: {className: 'w-full', cellClassName: 'text-[13px] font-medium'},
+                cell: ({row}) => (
+                    <Link href={governanceFiltersUrl('/governance', {track: row.original.id})} className="text-primary hover:underline">
+                        {trackLabel(row.original.name)}
+                    </Link>
+                ),
+            }),
             tcol.display({id: 'spend', header: 'Max spend', meta: num, cell: ({row}) => (row.original.maxSpend ? fmtBalance(row.original.maxSpend, chain.decimals, chain.symbol) : '—')}),
-            tcol.display({id: 'deciding', header: 'Max deciding', meta: num, cell: ({row}) => fmtInt(row.original.maxDeciding)}),
+            tcol.display({
+                id: 'deciding',
+                header: 'Deciding',
+                meta: num,
+                cell: ({row}) => <TrackDeciding refs={occ(row.original.id).deciding} max={row.original.maxDeciding} ss58={chain.ss58} />,
+            }),
+            tcol.display({id: 'queueing', header: 'Queueing', meta: num, cell: ({row}) => <TrackPhaseCount refs={occ(row.original.id).queueing} ss58={chain.ss58} />}),
+            tcol.display({id: 'preparing', header: 'Preparing', meta: num, cell: ({row}) => <TrackPhaseCount refs={occ(row.original.id).preparing} ss58={chain.ss58} />}),
             tcol.display({id: 'submission', header: 'Submission deposit', meta: num, cell: () => fmtBalance(chain.submissionDeposit, chain.decimals, chain.symbol)}),
             tcol.display({id: 'deposit', header: 'Decision deposit', meta: num, cell: ({row}) => fmtBalance(row.original.decisionDeposit, chain.decimals, chain.symbol)}),
             tcol.display({id: 'prepare', header: 'Prepare', meta: num, cell: ({row}) => span(row.original.preparePeriod)}),
@@ -81,7 +102,7 @@ export function TracksTable({rows, chain}: {rows: TrackRow[]; chain: ChainProps}
             tcol.display({id: 'confirm', header: 'Confirm', meta: num, cell: ({row}) => span(row.original.confirmPeriod)}),
             tcol.display({id: 'enactment', header: 'Min enactment', meta: num, cell: ({row}) => span(row.original.minEnactmentPeriod)}),
         ])
-    }, [chain])
+    }, [chain, ongoing])
     return <DataTable columns={columns} rows={rows} getRowId={t => t.id} />
 }
 

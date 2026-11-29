@@ -4,7 +4,7 @@ import {expect, waitFor, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
 import {chainInfo, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {counted, listed, proposal, step} from '../../../../mock/fixtures/governance.js'
-import {all, expectFits, expectInContentBox, expectNoHangingDots, expectTimesFit, filterOptions, type Play} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, expectFits, expectInContentBox, expectNoHangingDots, expectTimesFit, filterOptions, type Play} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
 
@@ -239,6 +239,7 @@ export const FilterCounts: StoryObj = {
 export const Filtered: StoryObj = {
     ...referendaTab([executedRemark, ...referenda], {status: 'Executed', type: 'treasury'}),
     play: async ({canvasElement}) => {
+        expect(canvasElement.querySelector('[data-slot=track-summary]')).toBeNull()
         const shown = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(a => a.firstElementChild!.textContent)
         expect(shown).toEqual(['#10', '#0'])
         expect(await filterOptions(canvasElement, 'Status')).toEqual([
@@ -285,10 +286,24 @@ export const ResetPageOnFilter: StoryObj = {
     },
 }
 
+const summaryParams = (summary: Element) =>
+    [...summary.firstElementChild!.firstElementChild!.children].map(cell => [cell.firstElementChild!.textContent, cell.lastElementChild!.textContent])
+
 export const FilteredEmpty: StoryObj = {
     ...referendaTab([failedEnactment, ...referenda], {status: 'ExecutedWithError', type: 'treasury', track: '0'}),
-    play: async ({canvas, canvasElement}) => {
+    play: all(axesLegible, cardsFit, async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No matching referenda.')).toBeInTheDocument()
+        const summary = canvasElement.querySelector('[data-slot=track-summary]')!
+        expect(summaryParams(summary)).toEqual([
+            ['Max spend', '—'],
+            ['Decision deposit', '100,000 NUMN'],
+            ['Prepare period', '1d'],
+            ['Decision period', '28d'],
+            ['Confirm period', '1d'],
+            ['Min enact period', '1d'],
+        ])
+        expect(summary.querySelector('[data-slot=track-deciding-count]')).toHaveTextContent('0 / 1')
+        expect(summary.querySelectorAll('[data-slot=track-slot-idle]')).toHaveLength(1)
         expect(await filterOptions(canvasElement, 'Status')).toEqual([
             'All',
             'Deciding 0',
@@ -317,7 +332,45 @@ export const FilteredEmpty: StoryObj = {
             'Medium Spender 0',
             'Big Spender 0',
         ])
-    },
+    }),
+}
+
+export const SelectedTrack: StoryObj = {
+    ...referendaTab(
+        [
+            {...byIndex(9), id: '31', index: 31, title: 'Preparing grant on medium spender', track: CONFIRMING.track},
+            {...byIndex(9), id: '32', index: 32, title: 'Queued grant on medium spender', track: CONFIRMING.track, inQueue: true},
+            ...referenda,
+        ],
+        {track: '31'}
+    ),
+    play: all(axesLegible, cardsFit, referendumCardsFit, async ({canvasElement, userEvent}) => {
+        const summary = canvasElement.querySelector('[data-slot=track-summary]')!
+        expect(summaryParams(summary)).toEqual([
+            ['Max spend', '1,000,000 NUMN'],
+            ['Decision deposit', '200 NUMN'],
+            ['Prepare period', '4h'],
+            ['Decision period', '28d'],
+            ['Confirm period', '3d'],
+            ['Min enact period', '1d'],
+        ])
+        const prepareTrigger = summary.firstElementChild!.firstElementChild!.children[2].querySelector('[data-slot=tooltip-trigger]')!
+        await userEvent.hover(prepareTrigger)
+        await expect(await within(document.body).findByRole('tooltip')).toHaveTextContent('1,440 blocks')
+        await userEvent.unhover(prepareTrigger)
+
+        expect(summary.querySelector('[data-slot=track-deciding-count]')).toHaveTextContent('1 / 20')
+        expect(summary.querySelectorAll('[data-slot=track-slot-used]')).toHaveLength(1)
+        expect(summary.querySelectorAll('[data-slot=track-slot-idle]')).toHaveLength(9)
+        const phaseCounts = [...summary.querySelectorAll('[data-slot=track-phase-count]')].map(el => el.textContent)
+        expect(phaseCounts).toEqual(['1', '1'])
+        expect(within(summary as HTMLElement).getByRole('link', {name: 'View track status'})).toHaveAttribute('href', '/governance?tab=tracks')
+
+        const decidingDot = summary.querySelector('[data-slot=track-slot-used]')!
+        await userEvent.hover(decidingDot)
+        await expect(await within(document.body).findByRole('tooltip')).toHaveTextContent(/#6 · Confirming with approval/)
+        await userEvent.unhover(decidingDot)
+    }),
 }
 
 const tallyFacts = (el: Element) => [...el.querySelectorAll('[data-slot=dot-row] > span')].map(s => s.lastElementChild!.textContent!)

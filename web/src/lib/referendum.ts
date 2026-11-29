@@ -200,6 +200,37 @@ export function approvalOf(s: {ayes: string; nays: string}): [part: bigint, whol
 
 export const ONGOING_PHASES = ['Confirming', 'Deciding', 'Preparing', 'Queueing', 'WaitingForDeposit'] as const
 
+export const MAX_TRACK_SLOTS = 10
+
+export interface TrackOccupancy<R> {
+    deciding: R[]
+    queueing: R[]
+    preparing: R[]
+}
+
+export const EMPTY_TRACK_OCCUPANCY: TrackOccupancy<never> = {deciding: [], queueing: [], preparing: []}
+
+// confirming precedes plain deciding. queueing matches TrackQueue order by ayes.
+export function trackOccupancy<R extends RefPhaseFields & {index: number; ayes: string; track: {id: string}}>(ongoing: R[]): Record<string, TrackOccupancy<R>> {
+    const byTrack: Record<string, TrackOccupancy<R>> = {}
+    const slot = (id: string) => (byTrack[id] ??= {deciding: [], queueing: [], preparing: []})
+    for (const r of ongoing) {
+        const phase = phaseOf(r)
+        if (phase === 'Confirming' || phase === 'Deciding') slot(r.track.id).deciding.push(r)
+        else if (phase === 'Queueing') slot(r.track.id).queueing.push(r)
+        else if (phase === 'Preparing') slot(r.track.id).preparing.push(r)
+    }
+    for (const entry of Object.values(byTrack)) {
+        entry.deciding.sort((a, b) => Number(b.confirmingSince != null) - Number(a.confirmingSince != null) || a.index - b.index)
+        entry.queueing.sort((a, b) => {
+            const diff = BigInt(b.ayes) - BigInt(a.ayes)
+            return diff > 0n ? 1 : diff < 0n ? -1 : a.index - b.index
+        })
+        entry.preparing.sort((a, b) => a.index - b.index)
+    }
+    return byTrack
+}
+
 export const REFERENDUM_STATUSES = [
     'Deciding',
     'Confirming',

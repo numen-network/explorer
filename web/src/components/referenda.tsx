@@ -1,6 +1,8 @@
+import Link from 'next/link'
 import type {ReactNode} from 'react'
 import {cn} from 'cn'
 import AccountLink from '@/components/AccountLink'
+import {shortAddr} from '@/components/AddressText'
 import Approx from '@/components/Approx'
 import {NONE} from '@/components/Detail'
 import DotRow from '@/components/DotRow'
@@ -8,9 +10,10 @@ import {TimeCell} from '@/components/TimeCell'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
 import type {ChainProps} from '@/lib/chain'
-import {fmtPct, pctToNum, trackLabel} from '@/lib/format'
-import type {ReferendumDepositRow, ReferendumRow} from '@/lib/gql'
-import {PHASE_LABEL, PHASE_TIP, phaseOf, type Phase, type ReferendumCountdown} from '@/lib/referendum'
+import {fmtInt, fmtPct, pctToNum, trackLabel} from '@/lib/format'
+import type {OngoingReferendumSummary, ReferendumDepositRow, ReferendumRow} from '@/lib/gql'
+import {identityLabel} from '@/lib/identity'
+import {MAX_TRACK_SLOTS, PHASE_LABEL, PHASE_TIP, phaseOf, type Phase, type ReferendumCountdown} from '@/lib/referendum'
 import {ss58Encode} from '@/lib/ss58'
 
 const FRAMED = 'bg-destructive shadow-[inset_0_0_0_2px_var(--destructive),inset_0_0_0_3px_var(--card)]'
@@ -226,5 +229,81 @@ export function ThresholdBar({label, part, whole, need, variant, foot}: {label: 
             </div>
             {foot && <div className="mt-1 flex justify-between gap-2 font-mono text-[10px] text-muted-foreground">{foot}</div>}
         </div>
+    )
+}
+
+function TrackRefTip({refs, ss58}: {refs: OngoingReferendumSummary[]; ss58: number}) {
+    if (refs.length === 0) return null
+    return (
+        <div className="flex max-h-60 min-w-0 flex-col gap-1.5 overflow-y-auto py-0.5 text-left font-sans">
+            {refs.map(r => {
+                const title = r.title ?? `[${trackLabel(r.track.name)}] Referendum #${r.index}`
+                const proposer = r.submitter ? (identityLabel(r.submitter) ?? shortAddr(ss58Encode(r.submitter.id, ss58))) : null
+                const phase = PHASE_LABEL[phaseOf(r)]
+                return (
+                    <div key={r.index} className="flex min-w-0 flex-col gap-0.5">
+                        <Link href={`/referendum/${r.index}`} className="truncate font-medium underline underline-offset-2 hover:opacity-80">
+                            #{fmtInt(r.index)} · {title}
+                        </Link>
+                        <span className="truncate text-[11px] text-background/70">{proposer ? `Proposer: ${proposer} · ${phase}` : phase}</span>
+                    </div>
+                )
+            })}
+        </div>
+    )
+}
+
+export function TrackDeciding({
+    refs,
+    max,
+    ss58,
+    inline = false,
+}: {
+    refs: OngoingReferendumSummary[]
+    max: number
+    ss58: number
+    inline?: boolean
+}) {
+    const slots = Math.min(Math.max(0, max), MAX_TRACK_SLOTS)
+    const filled = Math.min(refs.length, slots)
+    const used = Array.from({length: filled}, (_, i) => (i < filled - 1 ? [refs[i]] : refs.slice(i, filled === slots ? undefined : i + 1)))
+    const idle = Array.from({length: slots - filled}, (_, i) => (
+        <span key={`idle-${i}`} data-slot="track-slot-idle" className="size-[5px] shrink-0 rounded-full bg-dim/45" />
+    ))
+    const occupied = used.map(group => (
+        <Tip key={group[0].index} text={<TrackRefTip refs={group} ss58={ss58} />}>
+            <span data-slot="track-slot-used" className="size-[5px] shrink-0 rounded-full bg-primary" />
+        </Tip>
+    ))
+    const count = (
+        <Tip text={refs.length > 0 ? <TrackRefTip refs={refs} ss58={ss58} /> : undefined}>
+            <span data-slot="track-deciding-count" className="leading-none font-mono">
+                <span className={refs.length > 0 ? 'font-medium text-foreground' : 'text-dim'}>{fmtInt(refs.length)}</span>
+                <span className="text-dim"> / {fmtInt(max)}</span>
+            </span>
+        </Tip>
+    )
+    const dots = slots > 0 && (
+        <span data-slot="track-slots" className="inline-flex items-center gap-[3px]">
+            {inline ? occupied : idle}
+            {inline ? idle : occupied}
+        </span>
+    )
+    return (
+        <span data-slot="track-deciding" className={cn('inline-flex', inline ? 'flex-wrap items-center gap-2' : 'flex-col items-end gap-1 align-middle')}>
+            {count}
+            {dots}
+        </span>
+    )
+}
+
+export function TrackPhaseCount({refs, ss58}: {refs: OngoingReferendumSummary[]; ss58: number}) {
+    if (refs.length === 0) return <span className="font-mono text-dim">0</span>
+    return (
+        <Tip text={<TrackRefTip refs={refs} ss58={ss58} />}>
+            <span data-slot="track-phase-count" className="font-mono font-medium text-warn">
+                {fmtInt(refs.length)}
+            </span>
+        </Tip>
     )
 }
