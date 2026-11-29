@@ -363,7 +363,7 @@ export default {
     dailyStats: [issuance],
     tracks,
     tracksConnection: {totalCount: tracks.length},
-    referendums: ({where}) => (where?.index_eq == null ? referenda : referenda.filter(r => r.index === where.index_eq)),
+    referendums: ({where}) => referenda.filter(r => (where?.index_eq == null || r.index === where.index_eq) && (!where?.status_eq || r.status === where.status_eq)),
     referendumsConnection: referendaCount(referenda),
     referendumTallySnapshots: ({where}) => referenda.find(r => r.index === where.referendum.index_eq).snapshots,
     events: ({where}) => (where?.id_in ?? []).map(id => ({id, indexInBlock: Number(/-(\d+)$/.exec(id)?.[1] ?? 0)})),

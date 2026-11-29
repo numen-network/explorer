@@ -198,6 +198,8 @@ export function approvalOf(s: {ayes: string; nays: string}): [part: bigint, whol
     return cast > 0n ? [ayes, cast] : [0n, 1n]
 }
 
+export const ONGOING_PHASES = ['Confirming', 'Deciding', 'Preparing', 'Queueing', 'WaitingForDeposit'] as const
+
 export const REFERENDUM_STATUSES = [
     'Deciding',
     'Confirming',

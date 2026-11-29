@@ -8,10 +8,11 @@ import {Card, CardContent, CardDescription, CardHeader, CardTitle} from '@/compo
 export interface StatChip {
     text: ReactNode
     note: string
-    tone: 'pos' | 'neg' | 'warn' | 'idle'
+    tone: 'pos' | 'neg' | 'warn' | 'primary' | 'fg' | 'idle'
+    href?: string
 }
 
-const CHIP_TONE = {pos: 'text-good', neg: 'text-destructive', warn: 'text-warn', idle: 'text-dim'} as const
+const CHIP_TONE = {pos: 'text-good', neg: 'text-destructive', warn: 'text-warn', primary: 'text-primary', fg: 'text-foreground', idle: 'text-dim'} as const
 
 interface Stat {
     label: string
@@ -36,12 +37,19 @@ export function StatLabel({label, href}: {label: string; href?: string}) {
 }
 
 export function StatChips({chips}: {chips: StatChip[]}) {
-    return chips.map(c => (
-        <span key={c.note}>
-            <span className={CHIP_TONE[c.tone]}>{c.text}</span>
-            <span className="text-dim"> · {c.note}</span>
-        </span>
-    ))
+    return chips.map(c =>
+        c.href ? (
+            <Link key={c.note} href={c.href} className="whitespace-nowrap hover:underline">
+                <span className={CHIP_TONE[c.tone]}>{c.text}</span>
+                <span className="text-muted-foreground"> · {c.note}</span>
+            </Link>
+        ) : (
+            <span key={c.note} className="whitespace-nowrap">
+                <span className={CHIP_TONE[c.tone]}>{c.text}</span>
+                <span className="text-dim"> · {c.note}</span>
+            </span>
+        )
+    )
 }
 
 function StatFigure({label, value, href, tip, className}: Stat & {className?: string}) {
@@ -79,7 +87,7 @@ export default function StatTile({
                 ))}
             </CardHeader>
             {chips && (
-                <CardContent className="flex flex-wrap gap-x-2.5 text-xs">
+                <CardContent className="flex flex-wrap gap-x-2.5 gap-y-1 text-xs">
                     <StatChips chips={chips} />
                 </CardContent>
             )}

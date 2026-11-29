@@ -2155,11 +2155,15 @@ export function accountRefs(ids: string[]) {
     )
 }
 
+export interface OngoingReferendumSummary extends RefPhaseFields {
+    proposalAmount: string | null
+}
+
 export function governanceSummary() {
     return gql<{
         dailyStats: {issuanceTotal: string; issuanceInactive: string; treasuryPot: string}[]
         refs: {totalCount: number}
-        ongoing: {totalCount: number}
+        ongoing: OngoingReferendumSummary[]
         spends: {totalCount: number}
         tracks: {totalCount: number}
         voters: {totalCount: number}
@@ -2170,7 +2174,7 @@ export function governanceSummary() {
         `query {
             dailyStats(orderBy: date_DESC, limit: 1) { issuanceTotal issuanceInactive treasuryPot }
             refs: referendumsConnection(orderBy: index_ASC) { totalCount }
-            ongoing: referendumsConnection(orderBy: index_ASC, where: {status_eq: Ongoing}) { totalCount }
+            ongoing: referendums(where: {status_eq: Ongoing}, orderBy: index_ASC) { status decidingSince confirmingSince inQueue timeline proposalAmount }
             spends: treasurySpendsConnection(orderBy: block_DESC) { totalCount }
             tracks: tracksConnection(orderBy: index_ASC) { totalCount }
             voters: accountsConnection(where: ${VOTERS_WHERE}, orderBy: id_ASC) { totalCount }

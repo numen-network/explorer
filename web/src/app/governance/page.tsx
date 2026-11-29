@@ -7,7 +7,7 @@ import {PARTICIPATION_DAYS, participationFrom} from '@/components/account/shared
 import Approx from '@/components/Approx'
 import EmptyList from '@/components/EmptyList'
 import Pager from '@/components/Pager'
-import StatTile from '@/components/StatTile'
+import StatTile, {type StatChip} from '@/components/StatTile'
 import {TabNav} from '@/components/Tabs'
 import {Tip} from '@/components/Tip'
 import {FilterSelect} from '@/components/pills'
@@ -19,7 +19,7 @@ import {governanceFiltersUrl, loadGovernanceFilters, SPEND_KINDS} from '@/lib/ac
 import {chainDbHead, chainProps, windowStart} from '@/lib/chain'
 import {fmtCount, fmtInt, shortHash, trackLabel, truncFixed} from '@/lib/format'
 import type {Curve} from '@/lib/curves'
-import {activeIssuanceOf, needsNow, PHASE_LABEL, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, referendumCountdown, type Phase, type ReferendumType} from '@/lib/referendum'
+import {activeIssuanceOf, needsNow, ONGOING_PHASES, PHASE_LABEL, phaseOf, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, referendumCountdown, type Phase, type ReferendumType} from '@/lib/referendum'
 import {delegatesPage, firstBlockSince, governanceSummary, preimagesPage, referendaPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {blockTimeAt, blocksConstant, loadRuntimes} from '@/lib/runtime'
@@ -70,6 +70,32 @@ async function GovernancePage(props: PageProps<'/governance'>) {
     const latest = sum.dailyStats[0]
     const activeIssuance = latest ? BigInt(latest.issuanceTotal) - BigInt(latest.issuanceInactive) : 0n
     const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: sum.delegates.totalCount, preimages: sum.preimages.totalCount}[tab]
+
+    const phaseCounts: Partial<Record<Phase, number>> = {}
+    let requesting = 0n
+    let confirming = 0n
+    for (const r of sum.ongoing) {
+        const phase = phaseOf(r)
+        phaseCounts[phase] = (phaseCounts[phase] ?? 0) + 1
+        if (r.proposalAmount != null) {
+            const amount = BigInt(r.proposalAmount)
+            requesting += amount
+            if (phase === 'Confirming') confirming += amount
+        }
+    }
+    const ongoingChips: StatChip[] = ONGOING_PHASES.map(phase => {
+        const n = phaseCounts[phase] ?? 0
+        return {
+            text: fmtInt(n),
+            note: PHASE_LABEL[phase].toLowerCase(),
+            tone: n === 0 ? 'idle' : phase === 'Confirming' || phase === 'Deciding' ? 'primary' : 'warn',
+            href: governanceFiltersUrl('/governance', {status: phase}),
+        }
+    })
+    const treasuryChips: StatChip[] = [
+        {text: <Approx planck={requesting} decimals={chain.decimals} />, note: 'requesting', tone: requesting > 0n ? 'fg' : 'idle'},
+        {text: <Approx planck={confirming} decimals={chain.decimals} />, note: 'confirming', tone: confirming > 0n ? 'primary' : 'idle'},
+    ]
 
     // a pick keeps the other dimensions and drops paging
     const facetHref = (field: string, value: string) => {
@@ -215,8 +241,8 @@ async function GovernancePage(props: PageProps<'/governance'>) {
 
             <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <StatTile label="Referenda" value={fmtInt(sum.refs.totalCount)} />
-                <StatTile label="Ongoing" value={fmtInt(sum.ongoing.totalCount)} />
-                <StatTile label="Treasury pot" value={latest ? <Approx planck={latest.treasuryPot} decimals={chain.decimals} symbol={chain.symbol} breakable /> : '—'} />
+                <StatTile label="Ongoing" value={fmtInt(sum.ongoing.length)} chips={ongoingChips} />
+                <StatTile label="Treasury pot" value={latest ? <Approx planck={latest.treasuryPot} decimals={chain.decimals} symbol={chain.symbol} breakable /> : '—'} chips={treasuryChips} />
                 <StatTile label="Active issuance" value={<Approx planck={activeIssuance} decimals={chain.decimals} symbol={chain.symbol} breakable />} />
             </div>
 

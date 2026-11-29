@@ -1,6 +1,6 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen} from 'storybook/test'
-import {all, cardsFit, type Play} from '../../.storybook/fit'
+import {all, cardsFit, expectOneLine, type Play} from '../../.storybook/fit'
 import {CHAIN} from '../../../mock/fixtures/accounts.js'
 import {numn} from '../../../mock/fixtures.js'
 import Approx from './Approx'
@@ -71,6 +71,31 @@ export const MixedPercentChips: Story = {args: {label: 'Difficulty', value: '5.1
 export const IdleChips: Story = {args: {label: 'Difficulty', value: '3.68B', href: '/charts/difficulty', chips: chips(['0.00%', '24h', 'idle'], ['—', '30d', 'idle'])}}
 
 export const StatusChips: Story = {args: {label: 'Usernames', value: '7', chips: chips(['5', 'active', 'pos'], ['1', 'pending', 'idle'], ['1', 'unbinding', 'warn'])}}
+
+export const LinkedChips: Story = {
+    args: {
+        label: 'Ongoing',
+        value: '5',
+        chips: [
+            {text: '1', note: 'confirming', tone: 'primary', href: '/governance?status=Confirming'},
+            {text: '1', note: 'deciding', tone: 'primary', href: '/governance?status=Deciding'},
+            {text: '1', note: 'preparing', tone: 'warn', href: '/governance?status=Preparing'},
+            {text: '0', note: 'queueing', tone: 'idle', href: '/governance?status=Queueing'},
+            {text: '2', note: 'awaiting deposit', tone: 'warn', href: '/governance?status=WaitingForDeposit'},
+        ],
+    },
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const links = canvas.getAllByRole('link')
+        expect(links.map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+            ['1 · confirming', '/governance?status=Confirming'],
+            ['1 · deciding', '/governance?status=Deciding'],
+            ['1 · preparing', '/governance?status=Preparing'],
+            ['0 · queueing', '/governance?status=Queueing'],
+            ['2 · awaiting deposit', '/governance?status=WaitingForDeposit'],
+        ])
+        expectOneLine(...canvasElement.querySelectorAll('[data-slot=card-content] > a'))
+    }),
+}
 
 export const CountChips: Story = {args: {label: 'Miners', value: '23', href: '/charts/miners', chips: chips(['43', '30d', 'idle'], ['54', 'total', 'idle'])}}
 
