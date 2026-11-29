@@ -1,4 +1,5 @@
 import {createLoader, createSerializer, parseAsString, parseAsStringLiteral} from 'nuqs/server'
+import {REFERENDUM_TYPES} from './referendum'
 
 export const ACTION_KINDS = ['vote', 'remove', 'delegate', 'undelegate'] as const
 export const ACTION_MOVES = ['approval-up', 'approval-down', 'support-up', 'support-down'] as const
@@ -83,3 +84,20 @@ export const loadUsernameFilters = createLoader(usernameFilters)
 export const delegateFilter = {delegate: parseAsString.withDefault('')}
 
 export const loadDelegateFilter = createLoader(delegateFilter)
+
+export const GOV_TABS = ['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'preimages'] as const
+export type GovTab = (typeof GOV_TABS)[number]
+
+export const SPEND_KINDS = ['spend_local', 'spend'] as const
+
+export const governanceFilters = {
+    tab: parseAsStringLiteral(GOV_TABS),
+    kind: parseAsStringLiteral(SPEND_KINDS),
+    status: parseAsString,
+    type: parseAsStringLiteral(REFERENDUM_TYPES),
+    track: parseAsString,
+}
+
+export const loadGovernanceFilters = createLoader(governanceFilters)
+
+export const governanceFiltersUrl = createSerializer(governanceFilters)

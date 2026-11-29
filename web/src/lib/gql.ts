@@ -1,6 +1,6 @@
 import {VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
 import type {OwnVoteAction, VoteChange, VoteShape} from './conviction'
-import type {EnactmentMoment, RefPhaseFields} from './referendum'
+import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
 import {BAD_JUDGEMENTS, GOOD_JUDGEMENTS} from './identity'
 import {ss58TryDecode} from './ss58'
@@ -2181,16 +2181,12 @@ export function governanceSummary() {
     )
 }
 
-export function referendaPage(limit: number, offset: number, track?: string) {
-    const decl = track ? '($limit: Int!, $offset: Int!, $track: String!)' : '($limit: Int!, $offset: Int!)'
-    const where = track ? 'where: {track: {id_eq: $track}}, ' : ''
-    return gql<{referendums: ReferendumRow[]; conn: {totalCount: number}}>(
-        `query ${decl} {
-            referendums(${where}orderBy: index_DESC, limit: $limit, offset: $offset) { ${REFERENDUM_FIELDS} }
-            conn: referendumsConnection(${where}orderBy: index_ASC) { totalCount }
-        }`,
-        {limit, offset, track}
-    )
+export function referendaPage(limit: number, offset: number, facets: Facets, on: Selected) {
+    return facetPage<ReferendumRow>('referendums', REFERENDUM_FIELDS, 'index_DESC', limit, offset, facets, on, {
+        status: s => referendumStatusWhere(s as ReferendumFilterStatus),
+        type: t => referendumTypeWhere(t as ReferendumType),
+        track: id => `track: {id_eq: "${id}"}`,
+    })
 }
 
 export type Facets = Record<string, string[]>
@@ -2201,6 +2197,8 @@ export type Preds = Record<string, (value: string) => string>
 // track hangs off the referendum, the other fields sit on the row itself unless a list words them its own way
 const fieldPred = (field: string, value: string) => (field === 'track' ? `referendum: {track: {id_eq: "${value}"}}` : `${field}_eq: "${value}"`)
 
+const facetClause = (parts: string[]) => (parts.length > 1 ? `where: {AND: [${parts.map(p => `{${p}}`).join(', ')}]}, ` : clause(parts))
+
 // each chip counts the set it would produce, keeping the other dimensions on
 async function facetPage<T>(entity: string, sel: string, order: string, limit: number, offset: number, facets: Facets, on: Selected, preds: Preds = {}) {
     const pred = (field: string, value: string) => preds[field]?.(value) ?? fieldPred(field, value)
@@ -2209,12 +2207,12 @@ async function facetPage<T>(entity: string, sel: string, order: string, limit: n
             .filter(([f, v]) => v && f !== skip)
             .map(([f, v]) => pred(f, v))
     const tallies = Object.entries(facets).flatMap(([field, values]) =>
-        values.map((v, i) => `${field}${i}: ${entity}Connection(${clause([...active(field), pred(field, v)])}orderBy: id_ASC) { totalCount }`)
+        values.map((v, i) => `${field}${i}: ${entity}Connection(${facetClause([...active(field), pred(field, v)])}orderBy: id_ASC) { totalCount }`)
     )
     const raw = await gql<Record<string, never>>(
         `query ($limit: Int!, $offset: Int!) {
-            rows: ${entity}(${clause(active())}orderBy: ${order}, limit: $limit, offset: $offset) { ${sel} }
-            conn: ${entity}Connection(${clause(active())}orderBy: id_ASC) { totalCount }
+            rows: ${entity}(${facetClause(active())}orderBy: ${order}, limit: $limit, offset: $offset) { ${sel} }
+            conn: ${entity}Connection(${facetClause(active())}orderBy: id_ASC) { totalCount }
             all: ${entity}Connection(orderBy: id_ASC) { totalCount }
             ${tallies.join('\n            ')}
         }`,

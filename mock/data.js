@@ -40,6 +40,7 @@ const spend = (amount, beneficiary) => ({
 function referendum({index, track, origin, submitter, steps, decidingSince = null, confirmingSince = null, inQueue = false, endedAt = null, history = [], deposits, ...rest}) {
     const t = trackById[track]
     const [, ayes, nays, support] = history.at(-1) ?? [0, 0, 0, 0]
+    const end = steps.find(s => s.name.startsWith('Scheduler.'))
     return {
         id: String(index),
         index,
@@ -47,6 +48,8 @@ function referendum({index, track, origin, submitter, steps, decidingSince = nul
         trackParams: {...t, runtime: {specVersion: 10000}},
         origin: {__kind: 'Origins', value: {__kind: origin}},
         proposalHash: hash(index),
+        proposalAmount: null,
+        proposalBountyIndex: null,
         submitter: {id: account(submitter)},
         submittedAt: steps[0].block,
         submittedTimestamp: steps[0].timestamp,
@@ -57,6 +60,8 @@ function referendum({index, track, origin, submitter, steps, decidingSince = nul
         endedAt,
         enactment: {__kind: 'After', value: t.minEnactmentPeriod},
         enactsAt: rest.status === 'Approved' ? endedAt + t.minEnactmentPeriod : null,
+        enactmentStatus: end ? end.name.slice('Scheduler.'.length) : null,
+        enactmentResult: end?.name === 'Scheduler.Dispatched' ? (end.error == null ? {__kind: 'Ok'} : {__kind: 'Err', value: end.error}) : null,
         ayes: numn(ayes),
         nays: numn(nays),
         support: numn(support),

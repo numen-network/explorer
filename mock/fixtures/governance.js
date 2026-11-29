@@ -21,15 +21,32 @@ const FACETS = {
     kind_eq: (row, v) => row.kind === v,
     status_eq: (row, v) => row.status === v,
     status_in: (row, v) => v.includes(row.status),
+    confirmingSince_isNull: (row, v) => (row.confirmingSince == null) === v,
+    decidingSince_isNull: (row, v) => (row.decidingSince == null) === v,
+    inQueue_eq: (row, v) => row.inQueue === v,
+    deposits_some: (row, v) => (row.deposits ?? []).some(d => d.kind === v.kind_eq),
+    deposits_none: (row, v) => !(row.deposits ?? []).some(d => d.kind === v.kind_eq),
+    enactmentStatus_isNull: (row, v) => (row.enactmentStatus == null) === v,
+    enactmentStatus_eq: (row, v) => row.enactmentStatus === v,
+    enactmentStatus_not_eq: (row, v) => row.enactmentStatus != null && row.enactmentStatus !== v,
+    enactmentResult_jsonContains: (row, v) => row.enactmentResult?.__kind === v.__kind,
+    proposalAmount_isNull: (row, v) => (row.proposalAmount == null) === v,
+    proposalBountyIndex_isNull: (row, v) => (row.proposalBountyIndex == null) === v,
+    track: (row, v) => row.track?.id === v.id_eq,
     validFrom_gt: (row, v) => row.validFrom != null && row.validFrom > v,
     validFrom_lte: (row, v) => row.validFrom != null && row.validFrom <= v,
     expireAt_gt: (row, v) => row.expireAt != null && row.expireAt > v,
     expireAt_lte: (row, v) => row.expireAt != null && row.expireAt <= v,
     paidAt_isNull: (row, v) => (row.paidAt == null) === v,
     referendum: (row, v) => row.referendum?.track?.id === v.track.id_eq,
-    OR: (row, v) => v.some(w => matches(row, w)),
+    AND: (row, v) => v.every(w => matches(row, w)),
 }
-const matches = (row, where = {}) => Object.entries(where).every(([field, v]) => FACETS[field]?.(row, v) ?? true)
+const matches = (row, where = {}) => {
+    const {OR, ...conj} = where
+    const rest = Object.entries(conj)
+    const andOk = rest.every(([field, v]) => FACETS[field]?.(row, v) ?? true)
+    return OR ? (rest.length > 0 && andOk) || OR.some(w => matches(row, w)) : andOk
+}
 
 // a list field answering each query with the page of rows its filters pick
 export const listed = rows => args => paged(rows.filter(row => matches(row, args.where)))(args)
@@ -314,6 +331,7 @@ export function proposal(call) {
         proposalPayouts: spends.length,
         proposalAmount: spends.length > 0 ? spends.reduce((sum, n) => sum + BigInt(n.amount), 0n).toString() : null,
         proposalBeneficiary: payees.size === 1 ? spends[0].beneficiary : null,
+        proposalBountyIndex: nodes.find(n => n.bounty != null)?.bounty ?? null,
     }
 }
 

@@ -1,23 +1,23 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
-import data, {referenda, referendaCount} from '../../../../mock/data.js'
+import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
+import {expect, within} from 'storybook/test'
+import data, {referenda} from '../../../../mock/data.js'
 import {chainInfo, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
-import {proposal} from '../../../../mock/fixtures/governance.js'
+import {counted, listed, proposal, step} from '../../../../mock/fixtures/governance.js'
 import {all, expectFits, expectNoHangingDots, expectTimesFit, filterOptions, type Play} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
 
 export default {title: 'Pages/Governance/Referenda', ...pageMeta(GovernancePage)}
 
-const referendaTab = (rows: object[]) => pageStory({...data, referendums: rows, referendumsConnection: referendaCount(rows)}, {searchParams: {tab: 'referenda'}})
-
-const TRACKS = ['Root', 'Runtime Upgrade', 'Wish For Change', 'Identity Admin', 'Referendum Canceller', 'Referendum Killer', 'Small Spender', 'Medium Spender', 'Big Spender']
+const referendaTab = (rows: object[], filters: Record<string, string> = {}) =>
+    pageStory({...data, referendums: listed(rows), referendumsConnection: counted(rows)}, {searchParams: {tab: 'referenda', ...filters}})
 
 export const Empty: StoryObj = {
     ...referendaTab([]),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No referenda yet.')).toBeInTheDocument()
-        expect(await filterOptions(canvasElement, 'Track')).toEqual(['[All]', ...TRACKS])
+        for (const row of ['Status', 'Type', 'Track']) expect(await filterOptions(canvasElement, row)).toBeNull()
     },
 }
 
@@ -54,8 +54,14 @@ const unsigned = {...referenda[6], id: '22', index: 22, submitter: null, descrip
 const byIndex = (index: number) => referenda.find(r => r.index === index)!
 const withoutDispatch = (steps: {name: string}[]) => steps.filter(s => !s.name.startsWith('Scheduler.'))
 const queued = {...byIndex(9), id: '23', index: 23, inQueue: true}
-const awaitingEnactment = {...byIndex(0), id: '24', index: 24, timeline: withoutDispatch(byIndex(0).timeline)}
-const failedEnactment = {...byIndex(10), id: '25', index: 25, timeline: byIndex(10).timeline.map((s: {name: string}) => (s.name === 'Scheduler.Dispatched' ? {...s, error: 'Treasury.InsufficientPermission'} : s))}
+const awaitingEnactment = {...byIndex(0), id: '24', index: 24, timeline: withoutDispatch(byIndex(0).timeline), enactmentStatus: null, enactmentResult: null}
+const failedEnactment = {
+    ...byIndex(10),
+    id: '25',
+    index: 25,
+    timeline: byIndex(10).timeline.map((s: {name: string}) => (s.name === 'Scheduler.Dispatched' ? {...s, error: 'Treasury.InsufficientPermission'} : s)),
+    enactmentResult: {__kind: 'Err', value: 'Treasury.InsufficientPermission'},
+}
 
 const PHASES = ['Approved', 'Awaiting deposit', 'Cancelled', 'Confirming', 'Deciding', 'Exec failed', 'Executed', 'Killed', 'Preparing', 'Queueing', 'Rejected', 'Timed out']
 
@@ -81,7 +87,7 @@ const DECIDING = referenda.find(r => r.index === 5)!
 // chain has run past the whole period, the thresholds read a quarter in
 export const IndexBehind: StoryObj = {
     ...pageStory(
-        {...data, chainInfos: [{...chainInfo, head: HEAD + 300_000}], referendums: [{...DECIDING, decidingSince: HEAD - 60_480}], referendumsConnection: referendaCount([DECIDING])},
+        {...data, chainInfos: [{...chainInfo, head: HEAD + 300_000}], referendums: listed([{...DECIDING, decidingSince: HEAD - 60_480}]), referendumsConnection: counted([DECIDING])},
         {searchParams: {tab: 'referenda'}}
     ),
     play: async ({canvasElement}) => {
@@ -122,21 +128,139 @@ export const LongNameShortTitle: StoryObj = {
     },
 }
 
-interface ReferendaWhere {
-    where?: {status_eq?: string; track?: {id_eq: string}}
+const callUnavailable = {
+    ...byIndex(0),
+    id: '26',
+    index: 26,
+    timeline: byIndex(0).timeline.map((s: {name: string}) => (s.name === 'Scheduler.Dispatched' ? step('Scheduler.CallUnavailable', 597_280, 0) : s)),
+    enactmentStatus: 'CallUnavailable',
+    enactmentResult: null,
+}
+const overweight = {
+    ...byIndex(0),
+    id: '27',
+    index: 27,
+    timeline: byIndex(0).timeline.map((s: {name: string}) => (s.name === 'Scheduler.Dispatched' ? step('Scheduler.PermanentlyOverweight', 597_280, 0) : s)),
+    enactmentStatus: 'PermanentlyOverweight',
+    enactmentResult: null,
+}
+const bountyApproval = {...byIndex(9), id: '28', index: 28, ...proposal({__kind: 'Bounties', value: {__kind: 'approve_bounty', bountyId: 3}})}
+const executedRemark = {...byIndex(0), id: '29', index: 29, track: byIndex(9).track, ...proposal({__kind: 'System', value: {__kind: 'remark', remark: '0x'}})}
+
+export const FilterCounts: StoryObj = {
+    ...referendaTab([queued, awaitingEnactment, failedEnactment, callUnavailable, overweight, bountyApproval, ...referenda]),
+    play: async ({canvasElement}) => {
+        expect(await filterOptions(canvasElement, 'Status')).toEqual([
+            '[All]',
+            'Deciding 1',
+            'Confirming 1',
+            'Preparing 2',
+            'Queueing 1',
+            'Awaiting deposit 2',
+            'Approved 1',
+            'Executed 2',
+            'Exec failed 3',
+            'Rejected 1',
+            'Timed out 2',
+            'Cancelled 1',
+            'Killed 1',
+        ])
+        expect(await filterOptions(canvasElement, 'Type')).toEqual(['[All]', 'Treasury 14', 'Other 4'])
+        expect(await filterOptions(canvasElement, 'Track')).toEqual([
+            '[All]',
+            'Root 0',
+            'Runtime Upgrade 0',
+            'Wish For Change 4',
+            'Identity Admin 1',
+            'Referendum Canceller 0',
+            'Referendum Killer 0',
+            'Small Spender 7',
+            'Medium Spender 4',
+            'Big Spender 2',
+        ])
+    },
 }
 
-const onTrack = ({where}: ReferendaWhere) => referenda.filter(r => (!where?.track || r.track.id === where.track.id_eq) && (!where?.status_eq || r.status === where.status_eq))
+export const Filtered: StoryObj = {
+    ...referendaTab([executedRemark, ...referenda], {status: 'Executed', type: 'treasury'}),
+    play: async ({canvasElement}) => {
+        const shown = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(a => a.firstElementChild!.textContent)
+        expect(shown).toEqual(['#10', '#0'])
+        expect(await filterOptions(canvasElement, 'Status')).toEqual([
+            'All',
+            'Deciding 1',
+            'Confirming 1',
+            'Preparing 0',
+            'Queueing 0',
+            'Awaiting deposit 2',
+            'Approved 0',
+            '[Executed 2]',
+            'Exec failed 0',
+            'Rejected 1',
+            'Timed out 1',
+            'Cancelled 0',
+            'Killed 1',
+        ])
+        expect(await filterOptions(canvasElement, 'Type')).toEqual(['All', '[Treasury 2]', 'Other 1'])
+        expect(await filterOptions(canvasElement, 'Track')).toEqual([
+            '[All]',
+            'Root 0',
+            'Runtime Upgrade 0',
+            'Wish For Change 0',
+            'Identity Admin 0',
+            'Referendum Canceller 0',
+            'Referendum Killer 0',
+            'Small Spender 2',
+            'Medium Spender 0',
+            'Big Spender 0',
+        ])
+    },
+}
 
-const trackFilter = (id: string) =>
-    pageStory({...data, referendums: onTrack, referendumsConnection: (args: ReferendaWhere) => ({totalCount: onTrack(args).length})}, {searchParams: {tab: 'referenda', track: id}})
+export const ResetPageOnFilter: StoryObj = {
+    ...referendaTab(
+        Array.from({length: 25}, (_, i) => ({...referenda[i % referenda.length], id: String(i), index: i})),
+        {type: 'treasury', page: '2'}
+    ),
+    play: async ({canvas, userEvent}) => {
+        await userEvent.click(canvas.getByRole('combobox', {name: 'Track'}))
+        const listbox = await within(document.body).findByRole('listbox')
+        await userEvent.click(within(listbox).getByRole('option', {name: /Small Spender/}))
+        await expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=referenda&type=treasury&track=30', {scroll: false})
+    },
+}
 
-export const TrackFilter = trackFilter('31')
-
-export const TrackFilterEmpty: StoryObj = {
-    ...trackFilter('0'),
+export const FilteredEmpty: StoryObj = {
+    ...referendaTab([failedEnactment, ...referenda], {status: 'ExecutedWithError', type: 'treasury', track: '0'}),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No matching referenda.')).toBeInTheDocument()
-        expect(await filterOptions(canvasElement, 'Track')).toEqual(['All', '[Root]', ...TRACKS.slice(1)])
+        expect(await filterOptions(canvasElement, 'Status')).toEqual([
+            'All',
+            'Deciding 0',
+            'Confirming 0',
+            'Preparing 0',
+            'Queueing 0',
+            'Awaiting deposit 0',
+            'Approved 0',
+            'Executed 0',
+            '[Exec failed 0]',
+            'Rejected 0',
+            'Timed out 0',
+            'Cancelled 0',
+            'Killed 0',
+        ])
+        expect(await filterOptions(canvasElement, 'Type')).toEqual(['All', '[Treasury 0]', 'Other 0'])
+        expect(await filterOptions(canvasElement, 'Track')).toEqual([
+            'All',
+            '[Root 0]',
+            'Runtime Upgrade 0',
+            'Wish For Change 0',
+            'Identity Admin 0',
+            'Referendum Canceller 0',
+            'Referendum Killer 0',
+            'Small Spender 1',
+            'Medium Spender 0',
+            'Big Spender 0',
+        ])
     },
 }

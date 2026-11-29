@@ -15,10 +15,11 @@ import {ThresholdChart} from '@/components/charts'
 import {ReferendumByline, ThresholdBar} from '@/components/referenda'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Separator} from '@/components/ui/separator'
+import {governanceFiltersUrl, loadGovernanceFilters, SPEND_KINDS} from '@/lib/actionFilters'
 import {chainDbHead, chainProps, windowStart} from '@/lib/chain'
 import {fmtCount, fmtInt, shortHash, trackLabel, truncFixed} from '@/lib/format'
 import type {Curve} from '@/lib/curves'
-import {activeIssuanceOf, needsNow} from '@/lib/referendum'
+import {activeIssuanceOf, needsNow, PHASE_LABEL, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, type Phase, type ReferendumType} from '@/lib/referendum'
 import {delegatesPage, firstBlockSince, governanceSummary, preimagesPage, referendaPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
@@ -28,12 +29,6 @@ import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
 export const metadata = {title: 'Governance'}
-
-const TABS = ['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'preimages'] as const
-type Tab = (typeof TABS)[number]
-
-// the Treasury call families and the Treasury events a spend can end on
-const SPEND_KINDS = ['spend_local', 'spend']
 
 async function preimageViews(limit: number, offset: number) {
     const rows = await preimagesPage(limit, offset)
@@ -51,19 +46,21 @@ async function preimageViews(limit: number, offset: number) {
 async function GovernancePage(props: PageProps<'/governance'>) {
     await loadRuntimes()
     const sp = await props.searchParams
-    const tab = (TABS as readonly string[]).includes(String(sp.tab)) ? (String(sp.tab) as Tab) : 'referenda'
+    const raw = loadGovernanceFilters(sp)
+    const tab = raw.tab ?? 'referenda'
     const pg = paging(sp)
     const [chain, head, sum] = await Promise.all([chainProps(), chainDbHead(), governanceSummary()])
     const trackIds = sum.trackList.map(t => t.id)
-    const chosen = (v: unknown, values: string[]) => (values.includes(String(v)) ? String(v) : '')
-    const track = chosen(sp.track, trackIds)
-    const kind = chosen(sp.kind, SPEND_KINDS)
-    const status = chosen(sp.status, [...SPEND_STATES])
-    const on = {kind, status, track}
+    const chosen = (v: string | null, values: readonly string[]) => (v && values.includes(v) ? v : '')
+    const track = chosen(raw.track, trackIds)
+    const kind = tab === 'treasury' ? (raw.kind ?? '') : ''
+    const type = tab === 'referenda' ? (raw.type ?? '') : ''
+    const status = chosen(raw.status, tab === 'referenda' ? REFERENDUM_STATUSES : tab === 'treasury' ? SPEND_STATES : [])
+    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : {}
 
     const [refs, spends, tracks, voters, delegates, preimages] = await Promise.all([
-        tab === 'referenda' ? referendaPage(pg.size, pg.offset, track || undefined) : null,
-        tab === 'treasury' ? treasurySpendsPage(pg.size, pg.offset, {kind: SPEND_KINDS, status: [...SPEND_STATES], track: trackIds}, on, head.height) : null,
+        tab === 'referenda' ? referendaPage(pg.size, pg.offset, {status: [...REFERENDUM_STATUSES], type: [...REFERENDUM_TYPES], track: trackIds}, on) : null,
+        tab === 'treasury' ? treasurySpendsPage(pg.size, pg.offset, {kind: [...SPEND_KINDS], status: [...SPEND_STATES], track: trackIds}, on, head.height) : null,
         tab === 'tracks' ? tracksPage(pg.size, pg.offset) : null,
         tab === 'voters' ? firstBlockSince(windowStart(head, PARTICIPATION_DAYS)).then(windowBlock => votersPage(pg.size, pg.offset, head.height, first => participationFrom(first, windowBlock))) : null,
         tab === 'delegates' ? delegatesPage(pg.size, pg.offset) : null,
@@ -72,38 +69,48 @@ async function GovernancePage(props: PageProps<'/governance'>) {
 
     const latest = sum.dailyStats[0]
     const activeIssuance = latest ? BigInt(latest.issuanceTotal) - BigInt(latest.issuanceInactive) : 0n
-    const pageTotal = {referenda: refs?.conn.totalCount ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: sum.delegates.totalCount, preimages: sum.preimages.totalCount}[tab]
+    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: sum.delegates.totalCount, preimages: sum.preimages.totalCount}[tab]
 
     // a pick keeps the other dimensions and drops paging
     const facetHref = (field: string, value: string) => {
-        const next: Record<string, string> = {tab, ...on, ...(field ? {[field]: value} : {})}
-        return `/governance?${Object.entries(next).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&')}`
+        const next: Record<string, string> = {...on, ...(field ? {[field]: value} : {})}
+        return governanceFiltersUrl('/governance', {
+            tab,
+            kind: (next.kind || null) as (typeof SPEND_KINDS)[number] | null,
+            status: next.status || null,
+            type: (next.type || null) as ReferendumType | null,
+            track: next.track || null,
+        })
     }
-    const FacetRow = ({label, field, values, counts, labelOf}: {label: string; field: keyof typeof on; values: string[]; counts: Record<string, number>; labelOf: (v: string) => string}) => (
-        <FilterSelect label={label} labelClassName="w-12" values={values} counts={counts} labelOf={labelOf} value={on[field]} href={v => facetHref(field, v)} />
+    const FacetRow = ({label, field, values, counts, labelOf}: {label: string; field: string; values: string[]; counts: Record<string, number>; labelOf: (v: string) => string}) => (
+        <FilterSelect label={label} labelClassName="w-12" values={values} counts={counts} labelOf={labelOf} value={on[field] ?? ''} href={v => facetHref(field, v)} />
     )
     const trackName = (id: string) => trackLabel(sum.trackList.find(t => t.id === id)?.name ?? id)
 
     const spendFilter = spends && spends.all > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-            <FacetRow label="Kind" field="kind" values={SPEND_KINDS} counts={spends.counts.kind} labelOf={v => SPEND_KIND_LABEL[v]} />
+            <FacetRow label="Kind" field="kind" values={[...SPEND_KINDS]} counts={spends.counts.kind} labelOf={v => SPEND_KIND_LABEL[v]} />
             <FacetRow label="Status" field="status" values={[...SPEND_STATES]} counts={spends.counts.status} labelOf={v => v} />
             <FacetRow label="Track" field="track" values={trackIds} counts={spends.counts.track} labelOf={trackName} />
         </div>
     )
 
-    const trackFilter = refs && (
-        <FilterSelect label="Track" className="mb-4" values={trackIds} labelOf={trackName} value={track} href={v => (v ? `/governance?tab=referenda&track=${v}` : '/governance?tab=referenda')} />
+    const referendaFilter = refs && refs.all > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+            <FacetRow label="Status" field="status" values={[...REFERENDUM_STATUSES]} counts={refs.counts.status} labelOf={v => PHASE_LABEL[v as Phase]} />
+            <FacetRow label="Type" field="type" values={[...REFERENDUM_TYPES]} counts={refs.counts.type} labelOf={v => REFERENDUM_TYPE_LABEL[v as ReferendumType]} />
+            <FacetRow label="Track" field="track" values={trackIds} counts={refs.counts.track} labelOf={trackName} />
+        </div>
     )
 
     const referenda = refs && (
         <div className="space-y-3">
-            {refs.referendums.length === 0 && (
+            {refs.rows.length === 0 && (
                 <Card size="flush">
-                    <EmptyList what="referenda" filtered={!!track} />
+                    <EmptyList what="referenda" filtered={refs.all > 0 && !!(status || type || track)} />
                 </Card>
             )}
-            {refs.referendums.map(r => {
+            {refs.rows.map(r => {
                 const ayes = BigInt(r.ayes)
                 const nays = BigInt(r.nays)
                 const need = needsNow(r, head.height)
@@ -222,7 +229,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                     ]}
                 />
                 <div className="mt-4">
-                    {trackFilter}
+                    {referendaFilter}
                     {referenda}
                     {spendFilter}
                     {spends && (

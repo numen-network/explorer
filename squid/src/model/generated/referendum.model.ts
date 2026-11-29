@@ -153,6 +153,19 @@ export class Referendum {
     @IntColumn_({nullable: true})
     enactsAt!: number | undefined | null
 
+    /**
+     * method of the Scheduler event that ended the enactment, null before it runs
+     */
+    @Index_("idx_referendum_enactment_status_7b5be05c")
+    @StringColumn_({nullable: true})
+    enactmentStatus!: string | undefined | null
+
+    /**
+     * DispatchResult of a Dispatched enactment, whole
+     */
+    @JSONColumn_({nullable: true})
+    enactmentResult!: unknown | undefined | null
+
     @BigIntColumn_({nullable: false})
     ayes!: bigint
 

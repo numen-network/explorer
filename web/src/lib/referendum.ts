@@ -168,3 +168,64 @@ export function approvalOf(s: {ayes: string; nays: string}): [part: bigint, whol
     const cast = ayes + BigInt(s.nays)
     return cast > 0n ? [ayes, cast] : [0n, 1n]
 }
+
+export const REFERENDUM_STATUSES = [
+    'Deciding',
+    'Confirming',
+    'Preparing',
+    'Queueing',
+    'WaitingForDeposit',
+    'Approved',
+    'Executed',
+    'ExecutedWithError',
+    'Rejected',
+    'TimedOut',
+    'Cancelled',
+    'Killed',
+] as const
+export type ReferendumFilterStatus = (typeof REFERENDUM_STATUSES)[number]
+
+export const REFERENDUM_TYPES = ['treasury', 'other'] as const
+export type ReferendumType = (typeof REFERENDUM_TYPES)[number]
+
+export const REFERENDUM_TYPE_LABEL: Record<ReferendumType, string> = {
+    treasury: 'Treasury',
+    other: 'Other',
+}
+
+// ExecutedWithError groups every enactment failure so the status filter partitions all referenda
+export function referendumStatusWhere(state: ReferendumFilterStatus): string {
+    const beforeDeciding = 'status_eq: Ongoing, confirmingSince_isNull: true, decidingSince_isNull: true'
+    switch (state) {
+        case 'Confirming':
+            return 'status_eq: Ongoing, confirmingSince_isNull: false'
+        case 'Deciding':
+            return 'status_eq: Ongoing, confirmingSince_isNull: true, decidingSince_isNull: false'
+        case 'Queueing':
+            return `${beforeDeciding}, inQueue_eq: true`
+        case 'Preparing':
+            return `${beforeDeciding}, inQueue_eq: false, deposits_some: {kind_eq: Decision}`
+        case 'WaitingForDeposit':
+            return `${beforeDeciding}, inQueue_eq: false, deposits_none: {kind_eq: Decision}`
+        case 'Approved':
+            return 'status_eq: Approved, enactmentStatus_isNull: true'
+        case 'Executed':
+            return 'status_eq: Approved, enactmentStatus_eq: "Dispatched", enactmentResult_jsonContains: {__kind: "Ok"}'
+        case 'ExecutedWithError':
+            return 'OR: [{status_eq: Approved, enactmentStatus_eq: "Dispatched", enactmentResult_jsonContains: {__kind: "Err"}}, {status_eq: Approved, enactmentStatus_not_eq: "Dispatched", enactmentStatus_isNull: false}]'
+        case 'Rejected':
+        case 'TimedOut':
+        case 'Cancelled':
+        case 'Killed':
+            return `status_eq: ${state}`
+    }
+}
+
+export function referendumTypeWhere(type: ReferendumType): string {
+    switch (type) {
+        case 'treasury':
+            return 'OR: [{proposalAmount_isNull: false}, {proposalBountyIndex_isNull: false}]'
+        case 'other':
+            return 'proposalAmount_isNull: true, proposalBountyIndex_isNull: true'
+    }
+}

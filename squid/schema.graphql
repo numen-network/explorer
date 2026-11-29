@@ -547,6 +547,10 @@ type Referendum @entity {
   enactment: JSON!
   "block the pallet schedules the enactment for as it confirms, the requested moment but no sooner than the track's minEnactmentPeriod allows"
   enactsAt: Int
+  "method of the Scheduler event that ended the enactment, null before it runs"
+  enactmentStatus: String @index
+  "DispatchResult of a Dispatched enactment, whole"
+  enactmentResult: JSON
   ayes: BigInt!
   nays: BigInt!
   support: BigInt!

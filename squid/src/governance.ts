@@ -970,6 +970,8 @@ function applyReferendaEvent(batch: BatchData, method: string, ev: GovEvent): vo
             submittedTimestamp: stampOf(ev),
             status: ReferendumStatus.Ongoing,
             inQueue: false,
+            enactmentStatus: null,
+            enactmentResult: null,
             ayes: 0n,
             nays: 0n,
             support: 0n,
@@ -1284,7 +1286,11 @@ function applyDispatch(batch: BatchData, ev: GovEvent): void {
     batch.revocations = batch.revocations.filter(v => v.height !== ev.height)
     const r = batch.referenda.get(index)
     const result = ev.args.result
-    if (r != null) pushTimeline(r, ev, {error: result.__kind === 'Err' ? dispatchErrorName(result.value, ev.header._runtime) : null})
+    if (r != null) {
+        r.enactmentStatus = 'Dispatched'
+        r.enactmentResult = toJSON(result)
+        pushTimeline(r, ev, {error: result.__kind === 'Err' ? dispatchErrorName(result.value, ev.header._runtime) : null})
+    }
     const spends = pending.map(spendId => batch.spends.get(spendId)).filter(s => s != null)
     for (const s of spends) s.referendum = new Referendum({id: String(index)})
     batch.enacted.push({index, height: ev.height, header: ev.header, success: result.__kind === 'Ok', spends})
@@ -1294,7 +1300,11 @@ function applyDispatch(batch: BatchData, ev: GovEvent): void {
 function applyUndispatched(batch: BatchData, ev: GovEvent): void {
     const index = typeof ev.args?.id === 'string' ? batch.enactments.get(ev.args.id) : undefined
     const r = index != null ? batch.referenda.get(index) : undefined
-    if (r != null) pushTimeline(r, ev)
+    if (r != null) {
+        r.enactmentStatus = ev.name.slice('Scheduler.'.length)
+        r.enactmentResult = null
+        pushTimeline(r, ev)
+    }
 }
 
 // spends land in the order their calls ran, and a batch that skips a failed
