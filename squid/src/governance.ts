@@ -30,6 +30,10 @@ const MAX_PROPOSAL_DEPTH = 4
 
 const stampOf = (ev: GovEvent) => new Date(ev.header.timestamp)
 
+function bumpActivity(r: Referendum, at: Date): void {
+    if (at > r.lastActivityAt) r.lastActivityAt = at
+}
+
 export function collectGovEvent(batch: BatchData, id: string, indexInBlock: number, name: string, args: any, height: number, header: any, origin?: string, callArgs?: any, extrinsic?: string): void {
     if (GOV_PALLETS.has(name.split('.')[0])) batch.govEvents.push({id, indexInBlock, name, args, height, header, origin, callArgs, extrinsic})
 }
@@ -59,8 +63,16 @@ export async function finalizeGovernance(ctx: {store: any}, batch: BatchData, la
         await reconcileTallies(ctx, batch, folded)
     }
     await refreshOngoing(ctx, batch, lastHeader)
+    stampVotingActivity(batch)
     await stampIssuance(batch)
     await refreshPreimages(batch, preimages, lastHeader)
+}
+
+function stampVotingActivity(batch: BatchData): void {
+    for (const a of batch.votingActions) {
+        const r = batch.referenda.get(Number(a.referendum.id))
+        if (r != null && (r.endedAt == null || a.block <= r.endedAt)) bumpActivity(r, a.timestamp)
+    }
 }
 
 async function issuanceAt(header: any): Promise<{total: bigint; inactive: bigint}> {
@@ -725,8 +737,10 @@ async function applyMetadata(batch: BatchData, rpc: RpcClient): Promise<void> {
         const cleared = ev.name === 'Referenda.MetadataCleared'
         const bytes = cleared ? undefined : await fetchPreimage(rpc, ev.args.hash, ev.header.hash)
         const meta = bytes ? readMetadataText(bytes) : {title: null, description: null}
+        const at = stampOf(ev)
         r.title = meta.title
         r.description = meta.description
+        bumpActivity(r, at)
         batch.metadataActions.push(
             new MetadataAction({
                 id: ev.id,
@@ -737,7 +751,7 @@ async function applyMetadata(batch: BatchData, rpc: RpcClient): Promise<void> {
                 title: meta.title,
                 description: meta.description,
                 block: ev.height,
-                timestamp: stampOf(ev),
+                timestamp: at,
             })
         )
     }
@@ -1202,6 +1216,7 @@ function applyReferendaEvent(batch: BatchData, method: string, ev: GovEvent): vo
             submitter: ev.origin ? batch.touch(ev.origin, ev.height) : undefined,
             submittedAt: ev.height,
             submittedTimestamp: stampOf(ev),
+            lastActivityAt: stampOf(ev),
             status: ReferendumStatus.Ongoing,
             inQueue: false,
             enactmentStatus: null,
@@ -1227,7 +1242,10 @@ function applyReferendaEvent(batch: BatchData, method: string, ev: GovEvent): vo
     if (method === 'Killed') batch.kills.set(kill, args.index)
     const r = batch.referenda.get(method === 'DepositSlashed' ? batch.kills.get(kill) : args.index)
     if (r == null) return
-    if (RULINGS.has(method)) r.trackParams = new TrackParams({id: trackParamsId(r.track.id, ev.header)})
+    if (RULINGS.has(method)) {
+        r.trackParams = new TrackParams({id: trackParamsId(r.track.id, ev.header)})
+        bumpActivity(r, stampOf(ev))
+    }
     // the text log keeps the metadata events, the rail is for the lifecycle
     const step = method.startsWith('Metadata') ? null : pushTimeline(r, ev)
     if ((method === 'Cancelled' || method === 'Killed') && ev.origin == null) batch.revocations.push({height: ev.height, step})
@@ -1529,6 +1547,7 @@ function applyDispatch(batch: BatchData, ev: GovEvent): void {
     if (r != null) {
         r.enactmentStatus = 'Dispatched'
         r.enactmentResult = toJSON(result)
+        bumpActivity(r, stampOf(ev))
         pushTimeline(r, ev, {error: result.__kind === 'Err' ? dispatchErrorName(result.value, ev.header._runtime) : null})
     }
     const spends = pending.map(spendId => batch.spends.get(spendId)).filter(s => s != null)
@@ -1543,6 +1562,7 @@ function applyUndispatched(batch: BatchData, ev: GovEvent): void {
     if (r != null) {
         r.enactmentStatus = ev.name.slice('Scheduler.'.length)
         r.enactmentResult = null
+        bumpActivity(r, stampOf(ev))
         pushTimeline(r, ev)
     }
 }
@@ -1915,11 +1935,13 @@ async function refreshOngoing(ctx: {store: any}, batch: BatchData, lastHeader: a
     if (all.size === 0) return
     const indices = [...all.keys()]
     const infos = await referendumInfoAt(lastHeader).getMany(lastHeader, indices)
-    indices.forEach((idx, i) => {
+    for (let i = 0; i < indices.length; i++) {
+        const idx = indices[i]
         const info = infos[i]
         const r = all.get(idx)!
         if (info == null) throw new Error(`referendum ${idx} has no info at block ${lastHeader.height}`)
         if (info.__kind === 'Ongoing') {
+            if (!r.inQueue && info.value.inQueue) await stampQueuedAt(batch, r, lastHeader)
             setTally(batch, r, info.value.tally, lastHeader)
             r.inQueue = info.value.inQueue
             r.trackParams = new TrackParams({id: trackParamsId(r.track.id, lastHeader)})
@@ -1929,5 +1951,21 @@ async function refreshOngoing(ctx: {store: any}, batch: BatchData, lastHeader: a
             r.endedAt = info.__kind === 'Killed' ? info.value : info.value[0]
         }
         batch.referenda.set(idx, r)
-    })
+    }
+}
+
+async function stampQueuedAt(batch: BatchData, r: Referendum, lastHeader: any): Promise<void> {
+    const candidates = batch.govEvents.filter(
+        e => (e.name === 'Referenda.DecisionDepositPlaced' && e.args.index === r.index) || (e.name === 'Scheduler.Dispatched' && e.args.id == null && e.height > r.submittedAt)
+    )
+    const seen = new Set<number>()
+    for (const ev of candidates) {
+        if (seen.has(ev.height)) continue
+        seen.add(ev.height)
+        const at = ev.height === lastHeader.height ? {__kind: 'Ongoing', value: {inQueue: true}} : await referendumInfoAt(ev.header).get(ev.header, r.index)
+        if (at?.__kind === 'Ongoing' && at.value.inQueue) {
+            bumpActivity(r, stampOf(ev))
+            return
+        }
+    }
 }

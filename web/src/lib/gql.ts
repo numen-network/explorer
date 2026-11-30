@@ -1,4 +1,4 @@
-import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type SchedulerResult, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
+import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type ReferendumSort, type SchedulerResult, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
 import {decisionOf, weigh, type Decision, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
@@ -2624,8 +2624,9 @@ export function governanceSummary() {
     )
 }
 
-export function referendaPage(limit: number, offset: number, facets: Facets, on: Selected) {
-    return facetPage<ReferendumRow>('referendums', REFERENDUM_FIELDS, 'index_DESC', limit, offset, facets, on, {
+export function referendaPage(limit: number, offset: number, facets: Facets, on: Selected, sort?: ReferendumSort | '') {
+    const order = sort === 'activity' ? '[lastActivityAt_DESC, index_DESC]' : 'index_DESC'
+    return facetPage<ReferendumRow>('referendums', REFERENDUM_FIELDS, order, limit, offset, facets, on, {
         status: s => referendumStatusWhere(s as ReferendumFilterStatus),
         type: t => referendumTypeWhere(t as ReferendumType),
         track: id => `track: {id_eq: "${id}"}`,

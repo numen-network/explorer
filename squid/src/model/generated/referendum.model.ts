@@ -120,6 +120,13 @@ export class Referendum {
     submittedTimestamp!: Date
 
     /**
+     * latest block timestamp among its votes, metadata changes and status changes
+     */
+    @Index_("idx_referendum_last_activity_at_9402dd82")
+    @DateTimeColumn_({nullable: false})
+    lastActivityAt!: Date
+
+    /**
      * an ongoing one keeps its phase in decidingSince and confirmingSince
      */
     @Index_("idx_referendum_status_24792806")

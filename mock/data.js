@@ -46,6 +46,10 @@ function referendum({index, track, origin, submitter, steps, decidingSince = nul
     const delegatedVotes = Math.floor(ayes * 0.3)
     const directVotes = cast - delegatedVotes
     const end = steps.find(s => s.name.startsWith('Scheduler.'))
+    const activeBlock = Math.max(
+        ...steps.filter(s => !s.name.endsWith('DepositRefunded') && s.name !== 'Referenda.DepositSlashed').map(s => s.block),
+        ...history.map(([block]) => block)
+    )
     return {
         id: String(index),
         index,
@@ -58,6 +62,7 @@ function referendum({index, track, origin, submitter, steps, decidingSince = nul
         submitter: {id: account(submitter)},
         submittedAt: steps[0].block,
         submittedTimestamp: steps[0].timestamp,
+        lastActivityAt: at(activeBlock),
         status: 'Ongoing',
         decidingSince,
         confirmingSince,

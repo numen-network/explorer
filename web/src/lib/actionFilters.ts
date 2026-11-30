@@ -106,6 +106,9 @@ export const SCHEDULER_RESULT_LABEL: Record<SchedulerResult, string> = {
     PermanentlyOverweight: 'Permanently overweight',
 }
 
+export const REFERENDUM_SORTS = ['activity'] as const
+export type ReferendumSort = (typeof REFERENDUM_SORTS)[number]
+
 export const governanceFilters = {
     ...searchFilter,
     tab: parseAsStringLiteral(GOV_TABS),
@@ -114,6 +117,7 @@ export const governanceFilters = {
     type: parseAsStringLiteral(REFERENDUM_TYPES),
     track: parseAsString,
     pallet: parseAsString,
+    sort: parseAsStringLiteral(REFERENDUM_SORTS),
 }
 
 export const loadGovernanceFilters = createLoader(governanceFilters)

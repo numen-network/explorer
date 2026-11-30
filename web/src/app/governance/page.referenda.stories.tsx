@@ -17,7 +17,7 @@ export const Empty: StoryObj = {
     ...referendaTab([]),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No referenda yet.')).toBeInTheDocument()
-        for (const row of ['Status', 'Type', 'Track']) expect(await filterOptions(canvasElement, row)).toBeNull()
+        for (const row of ['Status', 'Type', 'Track', 'Sort']) expect(await filterOptions(canvasElement, row)).toBeNull()
     },
 }
 
@@ -283,6 +283,78 @@ export const ResetPageOnFilter: StoryObj = {
         const listbox = await within(document.body).findByRole('listbox')
         await userEvent.click(within(listbox).getByRole('option', {name: /Small Spender/}))
         await expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=referenda&type=treasury&track=30', {scroll: false})
+    },
+}
+
+const byActivity = (a: {lastActivityAt: string; index: number}, b: {lastActivityAt: string; index: number}) =>
+    Date.parse(b.lastActivityAt) - Date.parse(a.lastActivityAt) || b.index - a.index
+
+const orderedReferendaTab = (rows: typeof referenda, filters: Record<string, string>, seenOrders: unknown[]) =>
+    pageStory(
+        {
+            ...data,
+            referendums: (args: {where?: {status_eq?: string}; orderBy?: string[]; limit?: number; offset?: number}) => {
+                if (args.limit != null) seenOrders.push(args.orderBy)
+                const ordered = args.orderBy?.[0] === 'lastActivityAt_DESC' && args.orderBy?.[1] === 'index_DESC' ? [...rows].sort(byActivity) : rows
+                return listed(ordered)(args)
+            },
+            referendumsConnection: counted(rows),
+        },
+        {searchParams: {tab: 'referenda', ...filters}}
+    )
+
+const defaultSortOrders: unknown[] = []
+export const DefaultSort: StoryObj = {
+    ...orderedReferendaTab(referenda, {}, defaultSortOrders),
+    play: async ({canvas, canvasElement}) => {
+        expectFits(canvas.getByRole('combobox', {name: 'Sort'}).parentElement!.parentElement!)
+        expect(await filterOptions(canvasElement, 'Sort')).toEqual(['[Newest]', 'Latest activity'])
+        expect(defaultSortOrders.at(-1)).toEqual(['index_DESC'])
+    },
+}
+
+const activitySortOrders: unknown[] = []
+export const SortedByActivity: StoryObj = {
+    ...orderedReferendaTab(referenda, {type: 'treasury', sort: 'activity'}, activitySortOrders),
+    play: async ({canvasElement}) => {
+        expect(await filterOptions(canvasElement, 'Sort')).toEqual(['Newest', '[Latest activity]'])
+        expect(activitySortOrders.at(-1)).toEqual(['lastActivityAt_DESC', 'index_DESC'])
+        const shown = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(a => a.firstElementChild!.textContent)
+        expect(shown).toEqual(['#8', '#6', '#5', '#7', '#4', '#10', '#0', '#1', '#11'])
+    },
+}
+
+export const ResetPageOnSort: StoryObj = {
+    ...referendaTab(
+        Array.from({length: 25}, (_, i) => ({...referenda[i % referenda.length], id: String(i), index: i})),
+        {type: 'treasury', page: '2'}
+    ),
+    play: async ({canvas, userEvent}) => {
+        await userEvent.click(canvas.getByRole('combobox', {name: 'Sort'}))
+        const listbox = await within(document.body).findByRole('listbox')
+        await userEvent.click(within(listbox).getByRole('option', {name: 'Latest activity'}))
+        await expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=referenda&type=treasury&sort=activity', {scroll: false})
+    },
+}
+
+export const KeepSortAcrossFilterAndPager: StoryObj = {
+    ...referendaTab(
+        Array.from({length: 30}, (_, i) => ({...referenda[0], id: String(i), index: i})),
+        {type: 'treasury', sort: 'activity'}
+    ),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const page2 = canvasElement.querySelector('[data-slot=pagination] a[aria-label$="page 2"]')!
+        expect(page2).toHaveAttribute('href', '/governance?tab=referenda&type=treasury&sort=activity&page=2&size=20')
+
+        await userEvent.click(canvas.getByRole('combobox', {name: 'Track'}))
+        const tracks = await within(document.body).findByRole('listbox')
+        await userEvent.click(within(tracks).getByRole('option', {name: /Small Spender/}))
+        await expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=referenda&type=treasury&track=30&sort=activity', {scroll: false})
+
+        await userEvent.click(canvas.getByRole('combobox', {name: 'Sort'}))
+        const sorts = await within(document.body).findByRole('listbox')
+        await userEvent.click(within(sorts).getByRole('option', {name: 'Newest'}))
+        await expect(getRouter().push).toHaveBeenLastCalledWith('/governance?tab=referenda&type=treasury', {scroll: false})
     },
 }
 

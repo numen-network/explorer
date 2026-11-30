@@ -18,7 +18,7 @@ import {GovernanceStatsOverview, GovernanceTurnoutCharts, ThresholdChart, TrackD
 import {FinalTally, ReferendumByline, ThresholdBar, TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Separator} from '@/components/ui/separator'
-import {governanceFiltersUrl, loadGovernanceFilters, PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULT_LABEL, SCHEDULER_RESULTS, SPEND_KINDS, type PrimePallet, type SchedulerResult} from '@/lib/actionFilters'
+import {governanceFiltersUrl, loadGovernanceFilters, PREIMAGE_STATUSES, PRIME_PALLETS, REFERENDUM_SORTS, SCHEDULER_RESULT_LABEL, SCHEDULER_RESULTS, SPEND_KINDS, type PrimePallet, type ReferendumSort, type SchedulerResult} from '@/lib/actionFilters'
 import {chainDbHead, chainProps, windowStart} from '@/lib/chain'
 import {fmtBalance, fmtCount, fmtInt, fmtSpan, shortHash, trackLabel, truncFixed} from '@/lib/format'
 import type {Curve} from '@/lib/curves'
@@ -63,6 +63,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
     const track = chosen(raw.track, trackIds)
     const kind = tab === 'treasury' ? (raw.kind ?? '') : ''
     const type = tab === 'referenda' ? (raw.type ?? '') : ''
+    const sort = tab === 'referenda' ? (raw.sort ?? '') : ''
     const allPallets = tab === 'scheduler-executed' ? callPallets() : []
     const primePallet = tab === 'prime' ? (chosen(raw.pallet, PRIME_PALLETS) as PrimePallet | '') : ''
     const pallet = tab === 'prime' ? primePallet : tab === 'scheduler-executed' ? chosen(raw.pallet, allPallets) : ''
@@ -71,7 +72,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
     const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : tab === 'delegates' || tab === 'delegators' || tab === 'statistics' ? {track} : tab === 'prime' ? {pallet} : tab === 'preimages' ? {status, q: query} : tab === 'scheduler-executed' ? {status, pallet} : {}
 
     const [refs, spends, tracks, voters, delegates, delegators, statRows, primeData, preimages, scheduledData, executedData] = await Promise.all([
-        tab === 'referenda' ? referendaPage(pg.size, pg.offset, {status: [...REFERENDUM_STATUSES], type: [...REFERENDUM_TYPES], track: trackIds}, on) : null,
+        tab === 'referenda' ? referendaPage(pg.size, pg.offset, {status: [...REFERENDUM_STATUSES], type: [...REFERENDUM_TYPES], track: trackIds}, on, sort) : null,
         tab === 'treasury' ? treasurySpendsPage(pg.size, pg.offset, {kind: [...SPEND_KINDS], status: [...SPEND_STATES], track: trackIds}, on, head.height) : null,
         tab === 'tracks' ? tracksPage(pg.size, pg.offset) : null,
         tab === 'voters' ? firstBlockSince(windowStart(head, PARTICIPATION_DAYS)).then(windowBlock => votersPage(pg.size, pg.offset, head.height, first => participationFrom(first, windowBlock))) : null,
@@ -130,7 +131,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
 
     // a pick keeps the other dimensions and drops paging
     const facetHref = (field: string, value: string) => {
-        const next: Record<string, string> = {...on, ...(field ? {[field]: value} : {})}
+        const next: Record<string, string> = {...on, ...(sort ? {sort} : {}), ...(field ? {[field]: value} : {})}
         return governanceFiltersUrl('/governance', {
             tab,
             q: next.q || '',
@@ -139,6 +140,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
             type: (next.type || null) as ReferendumType | null,
             track: next.track || null,
             pallet: next.pallet || null,
+            sort: (next.sort || null) as ReferendumSort | null,
         })
     }
     const FacetRow = ({label, field, values, counts, labelOf}: {label: string; field: string; values: string[]; counts: Record<string, number>; labelOf: (v: string) => string}) => (
@@ -159,6 +161,15 @@ async function GovernancePage(props: PageProps<'/governance'>) {
             <FacetRow label="Status" field="status" values={[...REFERENDUM_STATUSES]} counts={refs.counts.status} labelOf={v => PHASE_LABEL[v as Phase]} />
             <FacetRow label="Type" field="type" values={[...REFERENDUM_TYPES]} counts={refs.counts.type} labelOf={v => REFERENDUM_TYPE_LABEL[v as ReferendumType]} />
             <FacetRow label="Track" field="track" values={trackIds} counts={refs.counts.track} labelOf={trackName} />
+            <FilterSelect
+                label="Sort"
+                labelClassName="w-12"
+                all={false}
+                values={['', ...REFERENDUM_SORTS]}
+                labelOf={v => (v === 'activity' ? 'Latest activity' : 'Newest')}
+                value={sort}
+                href={v => facetHref('sort', v)}
+            />
         </div>
     )
 

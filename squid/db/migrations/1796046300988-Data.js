@@ -1,5 +1,5 @@
-module.exports = class Data1796041601926 {
-    name = 'Data1796041601926'
+module.exports = class Data1796046300988 {
+    name = 'Data1796046300988'
 
     async up(db) {
         await db.query(`CREATE TABLE "runtime_version" ("id" character varying NOT NULL, "spec_version" integer NOT NULL, "spec_name" text NOT NULL, "impl_name" text NOT NULL, "impl_version" integer NOT NULL, "transaction_version" integer NOT NULL, "first_block" integer NOT NULL, "metadata" bytea NOT NULL, CONSTRAINT "PK_22d250b0d7733ed68a3700308a5" PRIMARY KEY ("id"))`)
@@ -60,7 +60,7 @@ module.exports = class Data1796041601926 {
         await db.query(`CREATE INDEX "idx_referendum_deposit_referendum_315283c8" ON "referendum_deposit" ("referendum_id") `)
         await db.query(`CREATE INDEX "idx_referendum_deposit_who_7b8074ee" ON "referendum_deposit" ("who_id") `)
         await db.query(`CREATE INDEX "idx_referendum_deposit_state_cdd110cb" ON "referendum_deposit" ("state") `)
-        await db.query(`CREATE TABLE "referendum" ("id" character varying NOT NULL, "index" integer NOT NULL, "origin" jsonb, "proposal_hash" text, "title" text, "description" text, "proposal_pallet" text, "proposal_method" text, "proposal_calls" jsonb, "proposal_amount" numeric, "proposal_payouts" integer, "proposal_beneficiary" text, "proposal_bounty_index" integer, "submitted_at" integer NOT NULL, "submitted_timestamp" TIMESTAMP WITH TIME ZONE NOT NULL, "status" character varying(9) NOT NULL, "deciding_since" integer, "confirming_since" integer, "in_queue" boolean, "ended_at" integer, "enactment" jsonb NOT NULL, "enacts_at" integer, "enactment_status" text, "enactment_result" jsonb, "ayes" numeric NOT NULL, "nays" numeric NOT NULL, "support" numeric NOT NULL, "total_issuance" numeric NOT NULL, "inactive_issuance" numeric NOT NULL, "direct_voters" integer NOT NULL, "delegated_voters" integer NOT NULL, "direct_capital" numeric NOT NULL, "delegated_capital" numeric NOT NULL, "direct_votes" numeric NOT NULL, "delegated_votes" numeric NOT NULL, "timeline" jsonb NOT NULL, "track_id" character varying, "track_params_id" character varying, "proposal_runtime_id" character varying, "proposal_preimage_id" character varying, "submitter_id" character varying, CONSTRAINT "PK_772fc260f18c235a6327252ce00" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE TABLE "referendum" ("id" character varying NOT NULL, "index" integer NOT NULL, "origin" jsonb, "proposal_hash" text, "title" text, "description" text, "proposal_pallet" text, "proposal_method" text, "proposal_calls" jsonb, "proposal_amount" numeric, "proposal_payouts" integer, "proposal_beneficiary" text, "proposal_bounty_index" integer, "submitted_at" integer NOT NULL, "submitted_timestamp" TIMESTAMP WITH TIME ZONE NOT NULL, "last_activity_at" TIMESTAMP WITH TIME ZONE NOT NULL, "status" character varying(9) NOT NULL, "deciding_since" integer, "confirming_since" integer, "in_queue" boolean, "ended_at" integer, "enactment" jsonb NOT NULL, "enacts_at" integer, "enactment_status" text, "enactment_result" jsonb, "ayes" numeric NOT NULL, "nays" numeric NOT NULL, "support" numeric NOT NULL, "total_issuance" numeric NOT NULL, "inactive_issuance" numeric NOT NULL, "direct_voters" integer NOT NULL, "delegated_voters" integer NOT NULL, "direct_capital" numeric NOT NULL, "delegated_capital" numeric NOT NULL, "direct_votes" numeric NOT NULL, "delegated_votes" numeric NOT NULL, "timeline" jsonb NOT NULL, "track_id" character varying, "track_params_id" character varying, "proposal_runtime_id" character varying, "proposal_preimage_id" character varying, "submitter_id" character varying, CONSTRAINT "PK_772fc260f18c235a6327252ce00" PRIMARY KEY ("id"))`)
         await db.query(`CREATE UNIQUE INDEX "idx_referendum_index_feec7826" ON "referendum" ("index") `)
         await db.query(`CREATE INDEX "idx_referendum_track_319f8fed" ON "referendum" ("track_id") `)
         await db.query(`CREATE INDEX "idx_referendum_track_params_f249d239" ON "referendum" ("track_params_id") `)
@@ -71,6 +71,7 @@ module.exports = class Data1796041601926 {
         await db.query(`CREATE INDEX "idx_referendum_proposal_preimage_dc0f5b45" ON "referendum" ("proposal_preimage_id") `)
         await db.query(`CREATE INDEX "idx_referendum_submitter_3fca5094" ON "referendum" ("submitter_id") `)
         await db.query(`CREATE INDEX "idx_referendum_submitted_timestamp_f1c3e7bf" ON "referendum" ("submitted_timestamp") `)
+        await db.query(`CREATE INDEX "idx_referendum_last_activity_at_9402dd82" ON "referendum" ("last_activity_at") `)
         await db.query(`CREATE INDEX "idx_referendum_status_24792806" ON "referendum" ("status") `)
         await db.query(`CREATE INDEX "idx_referendum_enactment_status_7b5be05c" ON "referendum" ("enactment_status") `)
         await db.query(`CREATE TABLE "voter_stat" ("id" character varying NOT NULL, "max_voted" numeric NOT NULL, "direct_votes" numeric NOT NULL, "aye" integer NOT NULL, "nay" integer NOT NULL, "split" integer NOT NULL, "abstain" integer NOT NULL, "account_id" character varying, "last_vote_id" character varying, CONSTRAINT "REL_6d73ad402f948ab912c856f768" UNIQUE ("account_id"), CONSTRAINT "PK_abd4ace5daadebf4df9f5196b47" PRIMARY KEY ("id"))`)
@@ -688,6 +689,7 @@ module.exports = class Data1796041601926 {
         await db.query(`DROP TABLE "voter_stat"`)
         await db.query(`DROP INDEX "public"."idx_referendum_enactment_status_7b5be05c"`)
         await db.query(`DROP INDEX "public"."idx_referendum_status_24792806"`)
+        await db.query(`DROP INDEX "public"."idx_referendum_last_activity_at_9402dd82"`)
         await db.query(`DROP INDEX "public"."idx_referendum_submitted_timestamp_f1c3e7bf"`)
         await db.query(`DROP INDEX "public"."idx_referendum_submitter_3fca5094"`)
         await db.query(`DROP INDEX "public"."idx_referendum_proposal_preimage_dc0f5b45"`)

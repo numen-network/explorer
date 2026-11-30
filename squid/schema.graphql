@@ -534,6 +534,8 @@ type Referendum @entity {
   submitter: Account @index
   submittedAt: Int!
   submittedTimestamp: DateTime! @index
+  "latest block timestamp among its votes, metadata changes and status changes"
+  lastActivityAt: DateTime! @index
   "an ongoing one keeps its phase in decidingSince and confirmingSince"
   status: ReferendumStatus! @index
   decidingSince: Int
