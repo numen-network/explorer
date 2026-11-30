@@ -457,6 +457,8 @@ const linkedCallViews = <T extends {pallet: string; method: string; args: unknow
 
 export const withProposalViews = <T extends {pallet: string; method: string; args: unknown; address: number[]}>(nodes: T[], specVersion: number | null, referendum: number) => linkedCallViews(nodes, specVersion, `referendum=${referendum}`)
 
+export const withScheduledCallViews = <T extends {pallet: string; method: string; args: unknown; address: number[]}>(nodes: T[], specVersion: number | null, id: string) => linkedCallViews(nodes, specVersion, `task=${id}`)
+
 /** Event rows with their args worked out, ready for a client table that cannot read the metadata. */
 export const withEventViews = <T extends {pallet: string; method: string; args: unknown; block: {specVersion: number}}>(rows: T[]) => rows.map(e => ({...e, view: describeEvent({...e, specVersion: e.block.specVersion})}))
 

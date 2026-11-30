@@ -59,3 +59,13 @@ export function balanceConstant(specVersion: number, name: `${string}.${string}`
     if (typeof value !== 'bigint') throw new Error(`${name} of spec ${specVersion} is not an amount`)
     return value
 }
+
+// every pallet any loaded runtime version lets a call target, in alphabetical order
+export function callPallets(): string[] {
+    const out = new Set<string>()
+    for (const rt of runtimes.values()) {
+        const all = rt.description.types[rt.description.call]
+        if (all.kind === TypeKind.Variant) for (const v of all.variants) out.add(v.name)
+    }
+    return [...out].sort()
+}

@@ -5,7 +5,7 @@ import {counted, listed, SPEND_STATUSES, spend} from '../../../../mock/fixtures/
 import {all, expectNamedNavs, tabCount} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
-import {keyChangeEvent, OLD_PRIME, PRIME_KEY, primeCall, SINCE_BLOCK, SINCE_ISO} from './page.stories.helpers'
+import {keyChangeEvent, OLD_PRIME, PRIME_KEY, primeCall, scheduledTask, SINCE_BLOCK, SINCE_ISO} from './page.stories.helpers'
 
 export default {title: 'Pages/Governance/Tabs', ...pageMeta(GovernancePage)}
 
@@ -19,6 +19,12 @@ const primeChanges = [
 const primeCalls = Array.from({length: 6}, (_, i) =>
     primeCall({height: SINCE_BLOCK + 1_000 + i * 100, pallet: 'Referenda', method: 'cancel', args: {index: i}})
 )
+
+const NUDGE = {__kind: 'Referenda', value: {__kind: 'nudge_referendum', index: 5}}
+const schedulerRows = [
+    ...Array.from({length: 3}, (_, i) => scheduledTask({n: i, call: NUDGE})),
+    ...Array.from({length: 4}, (_, i) => scheduledTask({n: 10 + i, status: 'Dispatched', call: NUDGE})),
+]
 
 const tabData = {
     ...data,
@@ -37,6 +43,8 @@ const tabData = {
     },
     eventsConnection: counted(primeChanges),
     preimagesConnection: {totalCount: 5},
+    scheduledTasks: listed(schedulerRows),
+    scheduledTasksConnection: counted(schedulerRows),
 }
 
 // opened without a tab the page lands on Referenda, and every tab counts its list
@@ -47,9 +55,9 @@ export const EveryTab: StoryObj = {
         async ({canvas}) => {
             const nav = canvas.getByRole('navigation', {name: 'Governance'})
             const slugs = within(nav).getAllByRole('link').map(a => new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab')!)
-            expect(slugs).toEqual(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'statistics', 'prime', 'preimages'])
+            expect(slugs).toEqual(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'statistics', 'prime', 'preimages', 'scheduler'])
             expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Referenda/)
-            expect(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'preimages'].map(slug => tabCount(nav, slug))).toEqual(['12', '7', '9', '4', '3', '5'])
+            expect(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'preimages', 'scheduler'].map(slug => tabCount(nav, slug))).toEqual(['12', '7', '9', '4', '3', '5', '3'])
             expect(nav.querySelector('a[href$="?tab=statistics"] [data-slot=badge]')).toBeNull()
             expect(nav.querySelector('a[href$="?tab=prime"] [data-slot=badge]')).toBeNull()
         }
@@ -88,6 +96,22 @@ export const EveryPrimeTab: StoryObj = {
     ),
 }
 
+// the Scheduler tab opens its sub strip on Scheduled and counts scheduled and executed tasks apart
+export const EverySchedulerTab: StoryObj = {
+    ...pageStory(tabData, {searchParams: {tab: 'scheduler'}}),
+    play: all(
+        async ({canvasElement}) => expectNamedNavs(canvasElement),
+        async ({canvas}) => {
+            expect(within(canvas.getByRole('navigation', {name: 'Governance'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Scheduler/)
+            const nav = canvas.getByRole('navigation', {name: 'Scheduler'})
+            const slugs = within(nav).getAllByRole('link').map(a => new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab')!)
+            expect(slugs).toEqual(['scheduler', 'scheduler-executed'])
+            expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Scheduled/)
+            expect(slugs.map(slug => tabCount(nav, slug))).toEqual(['3', '4'])
+        }
+    ),
+}
+
 // opening Delegators keeps Delegates active in the Governance strip
 export const DelegatorsKeepsGroupActive: StoryObj = {
     ...pageStory(tabData, {searchParams: {tab: 'delegators'}}),
@@ -103,5 +127,14 @@ export const PrimeKeysKeepsGroupActive: StoryObj = {
     play: async ({canvas}) => {
         expect(within(canvas.getByRole('navigation', {name: 'Governance'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Prime$/)
         expect(within(canvas.getByRole('navigation', {name: 'Prime'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Key changes/)
+    },
+}
+
+// opening Executed keeps Scheduler active in the Governance strip
+export const SchedulerExecutedKeepsGroupActive: StoryObj = {
+    ...pageStory(tabData, {searchParams: {tab: 'scheduler-executed'}}),
+    play: async ({canvas}) => {
+        expect(within(canvas.getByRole('navigation', {name: 'Governance'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Scheduler/)
+        expect(within(canvas.getByRole('navigation', {name: 'Scheduler'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Executed/)
     },
 }

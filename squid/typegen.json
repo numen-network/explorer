@@ -59,6 +59,8 @@
     "Proxy.Announcements",
     "Multisig.Multisigs",
     "Preimage.RequestStatusFor",
+    "Scheduler.Agenda",
+    "Scheduler.Retries",
     "Prime.Key",
     "Bounties.Bounties",
     "Bounties.BountyDescriptions",

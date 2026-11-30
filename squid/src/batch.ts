@@ -32,6 +32,7 @@ import {
     ReferendumDeposit,
     ReferendumTallySnapshot,
     Registrar,
+    ScheduledTask,
     Session,
     Token,
     TokenHolder,
@@ -147,6 +148,7 @@ export class BatchData {
     metadataActions: MetadataAction[] = []
     tallySnapshots = new Map<string, ReferendumTallySnapshot>()
     preimages = new Map<string, Preimage>()
+    scheduledTasks = new Map<string, ScheduledTask>()
     runtimeCodes = new Map<string, RuntimeCode>()
     // the preimage row open when a referendum event named its hash, by event id
     preimageAt = new Map<string, Preimage>()

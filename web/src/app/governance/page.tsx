@@ -18,18 +18,20 @@ import {GovernanceStatsOverview, GovernanceTurnoutCharts, ThresholdChart, TrackD
 import {FinalTally, ReferendumByline, ThresholdBar, TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Separator} from '@/components/ui/separator'
-import {governanceFiltersUrl, loadGovernanceFilters, PREIMAGE_STATUSES, PRIME_PALLETS, SPEND_KINDS, type PrimePallet} from '@/lib/actionFilters'
+import {governanceFiltersUrl, loadGovernanceFilters, PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULT_LABEL, SCHEDULER_RESULTS, SPEND_KINDS, type PrimePallet, type SchedulerResult} from '@/lib/actionFilters'
 import {chainDbHead, chainProps, windowStart} from '@/lib/chain'
 import {fmtBalance, fmtCount, fmtInt, fmtSpan, shortHash, trackLabel, truncFixed} from '@/lib/format'
 import type {Curve} from '@/lib/curves'
 import {buildGovernanceStats} from '@/lib/governanceStats'
 import {primeCallViews} from '@/lib/primeCalls'
 import {activeIssuanceOf, EMPTY_TRACK_OCCUPANCY, needsNow, ONGOING_PHASES, PHASE_LABEL, phaseOf, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, referendumCountdown, trackOccupancy, type Phase, type ReferendumType} from '@/lib/referendum'
-import {delegatesPage, delegatorsPage, firstBlockSince, governanceStats, governanceSummary, preimagesPage, primeCallsCount, primeCallsPage, primeKeyChangesPage, primeOverview, referendaPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
+import {delegatesPage, delegatorsPage, executedTasksPage, firstBlockSince, governanceStats, governanceSummary, preimagesPage, primeCallsCount, primeCallsPage, primeKeyChangesPage, primeOverview, referendaPage, scheduledTasksPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
 import {paging} from '@/lib/paging'
-import {blockTimeAt, blocksConstant, loadRuntimes} from '@/lib/runtime'
+import {blockTimeAt, blocksConstant, callPallets, loadRuntimes} from '@/lib/runtime'
+import {scheduledTaskViews} from '@/lib/scheduler'
 import {SPEND_KIND_LABEL, SPEND_STATES} from '@/lib/spends'
 import {PrimeCallsTable, PrimeKeyChanges, PrimeOverview} from './prime'
+import {ExecutedTasksTable, ScheduledTasksTable} from './scheduler'
 import {DelegatesTable, DelegateVotesMatrix, DelegatorsTable, PreimagesTable, TracksTable, TreasuryTable, VotersTable} from './tables'
 import {withHeads} from '@/components/withHeads'
 
@@ -61,12 +63,14 @@ async function GovernancePage(props: PageProps<'/governance'>) {
     const track = chosen(raw.track, trackIds)
     const kind = tab === 'treasury' ? (raw.kind ?? '') : ''
     const type = tab === 'referenda' ? (raw.type ?? '') : ''
-    const pallet = tab === 'prime' ? (raw.pallet ?? '') : ''
+    const allPallets = tab === 'scheduler-executed' ? callPallets() : []
+    const primePallet = tab === 'prime' ? (chosen(raw.pallet, PRIME_PALLETS) as PrimePallet | '') : ''
+    const pallet = tab === 'prime' ? primePallet : tab === 'scheduler-executed' ? chosen(raw.pallet, allPallets) : ''
     const query = tab === 'preimages' ? raw.q.trim() : ''
-    const status = chosen(raw.status, tab === 'referenda' ? REFERENDUM_STATUSES : tab === 'treasury' ? SPEND_STATES : tab === 'preimages' ? PREIMAGE_STATUSES : [])
-    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : tab === 'delegates' || tab === 'delegators' || tab === 'statistics' ? {track} : tab === 'prime' ? {pallet} : tab === 'preimages' ? {status, q: query} : {}
+    const status = chosen(raw.status, tab === 'referenda' ? REFERENDUM_STATUSES : tab === 'treasury' ? SPEND_STATES : tab === 'preimages' ? PREIMAGE_STATUSES : tab === 'scheduler-executed' ? SCHEDULER_RESULTS : [])
+    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : tab === 'delegates' || tab === 'delegators' || tab === 'statistics' ? {track} : tab === 'prime' ? {pallet} : tab === 'preimages' ? {status, q: query} : tab === 'scheduler-executed' ? {status, pallet} : {}
 
-    const [refs, spends, tracks, voters, delegates, delegators, statRows, primeData, preimages] = await Promise.all([
+    const [refs, spends, tracks, voters, delegates, delegators, statRows, primeData, preimages, scheduledData, executedData] = await Promise.all([
         tab === 'referenda' ? referendaPage(pg.size, pg.offset, {status: [...REFERENDUM_STATUSES], type: [...REFERENDUM_TYPES], track: trackIds}, on) : null,
         tab === 'treasury' ? treasurySpendsPage(pg.size, pg.offset, {kind: [...SPEND_KINDS], status: [...SPEND_STATES], track: trackIds}, on, head.height) : null,
         tab === 'tracks' ? tracksPage(pg.size, pg.offset) : null,
@@ -81,7 +85,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
         tab === 'prime' || tab === 'prime-keys'
             ? primeOverview().then(async overview => {
                   if (tab === 'prime') {
-                      const calls = await primeCallsPage(overview.tenures, pallet, pg.size, pg.offset)
+                      const calls = await primeCallsPage(overview.tenures, primePallet, pg.size, pg.offset)
                       return {overview, calls: {...calls, rows: await primeCallViews(calls.rows)}, keys: null, totalCalls: calls.all}
                   }
                   const [totalCalls, keys] = await Promise.all([primeCallsCount(overview.tenures), primeKeyChangesPage(pg.size, pg.offset)])
@@ -89,12 +93,14 @@ async function GovernancePage(props: PageProps<'/governance'>) {
               })
             : null,
         tab === 'preimages' ? preimageViews(status, query, pg.size, pg.offset) : null,
+        tab === 'scheduler' ? scheduledTasksPage(pg.size, pg.offset).then(async d => ({...d, rows: await scheduledTaskViews(d.rows)})) : null,
+        tab === 'scheduler-executed' ? executedTasksPage(status as SchedulerResult | '', pallet, allPallets, pg.size, pg.offset).then(async d => ({...d, rows: await scheduledTaskViews(d.rows)})) : null,
     ])
 
     const stats = statRows ? buildGovernanceStats(sum.trackList, statRows, track) : null
     const latest = sum.dailyStats[0]
     const activeIssuance = latest ? BigInt(latest.issuanceTotal) - BigInt(latest.issuanceInactive) : 0n
-    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: delegates?.total ?? 0, delegators: delegators?.total ?? 0, statistics: null, prime: primeData?.calls?.total ?? 0, 'prime-keys': primeData?.overview.keyChanges ?? 0, preimages: preimages?.total ?? 0}[tab]
+    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: delegates?.total ?? 0, delegators: delegators?.total ?? 0, statistics: null, prime: primeData?.calls?.total ?? 0, 'prime-keys': primeData?.overview.keyChanges ?? 0, preimages: preimages?.total ?? 0, scheduler: scheduledData?.total ?? 0, 'scheduler-executed': executedData?.total ?? 0}[tab]
 
     const phaseCounts: Partial<Record<Phase, number>> = {}
     let requesting = 0n
@@ -132,7 +138,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
             status: next.status || null,
             type: (next.type || null) as ReferendumType | null,
             track: next.track || null,
-            pallet: (next.pallet || null) as PrimePallet | null,
+            pallet: next.pallet || null,
         })
     }
     const FacetRow = ({label, field, values, counts, labelOf}: {label: string; field: string; values: string[]; counts: Record<string, number>; labelOf: (v: string) => string}) => (
@@ -242,6 +248,46 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                 </Card>
             )}
             {primeData.keys && <PrimeKeyChanges rows={primeData.keys} currentPrimeId={currentPrimeId} chain={chain} />}
+        </>
+    )
+
+    const schedulerPanel = (scheduledData || executedData) && (
+        <>
+            <TabNav
+                aria-label="Scheduler"
+                className="mb-4"
+                items={[
+                    {label: 'Scheduled', count: sum.scheduled.totalCount, href: '/governance?tab=scheduler', active: tab === 'scheduler'},
+                    {label: 'Executed', count: scheduledData?.executed ?? executedData?.all ?? 0, href: '/governance?tab=scheduler-executed', active: tab === 'scheduler-executed'},
+                ]}
+            />
+            {scheduledData && scheduledData.spendCount > 0 && (
+                <StatTile
+                    label="Scheduled Treasury Spends"
+                    value={fmtInt(scheduledData.spendCount)}
+                    beside={[{label: 'Amount', value: <Approx planck={scheduledData.spendTotal} decimals={chain.decimals} symbol={chain.symbol} breakable />}]}
+                    pairs
+                    className="mb-4"
+                />
+            )}
+            {scheduledData && (
+                <Card size="flush">
+                    <ScheduledTasksTable rows={scheduledData.rows} chain={chain} />
+                </Card>
+            )}
+            {executedData && executedData.all > 0 && (
+                <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+                    <FilterSelect label="Result" labelClassName="w-12" values={[...SCHEDULER_RESULTS]} counts={executedData.counts.status} allCount={executedData.all} labelOf={v => SCHEDULER_RESULT_LABEL[v as SchedulerResult]} value={status} href={v => facetHref('status', v)} />
+                    {executedData.pallets.length > 0 && (
+                        <FilterSelect label="Pallet" labelClassName="w-12" values={executedData.pallets} counts={executedData.counts.pallet} allCount={executedData.all} value={pallet} href={v => facetHref('pallet', v)} />
+                    )}
+                </div>
+            )}
+            {executedData && (
+                <Card size="flush">
+                    <ExecutedTasksTable rows={executedData.rows} chain={chain} filtered={executedData.all > 0 && !!(status || pallet)} />
+                </Card>
+            )}
         </>
     )
 
@@ -438,6 +484,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                         {label: 'Statistics', href: '/governance?tab=statistics', active: tab === 'statistics'},
                         {label: 'Prime', href: '/governance?tab=prime', active: tab === 'prime' || tab === 'prime-keys'},
                         {label: 'Preimages', count: sum.preimages.totalCount, href: '/governance?tab=preimages', active: tab === 'preimages'},
+                        {label: 'Scheduler', count: sum.scheduled.totalCount, href: '/governance?tab=scheduler', active: tab === 'scheduler' || tab === 'scheduler-executed'},
                     ]}
                 />
                 <div className="mt-4">
@@ -499,6 +546,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                             <PreimagesTable rows={preimages.rows} chain={chain} filtered={sum.preimages.totalCount > 0 && !!(status || query)} />
                         </Card>
                     )}
+                    {schedulerPanel}
                 </div>
                 {pageTotal != null && <Pager paging={pg} total={pageTotal} href={facetHref('', '')} />}
             </div>

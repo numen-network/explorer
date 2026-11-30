@@ -85,7 +85,7 @@ export const delegateFilter = {delegate: parseAsString.withDefault('')}
 
 export const loadDelegateFilter = createLoader(delegateFilter)
 
-export const GOV_TABS = ['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'delegators', 'statistics', 'prime', 'prime-keys', 'preimages'] as const
+export const GOV_TABS = ['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'delegators', 'statistics', 'prime', 'prime-keys', 'preimages', 'scheduler', 'scheduler-executed'] as const
 export type GovTab = (typeof GOV_TABS)[number]
 
 export const SPEND_KINDS = ['spend_local', 'spend'] as const
@@ -96,6 +96,16 @@ export type PrimePallet = (typeof PRIME_PALLETS)[number]
 export const PREIMAGE_STATUSES = ['Requested', 'Unrequested', 'Cleared'] as const
 export type PreimageStatus = (typeof PREIMAGE_STATUSES)[number]
 
+export const SCHEDULER_RESULTS = ['Success', 'Failed', 'CallUnavailable', 'PermanentlyOverweight'] as const
+export type SchedulerResult = (typeof SCHEDULER_RESULTS)[number]
+
+export const SCHEDULER_RESULT_LABEL: Record<SchedulerResult, string> = {
+    Success: 'Success',
+    Failed: 'Failed',
+    CallUnavailable: 'Call unavailable',
+    PermanentlyOverweight: 'Permanently overweight',
+}
+
 export const governanceFilters = {
     ...searchFilter,
     tab: parseAsStringLiteral(GOV_TABS),
@@ -103,7 +113,7 @@ export const governanceFilters = {
     status: parseAsString,
     type: parseAsStringLiteral(REFERENDUM_TYPES),
     track: parseAsString,
-    pallet: parseAsStringLiteral(PRIME_PALLETS),
+    pallet: parseAsString,
 }
 
 export const loadGovernanceFilters = createLoader(governanceFilters)

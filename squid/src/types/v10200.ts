@@ -290,6 +290,24 @@ export const Deposit: sts.Type<Deposit> = sts.struct(() => {
     }
 })
 
+export interface Scheduled {
+    maybeId?: (Bytes | undefined)
+    priority: number
+    call: Bounded
+    maybePeriodic?: ([number, number] | undefined)
+    origin: OriginCaller
+}
+
+export const Scheduled: sts.Type<Scheduled> = sts.struct(() => {
+    return  {
+        maybeId: sts.option(() => sts.bytes()),
+        priority: sts.number(),
+        call: Bounded,
+        maybePeriodic: sts.option(() => sts.tuple(() => [sts.number(), sts.number()])),
+        origin: OriginCaller,
+    }
+})
+
 export type AccountId32 = Bytes
 
 export interface IdAmount {

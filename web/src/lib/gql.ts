@@ -1,4 +1,4 @@
-import {PREIMAGE_STATUSES, PRIME_PALLETS, VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
+import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type SchedulerResult, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
 import {decisionOf, weigh, type Decision, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
@@ -467,6 +467,15 @@ export async function proposalArgs(index: number): Promise<{args: unknown; specV
 export async function preimageArgs(id: string): Promise<{args: unknown; specVersion: number | null} | undefined> {
     const {preimageById} = await gql<{preimageById: {bytes: string | null; notedBlock: number | null} | null}>(`query ($id: String!) { preimageById(id: $id) { bytes notedBlock } }`, {id})
     return preimageById?.bytes && preimageById.notedBlock != null ? {args: {bytes: preimageById.bytes}, specVersion: await specVersionAt(preimageById.notedBlock)} : undefined
+}
+
+/** A scheduled task's calls and the runtime that decoded them. */
+export async function scheduledTaskArgs(id: string): Promise<{args: unknown; specVersion: number | null} | undefined> {
+    const {scheduledTaskById: task} = await gql<{scheduledTaskById: {calls: ProposalNode[] | null; scheduledBlock: number; preimage: {notedBlock: number | null} | null} | null}>(
+        `query ($id: String!) { scheduledTaskById(id: $id) { calls scheduledBlock preimage { notedBlock } } }`,
+        {id}
+    )
+    return task?.calls ? {args: task.calls, specVersion: await specVersionAt(task.preimage?.notedBlock ?? task.scheduledBlock)} : undefined
 }
 
 export type ExtrinsicHit = Pick<ExtrinsicRow, 'id' | 'indexInBlock' | 'hash' | 'pallet' | 'method' | 'success' | 'block'>
@@ -1633,6 +1642,116 @@ export async function preimagesPage(status: string, hash: string, limit: number,
     }
 }
 
+export interface ScheduledTaskRow {
+    id: string
+    when: number
+    index: number
+    status: string
+    name: string | null
+    priority: number | null
+    origin: unknown
+    call: unknown
+    callHash: string | null
+    callPallet: string | null
+    callMethod: string | null
+    calls: ProposalNode[] | null
+    period: number | null
+    repetitions: number | null
+    totalRetries: number | null
+    remainingRetries: number | null
+    retryPeriod: number | null
+    scheduledBlock: number
+    scheduledAt: string
+    endedBlock: number | null
+    endedIndexInBlock: number | null
+    endedAt: string | null
+    result: unknown
+    periodicFailed: boolean
+    retryFailed: boolean
+    extrinsic: {id: string} | null
+    endEvent: {id: string; indexInBlock: number} | null
+    preimage: {id: string; status: string; len: number | null; notedBlock: number | null} | null
+    referendum: {index: number; title: string | null} | null
+}
+
+const SCHEDULED_TASK_FIELDS = `id when index status name priority origin call callHash callPallet callMethod calls period repetitions totalRetries remainingRetries retryPeriod scheduledBlock scheduledAt endedBlock endedIndexInBlock endedAt result periodicFailed retryFailed extrinsic { id } endEvent { id indexInBlock } preimage { id status len notedBlock } referendum { index title }`
+
+const EXECUTED_STATUS_WHERE = 'status_in: ["Dispatched", "CallUnavailable", "PermanentlyOverweight"]'
+
+function schedulerResultWhere(result: SchedulerResult): string {
+    switch (result) {
+        case 'Success':
+            return 'status_eq: "Dispatched", result_jsonContains: {__kind: "Ok"}'
+        case 'Failed':
+            return 'status_eq: "Dispatched", result_jsonContains: {__kind: "Err"}'
+        case 'CallUnavailable':
+        case 'PermanentlyOverweight':
+            return `status_eq: "${result}"`
+    }
+}
+
+export async function scheduledTasksPage(limit: number, offset: number) {
+    const raw = await gql<{
+        rows: ScheduledTaskRow[]
+        conn: {totalCount: number}
+        executed: {totalCount: number}
+        spends: {calls: ProposalNode[] | null}[]
+    }>(
+        `query ($limit: Int!, $offset: Int!) {
+            rows: scheduledTasks(where: {status_eq: "Scheduled"}, orderBy: [when_ASC, index_ASC, id_ASC], limit: $limit, offset: $offset) { ${SCHEDULED_TASK_FIELDS} }
+            conn: scheduledTasksConnection(where: {status_eq: "Scheduled"}, orderBy: id_ASC) { totalCount }
+            executed: scheduledTasksConnection(where: {${EXECUTED_STATUS_WHERE}}, orderBy: id_ASC) { totalCount }
+            spends: scheduledTasks(where: {status_eq: "Scheduled", callPallet_in: ["Treasury", "Utility"]}, orderBy: id_ASC, limit: 500) { calls }
+        }`,
+        {limit, offset}
+    )
+    let spendCount = 0
+    let spendTotal = 0n
+    for (const t of raw.spends) {
+        for (const n of t.calls ?? []) {
+            if (n.amount == null) continue
+            spendCount += 1
+            spendTotal += BigInt(n.amount)
+        }
+    }
+    return {
+        rows: raw.rows,
+        total: raw.conn.totalCount,
+        executed: raw.executed.totalCount,
+        spendCount,
+        spendTotal: spendTotal.toString(),
+    }
+}
+
+export async function executedTasksPage(status: SchedulerResult | '', pallet: string, pallets: string[], limit: number, offset: number) {
+    const whereOf = (s: SchedulerResult | '', p: string) => `{${[s ? schedulerResultWhere(s) : EXECUTED_STATUS_WHERE, p && `callPallet_eq: "${p}"`].filter(Boolean).join(', ')}}`
+    const statusTallies = SCHEDULER_RESULTS.map((s, i) => `s${i}: scheduledTasksConnection(where: ${whereOf(s, pallet)}, orderBy: id_ASC) { totalCount }`)
+    const palletTallies = pallets.map((p, i) => `p${i}: scheduledTasksConnection(where: ${whereOf(status, p)}, orderBy: id_ASC) { totalCount }`)
+    const allPalletTallies = status ? pallets.map((p, i) => `ap${i}: scheduledTasksConnection(where: ${whereOf('', p)}, orderBy: id_ASC) { totalCount }`) : []
+    const raw = await gql<Record<string, never>>(
+        `query ($limit: Int!, $offset: Int!) {
+            rows: scheduledTasks(where: ${whereOf(status, pallet)}, orderBy: [endedBlock_DESC, endedIndexInBlock_DESC, id_DESC], limit: $limit, offset: $offset) { ${SCHEDULED_TASK_FIELDS} }
+            conn: scheduledTasksConnection(where: ${whereOf(status, pallet)}, orderBy: id_ASC) { totalCount }
+            all: scheduledTasksConnection(where: {${EXECUTED_STATUS_WHERE}}, orderBy: id_ASC) { totalCount }
+            ${[...statusTallies, ...palletTallies, ...allPalletTallies].join('\n            ')}
+        }`,
+        {limit, offset}
+    )
+    const box = raw as unknown as Record<string, {totalCount: number}> & {rows: ScheduledTaskRow[]}
+    const palletCounts = Object.fromEntries(pallets.map((p, i) => [p, box[`p${i}`]?.totalCount ?? 0]))
+    const seen = status ? Object.fromEntries(pallets.map((p, i) => [p, box[`ap${i}`]?.totalCount ?? 0])) : palletCounts
+    return {
+        rows: box.rows,
+        total: box.conn.totalCount,
+        all: box.all.totalCount,
+        pallets: pallets.filter(p => seen[p] > 0 || p === pallet),
+        counts: {
+            status: Object.fromEntries(SCHEDULER_RESULTS.map((s, i) => [s, box[`s${i}`]?.totalCount ?? 0])) as Record<SchedulerResult, number>,
+            pallet: palletCounts,
+        },
+    }
+}
+
 export interface RegistrarRow {
     id: string
     index: number
@@ -2486,6 +2605,7 @@ export function governanceSummary() {
         delegates: {totalCount: number}
         delegations: {totalCount: number}
         preimages: {totalCount: number}
+        scheduled: {totalCount: number}
         trackList: TrackRow[]
     }>(
         `query {
@@ -2498,6 +2618,7 @@ export function governanceSummary() {
             delegates: delegatesConnection(orderBy: id_ASC) { totalCount }
             delegations: delegationsConnection(orderBy: id_ASC) { totalCount }
             preimages: preimagesConnection(orderBy: id_ASC) { totalCount }
+            scheduled: scheduledTasksConnection(where: {status_eq: "Scheduled"}, orderBy: id_ASC) { totalCount }
             trackList: tracks(orderBy: index_ASC) { ${TRACK_FIELDS} }
         }`
     )

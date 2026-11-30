@@ -786,6 +786,65 @@ type Preimage @entity {
   referenda: [Referendum!]! @derivedFrom(field: "proposalPreimage")
 }
 
+"""
+one row per Scheduler.Scheduled event, keyed by its event id since the chain
+reuses a task address once the slot clears
+"""
+type ScheduledTask @entity @index(fields: ["status", "when", "index"]) @index(fields: ["status", "callPallet"]) @index(fields: ["endedBlock", "endedIndexInBlock"]) {
+  "the id of the Scheduled event that placed it"
+  id: ID!
+  "block the task was scheduled to run at"
+  when: Int! @index
+  "slot index in Agenda at when"
+  index: Int!
+  "Scheduled while waiting in Agenda, then Canceled, Dispatched, CallUnavailable or PermanentlyOverweight"
+  status: String! @index
+  "task name from Agenda maybeId, null on an unnamed task or one canceled in its scheduling block"
+  name: String @index
+  "scheduler priority from 0 to 255, lower runs first"
+  priority: Int
+  "OriginCaller from Agenda, whole"
+  origin: JSON
+  "Bounded call from Agenda, whole"
+  call: JSON
+  "blake2_256 of an inline call or the hash a lookup call names"
+  callHash: String @index
+  "stay in the preimage store a lookup call named, null for an inline call or a hash the store never held"
+  preimage: Preimage @index
+  "outer call read from inline bytes or a noted preimage"
+  callPallet: String @index
+  callMethod: String @index
+  "call tree flattened in preorder, shaped like Referendum.proposalCalls"
+  calls: JSON
+  "blocks between runs of a periodic task"
+  period: Int
+  "runs still left in Agenda after this one"
+  repetitions: Int
+  "retry ceiling from Scheduler.Retries"
+  totalRetries: Int
+  "retries still left in Scheduler.Retries"
+  remainingRetries: Int
+  "blocks before a failed run retries"
+  retryPeriod: Int
+  "referendum whose enactment this task runs, matched by its enactment id"
+  referendum: Referendum @index
+  scheduledBlock: Int! @index
+  scheduledAt: DateTime!
+  "extrinsic that placed the task, null when a block hook or another task scheduled it"
+  extrinsic: Extrinsic
+  endedBlock: Int @index
+  endedIndexInBlock: Int
+  endedAt: DateTime
+  "event that ended this task"
+  endEvent: Event
+  "DispatchResult of a Dispatched task, whole"
+  result: JSON
+  "true when PeriodicFailed dropped the next run of this task"
+  periodicFailed: Boolean!
+  "true when RetryFailed dropped the retry of this task"
+  retryFailed: Boolean!
+}
+
 "tally read back from chain storage at each block a voting action landed in"
 type ReferendumTallySnapshot @entity {
   id: ID!

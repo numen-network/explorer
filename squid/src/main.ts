@@ -626,6 +626,7 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.upsert([...batch.preimages.values()])
     await ctx.store.upsert([...batch.runtimeCodes.values()])
     await ctx.store.upsert([...batch.referenda.values()])
+    await ctx.store.upsert([...batch.scheduledTasks.values()])
     batch.enactedCalls.sort((a, b) => a.address.length - b.address.length)
     await ctx.store.insert(batch.enactedCalls)
     await ctx.store.upsert([...batch.deposits.values()])

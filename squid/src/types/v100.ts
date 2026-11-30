@@ -714,6 +714,38 @@ export const AccountVote: sts.Type<AccountVote> = sts.closedEnum(() => {
 
 export const Vote = sts.number()
 
+export interface RetryConfig {
+    totalRetries: number
+    remaining: number
+    period: number
+}
+
+export const RetryConfig: sts.Type<RetryConfig> = sts.struct(() => {
+    return  {
+        totalRetries: sts.number(),
+        remaining: sts.number(),
+        period: sts.number(),
+    }
+})
+
+export interface Scheduled {
+    maybeId?: (Bytes | undefined)
+    priority: number
+    call: Bounded
+    maybePeriodic?: ([number, number] | undefined)
+    origin: OriginCaller
+}
+
+export const Scheduled: sts.Type<Scheduled> = sts.struct(() => {
+    return  {
+        maybeId: sts.option(() => sts.bytes()),
+        priority: sts.number(),
+        call: Bounded,
+        maybePeriodic: sts.option(() => sts.tuple(() => [sts.number(), sts.number()])),
+        origin: OriginCaller,
+    }
+})
+
 export type H256 = Bytes
 
 export type RequestStatus = RequestStatus_Requested | RequestStatus_Unrequested

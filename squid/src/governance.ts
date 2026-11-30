@@ -7,7 +7,7 @@ import type {Runtime} from '@subsquid/substrate-runtime'
 import {In, IsNull, Not} from 'typeorm'
 import {BatchData, GovEvent} from './batch'
 import {trackParamsId} from './tracks'
-import {Account, Block, Call as CallRow, CallKind, Delegate, DelegateTrack, Delegator, DelegatedVote, DelegatedVoteAction, Delegation, DelegationAction, DelegationSummary, Extrinsic, MetadataAction, Preimage, Referendum, ReferendumDeposit, ReferendumDepositKind, ReferendumDepositState, ReferendumStatus, ReferendumTallySnapshot, RuntimeCode, Track, TrackDelegation, TreasuryPayout, TreasuryPayoutRole, TreasuryPayoutSource, TrackParams, TreasurySpend, Vote, VoterStat, VotingAction} from './model'
+import {Account, Block, Call as CallRow, CallKind, Delegate, DelegateTrack, Delegator, DelegatedVote, DelegatedVoteAction, Delegation, DelegationAction, DelegationSummary, Event, Extrinsic, MetadataAction, Preimage, Referendum, ReferendumDeposit, ReferendumDepositKind, ReferendumDepositState, ReferendumStatus, ReferendumTallySnapshot, RuntimeCode, ScheduledTask, Track, TrackDelegation, TreasuryPayout, TreasuryPayoutRole, TreasuryPayoutSource, TrackParams, TreasurySpend, Vote, VoterStat, VotingAction} from './model'
 import {convictionVotes, lockPeriods, ownVotes} from './conviction'
 import {readRuntime} from './runtimeCode'
 import {decodeUtf8} from './utf8'
@@ -53,6 +53,7 @@ export async function finalizeGovernance(ctx: {store: any}, batch: BatchData, la
         await recordEnactedCalls(batch, rpc)
         matchEnactedSpends(batch)
         await applyMetadata(batch, rpc)
+        await followScheduler(ctx, batch, rpc, preimages, arrivals)
         const folded = await logVotingActions(ctx, batch)
         await snapshotTallies(ctx, batch)
         await reconcileTallies(ctx, batch, folded)
@@ -1543,6 +1544,241 @@ function applyUndispatched(batch: BatchData, ev: GovEvent): void {
         r.enactmentStatus = ev.name.slice('Scheduler.'.length)
         r.enactmentResult = null
         pushTimeline(r, ev)
+    }
+}
+
+const slotKey = (when: number, index: number) => `${when}-${index}`
+
+function agendaAt(h: any) {
+    const {v100, v10200} = storage.scheduler.agenda
+    if (v100.is(h)) return v100
+    if (v10200.is(h)) return v10200
+    throw new Error(`unhandled Scheduler.Agenda shape at block ${h.height}`)
+}
+
+function retriesAt(h: any) {
+    const s = storage.scheduler.retries.v100
+    if (!s.is(h)) throw new Error(`unhandled Scheduler.Retries shape at block ${h.height}`)
+    return s
+}
+
+function openScheduledTask(ev: GovEvent): ScheduledTask {
+    return new ScheduledTask({
+        id: ev.id,
+        when: ev.args.when,
+        index: ev.args.index,
+        status: 'Scheduled',
+        name: null,
+        priority: null,
+        origin: null,
+        call: null,
+        callHash: null,
+        preimage: null,
+        callPallet: null,
+        callMethod: null,
+        calls: null,
+        period: null,
+        repetitions: null,
+        totalRetries: null,
+        remainingRetries: null,
+        retryPeriod: null,
+        referendum: null,
+        scheduledBlock: ev.height,
+        scheduledAt: stampOf(ev),
+        extrinsic: ev.extrinsic == null ? null : new Extrinsic({id: ev.extrinsic}),
+        endedBlock: null,
+        endedIndexInBlock: null,
+        endedAt: null,
+        endEvent: null,
+        result: null,
+        periodicFailed: false,
+        retryFailed: false,
+    })
+}
+
+function applyTaskCall(task: ScheduledTask, call: Call, runtime: Runtime): void {
+    const nodes: ProposalNode[] = []
+    walkProposal(call, runtime, nodes, [])
+    task.callPallet = nodes[0].pallet
+    task.callMethod = nodes[0].method
+    task.calls = nodes
+}
+
+function openPreimageAt(rows: Preimage[], hash: string, height: number): Preimage | null {
+    const matches = rows.filter(
+        p =>
+            p.hash === hash &&
+            Number(p.id.slice(0, 10)) <= height &&
+            !(p.status === PREIMAGE_CLEARED && p.clearedBlock == null) &&
+            (p.clearedBlock == null || p.clearedBlock > height)
+    )
+    return matches.sort((a, b) => (a.id < b.id ? 1 : -1))[0] ?? null
+}
+
+function taskAwaitsPreimageAt(task: ScheduledTask, ev: GovEvent): boolean {
+    if (ev.height < task.scheduledBlock) return false
+    if (task.endedBlock == null) return true
+    return ev.height < task.endedBlock || (ev.height === task.endedBlock && ev.indexInBlock < task.endedIndexInBlock!)
+}
+
+function endScheduledTask(batch: BatchData, open: Map<string, ScheduledTask>, when: number, index: number, status: string, ev: GovEvent): ScheduledTask | undefined {
+    const task = open.get(slotKey(when, index))
+    if (task == null) return undefined
+    open.delete(slotKey(when, index))
+    task.status = status
+    task.endedBlock = ev.height
+    task.endedIndexInBlock = ev.indexInBlock
+    task.endedAt = stampOf(ev)
+    task.endEvent = new Event({id: ev.id})
+    batch.scheduledTasks.set(task.id, task)
+    return task
+}
+
+function applySchedulerEvent(
+    batch: BatchData,
+    open: Map<string, ScheduledTask>,
+    created: ScheduledTask[],
+    dispatchedAtSlot: Map<string, ScheduledTask>,
+    dispatched: {task: ScheduledTask; header: any}[],
+    ev: GovEvent
+): void {
+    const method = ev.name.slice('Scheduler.'.length)
+    if (method === 'Scheduled') {
+        const task = openScheduledTask(ev)
+        open.set(slotKey(task.when, task.index), task)
+        batch.scheduledTasks.set(task.id, task)
+        created.push(task)
+        return
+    }
+    if (method === 'Canceled') {
+        endScheduledTask(batch, open, ev.args.when, ev.args.index, 'Canceled', ev)
+        return
+    }
+    if (method === 'Dispatched') {
+        const [when, index] = ev.args.task as [number, number]
+        const task = endScheduledTask(batch, open, when, index, 'Dispatched', ev)
+        if (task == null) return
+        task.result = toJSON(ev.args.result)
+        dispatchedAtSlot.set(slotKey(when, index), task)
+        dispatched.push({task, header: ev.header})
+        return
+    }
+    if (method === 'CallUnavailable' || method === 'PermanentlyOverweight') {
+        const [when, index] = ev.args.task as [number, number]
+        endScheduledTask(batch, open, when, index, method, ev)
+        return
+    }
+    if (method === 'RetrySet' || method === 'RetryCancelled') {
+        const [when, index] = ev.args.task as [number, number]
+        const task = open.get(slotKey(when, index))
+        if (task == null) return
+        task.totalRetries = method === 'RetrySet' ? ev.args.retries : null
+        task.remainingRetries = method === 'RetrySet' ? ev.args.retries : null
+        task.retryPeriod = method === 'RetrySet' ? ev.args.period : null
+        batch.scheduledTasks.set(task.id, task)
+        return
+    }
+    if (method === 'PeriodicFailed' || method === 'RetryFailed') {
+        const [when, index] = ev.args.task as [number, number]
+        const task = dispatchedAtSlot.get(slotKey(when, index))
+        if (task == null) return
+        if (method === 'PeriodicFailed') task.periodicFailed = true
+        else task.retryFailed = true
+        batch.scheduledTasks.set(task.id, task)
+    }
+}
+
+async function readStandingTasks(batch: BatchData, standing: ScheduledTask[], header: any, rpc: RpcClient, preimages: Preimage[]): Promise<void> {
+    const whens = [...new Set(standing.map(t => t.when))]
+    const [agendas, retries] = await Promise.all([
+        agendaAt(header).getMany(header, whens),
+        retriesAt(header).getMany(header, standing.map(t => [t.when, t.index] as [number, number])),
+    ])
+    const agendaByWhen = new Map(whens.map((w, i) => [w, agendas[i]]))
+    for (let i = 0; i < standing.length; i++) {
+        const task = standing[i]
+        const entry = agendaByWhen.get(task.when)?.[task.index]
+        if (entry == null) throw new Error(`scheduled task ${task.id} missing from Agenda at block ${header.height}`)
+        const retry = retries[i]
+        task.name = entry.maybeId ?? null
+        task.priority = entry.priority
+        task.origin = toJSON(entry.origin)
+        if (entry.origin.__kind === 'system' && entry.origin.value.__kind === 'Signed') batch.touch(entry.origin.value.value, header.height)
+        task.call = toJSON(entry.call)
+        task.callHash = proposalHash(entry.call) ?? null
+        task.period = entry.maybePeriodic?.[0] ?? null
+        task.repetitions = entry.maybePeriodic?.[1] ?? null
+        task.totalRetries = retry?.totalRetries ?? null
+        task.remainingRetries = retry?.remaining ?? null
+        task.retryPeriod = retry?.period ?? null
+        if (entry.call.__kind === 'Lookup' && task.callHash != null) task.preimage = openPreimageAt(preimages, task.callHash, header.height)
+        const call = await proposalCall(rpc, entry.call, header.hash, header._runtime)
+        if (call != null) applyTaskCall(task, call, header._runtime)
+    }
+}
+
+async function linkTaskReferenda(ctx: {store: any}, batch: BatchData, created: ScheduledTask[]): Promise<void> {
+    const named = created.filter(t => t.name != null)
+    if (named.length === 0) return
+    const enactments = new Map(batch.enactments)
+    if (named.some(t => !enactments.has(t.name!))) {
+        const rows: Referendum[] = await ctx.store.find(Referendum, {where: {status: ReferendumStatus.Approved}})
+        for (const r of rows) enactments.set(enactmentId(r.index), r.index)
+    }
+    for (const task of named) {
+        const index = enactments.get(task.name!)
+        if (index != null) task.referendum = new Referendum({id: String(index)})
+    }
+}
+
+async function followScheduler(
+    ctx: {store: any},
+    batch: BatchData,
+    rpc: RpcClient,
+    preimages: Map<string, Preimage>,
+    arrivals: PreimageArrival[]
+): Promise<void> {
+    const schedulerEvents = batch.govEvents.filter(e => e.name.startsWith('Scheduler.'))
+    if (schedulerEvents.length === 0 && arrivals.length === 0) return
+    const stored: ScheduledTask[] = await ctx.store.find(ScheduledTask, {
+        where: {status: 'Scheduled'},
+        relations: {preimage: true, referendum: true, extrinsic: true, endEvent: true},
+    })
+    const open = new Map(stored.map(t => [slotKey(t.when, t.index), t]))
+    const allPreimages = [...new Map([...[...preimages.values()].map(p => [p.id, p] as const), ...batch.preimages]).values()]
+    const byHeight = new Map<number, GovEvent[]>()
+    for (const ev of schedulerEvents) byHeight.set(ev.height, [...(byHeight.get(ev.height) ?? []), ev])
+    const allCreated: ScheduledTask[] = []
+    const dispatched: {task: ScheduledTask; header: any}[] = []
+    for (const [, evs] of byHeight) {
+        const created: ScheduledTask[] = []
+        const dispatchedAtSlot = new Map<string, ScheduledTask>()
+        for (const ev of evs) applySchedulerEvent(batch, open, created, dispatchedAtSlot, dispatched, ev)
+        const standing = created.filter(t => open.get(slotKey(t.when, t.index)) === t)
+        if (standing.length > 0) await readStandingTasks(batch, standing, evs[0].header, rpc, allPreimages)
+        allCreated.push(...created)
+    }
+    await linkTaskReferenda(ctx, batch, allCreated)
+    const candidates = [...new Map([...stored.map(t => [t.id, t] as const), ...batch.scheduledTasks]).values()]
+    for (const {ev, row} of arrivals) {
+        const decoded = ev.name === 'Preimage.Noted' && row.bytes != null ? decodeCall(row.bytes, ev.header._runtime) : undefined
+        for (const task of candidates) {
+            if ((task.call as any)?.__kind !== 'Lookup' || task.callHash !== row.hash || !taskAwaitsPreimageAt(task, ev)) continue
+            const held = task.preimage && (batch.preimages.get(task.preimage.id) ?? task.preimage)
+            if (held == null || held.status === PREIMAGE_CLEARED) {
+                task.preimage = row
+                batch.scheduledTasks.set(task.id, task)
+            }
+            if (decoded != null && task.calls == null) {
+                applyTaskCall(task, decoded, ev.header._runtime)
+                batch.scheduledTasks.set(task.id, task)
+            }
+        }
+    }
+    for (const {task, header} of dispatched) {
+        if (task.calls != null || (task.call as any)?.__kind !== 'Lookup') continue
+        const call = await proposalCall(rpc, task.call, header.parentHash, header._runtime)
+        if (call != null) applyTaskCall(task, call, header._runtime)
     }
 }
 
