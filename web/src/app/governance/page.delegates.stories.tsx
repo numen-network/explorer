@@ -1,62 +1,297 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
-import data, {referenda, referendaCount} from '../../../../mock/data.js'
-import {acct, chainInfo, identity, numn, PEOPLE} from '../../../../mock/fixtures.js'
-import {listed} from '../../../../mock/fixtures/governance.js'
-import {columnTexts} from '../../../.storybook/fit'
+import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
+import {expect, waitFor, within} from 'storybook/test'
+import data, {referenda} from '../../../../mock/data.js'
+import {acct, HEAD, identity, numn, PEOPLE, squidId} from '../../../../mock/fixtures.js'
+import {counted, listed, split, splitAbstain, standard} from '../../../../mock/fixtures/governance.js'
+import {all, cardsFit, columnTexts, filterOptions, progressIn} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
-import {fmtBalance} from '@/lib/format'
 import GovernancePage from './page'
 
 export default {title: 'Pages/Governance/Delegates', ...pageMeta(GovernancePage)}
 
-interface Delegate {
+const FROM_7D = HEAD - 7 * 8_640
+const U128_MAX = (2n ** 128n - 1n).toString()
+
+interface TrackTotal {
+    track: {id: string}
+    delegators: number
+    capital: string
+    votes: string
+}
+
+interface DelegateFixture {
     id: string
-    account: object
+    account: {id: string; firstSeenBlock: number}
     delegators: number
     tracks: number
     delegated: string
-    voted: number
+    maxTrackVotes: string
+    trackTotals: TrackTotal[]
 }
 
-const delegate = (account: {id: string}, traits: Partial<Delegate> = {}): Delegate => ({id: account.id, account, delegators: 1, tracks: 1, delegated: numn(100), voted: 0, ...traits})
+const trackTotal = (id: string, delegators: number, capital: string, votes: string): TrackTotal => ({track: {id}, delegators, capital, votes})
 
-const delegatesTab = (rows: Delegate[], refs = referenda): StoryObj =>
-    pageStory(
+function delegate(account: {id: string}, trackTotals: TrackTotal[], traits: Partial<Omit<DelegateFixture, 'id' | 'account' | 'trackTotals'>> & {firstSeenBlock?: number} = {}): DelegateFixture {
+    const {firstSeenBlock = 0, ...rest} = traits
+    const maxTrackVotes = trackTotals.reduce((m, t) => (BigInt(t.votes) > m ? BigInt(t.votes) : m), 0n).toString()
+    const delegated = trackTotals.reduce((m, t) => (BigInt(t.capital) > m ? BigInt(t.capital) : m), 0n).toString()
+    const delegators = trackTotals.reduce((n, t) => n + t.delegators, 0)
+    return {id: account.id, account: {firstSeenBlock, ...account}, delegators, tracks: trackTotals.length, delegated, maxTrackVotes, trackTotals, ...rest}
+}
+
+const byBigDesc = (a: string, b: string) => (BigInt(b) > BigInt(a) ? 1 : BigInt(b) < BigInt(a) ? -1 : 0)
+
+const action = (block: number, index: number, target: {id: string}, track: string, method: 'Delegated' | 'Undelegated', conviction: string | null, balance: string | null) => ({
+    id: squidId(block, index),
+    block,
+    indexInBlock: index,
+    method,
+    conviction,
+    balance,
+    target: {id: target.id},
+    track: {id: track},
+})
+
+const castOn = (r: {index: number; status: string; track: {id: string}}, v: {voter: {id: string}; kind: string; aye: boolean | null; votes: string}, block = HEAD - 1_000, removed = false) => ({
+    id: `${r.index}-${v.voter.id}`,
+    block,
+    removed,
+    ...v,
+    referendum: r,
+})
+
+interface TabInput {
+    refs?: typeof referenda
+    actions?: ReturnType<typeof action>[]
+    votes?: ReturnType<typeof castOn>[]
+    filters?: Record<string, string>
+    from7d?: number
+    from180d?: number
+}
+
+function delegatesTab(rows: DelegateFixture[], {refs = referenda, actions = [], votes = [], filters = {}, from7d = FROM_7D, from180d = 0}: TabInput = {}): StoryObj {
+    const sortedDelegates = [...rows].sort((a, b) => byBigDesc(a.maxTrackVotes, b.maxTrackVotes) || byBigDesc(a.delegated, b.delegated) || b.delegators - a.delegators || (a.id < b.id ? -1 : 1))
+    const sortedTracks = rows
+        .flatMap(d => d.trackTotals.map(t => ({...t, id: `${d.id}-${t.track.id}`, delegate: d})))
+        .sort((a, b) => byBigDesc(a.votes, b.votes) || byBigDesc(a.capital, b.capital) || b.delegators - a.delegators || (a.id < b.id ? -1 : 1))
+    const cutoff = Date.now() - 30 * 86_400_000
+    return pageStory(
         {
             ...data,
-            referendumsConnection: referendaCount(refs),
-            delegates: listed(rows),
+            blocks: (args: {where?: {timestamp_gte?: string}}) => (args.where?.timestamp_gte != null ? [{height: Date.parse(args.where.timestamp_gte) > cutoff ? from7d : from180d}] : data.blocks(args)),
+            referendums: listed(refs),
+            referendumsConnection: counted(refs),
+            delegates: listed(sortedDelegates),
             delegatesConnection: {totalCount: rows.length},
-            votesConnection: ({where}: {where: {voter: {id_eq: string}}}) => ({totalCount: rows.find(d => d.id === where.voter.id_eq)!.voted}),
+            delegateTracks: listed(sortedTracks),
+            delegateTracksConnection: counted(sortedTracks),
+            delegationActions: listed(actions),
+            votes: listed(votes),
         },
-        {searchParams: {tab: 'delegates'}}
+        {searchParams: {tab: 'delegates', ...filters}}
     )
+}
 
 export const Empty: StoryObj = {
     ...delegatesTab([]),
-    play: async ({canvas}) => expect(canvas.getByText('No delegates yet.')).toBeInTheDocument(),
-}
-
-export const One = delegatesTab([delegate(PEOPLE[0], {delegators: 4, tracks: 2, delegated: numn(12_500.75), voted: 3})])
-
-// an account without an identity, nothing delegated, every track, the largest
-// counts the columns hold and a delegate that voted on every referendum
-const EVERY_CASE = [
-    delegate(PEOPLE[0], {delegators: 2_147_483_647, tracks: 9, delegated: (2n ** 128n - 1n).toString(), voted: referenda.length}),
-    delegate(PEOPLE[1], {delegators: 7, tracks: 9, delegated: numn(1_820_004.55), voted: 4}),
-    delegate(PEOPLE[7], {delegators: 5, tracks: 1, delegated: numn(640_000), voted: 1}),
-    delegate(PEOPLE[2], {delegators: 1, tracks: 3, delegated: '0', voted: 0}),
-]
-
-export const EveryCase: StoryObj = {
-    ...delegatesTab(EVERY_CASE),
-    play: async ({canvasElement}) => {
-        expect(columnTexts(canvasElement, 'Delegators')).toEqual(['2,147,483,647', '7', '5', '1'])
-        expect(columnTexts(canvasElement, 'Tracks')).toEqual(['9', '9', '1', '3'])
-        expect(columnTexts(canvasElement, 'Received')).toEqual(EVERY_CASE.map(d => fmtBalance(d.delegated, chainInfo.decimals, chainInfo.symbol)))
-        expect(columnTexts(canvasElement, 'Voted')).toEqual([referenda.length, 4, 1, 0].map(n => `${n} / ${referenda.length}`))
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No delegates yet.')).toBeInTheDocument()
+        expect(await filterOptions(canvasElement, 'Track')).toBeNull()
     },
 }
 
-export const Many = delegatesTab(Array.from({length: 40}, (_, i) => delegate(acct(100 + i, identity(`Delegate ${i}`)), {delegators: 40 - i, delegated: numn((40 - i) * 1000)})))
+export const One = delegatesTab([delegate(PEOPLE[0], [trackTotal('30', 4, numn(12_500.75), numn(25_001.5))])])
+
+const byIndex = (index: number) => referenda.find(r => r.index === index)!
+const approved30 = (index: number) => ({...byIndex(0), id: String(index), index})
+const EVERY_REFS = [approved30(12), approved30(13), approved30(14), ...referenda]
+const ref = (index: number) => EVERY_REFS.find(r => r.index === index)!
+
+const EVERY_ROWS = [
+    delegate(PEOPLE[0], [trackTotal('30', 60, numn(400_000.5), numn(1_200_000)), trackTotal('31', 32, numn(500_000.25), numn(2_000_000))], {delegators: 92}),
+    delegate(PEOPLE[1], [trackTotal('30', 19, numn(800_000.75), numn(1_600_000))]),
+    delegate(PEOPLE[7], [trackTotal('31', 8, numn(640_000), numn(400_000))]),
+    delegate(PEOPLE[2], [trackTotal('30', 2, numn(100), numn(100))]),
+]
+
+const EVERY_ACTIONS = [
+    action(FROM_7D + 100, 1, PEOPLE[0], '31', 'Delegated', 'Locked2x', numn(100_000.25)),
+    action(FROM_7D + 200, 1, PEOPLE[1], '0', 'Undelegated', 'Locked1x', numn(2_050_000.75)),
+    action(FROM_7D + 300, 1, PEOPLE[1], '30', 'Undelegated', 'Locked1x', numn(120_000.5)),
+    action(FROM_7D + 400, 1, PEOPLE[2], '30', 'Delegated', 'Locked1x', numn(25)),
+]
+
+const aye = (voter: {id: string}) => standard(voter, true, 'Locked1x', numn(1_000))
+const nay = (voter: {id: string}) => standard(voter, false, 'Locked1x', numn(1_000))
+const sp = (voter: {id: string}) => split(voter, numn(500), numn(500))
+const ab = (voter: {id: string}) => splitAbstain(voter, '0', '0', numn(1_000))
+
+const EVERY_VOTES = [
+    ...[0, 10, 12, 13, 1, 7].map(i => castOn(ref(i), aye(PEOPLE[0]))),
+    ...[2, 3, 4, 14].map(i => castOn(ref(i), nay(PEOPLE[0]))),
+    ...[11, 8].map(i => castOn(ref(i), ab(PEOPLE[0]))),
+    ...[0, 10, 1, 2, 7].map(i => castOn(ref(i), aye(PEOPLE[1]))),
+    ...[3, 4, 11, 12, 13].map(i => castOn(ref(i), nay(PEOPLE[1]))),
+    castOn(ref(14), sp(PEOPLE[1])),
+    castOn(ref(8), ab(PEOPLE[1])),
+    castOn(ref(6), aye(PEOPLE[1]), HEAD - 500, true),
+    ...[0, 1, 2].map(i => castOn(ref(i), aye(PEOPLE[7]))),
+    ...[3, 4, 11, 10, 12].map(i => castOn(ref(i), nay(PEOPLE[7]))),
+    castOn(ref(13), ab(PEOPLE[7])),
+]
+
+export const EveryCase: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS, actions: EVERY_ACTIONS, votes: EVERY_VOTES}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Delegators')).toEqual(['92', '19', '8', '2'])
+        expect(columnTexts(canvasElement, 'Tracks')).toEqual(['2', '1', '1', '1'])
+        expect(columnTexts(canvasElement, 'Capital')).toEqual(['≈500K NUMN', '≈800K NUMN', '640K NUMN', '100 NUMN'])
+        expect(columnTexts(canvasElement, 'Max Delegated (7d)')).toEqual(['2M NUMN≈+200K', '1.6M NUMN≈−450K', '400K NUMN0', '100 NUMN+25'])
+        expect(columnTexts(canvasElement, 'Vote Share')).toEqual(['49.99%', '39.99%', '9.99%', '<0.01%'])
+        expect(progressIn(canvasElement).map(v => Math.round(v))).toEqual([50, 40, 10, 0])
+        expect(columnTexts(canvasElement, 'Vote Counts')).toEqual([
+            'Aye 6·Nay 4·Abstain 2',
+            'Aye 5·Nay 5·Split 1·Abstain 1',
+            'Aye 3·Nay 5·Abstain 1',
+            '—',
+        ])
+        expect(columnTexts(canvasElement, 'Participation (180d)')).toEqual(['80.00%', '80.00%', '60.00%', '0.00%'])
+        expect(columnTexts(canvasElement, 'Win Rate')).toEqual(['70.00%', '50.00%', '44.44%', '—'])
+        const winTones = [...canvasElement.querySelectorAll('[data-slot=table-body] tr')].map(tr => tr.lastElementChild!.firstElementChild!.className)
+        expect(winTones).toEqual(['text-good', 'text-warn', 'text-destructive', 'text-dim'])
+    }),
+}
+
+export const WinRateTip: StoryObj = {
+    ...One,
+    play: async ({canvas, userEvent}) => {
+        const trigger = canvas.getByLabelText(/A win counts a finished referendum/)
+        await userEvent.hover(trigger)
+        await expect(await within(document.body).findByRole('tooltip')).toHaveTextContent(
+            'A win counts a finished referendum where an aye vote was approved or a nay vote was not approved'
+        )
+        await userEvent.unhover(trigger)
+    },
+}
+
+const FROM_180D = 500_000
+const ENDED_REFS = referenda.filter(r => r.status !== 'Ongoing')
+
+// actions before FROM_7D and same-block undone pairs leave 7d change untouched,
+// votes before FROM_180D count in Vote Counts without counting in 180d participation,
+// and an account first seen after every referendum ended shows no participation denominator
+export const WindowBoundaries: StoryObj = {
+    ...delegatesTab(
+        [
+            delegate(PEOPLE[0], [trackTotal('30', 3, numn(1_000), numn(1_000))]),
+            delegate(PEOPLE[1], [trackTotal('30', 1, numn(500), numn(500))], {firstSeenBlock: HEAD}),
+        ],
+        {
+            refs: ENDED_REFS,
+            from180d: FROM_180D,
+            actions: [
+                action(FROM_7D - 1, 1, PEOPLE[0], '30', 'Delegated', 'Locked1x', numn(600)),
+                action(FROM_7D, 1, PEOPLE[0], '30', 'Delegated', 'Locked1x', numn(400)),
+                action(FROM_7D + 10, 2, PEOPLE[0], '30', 'Delegated', null, null),
+            ],
+            votes: [
+                castOn(byIndex(1), nay(PEOPLE[0]), FROM_180D - 1),
+                castOn(byIndex(0), aye(PEOPLE[0]), FROM_180D),
+                castOn(byIndex(2), aye(PEOPLE[0]), FROM_180D + 1),
+            ],
+        }
+    ),
+    play: async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Max Delegated (7d)')).toEqual(['1,000 NUMN+400', '500 NUMN0'])
+        expect(columnTexts(canvasElement, 'Vote Counts')).toEqual(['Aye 2·Nay 1·Abstain 0', '—'])
+        // ENDED_REFS has 7 referenda, all ended at or after 520,960 >= FROM_180D, none open at HEAD
+        expect(columnTexts(canvasElement, 'Participation (180d)')).toEqual(['28.57%', '—'])
+        expect(columnTexts(canvasElement, 'Win Rate')).toEqual(['66.66%', '—'])
+        const winTones = [...canvasElement.querySelectorAll('[data-slot=table-body] tr')].map(tr => tr.lastElementChild!.firstElementChild!.className)
+        expect(winTones).toEqual(['text-warn', 'text-dim'])
+    },
+}
+
+export const ExtremeAmounts: StoryObj = {
+    ...delegatesTab([
+        delegate(PEOPLE[0], [trackTotal('30', 2_147_483_647, U128_MAX, U128_MAX)], {tracks: 9}),
+        delegate(PEOPLE[2], [trackTotal('30', 1, '0', '0')]),
+    ]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Delegators')).toEqual(['2,147,483,647', '1'])
+        expect(columnTexts(canvasElement, 'Capital')).toEqual(['≈340.28E NUMN', '0 NUMN'])
+        expect(columnTexts(canvasElement, 'Max Delegated (7d)')).toEqual(['≈340.28E NUMN0', '0 NUMN0'])
+    }),
+}
+
+export const Many = delegatesTab(
+    Array.from({length: 40}, (_, i) => delegate(acct(100 + i, identity(`Delegate ${i}`)), [trackTotal('30', 40 - i, numn((40 - i) * 1_000), numn((40 - i) * 2_000))]))
+)
+
+export const FilterCounts: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS}),
+    play: async ({canvasElement}) => {
+        expect(await filterOptions(canvasElement, 'Track')).toEqual([
+            '[All 4]',
+            'Root 0',
+            'Runtime Upgrade 0',
+            'Wish For Change 0',
+            'Identity Admin 0',
+            'Referendum Canceller 0',
+            'Referendum Killer 0',
+            'Small Spender 3',
+            'Medium Spender 2',
+            'Big Spender 0',
+        ])
+    },
+}
+
+export const SelectedTrack: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS, actions: EVERY_ACTIONS, votes: EVERY_VOTES, filters: {track: '30'}}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const [head] = within(canvasElement).getAllByRole('row')
+        expect(within(head).queryByText('Tracks')).toBeNull()
+        // Orbit leads Small Spender (1.6M > Polaris's 1.2M on track 30) and PEOPLE[7] (track 31 only) drops out
+        expect(columnTexts(canvasElement, 'Delegators')).toEqual(['19', '60', '2'])
+        expect(columnTexts(canvasElement, 'Capital')).toEqual(['≈800K NUMN', '≈400K NUMN', '100 NUMN'])
+        expect(columnTexts(canvasElement, 'Votes (7d)')).toEqual(['1.6M NUMN≈−120K', '1.2M NUMN0', '100 NUMN+25'])
+        expect(columnTexts(canvasElement, 'Vote Share')).toEqual(['57.14%', '42.85%', '<0.01%'])
+        expect(columnTexts(canvasElement, 'Vote Counts')).toEqual(['Aye 3·Nay 2·Split 1·Abstain 0', 'Aye 5·Nay 1·Abstain 0', '—'])
+        expect(columnTexts(canvasElement, 'Participation (180d)')).toEqual(['100.00%', '100.00%', '0.00%'])
+        // Orbit has 2 wins out of 5 decided on track 30 (40.00%), Polaris has 4 wins out of 5 decided (80.00%)
+        expect(columnTexts(canvasElement, 'Win Rate')).toEqual(['40.00%', '80.00%', '—'])
+    }),
+}
+
+export const FilteredEmpty: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS, filters: {track: '0'}}),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No matching delegates.')).toBeInTheDocument()
+        expect(await filterOptions(canvasElement, 'Track')).toEqual([
+            'All 4',
+            '[Root 0]',
+            'Runtime Upgrade 0',
+            'Wish For Change 0',
+            'Identity Admin 0',
+            'Referendum Canceller 0',
+            'Referendum Killer 0',
+            'Small Spender 3',
+            'Medium Spender 2',
+            'Big Spender 0',
+        ])
+    },
+}
+
+export const ResetPageOnFilter: StoryObj = {
+    ...delegatesTab(
+        Array.from({length: 25}, (_, i) => delegate(acct(100 + i, identity(`Delegate ${i}`)), [trackTotal('30', 25 - i, numn(1_000), numn((25 - i) * 1_000))])),
+        {filters: {page: '2'}}
+    ),
+    play: async ({canvas, userEvent}) => {
+        await userEvent.click(canvas.getByRole('combobox', {name: 'Track'}))
+        const listbox = await within(document.body).findByRole('listbox')
+        await userEvent.click(within(listbox).getByRole('option', {name: /Small Spender/}))
+        await expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=delegates&track=30', {scroll: false})
+    },
+}

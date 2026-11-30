@@ -38,6 +38,13 @@ const FACETS = {
     expireAt_gt: (row, v) => row.expireAt != null && row.expireAt > v,
     expireAt_lte: (row, v) => row.expireAt != null && row.expireAt <= v,
     paidAt_isNull: (row, v) => (row.paidAt == null) === v,
+    submittedAt_lte: (row, v) => row.submittedAt <= v,
+    endedAt_isNull: (row, v) => (row.endedAt == null) === v,
+    endedAt_gte: (row, v) => row.endedAt != null && row.endedAt >= v,
+    block_gte: (row, v) => row.block >= v,
+    removed_eq: (row, v) => row.removed === v,
+    voter: (row, v) => (v.id_in ? v.id_in.includes(row.voter?.id) : row.voter?.id === v.id_eq),
+    target: (row, v) => (v.id_in ? v.id_in.includes(row.target?.id) : row.target?.id === v.id_eq),
     referendum: (row, v) => row.referendum?.track?.id === v.track.id_eq,
     AND: (row, v) => v.every(w => matches(row, w)),
 }

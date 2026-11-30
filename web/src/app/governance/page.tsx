@@ -58,20 +58,24 @@ async function GovernancePage(props: PageProps<'/governance'>) {
     const kind = tab === 'treasury' ? (raw.kind ?? '') : ''
     const type = tab === 'referenda' ? (raw.type ?? '') : ''
     const status = chosen(raw.status, tab === 'referenda' ? REFERENDUM_STATUSES : tab === 'treasury' ? SPEND_STATES : [])
-    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : {}
+    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : tab === 'delegates' ? {track} : {}
 
     const [refs, spends, tracks, voters, delegates, preimages] = await Promise.all([
         tab === 'referenda' ? referendaPage(pg.size, pg.offset, {status: [...REFERENDUM_STATUSES], type: [...REFERENDUM_TYPES], track: trackIds}, on) : null,
         tab === 'treasury' ? treasurySpendsPage(pg.size, pg.offset, {kind: [...SPEND_KINDS], status: [...SPEND_STATES], track: trackIds}, on, head.height) : null,
         tab === 'tracks' ? tracksPage(pg.size, pg.offset) : null,
         tab === 'voters' ? firstBlockSince(windowStart(head, PARTICIPATION_DAYS)).then(windowBlock => votersPage(pg.size, pg.offset, head.height, first => participationFrom(first, windowBlock))) : null,
-        tab === 'delegates' ? delegatesPage(pg.size, pg.offset) : null,
+        tab === 'delegates'
+            ? Promise.all([firstBlockSince(windowStart(head, 7)), firstBlockSince(windowStart(head, PARTICIPATION_DAYS))]).then(([from7d, windowBlock]) =>
+                  delegatesPage(pg.size, pg.offset, trackIds, track, head.height, from7d, first => participationFrom(first, windowBlock))
+              )
+            : null,
         tab === 'preimages' ? preimageViews(pg.size, pg.offset) : null,
     ])
 
     const latest = sum.dailyStats[0]
     const activeIssuance = latest ? BigInt(latest.issuanceTotal) - BigInt(latest.issuanceInactive) : 0n
-    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: sum.delegates.totalCount, preimages: sum.preimages.totalCount}[tab]
+    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: delegates?.total ?? 0, preimages: sum.preimages.totalCount}[tab]
 
     const phaseCounts: Partial<Record<Phase, number>> = {}
     let requesting = 0n
@@ -128,6 +132,12 @@ async function GovernancePage(props: PageProps<'/governance'>) {
             <FacetRow label="Status" field="status" values={[...REFERENDUM_STATUSES]} counts={refs.counts.status} labelOf={v => PHASE_LABEL[v as Phase]} />
             <FacetRow label="Type" field="type" values={[...REFERENDUM_TYPES]} counts={refs.counts.type} labelOf={v => REFERENDUM_TYPE_LABEL[v as ReferendumType]} />
             <FacetRow label="Track" field="track" values={trackIds} counts={refs.counts.track} labelOf={trackName} />
+        </div>
+    )
+
+    const delegatesFilter = delegates && delegates.all > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+            <FilterSelect label="Track" labelClassName="w-12" values={trackIds} counts={delegates.counts.track} allCount={delegates.all} labelOf={trackName} value={track} href={v => facetHref('track', v)} />
         </div>
     )
 
@@ -345,9 +355,10 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                             <VotersTable rows={voters} chain={chain} />
                         </Card>
                     )}
+                    {delegatesFilter}
                     {delegates && (
                         <Card size="flush">
-                            <DelegatesTable rows={delegates} chain={chain} referenda={sum.refs.totalCount} />
+                            <DelegatesTable rows={delegates.rows} totalVotes={delegates.totalVotes} chain={chain} singleTrack={!!track} filtered={delegates.all > 0 && !!track} />
                         </Card>
                     )}
                     {preimages && (

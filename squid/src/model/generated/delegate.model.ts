@@ -6,6 +6,7 @@ import {DelegateTrack} from "./delegateTrack.model"
  * an account that delegations currently point to, one row while any do
  */
 @Index_("idx_delegate_delegated_delegators_6a965d1e", ["delegated", "delegators"], {unique: false})
+@Index_("idx_delegate_max_track_votes_delegated_delegators_a8fca6e8", ["maxTrackVotes", "delegated", "delegators"], {unique: false})
 @Entity_()
 export class Delegate {
     constructor(props?: Partial<Delegate>) {

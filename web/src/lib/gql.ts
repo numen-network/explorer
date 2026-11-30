@@ -1,5 +1,5 @@
 import {VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
-import type {OwnVoteAction, VoteChange, VoteShape} from './conviction'
+import {decisionOf, weigh, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
 import {BAD_JUDGEMENTS, GOOD_JUDGEMENTS} from './identity'
@@ -1238,25 +1238,184 @@ export interface DelegateRow {
     account: AccountRef
     delegators: number
     tracks: number
-    delegated: string
+    capital: string
+    votes: string
+    change7d: string
+    aye: number
+    nay: number
+    split: number
+    abstain: number
     voted: number
+    open: number
+    wins: number
+    decided: number
 }
 
-// account ids are hex, safe to splice into aliases
-export async function delegatesPage(limit: number, offset: number): Promise<DelegateRow[]> {
-    const {delegates} = await gql<{delegates: Omit<DelegateRow, 'voted'>[]}>(
+export interface DelegatesPage {
+    rows: DelegateRow[]
+    total: number
+    all: number
+    totalVotes: string
+    counts: {track: Record<string, number>}
+}
+
+interface DelegateBase {
+    id: string
+    account: AccountRef & {firstSeenBlock: number}
+    delegators: number
+    tracks: number
+    capital: string
+    votes: string
+    byTrack: Map<string, bigint>
+}
+
+interface DelegateActionRow {
+    method: string
+    conviction: string | null
+    balance: string | null
+    target: {id: string}
+    track: {id: string}
+}
+
+interface DelegateStandingVote {
+    kind: string
+    aye: boolean | null
+    block: number
+    voter: {id: string}
+    referendum: {status: string}
+}
+
+function delegateChange7d(base: DelegateBase, actions: DelegateActionRow[], track: string): string {
+    const past = new Map(base.byTrack)
+    for (const a of actions) {
+        if (a.conviction == null || a.balance == null) continue
+        const moved = weigh(a.balance, a.conviction) * (a.method === 'Delegated' ? 1n : -1n)
+        past.set(a.track.id, (past.get(a.track.id) ?? 0n) - moved)
+    }
+    const prior = track ? (past.get(track) ?? 0n) : [...past.values()].reduce((m, v) => (v > m ? v : m), 0n)
+    return (BigInt(base.votes) - prior).toString()
+}
+
+function delegateVoteStats(votes: DelegateStandingVote[], from: number, head: number) {
+    const counts = {aye: 0, nay: 0, split: 0, abstain: 0}
+    let voted = 0
+    let wins = 0
+    let decided = 0
+    for (const v of votes) {
+        counts[decisionOf(v)]++
+        if (v.block >= from && v.block <= head) voted++
+        if (v.referendum.status === 'Ongoing') continue
+        decided++
+        if (v.kind === 'Standard' && (v.aye ? v.referendum.status === 'Approved' : v.referendum.status !== 'Approved')) wins++
+    }
+    return {...counts, voted, wins, decided}
+}
+
+async function delegateBases(limit: number, offset: number, tracks: string[], track: string) {
+    const tallies = tracks.map((v, i) => `track${i}: delegateTracksConnection(where: {track: {id_eq: "${v}"}}, orderBy: id_ASC) { totalCount }`).join('\n            ')
+    if (track) {
+        const raw = await gql<Record<string, never>>(
+            `query ($limit: Int!, $offset: Int!, $track: String!) {
+                rows: delegateTracks(where: {track: {id_eq: $track}}, orderBy: [votes_DESC, capital_DESC, delegators_DESC, id_ASC], limit: $limit, offset: $offset) {
+                    delegators capital votes
+                    delegate { id tracks account { ${ACCOUNT_REF} firstSeenBlock } }
+                }
+                totals: delegateTracks(where: {track: {id_eq: $track}}, orderBy: id_ASC) { votes }
+                conn: delegateTracksConnection(where: {track: {id_eq: $track}}, orderBy: id_ASC) { totalCount }
+                all: delegatesConnection(orderBy: id_ASC) { totalCount }
+                ${tallies}
+            }`,
+            {limit, offset, track}
+        )
+        const box = raw as unknown as Record<string, {totalCount: number}> & {
+            rows: {delegators: number; capital: string; votes: string; delegate: {id: string; tracks: number; account: AccountRef & {firstSeenBlock: number}}}[]
+            totals: {votes: string}[]
+        }
+        const items: DelegateBase[] = box.rows.map(r => ({
+            id: r.delegate.id,
+            account: r.delegate.account,
+            delegators: r.delegators,
+            tracks: r.delegate.tracks,
+            capital: r.capital,
+            votes: r.votes,
+            byTrack: new Map([[track, BigInt(r.votes)]]),
+        }))
+        return {
+            items,
+            total: box.conn.totalCount,
+            all: box.all.totalCount,
+            totalVotes: box.totals.reduce((sum, r) => sum + BigInt(r.votes), 0n).toString(),
+            counts: {track: Object.fromEntries(tracks.map((v, i) => [v, box[`track${i}`]?.totalCount ?? 0]))},
+        }
+    }
+    const raw = await gql<Record<string, never>>(
         `query ($limit: Int!, $offset: Int!) {
-            delegates(orderBy: [delegated_DESC, delegators_DESC, id_ASC], limit: $limit, offset: $offset) { id delegators tracks delegated account { ${ACCOUNT_REF} } }
+            rows: delegates(orderBy: [maxTrackVotes_DESC, delegated_DESC, delegators_DESC, id_ASC], limit: $limit, offset: $offset) {
+                id delegators tracks delegated maxTrackVotes
+                trackTotals(orderBy: id_ASC) { votes track { id } }
+                account { ${ACCOUNT_REF} firstSeenBlock }
+            }
+            totals: delegates(orderBy: id_ASC) { maxTrackVotes }
+            all: delegatesConnection(orderBy: id_ASC) { totalCount }
+            ${tallies}
         }`,
         {limit, offset}
     )
-    if (delegates.length === 0) return []
-    const voted = await gql<Record<string, {totalCount: number}>>(
-        `query {
-            ${delegates.map((d, i) => `v${i}: votesConnection(where: {voter: {id_eq: "${d.id}"}, removed_eq: false}, orderBy: id_ASC) { totalCount }`).join('\n            ')}
-        }`
+    const box = raw as unknown as Record<string, {totalCount: number}> & {
+        rows: {id: string; delegators: number; tracks: number; delegated: string; maxTrackVotes: string; trackTotals: {votes: string; track: {id: string}}[]; account: AccountRef & {firstSeenBlock: number}}[]
+        totals: {maxTrackVotes: string}[]
+    }
+    const items: DelegateBase[] = box.rows.map(d => ({
+        id: d.id,
+        account: d.account,
+        delegators: d.delegators,
+        tracks: d.tracks,
+        capital: d.delegated,
+        votes: d.maxTrackVotes,
+        byTrack: new Map(d.trackTotals.map(t => [t.track.id, BigInt(t.votes)])),
+    }))
+    return {
+        items,
+        total: box.all.totalCount,
+        all: box.all.totalCount,
+        totalVotes: box.totals.reduce((sum, d) => sum + BigInt(d.maxTrackVotes), 0n).toString(),
+        counts: {track: Object.fromEntries(tracks.map((v, i) => [v, box[`track${i}`]?.totalCount ?? 0]))},
+    }
+}
+
+export async function delegatesPage(limit: number, offset: number, tracks: string[], track: string, head: number, from7d: number, fromOf: (firstSeenBlock: number) => number): Promise<DelegatesPage> {
+    const {items, total, all, totalVotes, counts} = await delegateBases(limit, offset, tracks, track)
+    if (items.length === 0) return {rows: [], total, all, totalVotes, counts}
+    const froms = [...new Set(items.map(d => fromOf(d.account.firstSeenBlock)))]
+    const trackOnRef = track ? `track: {id_eq: $track}, ` : ''
+    const raw = await gql<Record<string, never>>(
+        `query ($ids: [String!]!, $from7d: Int!, $head: Int!${track ? ', $track: String!' : ''}) {
+            actions: delegationActions(where: {target: {id_in: $ids}, block_gte: $from7d${track ? ', track: {id_eq: $track}' : ''}}, orderBy: [block_ASC, indexInBlock_ASC, id_ASC]) {
+                method conviction balance target { id } track { id }
+            }
+            votes(where: {voter: {id_in: $ids}, removed_eq: false${track ? ', referendum: {track: {id_eq: $track}}' : ''}}, orderBy: id_ASC) {
+                kind aye block voter { id } referendum { status }
+            }
+            ${froms.map((from, i) => `open${i}: referendumsConnection(where: {${trackOnRef}submittedAt_lte: $head, AND: [{OR: [{endedAt_isNull: true}, {endedAt_gte: ${from}}]}]}, orderBy: index_ASC) { totalCount }`).join('\n            ')}
+        }`,
+        {ids: items.map(d => d.id), from7d, head, ...(track && {track})}
     )
-    return delegates.map((d, i) => ({...d, voted: voted[`v${i}`].totalCount}))
+    const detail = raw as unknown as Record<string, {totalCount: number}> & {actions: DelegateActionRow[]; votes: DelegateStandingVote[]}
+    const actionsByTarget = Map.groupBy(detail.actions, a => a.target.id)
+    const votesByVoter = Map.groupBy(detail.votes, v => v.voter.id)
+    const openByFrom = new Map(froms.map((from, i) => [from, detail[`open${i}`]?.totalCount ?? 0]))
+    const rows: DelegateRow[] = items.map(d => {
+        const from = fromOf(d.account.firstSeenBlock)
+        const {byTrack: _, account, ...rest} = d
+        return {
+            ...rest,
+            account,
+            change7d: delegateChange7d(d, actionsByTarget.get(d.id) ?? [], track),
+            open: openByFrom.get(from) ?? 0,
+            ...delegateVoteStats(votesByVoter.get(d.id) ?? [], from, head),
+        }
+    })
+    return {rows, total, all, totalVotes, counts}
 }
 
 export interface VoterRow extends AccountRef {

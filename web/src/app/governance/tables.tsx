@@ -12,14 +12,17 @@ import {RefCell} from '@/components/bounties'
 import {TextDialog} from '@/components/ClampedText'
 import CopyBtn from '@/components/CopyBtn'
 import {columnsFor, DataTable, expander} from '@/components/DataTable'
+import {NONE} from '@/components/Detail'
 import DownloadBtn from '@/components/DownloadBtn'
 import {emptyText} from '@/components/EmptyList'
 import HashText from '@/components/HashText'
+import HelpTip from '@/components/HelpTip'
 import {INLINE_ICON_BUTTON} from '@/components/inlineIconButton'
 import {useHeads} from '@/components/blockStatus'
 import {BlockLink} from '@/components/links'
 import {TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import RefList from '@/components/RefList'
+import ShareBar from '@/components/ShareBar'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
 import {Button} from '@/components/ui/button'
@@ -126,19 +129,90 @@ export function VotersTable({rows, chain}: {rows: VoterRow[]; chain: ChainProps}
 
 const dcol = columnsFor<DelegateRow>()
 
-export function DelegatesTable({rows, chain, referenda}: {rows: DelegateRow[]; chain: ChainProps; referenda: number}) {
+const WIN_RATE_TIP = 'A win counts a finished referendum where an aye vote was approved or a nay vote was not approved'
+
+function VotesDelta({delta, decimals}: {delta: string; decimals: number}) {
+    const n = BigInt(delta)
+    const tone = n > 0n ? 'text-good' : n < 0n ? 'text-destructive' : 'text-dim'
+    return <div className={cn('mt-0.5 text-[11px] leading-tight', tone)}>{n === 0n ? '0' : <Approx planck={n} decimals={decimals} move />}</div>
+}
+
+function VoteCounts({aye, nay, split, abstain}: {aye: number; nay: number; split: number; abstain: number}) {
+    if (aye + nay + split + abstain === 0) return NONE
+    const parts = [
+        {label: 'Aye', n: aye, textCls: 'text-good', barCls: 'bg-good'},
+        {label: 'Nay', n: nay, textCls: 'text-destructive', barCls: 'bg-destructive'},
+        ...(split > 0 ? [{label: 'Split', n: split, textCls: 'text-warn', barCls: 'bg-warn'}] : []),
+        {label: 'Abstain', n: abstain, textCls: 'text-muted-foreground', barCls: 'bg-dim'},
+    ]
+    return (
+        <div className="inline-flex min-w-40 flex-col gap-1 py-0.5 text-left">
+            <div className="text-xs leading-none whitespace-nowrap">
+                {parts.map((p, i) => (
+                    <span key={p.label}>
+                        {i > 0 && <span className="mx-1.5 text-dim">·</span>}
+                        <span className={p.textCls}>{p.label}</span> <span className="font-mono font-medium text-foreground">{fmtInt(p.n)}</span>
+                    </span>
+                ))}
+            </div>
+            <div data-slot="vote-counts-bar" className="flex h-1 w-full overflow-hidden rounded-full">
+                {parts
+                    .filter(p => p.n > 0)
+                    .map((p, i) => (
+                        <div key={p.label} className={cn('min-w-1 basis-0', p.barCls, i > 0 && 'ml-0.5')} style={{flexGrow: p.n}} />
+                    ))}
+            </div>
+        </div>
+    )
+}
+
+function WinRate({wins, decided}: {wins: number; decided: number}) {
+    if (decided === 0) return NONE
+    const tone = wins * 10 >= decided * 7 ? 'text-good' : wins * 2 >= decided ? 'text-warn' : 'text-destructive'
+    return <span className={tone}>{fmtPct(wins, decided)}</span>
+}
+
+export function DelegatesTable({rows, totalVotes, chain, singleTrack, filtered}: {rows: DelegateRow[]; totalVotes: string; chain: ChainProps; singleTrack?: boolean; filtered?: boolean}) {
     const columns = useMemo(
         () =>
             dcol.columns([
                 dcol.display({id: 'delegate', header: 'Delegate', meta: {className: 'w-full'}, cell: ({row}) => <AccountLink addr={ss58Encode(row.original.id, chain.ss58)} acc={row.original.account} />}),
                 dcol.display({id: 'delegators', header: 'Delegators', meta: num, cell: ({row}) => fmtInt(row.original.delegators)}),
-                dcol.display({id: 'tracks', header: 'Tracks', meta: num, cell: ({row}) => fmtInt(row.original.tracks)}),
-                dcol.display({id: 'delegated', header: 'Received', meta: num, cell: ({row}) => fmtBalance(row.original.delegated, chain.decimals, chain.symbol)}),
-                dcol.display({id: 'voted', header: 'Voted', meta: num, cell: ({row}) => `${fmtInt(row.original.voted)} / ${fmtInt(referenda)}`}),
+                ...(!singleTrack ? [dcol.display({id: 'tracks', header: 'Tracks', meta: num, cell: ({row}) => fmtInt(row.original.tracks)})] : []),
+                dcol.display({id: 'capital', header: 'Capital', meta: num, cell: ({row}) => <Approx planck={row.original.capital} decimals={chain.decimals} symbol={chain.symbol} />}),
+                dcol.display({
+                    id: 'votes',
+                    header: () => (
+                        <>
+                            {singleTrack ? 'Votes' : 'Max Delegated'} <span className="font-normal text-dim">(7d)</span>
+                        </>
+                    ),
+                    meta: num,
+                    cell: ({row}) => (
+                        <>
+                            <Approx planck={row.original.votes} decimals={chain.decimals} symbol={chain.symbol} />
+                            <VotesDelta delta={row.original.change7d} decimals={chain.decimals} />
+                        </>
+                    ),
+                }),
+                dcol.display({id: 'share', header: 'Vote Share', meta: {align: 'right'}, cell: ({row}) => <ShareBar part={row.original.votes} whole={totalVotes} />}),
+                dcol.display({id: 'counts', header: 'Vote Counts', cell: ({row}) => <VoteCounts aye={row.original.aye} nay={row.original.nay} split={row.original.split} abstain={row.original.abstain} />}),
+                dcol.display({id: 'participation', header: `Participation (${PARTICIPATION_DAYS}d)`, meta: num, cell: ({row}) => (row.original.open > 0 ? fmtPct(row.original.voted, row.original.open) : NONE)}),
+                dcol.display({
+                    id: 'winRate',
+                    header: () => (
+                        <>
+                            Win Rate
+                            <HelpTip text={WIN_RATE_TIP} />
+                        </>
+                    ),
+                    meta: num,
+                    cell: ({row}) => <WinRate wins={row.original.wins} decided={row.original.decided} />,
+                }),
             ]),
-        [chain, referenda]
+        [chain, singleTrack, totalVotes]
     )
-    return <DataTable columns={columns} rows={rows} empty={emptyText('delegates')} getRowId={d => d.id} />
+    return <DataTable columns={columns} rows={rows} empty={emptyText('delegates', filtered)} getRowId={d => d.id} />
 }
 
 export type PreimageView = Omit<PreimageRow, 'bytes' | 'calls'> & {call: string | null; raw: string | null; view: ArgNode | null; text: {text: string; full?: string} | null; download: string | null}

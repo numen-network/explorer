@@ -1,10 +1,11 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, ManyToOne as ManyToOne_, Index as Index_, Relation as Relation_, StringColumn as StringColumn_, BigIntColumn as BigIntColumn_, IntColumn as IntColumn_, DateTimeColumn as DateTimeColumn_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, Index as Index_, ManyToOne as ManyToOne_, Relation as Relation_, StringColumn as StringColumn_, BigIntColumn as BigIntColumn_, IntColumn as IntColumn_, DateTimeColumn as DateTimeColumn_} from "@subsquid/typeorm-store"
 import {Account} from "./account.model"
 import {Track} from "./track.model"
 
 /**
  * append-only delegation log, one row per Delegated or Undelegated event
  */
+@Index_("idx_delegation_action_target_block_index_in_block_79591c0d", ["target", "block", "indexInBlock"], {unique: false})
 @Entity_()
 export class DelegationAction {
     constructor(props?: Partial<DelegationAction>) {
@@ -21,7 +22,6 @@ export class DelegationAction {
     @ManyToOne_(() => Account, {nullable: true})
     who!: Relation_<Account>
 
-    @Index_("idx_delegation_action_target_e94904f8")
     @ManyToOne_(() => Account, {nullable: true})
     target!: Relation_<Account>
 

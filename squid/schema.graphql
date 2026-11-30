@@ -805,7 +805,7 @@ type Delegation @entity {
 }
 
 "append-only delegation log, one row per Delegated or Undelegated event"
-type DelegationAction @entity {
+type DelegationAction @entity @index(fields: ["target", "block", "indexInBlock"]) {
   "the id of the event"
   id: ID!
   who: Account! @index
@@ -823,7 +823,7 @@ type DelegationAction @entity {
 }
 
 "an account that delegations currently point to, one row while any do"
-type Delegate @entity @index(fields: ["delegated", "delegators"]) {
+type Delegate @entity @index(fields: ["delegated", "delegators"]) @index(fields: ["maxTrackVotes", "delegated", "delegators"]) {
   "the account id"
   id: ID!
   account: Account! @unique
@@ -838,7 +838,7 @@ type Delegate @entity @index(fields: ["delegated", "delegators"]) {
 }
 
 "what the delegations to a delegate add up to on one track"
-type DelegateTrack @entity {
+type DelegateTrack @entity @index(fields: ["track", "votes", "capital"]) {
   "the delegate and the track"
   id: ID!
   delegate: Delegate! @index
