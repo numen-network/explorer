@@ -22,11 +22,11 @@ import {chainDbHead, chainProps, windowStart} from '@/lib/chain'
 import {fmtBalance, fmtCount, fmtInt, fmtSpan, shortHash, trackLabel, truncFixed} from '@/lib/format'
 import type {Curve} from '@/lib/curves'
 import {activeIssuanceOf, EMPTY_TRACK_OCCUPANCY, needsNow, ONGOING_PHASES, PHASE_LABEL, phaseOf, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, referendumCountdown, trackOccupancy, type Phase, type ReferendumType} from '@/lib/referendum'
-import {delegatesPage, firstBlockSince, governanceSummary, preimagesPage, referendaPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
+import {delegatesPage, delegatorsPage, firstBlockSince, governanceSummary, preimagesPage, referendaPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {blockTimeAt, blocksConstant, loadRuntimes} from '@/lib/runtime'
 import {SPEND_KIND_LABEL, SPEND_STATES} from '@/lib/spends'
-import {DelegatesTable, PreimagesTable, TracksTable, TreasuryTable, VotersTable} from './tables'
+import {DelegatesTable, DelegatorsTable, PreimagesTable, TracksTable, TreasuryTable, VotersTable} from './tables'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
@@ -58,9 +58,9 @@ async function GovernancePage(props: PageProps<'/governance'>) {
     const kind = tab === 'treasury' ? (raw.kind ?? '') : ''
     const type = tab === 'referenda' ? (raw.type ?? '') : ''
     const status = chosen(raw.status, tab === 'referenda' ? REFERENDUM_STATUSES : tab === 'treasury' ? SPEND_STATES : [])
-    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : tab === 'delegates' ? {track} : {}
+    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : tab === 'delegates' || tab === 'delegators' ? {track} : {}
 
-    const [refs, spends, tracks, voters, delegates, preimages] = await Promise.all([
+    const [refs, spends, tracks, voters, delegates, delegators, preimages] = await Promise.all([
         tab === 'referenda' ? referendaPage(pg.size, pg.offset, {status: [...REFERENDUM_STATUSES], type: [...REFERENDUM_TYPES], track: trackIds}, on) : null,
         tab === 'treasury' ? treasurySpendsPage(pg.size, pg.offset, {kind: [...SPEND_KINDS], status: [...SPEND_STATES], track: trackIds}, on, head.height) : null,
         tab === 'tracks' ? tracksPage(pg.size, pg.offset) : null,
@@ -70,12 +70,13 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                   delegatesPage(pg.size, pg.offset, trackIds, track, head.height, from7d, first => participationFrom(first, windowBlock))
               )
             : null,
+        tab === 'delegators' ? delegatorsPage(pg.size, pg.offset, trackIds, track) : null,
         tab === 'preimages' ? preimageViews(pg.size, pg.offset) : null,
     ])
 
     const latest = sum.dailyStats[0]
     const activeIssuance = latest ? BigInt(latest.issuanceTotal) - BigInt(latest.issuanceInactive) : 0n
-    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: delegates?.total ?? 0, preimages: sum.preimages.totalCount}[tab]
+    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: delegates?.total ?? 0, delegators: delegators?.total ?? 0, preimages: sum.preimages.totalCount}[tab]
 
     const phaseCounts: Partial<Record<Phase, number>> = {}
     let requesting = 0n
@@ -135,13 +136,14 @@ async function GovernancePage(props: PageProps<'/governance'>) {
         </div>
     )
 
-    const trackDelegationById = new Map((delegates?.trackDelegations ?? []).map(t => [t.id, t]))
+    const delegationData = delegates ?? delegators
+    const trackDelegationById = new Map((delegationData?.trackDelegations ?? []).map(t => [t.id, t]))
     const delegationTracks = sum.trackList.map(t => {
         const d = trackDelegationById.get(t.id)
         return {name: trackLabel(t.name), delegators: d?.delegators ?? 0, delegates: d?.delegates ?? 0, capital: d?.capital ?? '0', votes: d?.votes ?? '0'}
     })
-    const delegationSum = delegates?.summary ?? {delegates: 0, delegators: 0, capital: '0', maxTrackVotes: '0'}
-    const delegationOverview = delegates && delegates.all > 0 && (
+    const delegationSum = delegationData?.summary ?? {delegates: 0, delegators: 0, capital: '0', maxTrackVotes: '0'}
+    const delegationOverview = delegationData && delegationData.all > 0 && (
         <>
             <StatTile
                 label="Delegates"
@@ -158,9 +160,20 @@ async function GovernancePage(props: PageProps<'/governance'>) {
         </>
     )
 
-    const delegatesFilter = delegates && delegates.all > 0 && (
+    const delegationTabs = (tab === 'delegates' || tab === 'delegators') && (
+        <TabNav
+            aria-label="Delegates"
+            className="mb-4"
+            items={[
+                {label: 'Delegates', count: sum.delegates.totalCount, href: '/governance?tab=delegates', active: tab === 'delegates'},
+                {label: 'Delegators', count: sum.delegations.totalCount, href: '/governance?tab=delegators', active: tab === 'delegators'},
+            ]}
+        />
+    )
+
+    const delegationFilter = delegationData && delegationData.all > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-            <FilterSelect label="Track" labelClassName="w-12" values={trackIds} counts={delegates.counts.track} allCount={delegates.all} labelOf={trackName} value={track} href={v => facetHref('track', v)} />
+            <FilterSelect label="Track" labelClassName="w-12" values={trackIds} counts={delegationData.counts.track} allCount={delegationData.all} labelOf={trackName} value={track} href={v => facetHref('track', v)} />
         </div>
     )
 
@@ -353,7 +366,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                         {label: 'Treasury spends', count: sum.spends.totalCount, href: '/governance?tab=treasury', active: tab === 'treasury'},
                         {label: 'Tracks', count: sum.tracks.totalCount, href: '/governance?tab=tracks', active: tab === 'tracks'},
                         {label: 'Voters', count: sum.voters.totalCount, href: '/governance?tab=voters', active: tab === 'voters'},
-                        {label: 'Delegates', count: sum.delegates.totalCount, href: '/governance?tab=delegates', active: tab === 'delegates'},
+                        {label: 'Delegates', count: sum.delegates.totalCount, href: '/governance?tab=delegates', active: tab === 'delegates' || tab === 'delegators'},
                         {label: 'Preimages', count: sum.preimages.totalCount, href: '/governance?tab=preimages', active: tab === 'preimages'},
                     ]}
                 />
@@ -379,10 +392,16 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                         </Card>
                     )}
                     {delegationOverview}
-                    {delegatesFilter}
+                    {delegationTabs}
+                    {delegationFilter}
                     {delegates && (
                         <Card size="flush">
                             <DelegatesTable rows={delegates.rows} totalVotes={delegates.totalVotes} chain={chain} singleTrack={!!track} filtered={delegates.all > 0 && !!track} />
+                        </Card>
+                    )}
+                    {delegators && (
+                        <Card size="flush">
+                            <DelegatorsTable rows={delegators.rows} chain={chain} singleTrack={!!track} filtered={delegators.all > 0 && !!track} />
                         </Card>
                     )}
                     {preimages && (

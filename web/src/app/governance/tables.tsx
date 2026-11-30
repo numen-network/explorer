@@ -29,8 +29,9 @@ import {Button} from '@/components/ui/button'
 import {governanceFiltersUrl} from '@/lib/actionFilters'
 import type {ArgNode} from '@/lib/args'
 import type {ChainProps} from '@/lib/chain'
+import {convictionLabel} from '@/lib/conviction'
 import {fmtBalance, fmtCount, fmtInt, fmtPct, fmtSpan, trackLabel} from '@/lib/format'
-import type {DelegateRow, OngoingReferendumSummary, PreimageRow, TrackRow, TreasurySpendRow, VoterRow} from '@/lib/gql'
+import type {DelegateRow, DelegatorRow, OngoingReferendumSummary, PreimageRow, TrackRow, TreasurySpendRow, VoterRow} from '@/lib/gql'
 import {EMPTY_TRACK_OCCUPANCY, type TrackOccupancy} from '@/lib/referendum'
 import {SPEND_KIND_LABEL, SPEND_STATE_TONE, spendState} from '@/lib/spends'
 import {ss58Encode} from '@/lib/ss58'
@@ -213,6 +214,24 @@ export function DelegatesTable({rows, totalVotes, chain, singleTrack, filtered}:
         [chain, singleTrack, totalVotes]
     )
     return <DataTable columns={columns} rows={rows} empty={emptyText('delegates', filtered)} getRowId={d => d.id} />
+}
+
+const gcol = columnsFor<DelegatorRow>()
+
+export function DelegatorsTable({rows, chain, singleTrack, filtered}: {rows: DelegatorRow[]; chain: ChainProps; singleTrack?: boolean; filtered?: boolean}) {
+    const columns = useMemo(
+        () =>
+            gcol.columns([
+                gcol.display({id: 'delegator', header: 'Delegator', meta: {className: 'w-1/2'}, cell: ({row}) => <AccountLink addr={ss58Encode(row.original.who.id, chain.ss58)} acc={row.original.who} />}),
+                gcol.display({id: 'target', header: 'Target', meta: {className: 'w-1/2'}, cell: ({row}) => <AccountLink addr={ss58Encode(row.original.target.id, chain.ss58)} acc={row.original.target} />}),
+                ...(!singleTrack ? [gcol.display({id: 'track', header: 'Track', meta: {cellClassName: 'text-[13px]'}, cell: ({row}) => trackLabel(row.original.track.name)})] : []),
+                gcol.display({id: 'conviction', header: 'Conviction', meta: {cellClassName: 'font-mono'}, cell: ({row}) => convictionLabel(row.original.conviction)}),
+                gcol.display({id: 'capital', header: 'Capital', meta: num, cell: ({row}) => <Approx planck={row.original.balance} decimals={chain.decimals} symbol={chain.symbol} />}),
+                gcol.display({id: 'votes', header: 'Votes', meta: num, cell: ({row}) => <Approx planck={row.original.votes} decimals={chain.decimals} symbol={chain.symbol} />}),
+            ]),
+        [chain, singleTrack]
+    )
+    return <DataTable columns={columns} rows={rows} empty={emptyText('delegators', filtered)} getRowId={d => d.id} />
 }
 
 export type PreimageView = Omit<PreimageRow, 'bytes' | 'calls'> & {call: string | null; raw: string | null; view: ArgNode | null; text: {text: string; full?: string} | null; download: string | null}
