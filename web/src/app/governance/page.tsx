@@ -17,16 +17,18 @@ import {GovernanceStatsOverview, GovernanceTurnoutCharts, ThresholdChart, TrackD
 import {FinalTally, ReferendumByline, ThresholdBar, TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Separator} from '@/components/ui/separator'
-import {governanceFiltersUrl, loadGovernanceFilters, SPEND_KINDS} from '@/lib/actionFilters'
+import {governanceFiltersUrl, loadGovernanceFilters, PRIME_PALLETS, SPEND_KINDS, type PrimePallet} from '@/lib/actionFilters'
 import {chainDbHead, chainProps, windowStart} from '@/lib/chain'
 import {fmtBalance, fmtCount, fmtInt, fmtSpan, shortHash, trackLabel, truncFixed} from '@/lib/format'
 import type {Curve} from '@/lib/curves'
 import {buildGovernanceStats} from '@/lib/governanceStats'
+import {primeCallViews} from '@/lib/primeCalls'
 import {activeIssuanceOf, EMPTY_TRACK_OCCUPANCY, needsNow, ONGOING_PHASES, PHASE_LABEL, phaseOf, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, referendumCountdown, trackOccupancy, type Phase, type ReferendumType} from '@/lib/referendum'
-import {delegatesPage, delegatorsPage, firstBlockSince, governanceStats, governanceSummary, preimagesPage, referendaPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
+import {delegatesPage, delegatorsPage, firstBlockSince, governanceStats, governanceSummary, preimagesPage, primeCallsCount, primeCallsPage, primeKeyChangesPage, primeOverview, referendaPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {blockTimeAt, blocksConstant, loadRuntimes} from '@/lib/runtime'
 import {SPEND_KIND_LABEL, SPEND_STATES} from '@/lib/spends'
+import {PrimeCallsTable, PrimeKeyChanges, PrimeOverview} from './prime'
 import {DelegatesTable, DelegateVotesMatrix, DelegatorsTable, PreimagesTable, TracksTable, TreasuryTable, VotersTable} from './tables'
 import {withHeads} from '@/components/withHeads'
 
@@ -58,10 +60,11 @@ async function GovernancePage(props: PageProps<'/governance'>) {
     const track = chosen(raw.track, trackIds)
     const kind = tab === 'treasury' ? (raw.kind ?? '') : ''
     const type = tab === 'referenda' ? (raw.type ?? '') : ''
+    const pallet = tab === 'prime' ? (raw.pallet ?? '') : ''
     const status = chosen(raw.status, tab === 'referenda' ? REFERENDUM_STATUSES : tab === 'treasury' ? SPEND_STATES : [])
-    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : tab === 'delegates' || tab === 'delegators' || tab === 'statistics' ? {track} : {}
+    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : tab === 'delegates' || tab === 'delegators' || tab === 'statistics' ? {track} : tab === 'prime' ? {pallet} : {}
 
-    const [refs, spends, tracks, voters, delegates, delegators, statRows, preimages] = await Promise.all([
+    const [refs, spends, tracks, voters, delegates, delegators, statRows, primeData, preimages] = await Promise.all([
         tab === 'referenda' ? referendaPage(pg.size, pg.offset, {status: [...REFERENDUM_STATUSES], type: [...REFERENDUM_TYPES], track: trackIds}, on) : null,
         tab === 'treasury' ? treasurySpendsPage(pg.size, pg.offset, {kind: [...SPEND_KINDS], status: [...SPEND_STATES], track: trackIds}, on, head.height) : null,
         tab === 'tracks' ? tracksPage(pg.size, pg.offset) : null,
@@ -73,13 +76,23 @@ async function GovernancePage(props: PageProps<'/governance'>) {
             : null,
         tab === 'delegators' ? delegatorsPage(pg.size, pg.offset, trackIds, track) : null,
         tab === 'statistics' ? governanceStats(head.height) : null,
+        tab === 'prime' || tab === 'prime-keys'
+            ? primeOverview().then(async overview => {
+                  if (tab === 'prime') {
+                      const calls = await primeCallsPage(overview.tenures, pallet, pg.size, pg.offset)
+                      return {overview, calls: {...calls, rows: await primeCallViews(calls.rows)}, keys: null, totalCalls: calls.all}
+                  }
+                  const [totalCalls, keys] = await Promise.all([primeCallsCount(overview.tenures), primeKeyChangesPage(pg.size, pg.offset)])
+                  return {overview, calls: null, keys, totalCalls}
+              })
+            : null,
         tab === 'preimages' ? preimageViews(pg.size, pg.offset) : null,
     ])
 
     const stats = statRows ? buildGovernanceStats(sum.trackList, statRows, track) : null
     const latest = sum.dailyStats[0]
     const activeIssuance = latest ? BigInt(latest.issuanceTotal) - BigInt(latest.issuanceInactive) : 0n
-    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: delegates?.total ?? 0, delegators: delegators?.total ?? 0, statistics: null, preimages: sum.preimages.totalCount}[tab]
+    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: delegates?.total ?? 0, delegators: delegators?.total ?? 0, statistics: null, prime: primeData?.calls?.total ?? 0, 'prime-keys': primeData?.overview.keyChanges ?? 0, preimages: sum.preimages.totalCount}[tab]
 
     const phaseCounts: Partial<Record<Phase, number>> = {}
     let requesting = 0n
@@ -116,6 +129,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
             status: next.status || null,
             type: (next.type || null) as ReferendumType | null,
             track: next.track || null,
+            pallet: (next.pallet || null) as PrimePallet | null,
         })
     }
     const FacetRow = ({label, field, values, counts, labelOf}: {label: string; field: string; values: string[]; counts: Record<string, number>; labelOf: (v: string) => string}) => (
@@ -200,6 +214,32 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                 )}
             </>
         )
+    )
+
+    const currentPrimeId = primeData?.overview.prime?.account.id ?? null
+    const primePanel = primeData && (
+        <>
+            <PrimeOverview prime={primeData.overview.prime} calls={primeData.totalCalls} keyChanges={primeData.overview.keyChanges} chain={chain} />
+            <TabNav
+                aria-label="Prime"
+                className="mb-4"
+                items={[
+                    {label: 'Calls', count: primeData.totalCalls, href: '/governance?tab=prime', active: tab === 'prime'},
+                    {label: 'Key changes', count: primeData.overview.keyChanges, href: '/governance?tab=prime-keys', active: tab === 'prime-keys'},
+                ]}
+            />
+            {primeData.calls && primeData.calls.all > 0 && (
+                <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+                    <FilterSelect label="Pallet" labelClassName="w-12" values={[...PRIME_PALLETS]} counts={primeData.calls.counts} allCount={primeData.calls.all} labelOf={v => v} value={pallet} href={v => facetHref('pallet', v)} />
+                </div>
+            )}
+            {primeData.calls && (
+                <Card size="flush">
+                    <PrimeCallsTable rows={primeData.calls.rows} currentPrimeId={currentPrimeId} chain={chain} filtered={!!pallet && primeData.calls.all > 0} />
+                </Card>
+            )}
+            {primeData.keys && <PrimeKeyChanges rows={primeData.keys} currentPrimeId={currentPrimeId} chain={chain} />}
+        </>
     )
 
     const byTrack = trackOccupancy(sum.ongoing)
@@ -393,6 +433,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                         {label: 'Voters', count: sum.voters.totalCount, href: '/governance?tab=voters', active: tab === 'voters'},
                         {label: 'Delegates', count: sum.delegates.totalCount, href: '/governance?tab=delegates', active: tab === 'delegates' || tab === 'delegators'},
                         {label: 'Statistics', href: '/governance?tab=statistics', active: tab === 'statistics'},
+                        {label: 'Prime', href: '/governance?tab=prime', active: tab === 'prime' || tab === 'prime-keys'},
                         {label: 'Preimages', count: sum.preimages.totalCount, href: '/governance?tab=preimages', active: tab === 'preimages'},
                     ]}
                 />
@@ -443,6 +484,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                         </Card>
                     )}
                     {statisticsPanel}
+                    {primePanel}
                     {preimages && (
                         <Card size="flush">
                             <PreimagesTable rows={preimages} chain={chain} />

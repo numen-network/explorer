@@ -1,4 +1,4 @@
-import {VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
+import {PRIME_PALLETS, VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PrimePallet, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
 import {decisionOf, weigh, type Decision, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
@@ -2597,6 +2597,160 @@ export function primeState() {
             primeStates(limit: 1) { since account { ${ACCOUNT_REF} } }
         }`
     )
+}
+
+export interface PrimeTenure {
+    account: string
+    from: number
+    to: number | null
+}
+
+export interface PrimeOverview {
+    prime: {since: number; sinceTimestamp: string | null; account: AccountRef} | null
+    tenures: PrimeTenure[]
+    keyChanges: number
+}
+
+export interface PrimeCallRawRow {
+    id: string
+    address: number[]
+    pallet: string
+    method: string
+    args: unknown
+    success: boolean | null
+    block: {height: number; timestamp: string; specVersion: number}
+    extrinsic: {id: string; pallet: string; method: string; signer: AccountRef | null} | null
+    subcalls: {id: string}[]
+    events: {pallet: string; method: string; args: unknown}[]
+}
+
+export interface PrimeKeyChangeRow {
+    id: string
+    indexInBlock: number
+    old: AccountRef
+    next: AccountRef
+    extrinsic: {id: string} | null
+    block: {height: number; timestamp: string}
+}
+
+const KEY_CHANGED_WHERE = '{pallet_eq: "Prime", method_eq: "KeyChanged"}'
+
+const RUNTIME_UPGRADE_SUBMIT = 'pallet_eq: "Referenda", method_eq: "submit", args_jsonContains: {proposalOrigin: {__kind: "Origins", value: {__kind: "RuntimeUpgrade"}}}'
+
+const PRIME_PALLET_WHERE: Record<PrimePallet, string> = {
+    Prime: 'pallet_eq: "Prime", method_in: ["set_key", "upgrade", "remove_registrar"]',
+    Referenda: `OR: [{pallet_eq: "Referenda", method_in: ["cancel", "kill"]}, {${RUNTIME_UPGRADE_SUBMIT}}]`,
+    Validator: 'pallet_eq: "Validator", method_eq: "set_stake_exempt"',
+    Treasury: 'pallet_eq: "Treasury", method_in: ["void_spend", "remove_approval"]',
+    Bounties: 'pallet_eq: "Bounties", method_in: ["close_bounty", "unassign_curator"]',
+    ChildBounties: 'pallet_eq: "ChildBounties", method_in: ["close_child_bounty", "unassign_curator"]',
+    Identity: 'pallet_eq: "Identity", method_in: ["add_registrar", "remove_registrar", "add_username_authority", "remove_username_authority", "kill_identity", "kill_username"]',
+}
+
+const PRIME_ANY_CALL = `OR: [${PRIME_PALLETS.flatMap(p =>
+    p === 'Referenda'
+        ? ['{pallet_eq: "Referenda", method_in: ["cancel", "kill"]}', `{${RUNTIME_UPGRADE_SUBMIT}}`]
+        : [`{${PRIME_PALLET_WHERE[p]}}`]
+).join(', ')}]`
+
+function primeTenures(prime: {account: {id: string}} | null, changes: {args: {old: string; new: string}; block: {height: number}}[]): PrimeTenure[] {
+    if (changes.length === 0) return prime ? [{account: prime.account.id, from: 0, to: null}] : []
+    return [
+        {account: changes[0].args.old, from: 0, to: changes[0].block.height},
+        ...changes.slice(0, -1).map((c, i) => ({account: c.args.new, from: c.block.height, to: changes[i + 1].block.height})),
+        {account: prime?.account.id ?? changes.at(-1)!.args.new, from: changes.at(-1)!.block.height, to: null},
+    ]
+}
+
+function tenureWhere({account, from, to}: PrimeTenure): string {
+    const bounds = [from > 0 && `height_gte: ${from}`, to != null && `height_lte: ${to}`].filter(Boolean)
+    return `{origin: {id_eq: "${account}"}${bounds.length ? `, block: {${bounds.join(', ')}}` : ''}}`
+}
+
+const primeHolderWhere = (tenures: PrimeTenure[]) =>
+    tenures.length === 1 && tenures[0].from === 0 && tenures[0].to == null
+        ? `origin: {id_eq: "${tenures[0].account}"}`
+        : `OR: [${tenures.map(tenureWhere).join(', ')}]`
+
+const primeCallsWhere = (tenures: PrimeTenure[], callClause: string) => `{AND: [{${primeHolderWhere(tenures)}}, {${callClause}}]}`
+
+export async function primeOverview(): Promise<PrimeOverview> {
+    const {primeStates, changes, count} = await gql<{
+        primeStates: {since: number; account: AccountRef}[]
+        changes: {args: {old: string; new: string}; block: {height: number}}[]
+        count: {totalCount: number}
+    }>(
+        `query {
+            primeStates(limit: 1) { since account { ${ACCOUNT_REF} } }
+            changes: events(where: ${KEY_CHANGED_WHERE}, orderBy: [block_height_ASC, indexInBlock_ASC, id_ASC], limit: 1000) { args block { height } }
+            count: eventsConnection(where: ${KEY_CHANGED_WHERE}, orderBy: id_ASC) { totalCount }
+        }`
+    )
+    const state = primeStates[0] ?? null
+    const sinceTimestamp = state && state.since > 0 ? await blockTime(state.since) : null
+    return {
+        prime: state ? {...state, sinceTimestamp} : null,
+        tenures: primeTenures(state, changes),
+        keyChanges: count.totalCount,
+    }
+}
+
+export async function primeCallsCount(tenures: PrimeTenure[]): Promise<number> {
+    if (tenures.length === 0) return 0
+    const {conn} = await gql<{conn: {totalCount: number}}>(
+        `query { conn: callsConnection(where: ${primeCallsWhere(tenures, PRIME_ANY_CALL)}, orderBy: id_ASC) { totalCount } }`
+    )
+    return conn.totalCount
+}
+
+const PRIME_CALL_FIELDS = `id address pallet method args success block { height timestamp specVersion } extrinsic { id pallet method signer { ${ACCOUNT_REF} } } subcalls(limit: 1) { id } events(where: {OR: [{pallet_eq: "Referenda", method_eq: "Submitted"}, {pallet_eq: "Identity", method_eq: "RegistrarAdded"}]}, orderBy: indexInBlock_ASC, limit: 2) { pallet method args }`
+
+export async function primeCallsPage(tenures: PrimeTenure[], pallet: PrimePallet | '', limit: number, offset: number) {
+    const zeroCounts = Object.fromEntries(PRIME_PALLETS.map(p => [p, 0])) as Record<PrimePallet, number>
+    if (tenures.length === 0) return {rows: [] as PrimeCallRawRow[], total: 0, all: 0, counts: zeroCounts}
+    const allWhere = primeCallsWhere(tenures, PRIME_ANY_CALL)
+    const activeWhere = pallet ? primeCallsWhere(tenures, PRIME_PALLET_WHERE[pallet]) : allWhere
+    const tallies = PRIME_PALLETS.map(p => `${p}: callsConnection(where: ${primeCallsWhere(tenures, PRIME_PALLET_WHERE[p])}, orderBy: id_ASC) { totalCount }`)
+    const raw = await gql<Record<string, never>>(
+        `query ($limit: Int!, $offset: Int!) {
+            rows: calls(where: ${activeWhere}, orderBy: [block_height_DESC, extrinsic_indexInBlock_DESC_NULLS_LAST, id_ASC], limit: $limit, offset: $offset) { ${PRIME_CALL_FIELDS} }
+            conn: callsConnection(where: ${activeWhere}, orderBy: id_ASC) { totalCount }
+            all: callsConnection(where: ${allWhere}, orderBy: id_ASC) { totalCount }
+            ${tallies.join('\n            ')}
+        }`,
+        {limit, offset}
+    )
+    const box = raw as unknown as Record<string, {totalCount: number}> & {rows: PrimeCallRawRow[]}
+    return {
+        rows: box.rows,
+        total: box.conn.totalCount,
+        all: box.all.totalCount,
+        counts: Object.fromEntries(PRIME_PALLETS.map(p => [p, box[p]?.totalCount ?? 0])) as Record<PrimePallet, number>,
+    }
+}
+
+export async function primeKeyChangesPage(limit: number, offset: number): Promise<PrimeKeyChangeRow[]> {
+    const {events} = await gql<{events: {id: string; indexInBlock: number; args: {old: string; new: string}; extrinsic: {id: string} | null; block: {height: number; timestamp: string}}[]}>(
+        `query ($limit: Int!, $offset: Int!) {
+            events(where: ${KEY_CHANGED_WHERE}, orderBy: ${TIMELINE_ORDER}, limit: $limit, offset: $offset) {
+                id indexInBlock args extrinsic { id } block { height timestamp }
+            }
+        }`,
+        {limit, offset}
+    )
+    if (events.length === 0) return []
+    const ids = [...new Set(events.flatMap(e => [e.args.old, e.args.new]))]
+    const {accounts} = await accountRefs(ids)
+    const known = new Map(accounts.map(a => [a.id, a]))
+    const ref = (id: string): AccountRef => known.get(id) ?? {id, identityDisplay: null}
+    return events.map(e => ({
+        id: e.id,
+        indexInBlock: e.indexInBlock,
+        old: ref(e.args.old),
+        next: ref(e.args.new),
+        extrinsic: e.extrinsic,
+        block: e.block,
+    }))
 }
 
 export interface VoteRow extends VoteShape {

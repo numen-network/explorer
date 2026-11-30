@@ -85,10 +85,13 @@ export const delegateFilter = {delegate: parseAsString.withDefault('')}
 
 export const loadDelegateFilter = createLoader(delegateFilter)
 
-export const GOV_TABS = ['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'delegators', 'statistics', 'preimages'] as const
+export const GOV_TABS = ['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'delegators', 'statistics', 'prime', 'prime-keys', 'preimages'] as const
 export type GovTab = (typeof GOV_TABS)[number]
 
 export const SPEND_KINDS = ['spend_local', 'spend'] as const
+
+export const PRIME_PALLETS = ['Prime', 'Referenda', 'Validator', 'Treasury', 'Bounties', 'ChildBounties', 'Identity'] as const
+export type PrimePallet = (typeof PRIME_PALLETS)[number]
 
 export const governanceFilters = {
     tab: parseAsStringLiteral(GOV_TABS),
@@ -96,6 +99,7 @@ export const governanceFilters = {
     status: parseAsString,
     type: parseAsStringLiteral(REFERENDUM_TYPES),
     track: parseAsString,
+    pallet: parseAsStringLiteral(PRIME_PALLETS),
 }
 
 export const loadGovernanceFilters = createLoader(governanceFilters)

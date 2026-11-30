@@ -15,9 +15,25 @@ export const anon = n => ({id: '0x' + ('b' + n.toString(16).padStart(7, '0')).re
 // an account lookup by id answers with the identity a person carries, any other account comes back bare
 export const accounts = ({where}) => (where?.id_in ?? []).map(id => KNOWN.get(id) ?? {id})
 
+const jsonContains = (val, pat) =>
+    pat !== null && typeof pat === 'object'
+        ? val !== null && typeof val === 'object' && Object.entries(pat).every(([k, p]) => jsonContains(val[k], p))
+        : val === pat
+
 // the facets a governance list filters on, kind and status sit on the row and track on its referendum,
 // a spend state also reads the spend's bounds
 const FACETS = {
+    id_in: (row, v) => v.includes(row.id),
+    index_in: (row, v) => v.includes(row.index),
+    pallet_eq: (row, v) => row.pallet === v,
+    method_eq: (row, v) => row.method === v,
+    method_in: (row, v) => v.includes(row.method),
+    args_jsonContains: (row, v) => jsonContains(row.args, v),
+    origin: (row, v) => row.origin?.id === v.id_eq,
+    block: (row, v) =>
+        (v.height_eq == null || row.block?.height === v.height_eq) &&
+        (v.height_gte == null || row.block?.height >= v.height_gte) &&
+        (v.height_lte == null || row.block?.height <= v.height_lte),
     kind_eq: (row, v) => row.kind === v,
     status_eq: (row, v) => row.status === v,
     status_in: (row, v) => v.includes(row.status),

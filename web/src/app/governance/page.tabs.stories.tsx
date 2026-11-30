@@ -5,10 +5,20 @@ import {counted, listed, SPEND_STATUSES, spend} from '../../../../mock/fixtures/
 import {all, expectNamedNavs, tabCount} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
+import {keyChangeEvent, OLD_PRIME, PRIME_KEY, primeCall, SINCE_BLOCK, SINCE_ISO} from './page.stories.helpers'
 
 export default {title: 'Pages/Governance/Tabs', ...pageMeta(GovernancePage)}
 
 const spends = SPEND_STATUSES.map((status, i) => spend(i, status))
+
+const primeChanges = [
+    keyChangeEvent(SINCE_BLOCK, 4, OLD_PRIME, PRIME_KEY, 1, SINCE_ISO),
+    keyChangeEvent(200_000, 2, PRIME_KEY, OLD_PRIME, 1),
+]
+
+const primeCalls = Array.from({length: 6}, (_, i) =>
+    primeCall({height: SINCE_BLOCK + 1_000 + i * 100, pallet: 'Referenda', method: 'cancel', args: {index: i}})
+)
 
 const tabData = {
     ...data,
@@ -17,6 +27,15 @@ const tabData = {
     voterStatsConnection: {totalCount: 4},
     delegatesConnection: {totalCount: 3},
     delegationsConnection: {totalCount: 8},
+    primeStates: [{since: SINCE_BLOCK, account: PRIME_KEY}],
+    calls: listed(primeCalls),
+    callsConnection: counted(primeCalls),
+    events: ({where, orderBy}: {where?: {id_in?: string[]; pallet_eq?: string; method_eq?: string}; orderBy?: string[]} = {}) => {
+        if (where?.id_in) return where.id_in.map(id => ({id, indexInBlock: Number(/-(\d+)$/.exec(id)?.[1] ?? 0)}))
+        const matched = primeChanges.filter(e => (!where?.pallet_eq || e.pallet === where.pallet_eq) && (!where?.method_eq || e.method === where.method_eq))
+        return orderBy?.includes('block_height_ASC') ? matched.toReversed() : matched
+    },
+    eventsConnection: counted(primeChanges),
     preimagesConnection: {totalCount: 5},
 }
 
@@ -28,10 +47,11 @@ export const EveryTab: StoryObj = {
         async ({canvas}) => {
             const nav = canvas.getByRole('navigation', {name: 'Governance'})
             const slugs = within(nav).getAllByRole('link').map(a => new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab')!)
-            expect(slugs).toEqual(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'statistics', 'preimages'])
+            expect(slugs).toEqual(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'statistics', 'prime', 'preimages'])
             expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Referenda/)
             expect(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'preimages'].map(slug => tabCount(nav, slug))).toEqual(['12', '7', '9', '4', '3', '5'])
             expect(nav.querySelector('a[href$="?tab=statistics"] [data-slot=badge]')).toBeNull()
+            expect(nav.querySelector('a[href$="?tab=prime"] [data-slot=badge]')).toBeNull()
         }
     ),
 }
@@ -52,11 +72,36 @@ export const EveryDelegatesTab: StoryObj = {
     ),
 }
 
+// the Prime tab opens its sub-strip on Calls and counts calls and key changes apart
+export const EveryPrimeTab: StoryObj = {
+    ...pageStory(tabData, {searchParams: {tab: 'prime'}}),
+    play: all(
+        async ({canvasElement}) => expectNamedNavs(canvasElement),
+        async ({canvas}) => {
+            expect(within(canvas.getByRole('navigation', {name: 'Governance'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Prime$/)
+            const nav = canvas.getByRole('navigation', {name: 'Prime'})
+            const slugs = within(nav).getAllByRole('link').map(a => new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab')!)
+            expect(slugs).toEqual(['prime', 'prime-keys'])
+            expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Calls/)
+            expect(slugs.map(slug => tabCount(nav, slug))).toEqual(['6', '2'])
+        }
+    ),
+}
+
 // opening Delegators keeps Delegates active in the Governance strip
 export const DelegatorsKeepsGroupActive: StoryObj = {
     ...pageStory(tabData, {searchParams: {tab: 'delegators'}}),
     play: async ({canvas}) => {
         expect(within(canvas.getByRole('navigation', {name: 'Governance'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Delegates/)
         expect(within(canvas.getByRole('navigation', {name: 'Delegates'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Delegators/)
+    },
+}
+
+// opening Key changes keeps Prime active in the Governance strip
+export const PrimeKeysKeepsGroupActive: StoryObj = {
+    ...pageStory(tabData, {searchParams: {tab: 'prime-keys'}}),
+    play: async ({canvas}) => {
+        expect(within(canvas.getByRole('navigation', {name: 'Governance'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Prime$/)
+        expect(within(canvas.getByRole('navigation', {name: 'Prime'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Key changes/)
     },
 }
