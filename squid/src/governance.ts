@@ -1888,8 +1888,10 @@ function applyTreasuryEvent(batch: BatchData, method: string, ev: GovEvent): voi
         const s = batch.spends.get(id)
         if (s == null) throw new Error(`Treasury.${method} names spend ${id}, which was never approved`)
         s.status = method
-        if (method === 'Paid') s.paidAt = ev.height
-        if (method === 'Paid' || method === 'Awarded') batch.payouts.push(spendPayout(s, method === 'Awarded' ? BigInt(args.award) : s.amount, ev))
+        if (method === 'Paid' || method === 'Awarded') {
+            s.paidAt = ev.height
+            batch.payouts.push(spendPayout(s, method === 'Awarded' ? BigInt(args.award) : s.amount, ev))
+        }
         return
     }
     batch.spendsAtHeight.set(ev.height, [...(batch.spendsAtHeight.get(ev.height) ?? []), id])

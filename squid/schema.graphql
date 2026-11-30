@@ -990,7 +990,7 @@ type TreasurySpend @entity {
   validFrom: Int
   "block the claim window closes at"
   expireAt: Int
-  "block of the last Paid event, which sets a payout apart from an expiry since both end in SpendProcessed"
+  "block of the Awarded or last Paid event, which sets a payout apart from an expiry since both end in SpendProcessed"
   paidAt: Int
   "position of the spend call in the referendum's proposalCalls"
   proposalCall: Int

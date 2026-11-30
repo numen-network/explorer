@@ -1,3 +1,5 @@
+import {fmtInt, fmtSpan} from './format'
+
 export const SPEND_KIND_LABEL: Record<string, string> = {spend_local: 'Local', spend: 'Spend'}
 
 // where a spend stands at the indexed head. the status is the Treasury event it
@@ -13,6 +15,16 @@ export const SPEND_STATE_TONE: Record<SpendState, 'pos' | 'warn' | 'neg' | 'idle
     Paid: 'pos',
     Failed: 'neg',
     Voided: 'neg',
+}
+
+export const SPEND_STATE_TIP: Record<SpendState, string> = {
+    Approved: 'Awaiting payout after approval',
+    Pending: 'Waiting for the claim window to open',
+    Claimable: 'Open to be claimed before expiry',
+    Expired: 'Claim window closed before payout',
+    Paid: 'Funds have been disbursed',
+    Failed: 'Payment failed and can be retried',
+    Voided: 'Proposal or payment has been voided and invalidated',
 }
 
 export interface SpendTimes {
@@ -65,4 +77,38 @@ export function spendStateWhere(state: SpendState, head: number): string {
         case 'Voided':
             return 'status_in: ["AssetSpendVoided", "Removed"]'
     }
+}
+
+export interface PayoutClock {
+    head: number
+    blockTime: number
+    nextSpend: number
+}
+
+export interface PayoutState {
+    label: SpendState | 'Not created'
+    tone: 'pos' | 'warn' | 'neg' | 'idle'
+    note?: string
+}
+
+// how long until a block, and the block itself
+export const untilBlock = (block: number, head: number, blockTime: number) => `${fmtSpan((block - head) * blockTime)} · #${fmtInt(block)}`
+
+// where a payout stands once the enactment ran, with how long its next step is away
+export function payoutState(spend: SpendTimes | undefined, clock: PayoutClock): PayoutState {
+    if (spend == null) return {label: 'Not created', tone: 'neg'}
+    const label = spendState(spend, clock.head)
+    const left = (block: number) => untilBlock(block, clock.head, clock.blockTime)
+    const note = {
+        Approved: `Awarded in ${left(clock.nextSpend)}`,
+        Pending: spend.validFrom != null ? `Claimable in ${left(spend.validFrom)}` : undefined,
+        Claimable: spend.expireAt != null ? `Expires in ${left(spend.expireAt)}` : undefined,
+        Failed: spend.expireAt != null && spend.expireAt > clock.head ? `Expires in ${left(spend.expireAt)}` : undefined,
+    }[label as string]
+    return {label, tone: SPEND_STATE_TONE[label], note}
+}
+
+export function spendWindowTip(s: Pick<SpendTimes, 'validFrom' | 'expireAt'>): string | undefined {
+    if (s.validFrom == null || s.expireAt == null) return undefined
+    return `Valid from #${fmtInt(s.validFrom)} · Expire at #${fmtInt(s.expireAt)}`
 }

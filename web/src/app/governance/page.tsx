@@ -590,9 +590,9 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                     {referenda}
                     {spendOverview}
                     {spendFilter}
-                    {spends && (
+                    {spends && spendPeriod && (
                         <Card size="flush">
-                            <TreasuryTable rows={spends.rows} chain={chain} filtered={spends.all > 0 && !!(kind || status || track)} />
+                            <TreasuryTable rows={spends.rows} nextSpend={spendPeriod.next} chain={chain} filtered={spends.all > 0 && !!(kind || status || track)} />
                         </Card>
                     )}
                     {tracks && (

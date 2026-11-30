@@ -24,6 +24,7 @@ import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Progress} from '@/components/ui/progress'
 import {CallPill} from '@/components/calls'
 import {StatusBadge, ThresholdPair} from '@/components/referenda'
+import {SpendTag} from '@/components/spends'
 import {activeIssuanceOf, needsNow, phaseOf} from '@/lib/referendum'
 import {chainDbHead, chainHeads, chainProps, windowStart} from '@/lib/chain'
 import {CONFIG} from '@/lib/config'
@@ -33,7 +34,7 @@ import {homeData, type HomeEvmTxRow, type BaselineRow, type DailyRow, type Hourl
 import {halvingAt} from '@/lib/halving'
 import {blocksConstant, loadRuntimes, runsRevive} from '@/lib/runtime'
 import {isBehind} from '@/lib/indexing'
-import {SPEND_KIND_LABEL, SPEND_STATE_TONE, spendState} from '@/lib/spends'
+import {SPEND_KIND_LABEL, spendState} from '@/lib/spends'
 import {ss58Encode} from '@/lib/ss58'
 import {deadlines, rowHidden, upcomingWindow} from '@/lib/upcoming'
 import {withHeads} from '@/components/withHeads'
@@ -258,7 +259,7 @@ async function Home({searchParams}: PageProps<'/'>) {
                                 </span>
                             ),
                         ]}
-                        status={<Badge variant={SPEND_STATE_TONE[state]}>{state}</Badge>}
+                        status={<SpendTag state={state} />}
                         className={rowHidden(i, upcoming.length)}
                     />
                 )

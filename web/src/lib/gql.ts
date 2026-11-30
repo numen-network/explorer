@@ -2505,7 +2505,7 @@ const REFERENDUM_FIELDS = `id index origin proposalHash title description propos
 
 export interface TreasurySpendRow extends SpendTimes {
     id: string
-    referendum: {index: number; status: string} | null
+    referendum: {index: number; title: string | null; status: string} | null
     kind: string
     amount: string
     block: number
@@ -2680,7 +2680,7 @@ export interface UnpaidSpendRow {
     paidAt: number | null
 }
 
-const SPEND_FIELDS = `id kind amount status validFrom expireAt paidAt block referendum { index status } beneficiary { ${ACCOUNT_REF} }`
+const SPEND_FIELDS = `id kind amount status validFrom expireAt paidAt block referendum { index title status } beneficiary { ${ACCOUNT_REF} }`
 
 export function treasurySpendsPage(limit: number, offset: number, facets: Facets, on: Selected, head: number) {
     const status = (state: string) => spendStateWhere(state as SpendState, head)

@@ -81,6 +81,16 @@ export const listed = rows => args => paged(rows.filter(row => matches(row, args
 // a connection field counting the rows each query's filters pick
 export const counted = rows => ({where}) => ({totalCount: rows.filter(row => matches(row, where)).length})
 
+const TOPICS = [
+    'Audit the PoScan verifier and publish the report',
+    'Port the wallet to iOS and Android',
+    'Translate the docs into Spanish and Portuguese',
+    'Run a public testnet faucet for a year',
+    'Fuzz the spectral3d mesh parser',
+    'Build a block explorer API with rate limits',
+    'Write a hardware wallet integration',
+]
+
 // the Treasury event a spend raised last, Removed once Approvals drops a spend_local
 const SPEND_KIND = {
     SpendApproved: 'spend_local',
@@ -103,9 +113,9 @@ export const spend = (n, status, traits = {}) => ({
     amount: numn(1000 + ((n * 7919) % 90_000)),
     block: HEAD - 600 - n * 1440,
     ...(SPEND_KIND[status] === 'spend' ? {validFrom: HEAD - 600 - n * 1440, expireAt: HEAD - 600 - n * 1440 + 30 * 8640} : {}),
-    paidAt: status === 'Paid' ? HEAD - 300 - n * 1440 : null,
+    paidAt: status === 'Paid' || status === 'Awarded' ? HEAD - 300 - n * 1440 : null,
     beneficiary: person(n),
-    referendum: {index: 100 + n, status: 'Approved', track: {id: SPENDER_TRACKS[n % 3]}},
+    referendum: {index: 100 + n, title: TOPICS[n % TOPICS.length], status: 'Approved', track: {id: SPENDER_TRACKS[n % 3]}},
     ...traits,
 })
 
@@ -168,16 +178,6 @@ const AWARDED = new Set(['PendingPayout', 'BountyClaimed'])
 // the bounty events an account signs for, the rest come from a referendum or the spend period
 const SIGNED_BOUNTY = new Set(['BountyProposed', 'CuratorAccepted', 'BountyAwarded', 'BountyClaimed', 'BountyExtended', 'CuratorUnassigned'])
 const VOTED_ON = {Proposed: 'Ongoing', BountyRejected: 'Rejected'}
-
-const TOPICS = [
-    'Audit the PoScan verifier and publish the report',
-    'Port the wallet to iOS and Android',
-    'Translate the docs into Spanish and Portuguese',
-    'Run a public testnet faucet for a year',
-    'Fuzz the spectral3d mesh parser',
-    'Build a block explorer API with rate limits',
-    'Write a hardware wallet integration',
-]
 
 export function bounty(index, status, traits = {}) {
     const created = HEAD - 120_000 - index * 2_000

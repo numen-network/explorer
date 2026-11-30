@@ -24,6 +24,7 @@ import {TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import RefList from '@/components/RefList'
 import ScrollStrip from '@/components/ScrollStrip'
 import ShareBar from '@/components/ShareBar'
+import {SpendTag} from '@/components/spends'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
 import {Button} from '@/components/ui/button'
@@ -35,12 +36,45 @@ import {convictionLabel, type Decision} from '@/lib/conviction'
 import {fmtBalance, fmtCount, fmtInt, fmtPct, fmtSpan, trackLabel} from '@/lib/format'
 import type {DelegateRow, DelegatorRow, MatrixReferendum, OngoingReferendumSummary, PreimageRow, TrackRow, TreasurySpendRow, VoterRow} from '@/lib/gql'
 import {EMPTY_TRACK_OCCUPANCY, type TrackOccupancy} from '@/lib/referendum'
-import {SPEND_KIND_LABEL, SPEND_STATE_TONE, spendState} from '@/lib/spends'
+import {payoutState, SPEND_KIND_LABEL, spendState, spendWindowTip} from '@/lib/spends'
 import {ss58Encode} from '@/lib/ss58'
 
 const scol = columnsFor<TreasurySpendRow>()
 
-export function TreasuryTable({rows, chain, filtered}: {rows: TreasurySpendRow[]; chain: ChainProps; filtered?: boolean}) {
+function SpendReferendumCell({r}: {r: TreasurySpendRow['referendum']}) {
+    if (!r) return NONE
+    const inner = (
+        <Link href={`/referendum/${r.index}`} className="truncate text-primary hover:underline">
+            <span className="font-mono">#{fmtInt(r.index)}</span>
+            {r.title && <span className="text-foreground"> · {r.title}</span>}
+        </Link>
+    )
+    return <div className="grid">{r.title ? <Tip text={r.title}>{inner}</Tip> : inner}</div>
+}
+
+function SpendPayoutCell({s, indexed, nextSpend, blockTime}: {s: TreasurySpendRow; indexed: number; nextSpend: number; blockTime: number}) {
+    const state = payoutState(s, {head: indexed, blockTime, nextSpend})
+    const tip = spendWindowTip(s)
+    const withTip = (text: string) => (tip ? <Tip text={tip}><span>{text}</span></Tip> : text)
+    if (state.note != null) return withTip(state.note)
+    if (state.label === 'Paid' && s.paidAt != null) {
+        return (
+            <>
+                {withTip('Paid at')} <BlockLink height={s.paidAt} />
+            </>
+        )
+    }
+    if (state.label === 'Expired' && s.expireAt != null) {
+        return (
+            <>
+                {withTip('Expired at')} <BlockLink height={s.expireAt} />
+            </>
+        )
+    }
+    return NONE
+}
+
+export function TreasuryTable({rows, nextSpend, chain, filtered}: {rows: TreasurySpendRow[]; nextSpend: number; chain: ChainProps; filtered?: boolean}) {
     const {indexed} = useHeads()
     const columns = useMemo(
         () =>
@@ -49,22 +83,25 @@ export function TreasuryTable({rows, chain, filtered}: {rows: TreasurySpendRow[]
                 scol.display({id: 'kind', header: 'Kind', meta: {cellClassName: 'text-[13px]'}, cell: ({row}) => SPEND_KIND_LABEL[row.original.kind] ?? row.original.kind}),
                 scol.display({
                     id: 'beneficiary',
-                    header: 'Beneficiary', meta: {className: 'w-full'},
-                    cell: ({row}) => <AccountLink addr={ss58Encode(row.original.beneficiary.id, chain.ss58)} acc={row.original.beneficiary} />,
+                    header: 'Beneficiary',
+                    cell: ({row}) => <AccountLink addr={ss58Encode(row.original.beneficiary.id, chain.ss58)} acc={row.original.beneficiary} className="max-w-52" />,
                 }),
-                scol.display({id: 'referendum', header: 'Referendum', cell: ({row}) => <RefCell r={row.original.referendum} />}),
+                scol.display({id: 'referendum', header: 'Referendum', meta: {className: 'w-full min-w-[24ch]'}, cell: ({row}) => <SpendReferendumCell r={row.original.referendum} />}),
                 scol.display({
                     id: 'status',
                     header: 'Status',
-                    cell: ({row}) => {
-                        const state = spendState(row.original, indexed)
-                        return <Badge variant={SPEND_STATE_TONE[state]}>{state}</Badge>
-                    },
+                    cell: ({row}) => <SpendTag state={spendState(row.original, indexed)} />,
+                }),
+                scol.display({
+                    id: 'payout',
+                    header: 'Payout',
+                    meta: {cellClassName: 'text-xs text-muted-foreground'},
+                    cell: ({row}) => <SpendPayoutCell s={row.original} indexed={indexed} nextSpend={nextSpend} blockTime={chain.blockTime} />,
                 }),
                 scol.display({id: 'amount', header: 'Amount', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => fmtBalance(row.original.amount, chain.decimals, chain.symbol)}),
                 scol.display({id: 'block', header: 'Block', meta: {align: 'right'}, cell: ({row}) => <BlockLink height={row.original.block} />}),
             ]),
-        [chain, indexed]
+        [chain, indexed, nextSpend]
     )
     return <DataTable columns={columns} rows={rows} empty={emptyText('spends', filtered)} getRowId={s => s.id} />
 }

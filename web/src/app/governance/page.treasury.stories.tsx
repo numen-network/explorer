@@ -113,9 +113,30 @@ export const EveryStatus = treasuryTab(SPEND_STATUSES.map((status, i) => spend(i
 // one row per state, the status filter counting each state's rows at the indexed head
 export const EveryState: StoryObj = {
     ...treasuryTab(spendsInEveryState()),
-    play: async ({canvasElement}) => {
+    play: async ({canvas, canvasElement, userEvent}) => {
         await expect(columnTexts(canvasElement, 'Status')).toEqual(['Approved', 'Pending', 'Claimable', 'Expired', 'Paid', 'Failed', 'Voided'])
+        await expect(columnTexts(canvasElement, 'Payout')).toEqual([
+            'Awarded in 6h 13m · #1,002,240',
+            'Claimable in 2h 46m · #1,001,000',
+            'Expires in 29d 14h · #1,255,720',
+            'Expired at #1,000,000',
+            'Paid at #993,940',
+            'Expires in 29d 2h · #1,251,400',
+            '—',
+        ])
+        await expect(columnTexts(canvasElement, 'Referendum')).toEqual([
+            '#100 · Audit the PoScan verifier and publish the report',
+            '#101 · Port the wallet to iOS and Android',
+            '#102 · Translate the docs into Spanish and Portuguese',
+            '#103 · Run a public testnet faucet for a year',
+            '#104 · Fuzz the spectral3d mesh parser',
+            '#105 · Build a block explorer API with rate limits',
+            '#106 · Write a hardware wallet integration',
+        ])
         expect(await filterOptions(canvasElement, 'Status')).toEqual(['[All]', 'Approved 1', 'Pending 1', 'Claimable 1', 'Expired 1', 'Paid 1', 'Failed 1', 'Voided 1'])
+        await userEvent.hover(canvas.getByText('Claimable in 2h 46m · #1,001,000'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Valid from #1,001,000 · Expire at #1,257,160')
+        await userEvent.unhover(canvas.getByText('Claimable in 2h 46m · #1,001,000'))
     },
 }
 
@@ -125,19 +146,31 @@ export const RemovedLocalApproval: StoryObj = {
     play: all(cardsFit, async ({canvasElement}) => {
         expect(tileText(canvasElement, 'To be awarded')).toEqual(['To be awarded', '0 NUMN', '0 · claimable0 · pending'])
         await expect(columnTexts(canvasElement, 'Status')).toEqual(['Voided', 'Paid'])
+        await expect(columnTexts(canvasElement, 'Payout')).toEqual(['—', 'Paid at #998,260'])
         expect(await filterOptions(canvasElement, 'Status')).toEqual(['[All]', 'Approved 0', 'Pending 0', 'Claimable 0', 'Expired 0', 'Paid 1', 'Failed 0', 'Voided 1'])
     }),
 }
 
-// the longest display name, a spend with no referendum on record and amounts
+// the longest display name, an untitled referendum, a spend with no referendum on record and amounts
 // of nothing, one planck and thirty digits
-export const EdgeCases = treasuryTab([
-    spend(0, 'AssetSpendApproved', {beneficiary: PEOPLE[7]}),
-    spend(1, 'Awarded', {referendum: null}),
-    spend(2, 'Paid', {amount: '0'}),
-    spend(3, 'SpendApproved', {amount: '1'}),
-    spend(4, 'SpendProcessed', {amount: '123456789012345678901234567890'}),
-])
+export const EdgeCases: StoryObj = {
+    ...treasuryTab([
+        spend(0, 'AssetSpendApproved', {beneficiary: PEOPLE[7]}),
+        spend(1, 'Awarded', {referendum: null}),
+        spend(2, 'Paid', {amount: '0', referendum: {index: 102, title: null, status: 'Approved', track: {id: '30'}}}),
+        spend(3, 'SpendApproved', {amount: '1'}),
+        spend(4, 'SpendProcessed', {amount: '123456789012345678901234567890'}),
+    ]),
+    play: async ({canvasElement}) => {
+        await expect(columnTexts(canvasElement, 'Referendum')).toEqual([
+            '#100 · Audit the PoScan verifier and publish the report',
+            '—',
+            '#102',
+            '#103 · Run a public testnet faucet for a year',
+            '#104 · Fuzz the spectral3d mesh parser',
+        ])
+    },
+}
 
 export const Many = treasuryTab(spends)
 

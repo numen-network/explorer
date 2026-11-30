@@ -60,7 +60,7 @@ export class TreasurySpend {
     expireAt!: number | undefined | null
 
     /**
-     * block of the last Paid event, which sets a payout apart from an expiry since both end in SpendProcessed
+     * block of the Awarded or last Paid event, which sets a payout apart from an expiry since both end in SpendProcessed
      */
     @IntColumn_({nullable: true})
     paidAt!: number | undefined | null

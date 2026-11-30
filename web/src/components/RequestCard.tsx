@@ -4,16 +4,17 @@ import {hexToBytes} from '@noble/hashes/utils.js'
 import AccountLink from '@/components/AccountLink'
 import CopyBtn from '@/components/CopyBtn'
 import {NONE} from '@/components/Detail'
+import {SpendTag} from '@/components/spends'
 import {Badge} from '@/components/ui/badge'
 import {Button} from '@/components/ui/button'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Collapsible, CollapsibleContent, CollapsibleTrigger} from '@/components/ui/collapsible'
 import type {ChainProps} from '@/lib/chain'
-import {fmtBalance, fmtCount, fmtInt, fmtSpan, shortHash, truncFixed} from '@/lib/format'
+import {fmtBalance, fmtCount, fmtInt, shortHash, truncFixed} from '@/lib/format'
 import type {AccountRef, ProposalNode, ReferendumSpendRow} from '@/lib/gql'
 import {blake2_256} from '@/lib/hash'
 import {ss58Encode} from '@/lib/ss58'
-import {SPEND_STATE_TONE, spendState} from '@/lib/spends'
+import {payoutState, untilBlock} from '@/lib/spends'
 
 const BATCHES = new Set(['Utility.batch', 'Utility.batch_all', 'Utility.force_batch'])
 
@@ -22,7 +23,6 @@ const ANY_CALL_TRACKS = new Set(['root', 'wish_for_change'])
 
 const PAYOUTS_SHOWN = 5
 
-type Tone = 'pos' | 'warn' | 'neg' | 'idle'
 type Row = [label: string, value: ReactNode]
 interface Ctx {
     chain: ChainProps
@@ -126,33 +126,17 @@ function describe(node: ProposalNode, ctx: Ctx): {title: string; rows: Row[]} | 
     return null
 }
 
-// how long until a block, and the block itself
-const until = (block: number, head: number, blockTime: number) => `${fmtSpan((block - head) * blockTime)} · #${fmtInt(block)}`
-
 // a spend the chain still holds back says how long is left on it, spend_local
 // has no window and goes out with the treasury's next spend period
 function release(node: ProposalNode, head: number, blockTime: number): string {
     if (node.method === 'spend_local') return 'Next spend period'
     if (node.validFrom == null) return 'Immediately'
     if (node.validFrom <= head) return `Immediately · #${fmtInt(node.validFrom)}`
-    return `In ${until(node.validFrom, head, blockTime)}`
-}
-
-// where a payout stands once the enactment ran, with how long its next step is away
-function payoutState(spend: ReferendumSpendRow | undefined, ctx: Ctx): {label: string; tone: Tone; note?: string} {
-    if (spend == null) return {label: 'Not created', tone: 'neg'}
-    const label = spendState(spend, ctx.head)
-    const left = (block: number) => until(block, ctx.head, ctx.chain.blockTime)
-    const note = {
-        Approved: `Awarded in ${left(ctx.nextSpend)}`,
-        Pending: spend.validFrom != null ? `Claimable in ${left(spend.validFrom)}` : undefined,
-        Claimable: spend.expireAt != null ? `Expires in ${left(spend.expireAt)}` : undefined,
-    }[label as string]
-    return {label, tone: SPEND_STATE_TONE[label], note}
+    return `In ${untilBlock(node.validFrom, head, blockTime)}`
 }
 
 function Payout({node, spend, enacted, ctx}: {node: ProposalNode; spend: ReferendumSpendRow | undefined; enacted: boolean; ctx: Ctx}) {
-    const state = enacted ? payoutState(spend, ctx) : null
+    const state = enacted ? payoutState(spend, {head: ctx.head, blockTime: ctx.chain.blockTime, nextSpend: ctx.nextSpend}) : null
     const note = state ? state.note : release(node, ctx.head, ctx.chain.blockTime)
     return (
         <div className="border-t py-2">
@@ -161,7 +145,7 @@ function Payout({node, spend, enacted, ctx}: {node: ProposalNode; spend: Referen
                 <span className="font-mono font-semibold whitespace-nowrap">{whole(node.amount!, ctx.chain)}</span>
             </div>
             <div className="mt-1 flex items-center gap-2 text-xs text-dim">
-                {state && <Badge variant={state.tone}>{state.label}</Badge>}
+                {state && (state.label === 'Not created' ? <Badge variant={state.tone}>{state.label}</Badge> : <SpendTag state={state.label} />)}
                 {note}
             </div>
         </div>
