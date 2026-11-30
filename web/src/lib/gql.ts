@@ -1,5 +1,5 @@
 import {VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
-import {decisionOf, weigh, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
+import {decisionOf, weigh, type Decision, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
 import {BAD_JUDGEMENTS, GOOD_JUDGEMENTS} from './identity'
@@ -1233,6 +1233,14 @@ export async function identitiesPage({account, name}: AccountSearch, limit: numb
     return {accounts: accounts.map(({delegate, ...a}) => ({...a, delegators: delegate?.delegators ?? 0, delegated: delegate?.delegated ?? '0'})), total: conn.totalCount}
 }
 
+export const DELEGATE_MATRIX_LIMIT = 50
+
+export interface MatrixReferendum {
+    index: number
+    title: string | null
+    track: {name: string}
+}
+
 export interface DelegateRow {
     id: string
     account: AccountRef
@@ -1249,6 +1257,7 @@ export interface DelegateRow {
     open: number
     wins: number
     decided: number
+    stanceByRef: Record<number, Decision>
 }
 
 export interface TrackDelegationRow {
@@ -1274,6 +1283,7 @@ export interface DelegatesPage {
     counts: {track: Record<string, number>}
     summary: DelegationSummaryRow | null
     trackDelegations: TrackDelegationRow[]
+    matrixReferenda: MatrixReferendum[]
 }
 
 export interface DelegatorRow {
@@ -1318,7 +1328,7 @@ interface DelegateStandingVote {
     aye: boolean | null
     block: number
     voter: {id: string}
-    referendum: {status: string}
+    referendum: {index: number; status: string}
 }
 
 function delegateChange7d(base: DelegateBase, actions: DelegateActionRow[], track: string): string {
@@ -1334,17 +1344,20 @@ function delegateChange7d(base: DelegateBase, actions: DelegateActionRow[], trac
 
 function delegateVoteStats(votes: DelegateStandingVote[], from: number, head: number) {
     const counts = {aye: 0, nay: 0, split: 0, abstain: 0}
+    const stanceByRef: Record<number, Decision> = {}
     let voted = 0
     let wins = 0
     let decided = 0
     for (const v of votes) {
-        counts[decisionOf(v)]++
+        const decision = decisionOf(v)
+        counts[decision]++
+        stanceByRef[v.referendum.index] = decision
         if (v.block >= from && v.block <= head) voted++
         if (v.referendum.status === 'Ongoing') continue
         decided++
         if (v.kind === 'Standard' && (v.aye ? v.referendum.status === 'Approved' : v.referendum.status !== 'Approved')) wins++
     }
-    return {...counts, voted, wins, decided}
+    return {...counts, voted, wins, decided, stanceByRef}
 }
 
 const DELEGATION_OVERVIEW = `summary: delegationSummaryById(id: "0") { delegates delegators capital maxTrackVotes }
@@ -1434,7 +1447,7 @@ async function delegateBases(limit: number, offset: number, tracks: string[], tr
 
 export async function delegatesPage(limit: number, offset: number, tracks: string[], track: string, head: number, from7d: number, fromOf: (firstSeenBlock: number) => number): Promise<DelegatesPage> {
     const {items, total, all, totalVotes, counts, summary, trackDelegations} = await delegateBases(limit, offset, tracks, track)
-    if (items.length === 0) return {rows: [], total, all, totalVotes, counts, summary, trackDelegations}
+    if (items.length === 0) return {rows: [], total, all, totalVotes, counts, summary, trackDelegations, matrixReferenda: []}
     const froms = [...new Set(items.map(d => fromOf(d.account.firstSeenBlock)))]
     const trackOnRef = track ? `track: {id_eq: $track}, ` : ''
     const raw = await gql<Record<string, never>>(
@@ -1443,13 +1456,20 @@ export async function delegatesPage(limit: number, offset: number, tracks: strin
                 method conviction balance target { id } track { id }
             }
             votes(where: {voter: {id_in: $ids}, removed_eq: false${track ? ', referendum: {track: {id_eq: $track}}' : ''}}, orderBy: id_ASC) {
-                kind aye block voter { id } referendum { status }
+                kind aye block voter { id } referendum { index status }
+            }
+            matrixReferenda: referendums(where: {${trackOnRef}submittedAt_lte: $head}, orderBy: index_DESC, limit: ${DELEGATE_MATRIX_LIMIT}) {
+                index title track { name }
             }
             ${froms.map((from, i) => `open${i}: referendumsConnection(where: {${trackOnRef}submittedAt_lte: $head, AND: [{OR: [{endedAt_isNull: true}, {endedAt_gte: ${from}}]}]}, orderBy: index_ASC) { totalCount }`).join('\n            ')}
         }`,
         {ids: items.map(d => d.id), from7d, head, ...(track && {track})}
     )
-    const detail = raw as unknown as Record<string, {totalCount: number}> & {actions: DelegateActionRow[]; votes: DelegateStandingVote[]}
+    const detail = raw as unknown as Record<string, {totalCount: number}> & {
+        actions: DelegateActionRow[]
+        votes: DelegateStandingVote[]
+        matrixReferenda: MatrixReferendum[]
+    }
     const actionsByTarget = Map.groupBy(detail.actions, a => a.target.id)
     const votesByVoter = Map.groupBy(detail.votes, v => v.voter.id)
     const openByFrom = new Map(froms.map((from, i) => [from, detail[`open${i}`]?.totalCount ?? 0]))
@@ -1464,7 +1484,7 @@ export async function delegatesPage(limit: number, offset: number, tracks: strin
             ...delegateVoteStats(votesByVoter.get(d.id) ?? [], from, head),
         }
     })
-    return {rows, total, all, totalVotes, counts, summary, trackDelegations}
+    return {rows, total, all, totalVotes, counts, summary, trackDelegations, matrixReferenda: detail.matrixReferenda}
 }
 
 export async function delegatorsPage(limit: number, offset: number, tracks: string[], track: string): Promise<DelegatorsPage> {

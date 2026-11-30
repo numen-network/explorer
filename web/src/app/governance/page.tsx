@@ -26,7 +26,7 @@ import {delegatesPage, delegatorsPage, firstBlockSince, governanceSummary, preim
 import {paging} from '@/lib/paging'
 import {blockTimeAt, blocksConstant, loadRuntimes} from '@/lib/runtime'
 import {SPEND_KIND_LABEL, SPEND_STATES} from '@/lib/spends'
-import {DelegatesTable, DelegatorsTable, PreimagesTable, TracksTable, TreasuryTable, VotersTable} from './tables'
+import {DelegatesTable, DelegateVotesMatrix, DelegatorsTable, PreimagesTable, TracksTable, TreasuryTable, VotersTable} from './tables'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
@@ -395,9 +395,21 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                     {delegationTabs}
                     {delegationFilter}
                     {delegates && (
-                        <Card size="flush">
-                            <DelegatesTable rows={delegates.rows} totalVotes={delegates.totalVotes} chain={chain} singleTrack={!!track} filtered={delegates.all > 0 && !!track} />
-                        </Card>
+                        <>
+                            <Card size="flush">
+                                <DelegatesTable rows={delegates.rows} totalVotes={delegates.totalVotes} chain={chain} singleTrack={!!track} filtered={delegates.all > 0 && !!track} />
+                            </Card>
+                            {delegates.rows.length > 0 && (
+                                <Card className="mt-4 gap-3 py-4 [--card-spacing:--spacing(5)]">
+                                    <CardHeader>
+                                        <CardTitle className="text-sm font-semibold">Votes</CardTitle>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <DelegateVotesMatrix rows={delegates.rows} referenda={delegates.matrixReferenda} ss58={chain.ss58} filtered={sum.refs.totalCount > 0 && !!track} />
+                                    </CardContent>
+                                </Card>
+                            )}
+                        </>
                     )}
                     {delegators && (
                         <Card size="flush">

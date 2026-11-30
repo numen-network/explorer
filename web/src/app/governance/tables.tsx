@@ -22,16 +22,18 @@ import {useHeads} from '@/components/blockStatus'
 import {BlockLink} from '@/components/links'
 import {TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import RefList from '@/components/RefList'
+import ScrollStrip from '@/components/ScrollStrip'
 import ShareBar from '@/components/ShareBar'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
 import {Button} from '@/components/ui/button'
+import {Separator} from '@/components/ui/separator'
 import {governanceFiltersUrl} from '@/lib/actionFilters'
 import type {ArgNode} from '@/lib/args'
 import type {ChainProps} from '@/lib/chain'
-import {convictionLabel} from '@/lib/conviction'
+import {convictionLabel, type Decision} from '@/lib/conviction'
 import {fmtBalance, fmtCount, fmtInt, fmtPct, fmtSpan, trackLabel} from '@/lib/format'
-import type {DelegateRow, DelegatorRow, OngoingReferendumSummary, PreimageRow, TrackRow, TreasurySpendRow, VoterRow} from '@/lib/gql'
+import type {DelegateRow, DelegatorRow, MatrixReferendum, OngoingReferendumSummary, PreimageRow, TrackRow, TreasurySpendRow, VoterRow} from '@/lib/gql'
 import {EMPTY_TRACK_OCCUPANCY, type TrackOccupancy} from '@/lib/referendum'
 import {SPEND_KIND_LABEL, SPEND_STATE_TONE, spendState} from '@/lib/spends'
 import {ss58Encode} from '@/lib/ss58'
@@ -214,6 +216,96 @@ export function DelegatesTable({rows, totalVotes, chain, singleTrack, filtered}:
         [chain, singleTrack, totalVotes]
     )
     return <DataTable columns={columns} rows={rows} empty={emptyText('delegates', filtered)} getRowId={d => d.id} />
+}
+
+const STANCE_LABEL: Record<Decision, string> = {
+    aye: 'Aye',
+    nay: 'Nay',
+    split: 'Split',
+    abstain: 'Abstain',
+}
+
+const STANCE_BG: Record<Decision, string> = {
+    aye: 'bg-[color-mix(in_srgb,var(--good)_45%,var(--card))]',
+    nay: 'bg-[color-mix(in_srgb,var(--destructive)_45%,var(--card))]',
+    split: 'bg-[color-mix(in_srgb,var(--warn)_45%,var(--card))]',
+    abstain: 'bg-[color-mix(in_srgb,var(--dim)_55%,var(--card))]',
+}
+
+const MATRIX_LEGEND: {stance: Decision | null; label: string}[] = [
+    {stance: 'aye', label: 'Aye'},
+    {stance: 'nay', label: 'Nay'},
+    {stance: 'split', label: 'Split'},
+    {stance: 'abstain', label: 'Abstain'},
+    {stance: null, label: 'No Vote'},
+]
+
+function VoteStatus({stance}: {stance: Decision | null}) {
+    return (
+        <span role="img" aria-label={stance ? STANCE_LABEL[stance] : 'No Vote'} className="inline-flex size-5 items-center justify-center">
+            {stance ? <span className={cn('size-3 rounded-[2px]', STANCE_BG[stance])} /> : <span className="h-0.5 w-2 rounded-[1px] bg-dim" />}
+        </span>
+    )
+}
+
+export function DelegateVotesMatrix({
+    rows,
+    referenda,
+    ss58,
+    filtered,
+}: {
+    rows: DelegateRow[]
+    referenda: MatrixReferendum[]
+    ss58: number
+    filtered?: boolean
+}) {
+    if (referenda.length === 0) return <div className="py-2 text-sm text-muted-foreground">{emptyText('referenda', filtered)}</div>
+    const hasSplit = rows.some(d => referenda.some(r => d.stanceByRef[r.index] === 'split'))
+    const legend = MATRIX_LEGEND.filter(item => item.stance !== 'split' || hasSplit)
+    return (
+        <div data-slot="delegate-votes-matrix">
+            <div className="relative flex">
+                <div className="pointer-events-none absolute inset-x-0 top-8 h-px bg-border" />
+                <div className="w-34 shrink-0 pr-3 whitespace-nowrap sm:w-56 sm:pr-4">
+                    <div className="flex h-8 items-center text-xs font-medium text-muted-foreground">Account</div>
+                    <div className="flex flex-col gap-y-2.5 py-3">
+                        {rows.map(d => (
+                            <div key={d.id} className="flex h-5 min-w-0 items-center text-sm">
+                                <AccountLink addr={ss58Encode(d.id, ss58)} acc={d.account} />
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <ScrollStrip look="disc" className="min-w-0 flex-1 [--background:var(--card)]">
+                    {referenda.map(r => (
+                        <div key={r.index} data-slot="matrix-column" className="w-14 shrink-0 sm:w-15">
+                            <div className="flex h-8 items-center justify-center">
+                                <Tip text={r.title ?? `[${trackLabel(r.track.name)}] Referendum #${r.index}`}>
+                                    <Link href={`/referendum/${r.index}`} className="font-mono text-xs font-medium text-muted-foreground hover:text-primary hover:underline">
+                                        #{r.index}
+                                    </Link>
+                                </Tip>
+                            </div>
+                            <div className="flex flex-col items-center gap-y-2.5 py-3">
+                                {rows.map(d => (
+                                    <VoteStatus key={d.id} stance={d.stanceByRef[r.index] ?? null} />
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+                </ScrollStrip>
+            </div>
+            <Separator />
+            <div role="group" aria-label="Votes legend" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 pt-3 text-xs text-muted-foreground">
+                {legend.map(item => (
+                    <span key={item.label} className="inline-flex items-center gap-1.5">
+                        <VoteStatus stance={item.stance} />
+                        {item.label}
+                    </span>
+                ))}
+            </div>
+        </div>
+    )
 }
 
 const gcol = columnsFor<DelegatorRow>()

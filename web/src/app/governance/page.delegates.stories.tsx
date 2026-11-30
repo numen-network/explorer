@@ -5,9 +5,10 @@ import {expect, waitFor, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
 import {acct, HEAD, identity, numn, PEOPLE, squidId} from '../../../../mock/fixtures.js'
 import {counted, listed, split, splitAbstain, standard} from '../../../../mock/fixtures/governance.js'
-import {all, axesLegible, cardsFit, columnTexts, filterOptions, progressIn, tabPanel, tileText, tooltipsInView} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, columnTexts, expectArrowsWalkToEnd, expectFits, filterOptions, progressIn, tabPanel, tileText, tooltipsInView} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import {trackLabel} from '@/lib/format'
+import {DELEGATE_MATRIX_LIMIT} from '@/lib/gql'
 import GovernancePage from './page'
 
 export default {title: 'Pages/Governance/Delegates', ...pageMeta(GovernancePage)}
@@ -138,6 +139,7 @@ export const Empty: StoryObj = {
         expect(await filterOptions(canvasElement, 'Track')).toBeNull()
         const panel = tabPanel(canvasElement, 'Governance')
         expect(within(panel).queryByText('Track Delegation')).toBeNull()
+        expect(within(panel).queryByText('Votes')).toBeNull()
         expect(panel.querySelectorAll('[_echarts_instance_]')).toHaveLength(0)
     },
 }
@@ -146,7 +148,7 @@ export const One = delegatesTab([delegate(PEOPLE[0], [trackTotal('30', 4, numn(1
 
 const byIndex = (index: number) => referenda.find(r => r.index === index)!
 const approved30 = (index: number) => ({...byIndex(0), id: String(index), index})
-const EVERY_REFS = [approved30(12), approved30(13), approved30(14), ...referenda]
+const EVERY_REFS = [approved30(14), approved30(13), approved30(12), ...referenda]
 const ref = (index: number) => EVERY_REFS.find(r => r.index === index)!
 
 const EVERY_ROWS = [
@@ -413,4 +415,116 @@ export const ResetPageOnFilter: StoryObj = {
         await userEvent.click(within(listbox).getByRole('option', {name: /Small Spender/}))
         await expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=delegates&track=30', {scroll: false})
     },
+}
+
+const matrixOf = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-slot=delegate-votes-matrix]')!
+const matrixHeaders = (matrix: HTMLElement) => [...matrix.querySelectorAll('[data-slot=matrix-column] a')].map(a => a.textContent)
+const matrixRowStances = (matrix: HTMLElement, rowIndex: number) =>
+    [...matrix.querySelectorAll('[data-slot=matrix-column]')].map(col => col.querySelectorAll('[role=img]')[rowIndex].getAttribute('aria-label'))
+const matrixLegend = (matrix: HTMLElement) => [...within(matrix).getByRole('group', {name: 'Votes legend'}).children].map(el => el.textContent)
+
+export const VotesMatrix: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS, actions: EVERY_ACTIONS, votes: EVERY_VOTES}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const matrix = matrixOf(canvasElement)
+        const accountLinks = [...matrix.querySelectorAll<HTMLElement>('a[href^="/account/"]')]
+        expectFits(...accountLinks)
+        expect(accountLinks.map(a => a.textContent)).toEqual(['Polaris Guild', 'Orbit Labs', 'Longest display a chain can hold', expect.stringMatching(/^nu\w{5}…\w{4}$/)])
+        const cols = [...matrix.querySelectorAll('[data-slot=matrix-column] a')]
+        expect(cols.map(a => a.textContent)).toEqual(['#14', '#13', '#12', '#11', '#10', '#9', '#8', '#7', '#6', '#5', '#4', '#3', '#2', '#1', '#0'])
+        expect(cols.map(a => a.getAttribute('href'))).toEqual(EVERY_REFS.map(r => `/referendum/${r.index}`))
+        expect(matrixRowStances(matrix, 0)).toEqual(['Nay', 'Aye', 'Aye', 'Abstain', 'Aye', 'No Vote', 'Abstain', 'Aye', 'No Vote', 'No Vote', 'Nay', 'Nay', 'Nay', 'Aye', 'Aye'])
+        // #14 is Split and #6 was removed so it reads back as No Vote
+        expect(matrixRowStances(matrix, 1)).toEqual(['Split', 'Nay', 'Nay', 'Nay', 'Aye', 'No Vote', 'Abstain', 'Aye', 'No Vote', 'No Vote', 'Nay', 'Nay', 'Aye', 'Aye', 'Aye'])
+        expect(matrixRowStances(matrix, 2)).toEqual(['No Vote', 'Abstain', 'Nay', 'Nay', 'Nay', 'No Vote', 'No Vote', 'No Vote', 'No Vote', 'No Vote', 'Nay', 'Nay', 'Aye', 'Aye', 'Aye'])
+        expect(matrixRowStances(matrix, 3)).toEqual(Array(15).fill('No Vote'))
+        expect(matrixLegend(matrix)).toEqual(['Aye', 'Nay', 'Split', 'Abstain', 'No Vote'])
+    }),
+}
+
+export const VotesMatrixWithoutSplit: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS, votes: EVERY_VOTES.filter(v => v.kind !== 'Split')}),
+    play: async ({canvasElement}) => {
+        expect(matrixLegend(matrixOf(canvasElement))).toEqual(['Aye', 'Nay', 'Abstain', 'No Vote'])
+    },
+}
+
+export const VotesMatrixHeaderTip: StoryObj = {
+    ...One,
+    play: async ({canvasElement, userEvent}) => {
+        const matrix = matrixOf(canvasElement)
+        const checkTip = async (label: string, expected: string) => {
+            const link = within(matrix).getByRole('link', {name: label})
+            link.scrollIntoView({block: 'nearest', inline: 'center'})
+            await userEvent.hover(link)
+            await expect(await within(document.body).findByRole('tooltip')).toHaveTextContent(expected)
+            await userEvent.unhover(link)
+        }
+        await checkTip('#10', 'Approved early after eight days waiting for its decision deposit')
+        // #3 in mock/data.js has title: null on Wish For Change
+        await checkTip('#3', '[Wish For Change] Referendum #3')
+    },
+}
+
+export const VotesMatrixSelectedTrack: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS, actions: EVERY_ACTIONS, votes: EVERY_VOTES, filters: {track: '30'}}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const matrix = matrixOf(canvasElement)
+        expect([...matrix.querySelectorAll('a[href^="/account/"]')].map(a => a.textContent)).toEqual([
+            'Orbit Labs',
+            'Polaris Guild',
+            expect.stringMatching(/^nu\w{5}…\w{4}$/),
+        ])
+        expect(matrixHeaders(matrix)).toEqual(['#14', '#13', '#12', '#10', '#7', '#0'])
+        expect(matrixRowStances(matrix, 0)).toEqual(['Split', 'Nay', 'Nay', 'Aye', 'Aye', 'Aye'])
+        expect(matrixRowStances(matrix, 1)).toEqual(['Nay', 'Aye', 'Aye', 'Aye', 'Aye', 'Aye'])
+        expect(matrixRowStances(matrix, 2)).toEqual(Array(6).fill('No Vote'))
+    }),
+}
+
+export const VotesMatrixNoReferenda: StoryObj = {
+    ...delegatesTab([delegate(PEOPLE[0], [trackTotal('30', 4, numn(1_000), numn(1_000))])], {refs: []}),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No referenda yet.')).toBeInTheDocument()
+        expect(canvasElement.querySelector('[data-slot=delegate-votes-matrix]')).toBeNull()
+    },
+}
+
+export const VotesMatrixFilteredNoReferenda: StoryObj = {
+    ...delegatesTab([delegate(PEOPLE[0], [trackTotal('2', 4, numn(1_000), numn(1_000))])], {
+        refs: [approved30(0)],
+        filters: {track: '2'},
+    }),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No matching referenda.')).toBeInTheDocument()
+        expect(canvasElement.querySelector('[data-slot=delegate-votes-matrix]')).toBeNull()
+    },
+}
+
+// caps at DELEGATE_MATRIX_LIMIT (dropping #0) and excludes referenda submitted past HEAD (#51)
+export const VotesMatrixLimit: StoryObj = {
+    ...delegatesTab([delegate(PEOPLE[0], [trackTotal('30', 4, numn(1_000), numn(1_000))])], {
+        refs: [
+            {...approved30(DELEGATE_MATRIX_LIMIT + 1), submittedAt: HEAD + 1},
+            ...Array.from({length: DELEGATE_MATRIX_LIMIT + 1}, (_, i) => approved30(DELEGATE_MATRIX_LIMIT - i)),
+        ],
+    }),
+    play: async ({canvasElement}) => {
+        const headers = matrixHeaders(matrixOf(canvasElement))
+        expect(headers).toHaveLength(DELEGATE_MATRIX_LIMIT)
+        expect(headers[0]).toBe(`#${DELEGATE_MATRIX_LIMIT}`)
+        expect(headers.at(-1)).toBe('#1')
+    },
+}
+
+export const VotesMatrixScroll: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {
+        refs: Array.from({length: 18}, (_, i) => approved30(18 - i)),
+        votes: EVERY_VOTES,
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const matrix = matrixOf(canvasElement)
+        const strip = matrix.querySelector<HTMLElement>('.overflow-x-auto')!
+        await expectArrowsWalkToEnd(matrix, strip, 22)
+    }),
 }
