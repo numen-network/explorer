@@ -35,6 +35,7 @@ const FACETS = {
         (v.height_gte == null || row.block?.height >= v.height_gte) &&
         (v.height_lte == null || row.block?.height <= v.height_lte),
     kind_eq: (row, v) => row.kind === v,
+    success_eq: (row, v) => row.success === v,
     status_eq: (row, v) => row.status === v,
     status_in: (row, v) => v.includes(row.status),
     callPallet_eq: (row, v) => row.callPallet === v,
@@ -115,9 +116,80 @@ export const spend = (n, status, traits = {}) => ({
     ...(SPEND_KIND[status] === 'spend' ? {validFrom: HEAD - 600 - n * 1440, expireAt: HEAD - 600 - n * 1440 + 30 * 8640} : {}),
     paidAt: status === 'Paid' || status === 'Awarded' ? HEAD - 300 - n * 1440 : null,
     beneficiary: person(n),
-    referendum: {index: 100 + n, title: TOPICS[n % TOPICS.length], status: 'Approved', track: {id: SPENDER_TRACKS[n % 3]}},
+    referendum: {index: 100 + n, title: TOPICS[n % TOPICS.length], status: 'Approved', submitter: person(n + 1), track: {id: SPENDER_TRACKS[n % 3]}},
     ...traits,
 })
+
+export const spendEvent = (height, indexInBlock, method, args, opts = {}) => ({
+    id: squidId(height, indexInBlock),
+    indexInBlock,
+    pallet: 'Treasury',
+    method,
+    args,
+    block: {height, timestamp: opts.iso ?? at(height)},
+    extrinsic: opts.extrinsic ?? null,
+    call: opts.origin ? {origin: opts.origin} : null,
+})
+
+export const spendRemovalCall = (height, indexInBlock, proposalId, opts = {}) => ({
+    id: `${squidId(height, indexInBlock)}-0`,
+    pallet: 'Treasury',
+    method: 'remove_approval',
+    success: opts.success ?? true,
+    args: {proposalId},
+    block: {height, timestamp: opts.iso ?? at(height)},
+    extrinsic: {id: squidId(height, indexInBlock)},
+    origin: opts.origin ?? person(1),
+})
+
+function defaultSpendTrail(s, isoOf) {
+    const idx = Number(s.id.split('-')[1])
+    if (s.kind === 'spend_local') {
+        const evs = [spendEvent(s.block, 0, 'SpendApproved', {proposalIndex: idx, amount: s.amount, beneficiary: s.beneficiary.id}, {iso: isoOf(s.block)})]
+        if (s.status === 'Awarded' && s.paidAt != null) {
+            evs.push(spendEvent(s.paidAt, 1, 'Awarded', {proposalIndex: idx, award: s.amount, account: s.beneficiary.id}, {iso: isoOf(s.paidAt)}))
+        }
+        const cls = s.status === 'Removed' ? [spendRemovalCall(s.block + 150, 1, idx, {iso: isoOf(s.block + 150)})] : []
+        return {events: evs, calls: cls}
+    }
+    const evs = [
+        spendEvent(s.block, 0, 'AssetSpendApproved', {index: idx, amount: s.amount, beneficiary: s.beneficiary.id, validFrom: s.validFrom, expireAt: s.expireAt}, {iso: isoOf(s.block)}),
+    ]
+    const signedAt = h => ({extrinsic: {id: squidId(h, 1)}, origin: person(idx + 2), iso: isoOf(h)})
+    if ((s.status === 'Paid' || s.status === 'SpendProcessed') && s.paidAt != null) {
+        evs.push(spendEvent(s.paidAt, 3, 'Paid', {index: idx}, signedAt(s.paidAt)))
+    }
+    if (s.status === 'PaymentFailed') {
+        evs.push(spendEvent(s.block + 200, 2, 'PaymentFailed', {index: idx}, signedAt(s.block + 200)))
+    }
+    if (s.status === 'SpendProcessed') {
+        const processedAt = (s.paidAt ?? s.expireAt ?? s.block) + 100
+        evs.push(spendEvent(processedAt, 2, 'SpendProcessed', {index: idx}, signedAt(processedAt)))
+    }
+    if (s.status === 'AssetSpendVoided') {
+        const voidedAt = s.block + 150
+        evs.push(spendEvent(voidedAt, 2, 'AssetSpendVoided', {index: idx}, {extrinsic: {id: squidId(voidedAt, 1)}, origin: person(1), iso: isoOf(voidedAt)}))
+    }
+    return {events: evs, calls: []}
+}
+
+// events, removal calls, and block timestamps behind a list of treasury spends
+export function spendDetailsData(rows, opts = {}) {
+    const isoOf = opts.isoOf ?? at
+    const height = opts.height ?? HEAD
+    const built = rows.map(s => defaultSpendTrail(s, isoOf))
+    const allEvents = (opts.events ?? built.flatMap(b => b.events)).slice().sort((a, b) => b.block.height - a.block.height || b.indexInBlock - a.indexInBlock)
+    const allCalls = (opts.calls ?? built.flatMap(b => b.calls)).slice().sort((a, b) => b.block.height - a.block.height || (a.id < b.id ? 1 : -1))
+    return {
+        events: listed(allEvents),
+        calls: listed(allCalls),
+        blocks: ({where} = {}) => {
+            if (where?.timestamp_in != null) return []
+            if (where?.height_in != null) return where.height_in.map(h => ({height: h, timestamp: isoOf(h)}))
+            return where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height, timestamp: new Date().toISOString(), specVersion: 10000}]
+        },
+    }
+}
 
 // one spend in each state the explorer reads at HEAD, in the order it lists them
 export const spendsInEveryState = () => [

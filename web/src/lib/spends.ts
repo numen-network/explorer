@@ -112,3 +112,63 @@ export function spendWindowTip(s: Pick<SpendTimes, 'validFrom' | 'expireAt'>): s
     if (s.validFrom == null || s.expireAt == null) return undefined
     return `Valid from #${fmtInt(s.validFrom)} · Expire at #${fmtInt(s.expireAt)}`
 }
+
+export type SpendWindowProgress =
+    | {kind: 'pending'; label: string; elapsed: number; span: number; target: number}
+    | {kind: 'claimable'; label: string; elapsed: number; span: number; target: number}
+    | {kind: 'expired'; label: 'Already expired'; target: number}
+
+export function spendWindowProgress(s: SpendTimes & {kind: string; block: number}, head: number, blockTime: number): SpendWindowProgress | null {
+    if (s.kind !== 'spend' || s.validFrom == null || s.expireAt == null) return null
+    const state = spendState(s, head)
+    switch (state) {
+        case 'Paid':
+        case 'Voided':
+        case 'Approved':
+            return null
+        case 'Expired':
+            return {kind: 'expired', label: 'Already expired', target: s.expireAt}
+        case 'Pending':
+            return {
+                kind: 'pending',
+                label: `Will be valid in ${fmtSpan((s.validFrom - head) * blockTime)}`,
+                elapsed: Math.max(0, head - s.block),
+                span: Math.max(1, s.validFrom - s.block),
+                target: s.validFrom,
+            }
+        case 'Claimable':
+        case 'Failed': {
+            if (head >= s.expireAt) return {kind: 'expired', label: 'Already expired', target: s.expireAt}
+            const span = Math.max(1, s.expireAt - s.validFrom)
+            return {
+                kind: 'claimable',
+                label: `Expires in ${fmtSpan((s.expireAt - head) * blockTime)}`,
+                elapsed: Math.min(span, Math.max(0, head - s.validFrom)),
+                span,
+                target: s.expireAt,
+            }
+        }
+    }
+}
+
+export const SPEND_STEP_LABEL: Record<string, string> = {
+    SpendApproved: 'Approved',
+    AssetSpendApproved: 'Approved',
+    Awarded: 'Awarded',
+    Paid: 'Paid',
+    PaymentFailed: 'Payment failed',
+    SpendProcessed: 'Processed',
+    AssetSpendVoided: 'Voided',
+    Removed: 'Removed',
+}
+
+export const SPEND_STEP_TONE: Record<string, 'pos' | 'neg' | 'primary' | 'idle'> = {
+    SpendApproved: 'primary',
+    AssetSpendApproved: 'primary',
+    Awarded: 'pos',
+    Paid: 'pos',
+    PaymentFailed: 'neg',
+    SpendProcessed: 'idle',
+    AssetSpendVoided: 'neg',
+    Removed: 'neg',
+}

@@ -2505,7 +2505,7 @@ const REFERENDUM_FIELDS = `id index origin proposalHash title description propos
 
 export interface TreasurySpendRow extends SpendTimes {
     id: string
-    referendum: {index: number; title: string | null; status: string} | null
+    referendum: {index: number; title: string | null; status: string; submitter: AccountRef | null} | null
     kind: string
     amount: string
     block: number
@@ -2680,12 +2680,102 @@ export interface UnpaidSpendRow {
     paidAt: number | null
 }
 
-const SPEND_FIELDS = `id kind amount status validFrom expireAt paidAt block referendum { index title status } beneficiary { ${ACCOUNT_REF} }`
+const SPEND_FIELDS = `id kind amount status validFrom expireAt paidAt block referendum { index title status submitter { ${ACCOUNT_REF} } } beneficiary { ${ACCOUNT_REF} }`
 
 export function treasurySpendsPage(limit: number, offset: number, facets: Facets, on: Selected, head: number) {
     const status = (state: string) => spendStateWhere(state as SpendState, head)
     const unpaid = `treasurySpends(where: {OR: [{status_eq: "SpendApproved"}, {status_eq: "AssetSpendApproved", expireAt_gt: ${head}}]}, orderBy: id_ASC) { amount status validFrom expireAt paidAt }`
     return facetPage<TreasurySpendRow, {unpaid: UnpaidSpendRow[]}>('treasurySpends', SPEND_FIELDS, '[block_DESC, indexInBlock_DESC, id_DESC]', limit, offset, facets, on, {status}, {unpaid})
+}
+
+export interface SpendStep {
+    id: string
+    method: string
+    block: number
+    timestamp: string | null
+    indexInBlock: number | null
+    extrinsic: {id: string} | null
+    by: AccountRef | null
+    paymentId: string | null
+}
+
+interface RawSpendEvent {
+    id: string
+    indexInBlock: number
+    method: string
+    args: unknown
+    block: {height: number; timestamp: string | null}
+    extrinsic: {id: string} | null
+    call: {origin: AccountRef | null} | null
+}
+
+interface RawRemovalCall {
+    id: string
+    block: {height: number; timestamp: string | null}
+    extrinsic: {id: string} | null
+    origin: AccountRef | null
+}
+
+const SPEND_EVENT_FIELDS = `id indexInBlock method args block { height timestamp } extrinsic { id } call { origin { ${ACCOUNT_REF} } }`
+const ASSET_SPEND_METHODS = '["AssetSpendApproved", "Paid", "PaymentFailed", "SpendProcessed", "AssetSpendVoided"]'
+const LOCAL_SPEND_METHODS = '["SpendApproved", "Awarded"]'
+
+function paymentIdOf(args: unknown): string | null {
+    const raw = (args as {paymentId?: unknown} | null)?.paymentId
+    if (raw == null) return null
+    if (Array.isArray(raw) && raw.length === 0) return null
+    return typeof raw === 'object' ? JSON.stringify(raw) : String(raw)
+}
+
+export async function treasurySpendDetails(rows: TreasurySpendRow[], head: number) {
+    if (rows.length === 0) return {stepsById: {} as Record<string, SpendStep[]>, blockTimes: {} as Record<number, string | null>}
+    const heights = [...new Set(rows.flatMap(r => [r.validFrom, r.expireAt]).filter((h): h is number => h != null && h <= head))]
+    const queries = rows.flatMap((r, i) => {
+        const idx = Number(r.id.split('-')[1])
+        if (r.kind === 'spend_local') {
+            const ev = `e${i}: events(where: {pallet_eq: "Treasury", method_in: ${LOCAL_SPEND_METHODS}, args_jsonContains: {proposalIndex: ${idx}}}, orderBy: ${TIMELINE_ORDER}, limit: 50) { ${SPEND_EVENT_FIELDS} }`
+            const rm =
+                r.status === 'Removed'
+                    ? [`c${i}: calls(where: {pallet_eq: "Treasury", method_eq: "remove_approval", success_eq: true, block: {height_gte: ${r.block}}, args_jsonContains: {proposalId: ${idx}}}, orderBy: [block_height_DESC, id_DESC], limit: 1) { id block { height timestamp } extrinsic { id } origin { ${ACCOUNT_REF} } }`]
+                    : []
+            return [ev, ...rm]
+        }
+        return [`e${i}: events(where: {pallet_eq: "Treasury", method_in: ${ASSET_SPEND_METHODS}, args_jsonContains: {index: ${idx}}}, orderBy: ${TIMELINE_ORDER}, limit: 50) { ${SPEND_EVENT_FIELDS} }`]
+    })
+    if (heights.length > 0) queries.push(`blocks(where: {height_in: $heights}, limit: ${heights.length}) { height timestamp }`)
+    const raw = await gql<Record<string, unknown>>(
+        `query${heights.length > 0 ? ' ($heights: [Int!])' : ''} {
+            ${queries.join('\n            ')}
+        }`,
+        heights.length > 0 ? {heights} : undefined
+    )
+    const stepsById: Record<string, SpendStep[]> = {}
+    rows.forEach((r, i) => {
+        const evs = ((raw[`e${i}`] as RawSpendEvent[] | undefined) ?? []).map<SpendStep>(e => ({
+            id: e.id,
+            method: e.method,
+            block: e.block.height,
+            timestamp: e.block.timestamp,
+            indexInBlock: e.indexInBlock,
+            extrinsic: e.extrinsic,
+            by: e.method === 'AssetSpendApproved' || e.method === 'SpendApproved' || e.method === 'Awarded' ? null : (e.call?.origin ?? null),
+            paymentId: e.method === 'Paid' || e.method === 'PaymentFailed' ? paymentIdOf(e.args) : null,
+        }))
+        const rm = ((raw[`c${i}`] as RawRemovalCall[] | undefined) ?? []).map<SpendStep>(c => ({
+            id: c.id,
+            method: 'Removed',
+            block: c.block.height,
+            timestamp: c.block.timestamp,
+            indexInBlock: null,
+            extrinsic: c.extrinsic,
+            by: c.origin,
+            paymentId: null,
+        }))
+        stepsById[r.id] = [...evs, ...rm].sort((a, b) => b.block - a.block || (b.indexInBlock ?? Number.MAX_SAFE_INTEGER) - (a.indexInBlock ?? Number.MAX_SAFE_INTEGER))
+    })
+    const blockTimes: Record<number, string | null> = {}
+    for (const b of (raw.blocks as {height: number; timestamp: string | null}[] | undefined) ?? []) blockTimes[b.height] = b.timestamp
+    return {stepsById, blockTimes}
 }
 
 export function bountiesPage(limit: number, offset: number, facets: Facets, on: Selected) {

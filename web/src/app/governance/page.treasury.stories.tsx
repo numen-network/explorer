@@ -2,7 +2,8 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
 import {GENESIS_HASH, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
-import {counted, listed, SPEND_STATUSES, spend, spendsInEveryState, spendsInOneBlock} from '../../../../mock/fixtures/governance.js'
+import {counted, listed, SPEND_STATUSES, spend, spendDetailsData, spendEvent, spendRemovalCall, spendsInEveryState, spendsInOneBlock} from '../../../../mock/fixtures/governance.js'
+import {squidId} from '../../../../mock/fixtures.js'
 import {all, cardsFit, columnTexts, filterOptions, progressIn, tileText} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
@@ -10,7 +11,7 @@ import GovernancePage from './page'
 export default {title: 'Pages/Governance/Treasury spends', ...pageMeta(GovernancePage)}
 
 const treasuryTab = (rows: object[], filters: Record<string, string> = {}, extra: object = {}) =>
-    pageStory({...data, treasurySpends: listed(rows), treasurySpendsConnection: counted(rows), ...extra}, {searchParams: {tab: 'treasury', ...filters}})
+    pageStory({...data, treasurySpends: listed(rows), treasurySpendsConnection: counted(rows), ...spendDetailsData(rows), ...extra}, {searchParams: {tab: 'treasury', ...filters}})
 
 const headAt = (height: number) => ({
     blocks: ({where}: {where?: {height_eq?: number}} = {}) =>
@@ -157,7 +158,7 @@ export const EdgeCases: StoryObj = {
     ...treasuryTab([
         spend(0, 'AssetSpendApproved', {beneficiary: PEOPLE[7]}),
         spend(1, 'Awarded', {referendum: null}),
-        spend(2, 'Paid', {amount: '0', referendum: {index: 102, title: null, status: 'Approved', track: {id: '30'}}}),
+        spend(2, 'Paid', {amount: '0', referendum: {index: 102, title: null, status: 'Approved', submitter: null, track: {id: '30'}}}),
         spend(3, 'SpendApproved', {amount: '1'}),
         spend(4, 'SpendProcessed', {amount: '123456789012345678901234567890'}),
     ]),
@@ -194,4 +195,131 @@ export const FilteredEmpty: StoryObj = {
         expect(await filterOptions(canvasElement, 'Status')).toEqual(['All', 'Approved 0', 'Pending 0', 'Claimable 0', 'Expired 0', 'Paid 0', '[Failed 0]', 'Voided 0'])
         expect(await filterOptions(canvasElement, 'Track')).toEqual(['All', '[Root 0]', 'Runtime Upgrade 0', 'Wish For Change 0', 'Identity Admin 0', 'Referendum Canceller 0', 'Referendum Killer 0', 'Small Spender 2', 'Medium Spender 2', 'Big Spender 2'])
     },
+}
+
+const FIXED_BASE_MS = Date.parse('2026-11-01T12:00:00.000Z')
+const fixedIso = (height: number) => new Date(FIXED_BASE_MS - (HEAD - height) * 10_000).toISOString()
+
+const boundarySpends = [
+    spend(3, 'AssetSpendApproved', {block: HEAD - 100, validFrom: HEAD + 1, expireAt: HEAD + 1_001}),
+    spend(2, 'AssetSpendApproved', {block: HEAD - 200, validFrom: HEAD, expireAt: HEAD + 1_000}),
+    spend(1, 'AssetSpendApproved', {block: HEAD - 300, validFrom: HEAD - 999, expireAt: HEAD + 1}),
+    spend(0, 'AssetSpendApproved', {block: HEAD - 400, validFrom: HEAD - 1_000, expireAt: HEAD}),
+]
+
+// exact block boundaries around validFrom and expireAt, plus link click isolation inside rows
+export const WindowBoundaries: StoryObj = {
+    ...treasuryTab(boundarySpends, {}, spendDetailsData(boundarySpends, {isoOf: fixedIso})),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        const toggles = canvas.getAllByRole('button', {name: 'expand'})
+        expect(toggles).toHaveLength(4)
+
+        const refLink = canvasElement.querySelector<HTMLAnchorElement>('tbody a[href="/referendum/103"]')!
+        refLink.addEventListener('click', e => e.preventDefault(), {once: true})
+        await userEvent.click(refLink)
+        expect(toggles[0]).toHaveAttribute('aria-expanded', 'false')
+
+        for (const btn of toggles) await userEvent.click(btn)
+        await cardsFit({canvas, canvasElement, userEvent} as never)
+
+        const windows = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=spend-window]')]
+        expect(windows.map(w => w.textContent)).toEqual([
+            'Will be valid in 10s99.00% · #1,000,001',
+            'Expires in 2h 46m0.00% · #1,001,000',
+            'Expires in 10s99.90% · #1,000,001',
+            'Already expired#1,000,000',
+        ])
+        const bars = progressIn(canvasElement).slice(1)
+        expect(bars[0]).toBeCloseTo((100 / 101) * 100)
+        expect(bars[1]).toBe(0)
+        expect(bars[2]).toBeCloseTo((999 / 1_000) * 100)
+        expect(bars[3]).toBe(100)
+
+        const panels = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=spend-detail]')]
+        const metaRow = (panel: HTMLElement, label: string) =>
+            [...panel.querySelectorAll<HTMLElement>('div.border-t')].find(el => el.firstElementChild?.textContent === label)?.lastElementChild?.textContent
+        expect(metaRow(panels[0], 'Valid from')).toBe('in 10s · #1,000,001')
+        expect(metaRow(panels[0], 'Expire at')).toBe('in 2h 46m · #1,001,001')
+        expect(within(panels[1]).getByText('2026-11-01 12:00:00')).toBeInTheDocument()
+        expect(within(panels[3]).getByText('2026-11-01 09:13:20')).toBeInTheDocument()
+    }),
+}
+
+const lifecycleSpends = [
+    spend(2, 'SpendProcessed', {block: HEAD - 1_000, validFrom: HEAD - 1_000, expireAt: HEAD + 8_000, paidAt: HEAD - 400}),
+    spend(1, 'AssetSpendVoided', {block: HEAD - 2_000, validFrom: HEAD - 2_000, expireAt: HEAD + 7_000}),
+    spend(0, 'PaymentFailed', {block: HEAD - 3_000, validFrom: HEAD - 3_000, expireAt: HEAD}),
+]
+
+const lifecycleEvents = [
+    spendEvent(HEAD - 1_000, 0, 'AssetSpendApproved', {index: 2}, {iso: fixedIso(HEAD - 1_000)}),
+    spendEvent(HEAD - 700, 2, 'PaymentFailed', {index: 2, paymentId: 42}, {extrinsic: {id: squidId(HEAD - 700, 1)}, origin: PEOPLE[2], iso: fixedIso(HEAD - 700)}),
+    spendEvent(HEAD - 400, 3, 'Paid', {index: 2, paymentId: 43}, {extrinsic: {id: squidId(HEAD - 400, 1)}, origin: PEOPLE[3], iso: fixedIso(HEAD - 400)}),
+    spendEvent(HEAD - 200, 1, 'SpendProcessed', {index: 2}, {extrinsic: {id: squidId(HEAD - 200, 1)}, origin: PEOPLE[4], iso: fixedIso(HEAD - 200)}),
+    spendEvent(HEAD - 2_000, 0, 'AssetSpendApproved', {index: 1}, {iso: fixedIso(HEAD - 2_000)}),
+    spendEvent(HEAD - 1_800, 2, 'AssetSpendVoided', {index: 1}, {extrinsic: {id: squidId(HEAD - 1_800, 1)}, origin: PEOPLE[0], iso: fixedIso(HEAD - 1_800)}),
+    spendEvent(HEAD - 3_000, 0, 'AssetSpendApproved', {index: 0}, {iso: fixedIso(HEAD - 3_000)}),
+    spendEvent(HEAD - 2_500, 2, 'PaymentFailed', {index: 0}, {extrinsic: {id: squidId(HEAD - 2_500, 1)}, origin: PEOPLE[5], iso: fixedIso(HEAD - 2_500)}),
+]
+
+// multi-step history kept past status overwrites, voided spend, and failed spend past expireAt
+export const SpendLifecycleTimeline: StoryObj = {
+    ...treasuryTab(lifecycleSpends, {}, spendDetailsData(lifecycleSpends, {events: lifecycleEvents, isoOf: fixedIso})),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        for (const btn of canvas.getAllByRole('button', {name: 'expand'})) await userEvent.click(btn)
+        await cardsFit({canvas, canvasElement, userEvent} as never)
+
+        const panels = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=spend-detail]')]
+        expect(panels[0].querySelector('[data-slot=spend-window]')).toBeNull()
+        const stepTitles = (el: HTMLElement) => [...el.querySelectorAll('ol > li .text-sm.font-medium')].map(n => n.textContent)
+        expect(stepTitles(panels[0])).toEqual(['Processed', 'Paid', 'Payment failed', 'Approved'])
+        expect(within(panels[0]).getByText('43')).toBeInTheDocument()
+        expect(within(panels[0]).getByText('42')).toBeInTheDocument()
+        expect(within(panels[0]).getByRole('link', {name: '999600-1'})).toHaveAttribute('href', '/extrinsic/999600-1')
+        expect(within(panels[0]).getByRole('link', {name: '999600-3'})).toHaveAttribute('href', '/event/999600-3')
+
+        expect(panels[1].querySelector('[data-slot=spend-window]')).toBeNull()
+        expect(stepTitles(panels[1])).toEqual(['Voided', 'Approved'])
+        expect(within(panels[1]).getByText('Polaris Guild')).toBeInTheDocument()
+
+        expect(panels[2].querySelector('[data-slot=spend-window]')?.textContent).toBe('Already expired#1,000,000')
+        expect(stepTitles(panels[2])).toEqual(['Payment failed', 'Approved'])
+    }),
+}
+
+const localDetailSpends = [
+    spend(1, 'Removed', {block: HEAD - 800}),
+    spend(0, 'Awarded', {block: HEAD - 2_000, paidAt: HEAD - 1_500, referendum: null}),
+]
+
+const localDetailEvents = [
+    spendEvent(HEAD - 800, 0, 'SpendApproved', {proposalIndex: 1}, {iso: fixedIso(HEAD - 800)}),
+    spendEvent(HEAD - 2_000, 0, 'SpendApproved', {proposalIndex: 0}, {iso: fixedIso(HEAD - 2_000)}),
+    spendEvent(HEAD - 1_500, 1, 'Awarded', {proposalIndex: 0}, {iso: fixedIso(HEAD - 1_500)}),
+]
+
+const localDetailCalls = [
+    spendRemovalCall(HEAD - 700, 1, 1, {success: false, origin: PEOPLE[2], iso: fixedIso(HEAD - 700)}),
+    spendRemovalCall(HEAD - 600, 2, 1, {success: true, origin: PEOPLE[0], iso: fixedIso(HEAD - 600)}),
+]
+
+// local spends omit window bounds, filter out failed remove_approval calls, and drop Metadata when empty
+export const LocalSpendDetails: StoryObj = {
+    ...treasuryTab(localDetailSpends, {}, spendDetailsData(localDetailSpends, {events: localDetailEvents, calls: localDetailCalls, isoOf: fixedIso})),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        for (const btn of canvas.getAllByRole('button', {name: 'expand'})) await userEvent.click(btn)
+        await cardsFit({canvas, canvasElement, userEvent} as never)
+
+        const panels = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=spend-detail]')]
+        expect(within(panels[0]).getByRole('heading', {name: 'Metadata'})).toBeInTheDocument()
+        expect(within(panels[0]).queryByText('Valid from')).toBeNull()
+        expect(within(panels[0]).queryByText('Expire at')).toBeNull()
+        const stepTitles = (el: HTMLElement) => [...el.querySelectorAll('ol > li .text-sm.font-medium')].map(n => n.textContent)
+        expect(stepTitles(panels[0])).toEqual(['Removed', 'Approved'])
+        expect(within(panels[0]).getByRole('link', {name: '999400-2'})).toHaveAttribute('href', '/extrinsic/999400-2')
+        expect(within(panels[0]).queryByRole('link', {name: '999300-1'})).toBeNull()
+
+        expect(within(panels[1]).queryByRole('heading', {name: 'Metadata'})).toBeNull()
+        expect(stepTitles(panels[1])).toEqual(['Awarded', 'Approved'])
+    }),
 }

@@ -1,8 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import {useMemo} from 'react'
-import {FileText} from 'lucide-react'
+import {useMemo, type MouseEvent, type ReactNode} from 'react'
+import {FileText, ScrollText} from 'lucide-react'
 import {cn} from 'cn'
 import {PARTICIPATION_DAYS} from '@/components/account/shared'
 import AccountLink from '@/components/AccountLink'
@@ -19,25 +19,198 @@ import HashText from '@/components/HashText'
 import HelpTip from '@/components/HelpTip'
 import {INLINE_ICON_BUTTON} from '@/components/inlineIconButton'
 import {useHeads} from '@/components/blockStatus'
-import {BlockLink} from '@/components/links'
+import {BlockLink, ExtrinsicLink} from '@/components/links'
 import {TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import RefList from '@/components/RefList'
 import ScrollStrip from '@/components/ScrollStrip'
 import ShareBar from '@/components/ShareBar'
 import {SpendTag} from '@/components/spends'
+import {TimeCell} from '@/components/TimeCell'
+import {CROSS, RING, StepLinks, TICK} from '@/components/timeline'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
 import {Button} from '@/components/ui/button'
+import {Progress} from '@/components/ui/progress'
 import {Separator} from '@/components/ui/separator'
 import {governanceFiltersUrl} from '@/lib/actionFilters'
 import type {ArgNode} from '@/lib/args'
 import type {ChainProps} from '@/lib/chain'
 import {convictionLabel, type Decision} from '@/lib/conviction'
-import {fmtBalance, fmtCount, fmtInt, fmtPct, fmtSpan, trackLabel} from '@/lib/format'
-import type {DelegateRow, DelegatorRow, MatrixReferendum, OngoingReferendumSummary, PreimageRow, TrackRow, TreasurySpendRow, VoterRow} from '@/lib/gql'
+import {camelLabel, fmtBalance, fmtCount, fmtInt, fmtPct, fmtSpan, pctToNum, trackLabel} from '@/lib/format'
+import type {DelegateRow, DelegatorRow, MatrixReferendum, OngoingReferendumSummary, PreimageRow, SpendStep, TrackRow, TreasurySpendRow, VoterRow} from '@/lib/gql'
 import {EMPTY_TRACK_OCCUPANCY, type TrackOccupancy} from '@/lib/referendum'
-import {payoutState, SPEND_KIND_LABEL, spendState, spendWindowTip} from '@/lib/spends'
+import {payoutState, SPEND_KIND_LABEL, SPEND_STEP_LABEL, SPEND_STEP_TONE, spendState, spendWindowProgress, spendWindowTip, type SpendWindowProgress} from '@/lib/spends'
 import {ss58Encode} from '@/lib/ss58'
+
+function stopInteractive(e: MouseEvent) {
+    if ((e.target as HTMLElement).closest('a,button')) e.stopPropagation()
+}
+
+const STEP_DOT = {
+    pos: 'bg-good-soft text-good',
+    neg: 'bg-destructive-soft text-destructive',
+    idle: 'bg-background text-muted-foreground',
+    primary: 'bg-primary-soft text-primary',
+} as const
+
+function SpendWindowCard({progress}: {progress: SpendWindowProgress}) {
+    if (progress.kind === 'expired') {
+        return (
+            <div data-slot="spend-window" className="mt-2.5 mb-2 rounded-lg border bg-card px-3.5 py-2.5">
+                <div className="flex items-baseline justify-between gap-3 text-xs">
+                    <span className="font-medium text-destructive">{progress.label}</span>
+                    <BlockLink height={progress.target} />
+                </div>
+                <Progress value={100} className="mt-1.5 h-1.5 bg-border *:data-[slot=progress-indicator]:bg-destructive" />
+            </div>
+        )
+    }
+    return (
+        <div data-slot="spend-window" className="mt-2.5 mb-2 rounded-lg border bg-card px-3.5 py-2.5">
+            <div className="flex items-baseline justify-between gap-3 text-xs">
+                <span className="font-medium text-foreground">{progress.label}</span>
+                <span className="font-mono text-muted-foreground">
+                    {fmtPct(progress.elapsed, progress.span)} <span className="text-dim">· #{fmtInt(progress.target)}</span>
+                </span>
+            </div>
+            <Progress value={pctToNum(BigInt(progress.elapsed), BigInt(progress.span))} className="mt-1.5 h-1.5 bg-border" />
+        </div>
+    )
+}
+
+function SpendWindowBound({height, iso, indexed, blockTime}: {height: number; iso: string | null; indexed: number; blockTime: number}) {
+    if (height > indexed) {
+        return (
+            <span className="font-mono text-xs text-muted-foreground">
+                in {fmtSpan((height - indexed) * blockTime)} <span className="text-dim">·</span> <span className="text-foreground">#{fmtInt(height)}</span>
+            </span>
+        )
+    }
+    return (
+        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <BlockLink height={height} />
+            {iso && (
+                <span className="text-xs text-muted-foreground">
+                    <TimeCell iso={iso} cycle />
+                </span>
+            )}
+        </span>
+    )
+}
+
+function SpendStepItem({step, ss58}: {step: SpendStep; ss58: number}) {
+    const tone = SPEND_STEP_TONE[step.method] ?? 'idle'
+    const Icon = step.method === 'Paid' || step.method === 'Awarded' ? TICK : tone === 'neg' ? CROSS : RING
+    return (
+        <li className="group/step relative border-t py-3.5 pl-8 first:border-t-0 first:pt-1 last:pb-1">
+            <span className={cn('absolute top-3.5 -left-[13px] grid size-[25px] place-items-center rounded-full group-first/step:top-1', STEP_DOT[tone])}>
+                <Icon className="size-[14px]" strokeWidth={1.75} />
+            </span>
+            <div className="min-w-0">
+                <div className="text-sm font-medium wrap-anywhere">{SPEND_STEP_LABEL[step.method] ?? camelLabel(step.method)}</div>
+                {step.timestamp && (
+                    <div className="mt-0.5 text-xs text-muted-foreground">
+                        <TimeCell iso={step.timestamp} cycle />
+                    </div>
+                )}
+                <div className="mt-1.5 flex flex-col items-start gap-1 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                    {step.indexInBlock != null ? (
+                        <StepLinks block={step.block} event={{indexInBlock: step.indexInBlock, extrinsic: step.extrinsic}} />
+                    ) : (
+                        <>
+                            <StepLinks block={step.block} />
+                            {step.extrinsic && (
+                                <span data-slot="step-link" className="inline-flex items-center gap-1">
+                                    <ScrollText className="size-3 shrink-0 text-muted-foreground" />
+                                    <ExtrinsicLink id={step.extrinsic.id} />
+                                </span>
+                            )}
+                        </>
+                    )}
+                </div>
+                {step.by && (
+                    <div className="mt-1.5 flex items-baseline gap-3 text-xs">
+                        <span className="shrink-0 text-muted-foreground">By</span>
+                        <AccountLink addr={ss58Encode(step.by.id, ss58)} acc={step.by} />
+                    </div>
+                )}
+                {step.paymentId != null && (
+                    <div className="mt-1 flex items-baseline gap-3 text-xs">
+                        <span className="shrink-0 text-muted-foreground">Payment id</span>
+                        <span className="font-mono wrap-anywhere">{step.paymentId}</span>
+                    </div>
+                )}
+            </div>
+        </li>
+    )
+}
+
+function SpendDetail({
+    spend,
+    steps,
+    blockTimes,
+    indexed,
+    chain,
+}: {
+    spend: TreasurySpendRow
+    steps: SpendStep[]
+    blockTimes: Record<number, string | null>
+    indexed: number
+    chain: ChainProps
+}) {
+    const progress = spendWindowProgress(spend, indexed, chain.blockTime)
+    const proposer = spend.referendum?.submitter ?? null
+    const metaRows: [string, ReactNode][] = []
+    if (proposer) metaRows.push(['Proposer', <AccountLink key="p" addr={ss58Encode(proposer.id, chain.ss58)} acc={proposer} />])
+    if (spend.validFrom != null) {
+        metaRows.push(['Valid from', <SpendWindowBound key="vf" height={spend.validFrom} iso={blockTimes[spend.validFrom] ?? null} indexed={indexed} blockTime={chain.blockTime} />])
+    }
+    if (spend.expireAt != null) {
+        metaRows.push(['Expire at', <SpendWindowBound key="ea" height={spend.expireAt} iso={blockTimes[spend.expireAt] ?? null} indexed={indexed} blockTime={chain.blockTime} />])
+    }
+    const hasMeta = progress != null || metaRows.length > 0
+    const timeline = (
+        <div>
+            <h3 className="text-[13px] font-semibold">
+                Timeline <span className="ml-1 font-mono font-normal text-dim">{fmtInt(steps.length)}</span>
+            </h3>
+            {steps.length === 0 ? (
+                <div className="mt-2 text-sm text-muted-foreground">None</div>
+            ) : (
+                <ol className="mt-2 ml-3 border-l">
+                    {steps.map(step => (
+                        <SpendStepItem key={step.id} step={step} ss58={chain.ss58} />
+                    ))}
+                </ol>
+            )}
+        </div>
+    )
+    return (
+        <div data-slot="spend-detail" className="bg-[color-mix(in_srgb,var(--background)_60%,var(--card))] px-5 py-4">
+            {hasMeta ? (
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-5 md:grid-cols-2">
+                    <div>
+                        <h3 className="text-[13px] font-semibold">Metadata</h3>
+                        {progress && <SpendWindowCard progress={progress} />}
+                        {metaRows.length > 0 && (
+                            <div className={cn('@container/meta text-sm', !progress && 'mt-1')}>
+                                {metaRows.map(([label, value]) => (
+                                    <div key={label} className="flex flex-col gap-0.5 border-t py-2 first:border-t-0 @min-[22rem]/meta:flex-row @min-[22rem]/meta:items-baseline @min-[22rem]/meta:gap-4">
+                                        <span className="shrink-0 text-muted-foreground @min-[22rem]/meta:w-26">{label}</span>
+                                        <div className="min-w-0 flex-1 wrap-anywhere">{value}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                    {timeline}
+                </div>
+            ) : (
+                timeline
+            )}
+        </div>
+    )
+}
 
 const scol = columnsFor<TreasurySpendRow>()
 
@@ -49,7 +222,11 @@ function SpendReferendumCell({r}: {r: TreasurySpendRow['referendum']}) {
             {r.title && <span className="text-foreground"> · {r.title}</span>}
         </Link>
     )
-    return <div className="grid">{r.title ? <Tip text={r.title}>{inner}</Tip> : inner}</div>
+    return (
+        <div className="grid" onClick={stopInteractive}>
+            {r.title ? <Tip text={r.title}>{inner}</Tip> : inner}
+        </div>
+    )
 }
 
 function SpendPayoutCell({s, indexed, nextSpend, blockTime}: {s: TreasurySpendRow; indexed: number; nextSpend: number; blockTime: number}) {
@@ -59,22 +236,36 @@ function SpendPayoutCell({s, indexed, nextSpend, blockTime}: {s: TreasurySpendRo
     if (state.note != null) return withTip(state.note)
     if (state.label === 'Paid' && s.paidAt != null) {
         return (
-            <>
+            <span onClick={stopInteractive}>
                 {withTip('Paid at')} <BlockLink height={s.paidAt} />
-            </>
+            </span>
         )
     }
     if (state.label === 'Expired' && s.expireAt != null) {
         return (
-            <>
+            <span onClick={stopInteractive}>
                 {withTip('Expired at')} <BlockLink height={s.expireAt} />
-            </>
+            </span>
         )
     }
     return NONE
 }
 
-export function TreasuryTable({rows, nextSpend, chain, filtered}: {rows: TreasurySpendRow[]; nextSpend: number; chain: ChainProps; filtered?: boolean}) {
+export function TreasuryTable({
+    rows,
+    details = {},
+    blockTimes = {},
+    nextSpend,
+    chain,
+    filtered,
+}: {
+    rows: TreasurySpendRow[]
+    details?: Record<string, SpendStep[]>
+    blockTimes?: Record<number, string | null>
+    nextSpend: number
+    chain: ChainProps
+    filtered?: boolean
+}) {
     const {indexed} = useHeads()
     const columns = useMemo(
         () =>
@@ -84,7 +275,11 @@ export function TreasuryTable({rows, nextSpend, chain, filtered}: {rows: Treasur
                 scol.display({
                     id: 'beneficiary',
                     header: 'Beneficiary',
-                    cell: ({row}) => <AccountLink addr={ss58Encode(row.original.beneficiary.id, chain.ss58)} acc={row.original.beneficiary} className="max-w-52" />,
+                    cell: ({row}) => (
+                        <span onClick={stopInteractive}>
+                            <AccountLink addr={ss58Encode(row.original.beneficiary.id, chain.ss58)} acc={row.original.beneficiary} className="max-w-52" />
+                        </span>
+                    ),
                 }),
                 scol.display({id: 'referendum', header: 'Referendum', meta: {className: 'w-full min-w-[24ch]'}, cell: ({row}) => <SpendReferendumCell r={row.original.referendum} />}),
                 scol.display({
@@ -99,11 +294,30 @@ export function TreasuryTable({rows, nextSpend, chain, filtered}: {rows: Treasur
                     cell: ({row}) => <SpendPayoutCell s={row.original} indexed={indexed} nextSpend={nextSpend} blockTime={chain.blockTime} />,
                 }),
                 scol.display({id: 'amount', header: 'Amount', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => fmtBalance(row.original.amount, chain.decimals, chain.symbol)}),
-                scol.display({id: 'block', header: 'Block', meta: {align: 'right'}, cell: ({row}) => <BlockLink height={row.original.block} />}),
+                scol.display({
+                    id: 'block',
+                    header: 'Block',
+                    meta: {align: 'right'},
+                    cell: ({row}) => (
+                        <span onClick={stopInteractive}>
+                            <BlockLink height={row.original.block} />
+                        </span>
+                    ),
+                }),
+                expander(scol),
             ]),
         [chain, indexed, nextSpend]
     )
-    return <DataTable columns={columns} rows={rows} empty={emptyText('spends', filtered)} getRowId={s => s.id} />
+    return (
+        <DataTable
+            columns={columns}
+            rows={rows}
+            empty={emptyText('spends', filtered)}
+            getRowId={s => s.id}
+            canExpand={() => true}
+            expand={s => <SpendDetail spend={s} steps={details[s.id] ?? []} blockTimes={blockTimes} indexed={indexed} chain={chain} />}
+        />
+    )
 }
 
 const tcol = columnsFor<TrackRow>()

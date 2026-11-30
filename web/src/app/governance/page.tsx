@@ -26,7 +26,7 @@ import type {Curve} from '@/lib/curves'
 import {buildGovernanceStats} from '@/lib/governanceStats'
 import {primeCallViews} from '@/lib/primeCalls'
 import {activeIssuanceOf, EMPTY_TRACK_OCCUPANCY, needsNow, ONGOING_PHASES, PHASE_LABEL, phaseOf, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, referendumCountdown, trackOccupancy, type Phase, type ReferendumType} from '@/lib/referendum'
-import {delegatesPage, delegatorsPage, executedTasksPage, firstBlockSince, governanceStats, governanceSummary, preimagesPage, primeCallsCount, primeCallsPage, primeKeyChangesPage, primeOverview, referendaPage, scheduledTasksPage, specVersionAt, tracksPage, treasurySpendsPage, votersPage} from '@/lib/gql'
+import {delegatesPage, delegatorsPage, executedTasksPage, firstBlockSince, governanceStats, governanceSummary, preimagesPage, primeCallsCount, primeCallsPage, primeKeyChangesPage, primeOverview, referendaPage, scheduledTasksPage, specVersionAt, tracksPage, treasurySpendDetails, treasurySpendsPage, votersPage} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {blockTimeAt, blocksConstant, callPallets, loadRuntimes} from '@/lib/runtime'
 import {scheduledTaskViews} from '@/lib/scheduler'
@@ -75,7 +75,12 @@ async function GovernancePage(props: PageProps<'/governance'>) {
 
     const [refs, spends, tracks, voters, delegates, delegators, statRows, primeData, preimages, scheduledData, executedData] = await Promise.all([
         tab === 'referenda' ? referendaPage(pg.size, pg.offset, {status: [...REFERENDUM_STATUSES], type: [...REFERENDUM_TYPES], track: trackIds}, on, sort) : null,
-        tab === 'treasury' ? treasurySpendsPage(pg.size, pg.offset, {kind: [...SPEND_KINDS], status: [...SPEND_STATES], track: trackIds}, on, head.height) : null,
+        tab === 'treasury'
+            ? treasurySpendsPage(pg.size, pg.offset, {kind: [...SPEND_KINDS], status: [...SPEND_STATES], track: trackIds}, on, head.height).then(async page => ({
+                  ...page,
+                  ...(await treasurySpendDetails(page.rows, head.height)),
+              }))
+            : null,
         tab === 'tracks' ? tracksPage(pg.size, pg.offset) : null,
         tab === 'voters' ? firstBlockSince(windowStart(head, PARTICIPATION_DAYS)).then(windowBlock => votersPage(pg.size, pg.offset, head.height, first => participationFrom(first, windowBlock))) : null,
         tab === 'delegates'
@@ -592,7 +597,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                     {spendFilter}
                     {spends && spendPeriod && (
                         <Card size="flush">
-                            <TreasuryTable rows={spends.rows} nextSpend={spendPeriod.next} chain={chain} filtered={spends.all > 0 && !!(kind || status || track)} />
+                            <TreasuryTable rows={spends.rows} details={spends.stepsById} blockTimes={spends.blockTimes} nextSpend={spendPeriod.next} chain={chain} filtered={spends.all > 0 && !!(kind || status || track)} />
                         </Card>
                     )}
                     {tracks && (
