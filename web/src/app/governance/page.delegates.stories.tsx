@@ -1,11 +1,13 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
+import * as echarts from 'echarts'
 import {expect, waitFor, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
 import {acct, HEAD, identity, numn, PEOPLE, squidId} from '../../../../mock/fixtures.js'
 import {counted, listed, split, splitAbstain, standard} from '../../../../mock/fixtures/governance.js'
-import {all, cardsFit, columnTexts, filterOptions, progressIn} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, columnTexts, filterOptions, progressIn, tabPanel, tileText, tooltipsInView} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
+import {trackLabel} from '@/lib/format'
 import GovernancePage from './page'
 
 export default {title: 'Pages/Governance/Delegates', ...pageMeta(GovernancePage)}
@@ -61,6 +63,13 @@ const castOn = (r: {index: number; status: string; track: {id: string}}, v: {vot
     referendum: r,
 })
 
+interface SummaryFixture {
+    delegates: number
+    delegators: number
+    capital: string
+    maxTrackVotes: string
+}
+
 interface TabInput {
     refs?: typeof referenda
     actions?: ReturnType<typeof action>[]
@@ -68,13 +77,39 @@ interface TabInput {
     filters?: Record<string, string>
     from7d?: number
     from180d?: number
+    summary?: SummaryFixture
 }
 
-function delegatesTab(rows: DelegateFixture[], {refs = referenda, actions = [], votes = [], filters = {}, from7d = FROM_7D, from180d = 0}: TabInput = {}): StoryObj {
+function trackDelegationsOf(rows: DelegateFixture[]) {
+    const byTrack = new Map<string, {id: string; delegators: number; delegates: number; capital: bigint; votes: bigint}>()
+    for (const d of rows) {
+        for (const t of d.trackTotals) {
+            const cur = byTrack.get(t.track.id) ?? {id: t.track.id, delegators: 0, delegates: 0, capital: 0n, votes: 0n}
+            cur.delegators += t.delegators
+            cur.delegates += 1
+            cur.capital += BigInt(t.capital)
+            cur.votes += BigInt(t.votes)
+            byTrack.set(t.track.id, cur)
+        }
+    }
+    return [...byTrack.values()].map(t => ({...t, capital: t.capital.toString(), votes: t.votes.toString()}))
+}
+
+function delegatesTab(rows: DelegateFixture[], {refs = referenda, actions = [], votes = [], filters = {}, from7d = FROM_7D, from180d = 0, summary}: TabInput = {}): StoryObj {
     const sortedDelegates = [...rows].sort((a, b) => byBigDesc(a.maxTrackVotes, b.maxTrackVotes) || byBigDesc(a.delegated, b.delegated) || b.delegators - a.delegators || (a.id < b.id ? -1 : 1))
     const sortedTracks = rows
         .flatMap(d => d.trackTotals.map(t => ({...t, id: `${d.id}-${t.track.id}`, delegate: d})))
         .sort((a, b) => byBigDesc(a.votes, b.votes) || byBigDesc(a.capital, b.capital) || b.delegators - a.delegators || (a.id < b.id ? -1 : 1))
+    const trackDelegations = trackDelegationsOf(rows)
+    const defaultSummary: SummaryFixture | null =
+        rows.length === 0
+            ? null
+            : {
+                  delegates: rows.length,
+                  delegators: rows.reduce((n, d) => n + d.delegators, 0),
+                  capital: rows.reduce((sum, d) => sum + BigInt(d.delegated), 0n).toString(),
+                  maxTrackVotes: trackDelegations.reduce((m, t) => (BigInt(t.votes) > m ? BigInt(t.votes) : m), 0n).toString(),
+              }
     const cutoff = Date.now() - 30 * 86_400_000
     return pageStory(
         {
@@ -86,6 +121,8 @@ function delegatesTab(rows: DelegateFixture[], {refs = referenda, actions = [], 
             delegatesConnection: {totalCount: rows.length},
             delegateTracks: listed(sortedTracks),
             delegateTracksConnection: counted(sortedTracks),
+            delegationSummaryById: summary ?? defaultSummary,
+            trackDelegations: listed(trackDelegations),
             delegationActions: listed(actions),
             votes: listed(votes),
         },
@@ -98,6 +135,9 @@ export const Empty: StoryObj = {
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No delegates yet.')).toBeInTheDocument()
         expect(await filterOptions(canvasElement, 'Track')).toBeNull()
+        const panel = tabPanel(canvasElement, 'Governance')
+        expect(within(panel).queryByText('Track Delegation')).toBeNull()
+        expect(panel.querySelectorAll('[_echarts_instance_]')).toHaveLength(0)
     },
 }
 
@@ -214,14 +254,91 @@ export const WindowBoundaries: StoryObj = {
 }
 
 export const ExtremeAmounts: StoryObj = {
-    ...delegatesTab([
-        delegate(PEOPLE[0], [trackTotal('30', 2_147_483_647, U128_MAX, U128_MAX)], {tracks: 9}),
-        delegate(PEOPLE[2], [trackTotal('30', 1, '0', '0')]),
-    ]),
-    play: all(cardsFit, async ({canvasElement}) => {
+    ...delegatesTab(
+        [
+            delegate(PEOPLE[0], [trackTotal('30', 2_147_483_647, U128_MAX, U128_MAX)], {tracks: 9}),
+            delegate(PEOPLE[2], [trackTotal('31', 1, '0', '0')]),
+        ],
+        {summary: {delegates: 2, delegators: 2_147_483_647, capital: U128_MAX, maxTrackVotes: U128_MAX}}
+    ),
+    play: all(cardsFit, axesLegible, async ({canvasElement}) => {
+        expect(tileText(canvasElement, 'Delegates')).toEqual([
+            'Delegates',
+            '2',
+            'Delegators',
+            '2,147,483,647',
+            'Capital',
+            '≈340.28E NUMN',
+            'Max delegations',
+            '≈340.28E NUMN',
+        ])
         expect(columnTexts(canvasElement, 'Delegators')).toEqual(['2,147,483,647', '1'])
         expect(columnTexts(canvasElement, 'Capital')).toEqual(['≈340.28E NUMN', '0 NUMN'])
         expect(columnTexts(canvasElement, 'Max Delegated (7d)')).toEqual(['≈340.28E NUMN0', '0 NUMN0'])
+    }),
+}
+
+// delegators overlapping across delegates count once in the chain summary, and
+// Max delegations takes Small Spender's 2,800,100 over Medium Spender's 2,400,000
+export const Summary: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {
+        refs: EVERY_REFS,
+        summary: {delegates: 4, delegators: 75, capital: numn(1_420_100.75), maxTrackVotes: numn(2_800_100)},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(tileText(canvasElement, 'Delegates')).toEqual([
+            'Delegates',
+            '4',
+            'Delegators',
+            '75',
+            'Capital',
+            '≈1.42M NUMN',
+            'Max delegations',
+            '≈2.8M NUMN',
+        ])
+    }),
+}
+
+export const TrackCharts: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS}),
+    play: all(cardsFit, axesLegible, async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Governance')
+        await expect(within(panel).getByText('Track Delegation')).toBeInTheDocument()
+        await expect(within(panel).getByText('Delegation Accounts')).toBeInTheDocument()
+        const [delegationChart, accountsChart] = [...panel.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
+        const expectedLabels = data.tracks.map(t => trackLabel(t.name))
+        const opt1 = delegationChart.getOption() as {yAxis: {data: string[]; inverse: boolean}[]; series: {name: string; data: number[]}[]}
+        const opt2 = accountsChart.getOption() as {yAxis: {data: string[]; inverse: boolean}[]; series: {name: string; data: number[]}[]}
+        expect(opt1.yAxis[0].data).toEqual(expectedLabels)
+        expect(opt1.yAxis[0].inverse).toBe(true)
+        expect(opt2.yAxis[0].data).toEqual(expectedLabels)
+        // Small Spender is index 6, Medium Spender is index 7, the rest hold zero
+        const zeros = (v6: number, v7: number) => [0, 0, 0, 0, 0, 0, v6, v7, 0]
+        expect(opt1.series.map(s => ({name: s.name, data: s.data}))).toEqual([
+            {name: 'Capital', data: zeros(1_200_101.25, 1_140_000.25)},
+            {name: 'Votes', data: zeros(2_800_100, 2_400_000)},
+        ])
+        expect(opt2.series.map(s => ({name: s.name, data: s.data}))).toEqual([
+            {name: 'Delegator', data: zeros(81, 40)},
+            {name: 'Delegate', data: zeros(3, 2)},
+        ])
+    }),
+}
+
+export const TrackChartsTooltip: StoryObj = {
+    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS}),
+    play: all(tooltipsInView, async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Governance')
+        const [delegationChart, accountsChart] = [...panel.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
+        const tipLinesAt = (chart: echarts.ECharts, dataIndex: number) => {
+            chart.setOption({tooltip: {transitionDuration: 0}})
+            chart.dispatchAction({type: 'showTip', seriesIndex: 0, dataIndex})
+            const tip = chart.getDom().querySelector('[data-chart-tip]')!
+            return [...tip.children].map(el => el.textContent)
+        }
+        // Small Spender is index 6 in data.tracks
+        expect(tipLinesAt(delegationChart, 6)).toEqual(['Small Spender', ' Capital≈1.2M NUMN', ' Votes≈2.8M NUMN'])
+        expect(tipLinesAt(accountsChart, 6)).toEqual(['Small Spender', ' Delegator81', ' Delegate3'])
     }),
 }
 
@@ -268,6 +385,7 @@ export const FilteredEmpty: StoryObj = {
     ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS, filters: {track: '0'}}),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No matching delegates.')).toBeInTheDocument()
+        expect(tileText(canvasElement, 'Delegates')[1]).toBe('4')
         expect(await filterOptions(canvasElement, 'Track')).toEqual([
             'All 4',
             '[Root 0]',

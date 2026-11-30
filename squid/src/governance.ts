@@ -7,7 +7,7 @@ import type {Runtime} from '@subsquid/substrate-runtime'
 import {In, IsNull, Not} from 'typeorm'
 import {BatchData, GovEvent} from './batch'
 import {trackParamsId} from './tracks'
-import {Account, Block, Call as CallRow, CallKind, Delegate, DelegateTrack, DelegatedVote, DelegatedVoteAction, Delegation, DelegationAction, Extrinsic, MetadataAction, Preimage, Referendum, ReferendumDeposit, ReferendumDepositKind, ReferendumDepositState, ReferendumStatus, ReferendumTallySnapshot, RuntimeCode, Track, TreasuryPayout, TreasuryPayoutRole, TreasuryPayoutSource, TrackParams, TreasurySpend, Vote, VotingAction} from './model'
+import {Account, Block, Call as CallRow, CallKind, Delegate, DelegateTrack, Delegator, DelegatedVote, DelegatedVoteAction, Delegation, DelegationAction, DelegationSummary, Extrinsic, MetadataAction, Preimage, Referendum, ReferendumDeposit, ReferendumDepositKind, ReferendumDepositState, ReferendumStatus, ReferendumTallySnapshot, RuntimeCode, Track, TrackDelegation, TreasuryPayout, TreasuryPayoutRole, TreasuryPayoutSource, TrackParams, TreasurySpend, Vote, VotingAction} from './model'
 import {convictionVotes, lockPeriods, ownVotes} from './conviction'
 import {readRuntime} from './runtimeCode'
 import {decodeUtf8} from './utf8'
@@ -362,25 +362,56 @@ export async function totalAccountVotes(ctx: {store: any}, batch: BatchData): Pr
     }
 }
 
-// a delegation that moves leaves its old target and joins its new one, so the
-// old targets are read before the batch's delegations land
-export async function movedDelegates(ctx: {store: any}, batch: BatchData): Promise<Set<string>> {
-    const ids = [...batch.delegations.map(d => d.id), ...batch.delegationRemovals]
-    const old: Delegation[] = ids.length > 0 ? await ctx.store.find(Delegation, {where: {id: In(ids)}, relations: {target: true}}) : []
-    return new Set([...old, ...batch.delegations].map(d => d.target.id))
+export interface MovedDelegations {
+    delegates: Set<string>
+    delegators: Set<string>
+    tracks: Set<string>
+    priorDelegates: number
+    priorDelegators: Delegator[]
 }
 
-export async function refreshDelegates(ctx: {store: any}, targets: Set<string>): Promise<void> {
-    if (targets.size === 0) return
-    const ids = [...targets]
+// a delegation that moves leaves its old target and track and changes both its
+// delegator and the chain summary, so the prior state is read before the batch lands
+export async function movedDelegates(ctx: {store: any}, batch: BatchData): Promise<MovedDelegations> {
+    const ids = [...batch.delegations.map(d => d.id), ...batch.delegationRemovals]
+    const old: Delegation[] = ids.length > 0 ? await ctx.store.find(Delegation, {where: {id: In(ids)}, relations: {who: true, target: true, track: true}}) : []
+    const touched = [...old, ...batch.delegations]
+    if (touched.length === 0) return {delegates: new Set(), delegators: new Set(), tracks: new Set(), priorDelegates: 0, priorDelegators: []}
+    const delegates = new Set(touched.map(d => d.target.id))
+    const delegators = new Set(touched.map(d => d.who.id))
+    const tracks = new Set(touched.map(d => d.track.id))
+    const [priorDelegates, priorDelegators]: [number, Delegator[]] = await Promise.all([
+        ctx.store.count(Delegate, {where: {id: In([...delegates])}}),
+        ctx.store.find(Delegator, {where: {id: In([...delegators])}}),
+    ])
+    return {delegates, delegators, tracks, priorDelegates, priorDelegators}
+}
+
+export async function refreshDelegates(ctx: {store: any}, moved: MovedDelegations): Promise<void> {
+    if (moved.delegates.size === 0) return
+    const [nextDelegates, nextDelegators] = await Promise.all([
+        syncDelegates(ctx, [...moved.delegates]),
+        syncDelegators(ctx, [...moved.delegators]),
+    ])
+    await syncTrackDelegations(ctx, [...moved.tracks])
+    await syncDelegationSummary(ctx, moved, nextDelegates.length, nextDelegators)
+}
+
+function groupBy<T>(items: T[], keyOf: (item: T) => string): Map<string, T[]> {
+    const out = new Map<string, T[]>()
+    for (const item of items) out.set(keyOf(item), [...(out.get(keyOf(item)) ?? []), item])
+    return out
+}
+
+async function syncDelegates(ctx: {store: any}, ids: string[]): Promise<Delegate[]> {
     const [rows, stale]: [Delegation[], DelegateTrack[]] = await Promise.all([
         ctx.store.find(Delegation, {where: {target: {id: In(ids)}}, relations: {who: true, target: true, track: true}}),
         ctx.store.find(DelegateTrack, {where: {delegate: {id: In(ids)}}}),
     ])
-    const on = new Map<string, Delegation[]>()
-    for (const d of rows) on.set(d.target.id, [...(on.get(d.target.id) ?? []), d])
+    const on = groupBy(rows, d => d.target.id)
     const totals = [...on].map(([id, ds]) => ({id, tracks: trackTotals(id, ds)}))
-    await ctx.store.upsert(totals.map(({id, tracks}) => delegateOf(id, on.get(id)!, tracks)))
+    const next = totals.map(({id, tracks}) => delegateOf(id, on.get(id)!, tracks))
+    await ctx.store.upsert(next)
     const kept = totals.flatMap(t => t.tracks)
     await ctx.store.upsert(kept)
     const keptIds = new Set(kept.map(t => t.id))
@@ -388,6 +419,43 @@ export async function refreshDelegates(ctx: {store: any}, targets: Set<string>):
     if (dropped.length > 0) await ctx.store.remove(DelegateTrack, dropped)
     const gone = ids.filter(id => !on.has(id))
     if (gone.length > 0) await ctx.store.remove(Delegate, gone)
+    return next
+}
+
+async function syncDelegators(ctx: {store: any}, ids: string[]): Promise<Delegator[]> {
+    const rows: Delegation[] = await ctx.store.find(Delegation, {where: {who: {id: In(ids)}}, relations: {who: true, target: true}})
+    const byWho = groupBy(rows, d => d.who.id)
+    const next = [...byWho].map(([id, ds]) => delegatorOf(id, ds))
+    await ctx.store.upsert(next)
+    const gone = ids.filter(id => !byWho.has(id))
+    if (gone.length > 0) await ctx.store.remove(Delegator, gone)
+    return next
+}
+
+async function syncTrackDelegations(ctx: {store: any}, ids: string[]): Promise<void> {
+    const rows: DelegateTrack[] = await ctx.store.find(DelegateTrack, {where: {track: {id: In(ids)}}, relations: {track: true}})
+    const byTrack = groupBy(rows, t => t.track.id)
+    const next = [...byTrack].map(([id, ts]) => trackDelegationOf(id, ts))
+    await ctx.store.upsert(next)
+    const gone = ids.filter(id => !byTrack.has(id))
+    if (gone.length > 0) await ctx.store.remove(TrackDelegation, gone)
+}
+
+async function syncDelegationSummary(ctx: {store: any}, moved: MovedDelegations, nextDelegates: number, nextDelegators: Delegator[]): Promise<void> {
+    const [prior, allTracks]: [DelegationSummary | undefined, TrackDelegation[]] = await Promise.all([
+        ctx.store.get(DelegationSummary, '0'),
+        ctx.store.find(TrackDelegation),
+    ])
+    const delegates = (prior?.delegates ?? 0) - moved.priorDelegates + nextDelegates
+    if (delegates === 0) {
+        if (prior != null) await ctx.store.remove(DelegationSummary, '0')
+        return
+    }
+    const sumCapital = (rs: Delegator[]) => rs.reduce((s, r) => s + r.capital, 0n)
+    const delegators = (prior?.delegators ?? 0) - moved.priorDelegators.length + nextDelegators.length
+    const capital = (prior?.capital ?? 0n) - sumCapital(moved.priorDelegators) + sumCapital(nextDelegators)
+    const maxTrackVotes = allTracks.reduce((m, t) => (t.votes > m ? t.votes : m), 0n)
+    await ctx.store.upsert(new DelegationSummary({id: '0', delegates, delegators, capital, maxTrackVotes}))
 }
 
 function trackTotals(delegate: string, ds: Delegation[]): DelegateTrack[] {
@@ -416,6 +484,28 @@ function delegateOf(id: string, ds: Delegation[], tracks: DelegateTrack[]): Dele
         tracks: tracks.length,
         delegated: [...most.values()].reduce((sum, b) => sum + b, 0n),
         maxTrackVotes: tracks.reduce((max, t) => (t.votes > max ? t.votes : max), 0n),
+    })
+}
+
+function delegatorOf(id: string, ds: Delegation[]): Delegator {
+    return new Delegator({
+        id,
+        account: new Account({id}),
+        delegates: new Set(ds.map(d => d.target.id)).size,
+        tracks: ds.length,
+        capital: ds.reduce((max, d) => (d.balance > max ? d.balance : max), 0n),
+        maxTrackVotes: ds.reduce((max, d) => (d.votes > max ? d.votes : max), 0n),
+    })
+}
+
+function trackDelegationOf(id: string, ts: DelegateTrack[]): TrackDelegation {
+    return new TrackDelegation({
+        id,
+        track: new Track({id}),
+        delegates: ts.length,
+        delegators: ts.reduce((sum, t) => sum + t.delegators, 0),
+        capital: ts.reduce((sum, t) => sum + t.capital, 0n),
+        votes: ts.reduce((sum, t) => sum + t.votes, 0n),
     })
 }
 

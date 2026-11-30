@@ -13,7 +13,7 @@ import StatTile, {type StatChip} from '@/components/StatTile'
 import {TabNav} from '@/components/Tabs'
 import {Tip} from '@/components/Tip'
 import {FilterSelect} from '@/components/pills'
-import {ThresholdChart} from '@/components/charts'
+import {ThresholdChart, TrackDelegationCharts} from '@/components/charts'
 import {FinalTally, ReferendumByline, ThresholdBar, TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Separator} from '@/components/ui/separator'
@@ -133,6 +133,29 @@ async function GovernancePage(props: PageProps<'/governance'>) {
             <FacetRow label="Type" field="type" values={[...REFERENDUM_TYPES]} counts={refs.counts.type} labelOf={v => REFERENDUM_TYPE_LABEL[v as ReferendumType]} />
             <FacetRow label="Track" field="track" values={trackIds} counts={refs.counts.track} labelOf={trackName} />
         </div>
+    )
+
+    const trackDelegationById = new Map((delegates?.trackDelegations ?? []).map(t => [t.id, t]))
+    const delegationTracks = sum.trackList.map(t => {
+        const d = trackDelegationById.get(t.id)
+        return {name: trackLabel(t.name), delegators: d?.delegators ?? 0, delegates: d?.delegates ?? 0, capital: d?.capital ?? '0', votes: d?.votes ?? '0'}
+    })
+    const delegationSum = delegates?.summary ?? {delegates: 0, delegators: 0, capital: '0', maxTrackVotes: '0'}
+    const delegationOverview = delegates && delegates.all > 0 && (
+        <>
+            <StatTile
+                label="Delegates"
+                value={fmtInt(delegationSum.delegates)}
+                beside={[
+                    {label: 'Delegators', value: fmtInt(delegationSum.delegators)},
+                    {label: 'Capital', value: <Approx planck={delegationSum.capital} decimals={chain.decimals} symbol={chain.symbol} breakable />},
+                    {label: 'Max delegations', value: <Approx planck={delegationSum.maxTrackVotes} decimals={chain.decimals} symbol={chain.symbol} breakable />},
+                ]}
+                pairs
+                className="mb-4"
+            />
+            <TrackDelegationCharts tracks={delegationTracks} decimals={chain.decimals} symbol={chain.symbol} />
+        </>
     )
 
     const delegatesFilter = delegates && delegates.all > 0 && (
@@ -355,6 +378,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                             <VotersTable rows={voters} chain={chain} />
                         </Card>
                     )}
+                    {delegationOverview}
                     {delegatesFilter}
                     {delegates && (
                         <Card size="flush">

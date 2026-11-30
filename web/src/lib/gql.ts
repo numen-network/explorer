@@ -1251,12 +1251,29 @@ export interface DelegateRow {
     decided: number
 }
 
+export interface TrackDelegationRow {
+    id: string
+    delegators: number
+    delegates: number
+    capital: string
+    votes: string
+}
+
+export interface DelegationSummaryRow {
+    delegates: number
+    delegators: number
+    capital: string
+    maxTrackVotes: string
+}
+
 export interface DelegatesPage {
     rows: DelegateRow[]
     total: number
     all: number
     totalVotes: string
     counts: {track: Record<string, number>}
+    summary: DelegationSummaryRow | null
+    trackDelegations: TrackDelegationRow[]
 }
 
 interface DelegateBase {
@@ -1313,6 +1330,8 @@ function delegateVoteStats(votes: DelegateStandingVote[], from: number, head: nu
 
 async function delegateBases(limit: number, offset: number, tracks: string[], track: string) {
     const tallies = tracks.map((v, i) => `track${i}: delegateTracksConnection(where: {track: {id_eq: "${v}"}}, orderBy: id_ASC) { totalCount }`).join('\n            ')
+    const overview = `summary: delegationSummaryById(id: "0") { delegates delegators capital maxTrackVotes }
+                trackDelegations(orderBy: id_ASC, limit: 100) { id delegators delegates capital votes }`
     if (track) {
         const raw = await gql<Record<string, never>>(
             `query ($limit: Int!, $offset: Int!, $track: String!) {
@@ -1323,6 +1342,7 @@ async function delegateBases(limit: number, offset: number, tracks: string[], tr
                 totals: delegateTracks(where: {track: {id_eq: $track}}, orderBy: id_ASC) { votes }
                 conn: delegateTracksConnection(where: {track: {id_eq: $track}}, orderBy: id_ASC) { totalCount }
                 all: delegatesConnection(orderBy: id_ASC) { totalCount }
+                ${overview}
                 ${tallies}
             }`,
             {limit, offset, track}
@@ -1330,6 +1350,8 @@ async function delegateBases(limit: number, offset: number, tracks: string[], tr
         const box = raw as unknown as Record<string, {totalCount: number}> & {
             rows: {delegators: number; capital: string; votes: string; delegate: {id: string; tracks: number; account: AccountRef & {firstSeenBlock: number}}}[]
             totals: {votes: string}[]
+            summary: DelegationSummaryRow | null
+            trackDelegations: TrackDelegationRow[]
         }
         const items: DelegateBase[] = box.rows.map(r => ({
             id: r.delegate.id,
@@ -1346,6 +1368,8 @@ async function delegateBases(limit: number, offset: number, tracks: string[], tr
             all: box.all.totalCount,
             totalVotes: box.totals.reduce((sum, r) => sum + BigInt(r.votes), 0n).toString(),
             counts: {track: Object.fromEntries(tracks.map((v, i) => [v, box[`track${i}`]?.totalCount ?? 0]))},
+            summary: box.summary,
+            trackDelegations: box.trackDelegations,
         }
     }
     const raw = await gql<Record<string, never>>(
@@ -1357,6 +1381,7 @@ async function delegateBases(limit: number, offset: number, tracks: string[], tr
             }
             totals: delegates(orderBy: id_ASC) { maxTrackVotes }
             all: delegatesConnection(orderBy: id_ASC) { totalCount }
+            ${overview}
             ${tallies}
         }`,
         {limit, offset}
@@ -1364,6 +1389,8 @@ async function delegateBases(limit: number, offset: number, tracks: string[], tr
     const box = raw as unknown as Record<string, {totalCount: number}> & {
         rows: {id: string; delegators: number; tracks: number; delegated: string; maxTrackVotes: string; trackTotals: {votes: string; track: {id: string}}[]; account: AccountRef & {firstSeenBlock: number}}[]
         totals: {maxTrackVotes: string}[]
+        summary: DelegationSummaryRow | null
+        trackDelegations: TrackDelegationRow[]
     }
     const items: DelegateBase[] = box.rows.map(d => ({
         id: d.id,
@@ -1380,12 +1407,14 @@ async function delegateBases(limit: number, offset: number, tracks: string[], tr
         all: box.all.totalCount,
         totalVotes: box.totals.reduce((sum, d) => sum + BigInt(d.maxTrackVotes), 0n).toString(),
         counts: {track: Object.fromEntries(tracks.map((v, i) => [v, box[`track${i}`]?.totalCount ?? 0]))},
+        summary: box.summary,
+        trackDelegations: box.trackDelegations,
     }
 }
 
 export async function delegatesPage(limit: number, offset: number, tracks: string[], track: string, head: number, from7d: number, fromOf: (firstSeenBlock: number) => number): Promise<DelegatesPage> {
-    const {items, total, all, totalVotes, counts} = await delegateBases(limit, offset, tracks, track)
-    if (items.length === 0) return {rows: [], total, all, totalVotes, counts}
+    const {items, total, all, totalVotes, counts, summary, trackDelegations} = await delegateBases(limit, offset, tracks, track)
+    if (items.length === 0) return {rows: [], total, all, totalVotes, counts, summary, trackDelegations}
     const froms = [...new Set(items.map(d => fromOf(d.account.firstSeenBlock)))]
     const trackOnRef = track ? `track: {id_eq: $track}, ` : ''
     const raw = await gql<Record<string, never>>(
@@ -1415,7 +1444,7 @@ export async function delegatesPage(limit: number, offset: number, tracks: strin
             ...delegateVoteStats(votesByVoter.get(d.id) ?? [], from, head),
         }
     })
-    return {rows, total, all, totalVotes, counts}
+    return {rows, total, all, totalVotes, counts, summary, trackDelegations}
 }
 
 export interface VoterRow extends AccountRef {

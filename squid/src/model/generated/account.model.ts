@@ -1,5 +1,6 @@
 import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, BigIntColumn as BigIntColumn_, IntColumn as IntColumn_, DateTimeColumn as DateTimeColumn_, Index as Index_, StringColumn as StringColumn_, JSONColumn as JSONColumn_, ManyToOne as ManyToOne_, Relation as Relation_, OneToMany as OneToMany_, OneToOne as OneToOne_} from "@subsquid/typeorm-store"
 import {Delegate} from "./delegate.model"
+import {Delegator} from "./delegator.model"
 import {Referendum} from "./referendum.model"
 
 @Entity_()
@@ -96,6 +97,9 @@ export class Account {
 
     @OneToOne_(() => Delegate, e => e.account)
     delegate!: Relation_<Delegate> | undefined | null
+
+    @OneToOne_(() => Delegator, e => e.account)
+    delegator!: Relation_<Delegator> | undefined | null
 
     /**
      * primary username granted through a username authority

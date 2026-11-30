@@ -1,11 +1,14 @@
 'use client'
 import {Delta, VoteMove, VoteWeight} from '@/components/actionParts'
+import Approx from '@/components/Approx'
 import {useChartTip} from '@/components/ChartTip'
 import {shortAddr} from '@/components/AddressText'
 import {NONE} from '@/components/Detail'
 import Identicon from '@/components/Identicon'
 import IdentityName from '@/components/IdentityName'
+import Swatch from '@/components/Swatch'
 import {Badge} from '@/components/ui/badge'
+import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Label} from '@/components/ui/label'
 import {Switch} from '@/components/ui/switch'
 import {cn} from 'cn'
@@ -13,7 +16,7 @@ import {ACCENT, ACCENT_SOFT, GRAY, GREEN, RED, SUPPORT, tint} from '@/lib/chartC
 import type {CurveVoter} from '@/lib/curveVoters'
 import {curveAt, curveSamples, type Curve} from '@/lib/curves'
 import type {IdentityRef} from '@/lib/identity'
-import {fmtApprox, fmtInt, fmtPct, fmtSpan, fmtTick, pctToNum, type Share} from '@/lib/format'
+import {fmtApprox, fmtInt, fmtPct, fmtSpan, fmtTick, pctToNum, planckToNum, type Share} from '@/lib/format'
 import type {GridCell, GridVote} from '@/lib/voteGrid'
 import * as echarts from 'echarts'
 import {toSvg} from 'jdenticon'
@@ -1100,4 +1103,146 @@ export function VoteGrid({cells}: {cells: GridCell[]}) {
         return () => ro.disconnect()
     }, [ref])
     return <div ref={ref} style={{height: GRID_ROWS * GRID_STEP + (scrolls ? 34 : 0)}} />
+}
+
+// --delegate and --delegated from globals.css
+const DELEGATE_COLOR = '#9cd3e0'
+const DELEGATED_COLOR = '#d6a77a'
+const CAPITAL_COLOR = tint(ACCENT, 0.65)
+const VOTES_COLOR = tint(SUPPORT, 0.5)
+
+export interface TrackBarSeries {
+    name: string
+    color: string
+    data: (string | number)[]
+}
+
+export function TrackBarsChart({
+    labels,
+    series,
+    unit,
+    height = 276,
+}: {
+    labels: string[]
+    series: TrackBarSeries[]
+    unit?: {decimals: number; symbol: string}
+    height?: number
+}) {
+    const chartTip = useChartTip()
+    const tipOf = (v: string | number) => (unit ? <Approx planck={String(v)} decimals={unit.decimals} symbol={unit.symbol} /> : fmtInt(v))
+    const numOf = (v: string | number) => (unit ? planckToNum(String(v), unit.decimals) : Number(v))
+    const ref = useChart({
+        animation: false,
+        tooltip: {
+            ...TOOLTIP,
+            axisPointer: {type: 'shadow', shadowStyle: {color: SUB_FILL}},
+            formatter: (params: unknown) => {
+                const [{dataIndex: i}] = params as {dataIndex: number}[]
+                return chartTip(
+                    <>
+                        <div className="mb-1">{labels[i]}</div>
+                        {series.map(s => (
+                            <div key={s.name}>
+                                <Swatch color={s.color} /> <span className="ml-0.5">{s.name}</span>
+                                <span className="float-right ml-5 font-semibold">{tipOf(s.data[i])}</span>
+                            </div>
+                        ))}
+                    </>
+                )
+            },
+        },
+        grid: plotGrid({right: 20, top: 6, bottom: 4}),
+        xAxis: {
+            type: 'value',
+            minInterval: unit ? undefined : 1,
+            splitNumber: 4,
+            axisLine: {show: false},
+            axisTick: {show: false},
+            splitLine: {lineStyle: {color: EDGE}},
+            axisLabel: {color: SUB, fontSize: 11, textMargin: [6, 0], formatter: fmtTick},
+        },
+        yAxis: {
+            type: 'category',
+            inverse: true,
+            data: labels,
+            axisLine: {lineStyle: {color: EDGE}},
+            axisTick: {show: false},
+            axisLabel: {color: '#1a1c22', fontSize: 12, textMargin: [0, 10]},
+        },
+        media: [
+            {
+                query: {maxWidth: 360},
+                option: {
+                    xAxis: {splitNumber: 2},
+                    yAxis: {axisLabel: {fontSize: 11, textMargin: [0, 8]}},
+                },
+            },
+        ],
+        series: series.map(s => ({
+            name: s.name,
+            type: 'bar' as const,
+            barWidth: 7,
+            barGap: '35%',
+            itemStyle: {color: s.color, borderRadius: [0, 2, 2, 0]},
+            data: s.data.map(numOf),
+        })),
+    })
+    return (
+        <div>
+            <div ref={ref} style={{height}} />
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+                {series.map(s => (
+                    <span key={s.name} className="inline-flex items-center gap-1.5">
+                        <Swatch color={s.color} />
+                        {s.name}
+                    </span>
+                ))}
+            </div>
+        </div>
+    )
+}
+
+export interface DelegationTrackPoint {
+    name: string
+    delegators: number
+    delegates: number
+    capital: string
+    votes: string
+}
+
+export function TrackDelegationCharts({tracks, decimals, symbol}: {tracks: DelegationTrackPoint[]; decimals: number; symbol: string}) {
+    const labels = tracks.map(t => t.name)
+    return (
+        <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+            <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
+                <CardHeader>
+                    <CardTitle className="text-sm font-semibold">Track Delegation</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <TrackBarsChart
+                        labels={labels}
+                        unit={{decimals, symbol}}
+                        series={[
+                            {name: 'Capital', color: CAPITAL_COLOR, data: tracks.map(t => t.capital)},
+                            {name: 'Votes', color: VOTES_COLOR, data: tracks.map(t => t.votes)},
+                        ]}
+                    />
+                </CardContent>
+            </Card>
+            <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
+                <CardHeader>
+                    <CardTitle className="text-sm font-semibold">Delegation Accounts</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <TrackBarsChart
+                        labels={labels}
+                        series={[
+                            {name: 'Delegator', color: DELEGATED_COLOR, data: tracks.map(t => t.delegators)},
+                            {name: 'Delegate', color: DELEGATE_COLOR, data: tracks.map(t => t.delegates)},
+                        ]}
+                    />
+                </CardContent>
+            </Card>
+        </div>
+    )
 }

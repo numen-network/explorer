@@ -103,6 +103,7 @@ type Account @entity {
   identitySuper: Account
   subs: [Account!]! @derivedFrom(field: "identitySuper")
   delegate: Delegate @derivedFrom(field: "account")
+  delegator: Delegator @derivedFrom(field: "account")
   "primary username granted through a username authority"
   username: String @index
   "the H160 that maps to this account under the runtime of the block it was last read at. Frontier hashes one way, so the H160 is known only once it sends a transaction. Revive maps both ways, so every account the mapping leads back to has one"
@@ -846,6 +847,43 @@ type DelegateTrack @entity @index(fields: ["track", "votes", "capital"]) {
   delegators: Int!
   capital: BigInt!
   votes: BigInt!
+}
+
+"an account that delegations currently come from, one row while any stand"
+type Delegator @entity @index(fields: ["capital", "tracks"]) {
+  "the account id"
+  id: ID!
+  account: Account! @unique
+  "how many delegates its delegations point to"
+  delegates: Int!
+  "how many tracks its delegations cover"
+  tracks: Int!
+  "its largest balance across tracks, since conviction locks overlap"
+  capital: BigInt!
+  "its largest conviction weighted delegation on any one track"
+  maxTrackVotes: BigInt!
+}
+
+"what the delegations on a track add up to, one row while any stand"
+type TrackDelegation @entity {
+  "the track id"
+  id: ID!
+  track: Track! @unique
+  delegators: Int!
+  delegates: Int!
+  capital: BigInt!
+  votes: BigInt!
+}
+
+"single row summing the standing delegations across the chain, absent while none stand"
+type DelegationSummary @entity {
+  id: ID!
+  delegates: Int!
+  delegators: Int!
+  "each delegator's largest balance across tracks, summed, since conviction locks overlap"
+  capital: BigInt!
+  "the most conviction weighted votes delegated on any one track"
+  maxTrackVotes: BigInt!
 }
 
 type TreasurySpend @entity {
