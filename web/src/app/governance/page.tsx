@@ -10,6 +10,7 @@ import {NONE} from '@/components/Detail'
 import EmptyList from '@/components/EmptyList'
 import Pager from '@/components/Pager'
 import StatTile, {type StatChip} from '@/components/StatTile'
+import SearchBox from '@/components/SearchBox'
 import {TabNav} from '@/components/Tabs'
 import {Tip} from '@/components/Tip'
 import {FilterSelect} from '@/components/pills'
@@ -17,7 +18,7 @@ import {GovernanceStatsOverview, GovernanceTurnoutCharts, ThresholdChart, TrackD
 import {FinalTally, ReferendumByline, ThresholdBar, TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Separator} from '@/components/ui/separator'
-import {governanceFiltersUrl, loadGovernanceFilters, PRIME_PALLETS, SPEND_KINDS, type PrimePallet} from '@/lib/actionFilters'
+import {governanceFiltersUrl, loadGovernanceFilters, PREIMAGE_STATUSES, PRIME_PALLETS, SPEND_KINDS, type PrimePallet} from '@/lib/actionFilters'
 import {chainDbHead, chainProps, windowStart} from '@/lib/chain'
 import {fmtBalance, fmtCount, fmtInt, fmtSpan, shortHash, trackLabel, truncFixed} from '@/lib/format'
 import type {Curve} from '@/lib/curves'
@@ -35,17 +36,17 @@ import {withHeads} from '@/components/withHeads'
 export const dynamic = 'force-dynamic'
 export const metadata = {title: 'Governance'}
 
-async function preimageViews(limit: number, offset: number) {
-    const rows = await preimagesPage(limit, offset)
-    const views = await Promise.all(
-        rows.map(async ({bytes, calls, ...p}) => {
+async function preimageViews(status: string, hash: string, limit: number, offset: number) {
+    const page = await preimagesPage(status, hash, limit, offset)
+    const rows = await Promise.all(
+        page.rows.map(async ({bytes, calls, ...p}) => {
             const view = bytes ? describePreimage(p.id, bytes, await specVersionAt(p.notedBlock!)) : null
             const body = view?.kind === 'fields' ? view.fields[0][1] : null
             return {...p, call: calls?.[0] ? qualified(calls[0]) : null, raw: p.kind === 'Raw' && bytes ? shortHash(bytes) : null, view, text: body?.kind === 'hex' && body.text ? {text: body.text.text, full: body.text.full} : null, download: bytes ? `/api/bytes?preimage=${p.id}&hash=${p.hash}` : null}
         })
     )
-    await markArgs(views.map(p => p.view))
-    return views
+    await markArgs(rows.map(p => p.view))
+    return {...page, rows}
 }
 
 async function GovernancePage(props: PageProps<'/governance'>) {
@@ -61,8 +62,9 @@ async function GovernancePage(props: PageProps<'/governance'>) {
     const kind = tab === 'treasury' ? (raw.kind ?? '') : ''
     const type = tab === 'referenda' ? (raw.type ?? '') : ''
     const pallet = tab === 'prime' ? (raw.pallet ?? '') : ''
-    const status = chosen(raw.status, tab === 'referenda' ? REFERENDUM_STATUSES : tab === 'treasury' ? SPEND_STATES : [])
-    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : tab === 'delegates' || tab === 'delegators' || tab === 'statistics' ? {track} : tab === 'prime' ? {pallet} : {}
+    const query = tab === 'preimages' ? raw.q.trim() : ''
+    const status = chosen(raw.status, tab === 'referenda' ? REFERENDUM_STATUSES : tab === 'treasury' ? SPEND_STATES : tab === 'preimages' ? PREIMAGE_STATUSES : [])
+    const on: Record<string, string> = tab === 'referenda' ? {status, type, track} : tab === 'treasury' ? {kind, status, track} : tab === 'delegates' || tab === 'delegators' || tab === 'statistics' ? {track} : tab === 'prime' ? {pallet} : tab === 'preimages' ? {status, q: query} : {}
 
     const [refs, spends, tracks, voters, delegates, delegators, statRows, primeData, preimages] = await Promise.all([
         tab === 'referenda' ? referendaPage(pg.size, pg.offset, {status: [...REFERENDUM_STATUSES], type: [...REFERENDUM_TYPES], track: trackIds}, on) : null,
@@ -86,13 +88,13 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                   return {overview, calls: null, keys, totalCalls}
               })
             : null,
-        tab === 'preimages' ? preimageViews(pg.size, pg.offset) : null,
+        tab === 'preimages' ? preimageViews(status, query, pg.size, pg.offset) : null,
     ])
 
     const stats = statRows ? buildGovernanceStats(sum.trackList, statRows, track) : null
     const latest = sum.dailyStats[0]
     const activeIssuance = latest ? BigInt(latest.issuanceTotal) - BigInt(latest.issuanceInactive) : 0n
-    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: delegates?.total ?? 0, delegators: delegators?.total ?? 0, statistics: null, prime: primeData?.calls?.total ?? 0, 'prime-keys': primeData?.overview.keyChanges ?? 0, preimages: sum.preimages.totalCount}[tab]
+    const pageTotal = {referenda: refs?.total ?? 0, treasury: spends?.total ?? 0, tracks: sum.tracks.totalCount, voters: sum.voters.totalCount, delegates: delegates?.total ?? 0, delegators: delegators?.total ?? 0, statistics: null, prime: primeData?.calls?.total ?? 0, 'prime-keys': primeData?.overview.keyChanges ?? 0, preimages: preimages?.total ?? 0}[tab]
 
     const phaseCounts: Partial<Record<Phase, number>> = {}
     let requesting = 0n
@@ -125,6 +127,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
         const next: Record<string, string> = {...on, ...(field ? {[field]: value} : {})}
         return governanceFiltersUrl('/governance', {
             tab,
+            q: next.q || '',
             kind: (next.kind || null) as (typeof SPEND_KINDS)[number] | null,
             status: next.status || null,
             type: (next.type || null) as ReferendumType | null,
@@ -485,9 +488,15 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                     )}
                     {statisticsPanel}
                     {primePanel}
+                    {preimages && (sum.preimages.totalCount > 0 || !!(status || query)) && (
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                            <FilterSelect label="Status" values={[...PREIMAGE_STATUSES]} counts={preimages.counts} allCount={preimages.all} value={status} href={v => facetHref('status', v)} />
+                            <SearchBox placeholder="Search hash" className="w-full sm:w-90" />
+                        </div>
+                    )}
                     {preimages && (
                         <Card size="flush">
-                            <PreimagesTable rows={preimages} chain={chain} />
+                            <PreimagesTable rows={preimages.rows} chain={chain} filtered={sum.preimages.totalCount > 0 && !!(status || query)} />
                         </Card>
                     )}
                 </div>

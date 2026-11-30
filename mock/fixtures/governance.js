@@ -37,6 +37,7 @@ const FACETS = {
     kind_eq: (row, v) => row.kind === v,
     status_eq: (row, v) => row.status === v,
     status_in: (row, v) => v.includes(row.status),
+    hash_containsInsensitive: (row, v) => row.hash.toLowerCase().includes(v.toLowerCase()),
     confirmingSince_isNull: (row, v) => (row.confirmingSince == null) === v,
     decidingSince_isNull: (row, v) => (row.decidingSince == null) === v,
     inQueue_eq: (row, v) => row.inQueue === v,

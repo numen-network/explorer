@@ -1,9 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
+import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
 import {expect, screen, spyOn, userEvent, within} from 'storybook/test'
 import data from '../../../../mock/data.js'
 import {block, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
-import {listed} from '../../../../mock/fixtures/governance.js'
-import {columnTexts} from '../../../.storybook/fit'
+import {counted, listed} from '../../../../mock/fixtures/governance.js'
+import {columnTexts, expectFits, filterOptions} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import {runtimeAt} from '@/lib/runtime'
 import GovernancePage from './page'
@@ -38,11 +39,16 @@ const preimage = (n: number, traits: object = {}) => ({
     ...traits,
 })
 
-const preimagesTab = (rows: ReturnType<typeof preimage>[]): StoryObj => pageStory({...data, preimages: listed(rows), preimagesConnection: {totalCount: rows.length}}, {searchParams: {tab: 'preimages'}})
+const preimagesTab = (rows: ReturnType<typeof preimage>[], filters: Record<string, string> = {}): StoryObj =>
+    pageStory({...data, preimages: listed(rows), preimagesConnection: counted(rows)}, {searchParams: {tab: 'preimages', ...filters}})
 
 export const Empty: StoryObj = {
     ...preimagesTab([]),
-    play: async ({canvas}) => expect(canvas.getByText('No preimages yet.')).toBeInTheDocument(),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('No preimages yet.')).toBeInTheDocument()
+        expect(await filterOptions(canvasElement, 'Status')).toBeNull()
+        expect(canvas.queryByPlaceholderText('Search hash')).not.toBeInTheDocument()
+    },
 }
 
 export const One = preimagesTab([preimage(1)])
@@ -68,6 +74,44 @@ export const EveryCase: StoryObj = {
         expect(columnTexts(canvasElement, 'Referenda')).toEqual(['#7', '#3', '#3#4', '—', '—'])
         expect(columnTexts(canvasElement, 'Size')).toEqual(['—', '2,148 bytes', '96 bytes', '96 bytes', '96 bytes'])
         expect(columnTexts(canvasElement, 'Depositor').slice(0, 2)).toEqual(['—', '—'])
+        expectFits(canvasElement.querySelector('[data-slot=card]')!)
+    },
+}
+
+export const StatusOptions: StoryObj = {
+    ...preimagesTab(EVERY_CASE),
+    play: async ({canvasElement}) => {
+        expect(await filterOptions(canvasElement, 'Status')).toEqual(['[All 5]', 'Requested 2', 'Unrequested 2', 'Cleared 1'])
+    },
+}
+
+export const FilteredByStatus: StoryObj = {
+    ...preimagesTab([...EVERY_CASE, ...Array.from({length: 20}, (_, i) => preimage(10 + i))], {status: 'Unrequested', page: '2'}),
+    play: async ({canvasElement}) => {
+        const trigger = within(canvasElement).getByRole('combobox', {name: 'Status'})
+        expect(trigger).toHaveTextContent('Unrequested')
+        expect(columnTexts(canvasElement, 'Status')).toEqual(['Unrequested', 'Unrequested'])
+        await userEvent.click(trigger)
+        await userEvent.click(await screen.findByRole('option', {name: /^Cleared\b/}))
+        expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=preimages&status=Cleared', {scroll: false})
+    },
+}
+
+export const SearchHash: StoryObj = {
+    ...preimagesTab(EVERY_CASE, {q: '0002'}),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getByPlaceholderText('Search hash')).toHaveValue('0002')
+        expect(columnTexts(canvasElement, 'Status')).toEqual(['Requested(2)'])
+        expect(await filterOptions(canvasElement, 'Status')).toEqual(['[All 1]', 'Requested 1', 'Unrequested 0', 'Cleared 0'])
+    },
+}
+
+export const NoMatch: StoryObj = {
+    ...preimagesTab(EVERY_CASE, {q: 'deadbeef'}),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('No matching preimages.')).toBeInTheDocument()
+        expect(canvas.getByPlaceholderText('Search hash')).toHaveValue('deadbeef')
+        expect(within(canvasElement).getByRole('combobox', {name: 'Status'})).toHaveTextContent('All')
     },
 }
 

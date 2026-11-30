@@ -361,7 +361,7 @@ function PreimageContent({row}: {row: PreimageView}) {
     )
 }
 
-export function PreimagesTable({rows, chain}: {rows: PreimageView[]; chain: ChainProps}) {
+export function PreimagesTable({rows, chain, filtered}: {rows: PreimageView[]; chain: ChainProps; filtered?: boolean}) {
     const columns = useMemo(
         () =>
             pcol.columns([
@@ -404,7 +404,7 @@ export function PreimagesTable({rows, chain}: {rows: PreimageView[]; chain: Chai
         <DataTable
             columns={columns}
             rows={rows}
-            empty={emptyText('preimages')}
+            empty={emptyText('preimages', filtered)}
             getRowId={p => p.id}
             canExpand={p => p.view != null}
             expand={p => (

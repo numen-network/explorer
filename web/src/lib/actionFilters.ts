@@ -93,7 +93,11 @@ export const SPEND_KINDS = ['spend_local', 'spend'] as const
 export const PRIME_PALLETS = ['Prime', 'Referenda', 'Validator', 'Treasury', 'Bounties', 'ChildBounties', 'Identity'] as const
 export type PrimePallet = (typeof PRIME_PALLETS)[number]
 
+export const PREIMAGE_STATUSES = ['Requested', 'Unrequested', 'Cleared'] as const
+export type PreimageStatus = (typeof PREIMAGE_STATUSES)[number]
+
 export const governanceFilters = {
+    ...searchFilter,
     tab: parseAsStringLiteral(GOV_TABS),
     kind: parseAsStringLiteral(SPEND_KINDS),
     status: parseAsString,

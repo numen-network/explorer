@@ -1,4 +1,4 @@
-import {PRIME_PALLETS, VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PrimePallet, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
+import {PREIMAGE_STATUSES, PRIME_PALLETS, VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
 import {decisionOf, weigh, type Decision, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
@@ -1607,19 +1607,30 @@ export interface PreimageRow {
     referenda: {index: number; title: string | null}[]
 }
 
-export async function preimagesPage(limit: number, offset: number): Promise<PreimageRow[]> {
-    const {preimages} = await gql<{preimages: PreimageRow[]}>(
-        `query ($limit: Int!, $offset: Int!) {
-            preimages(orderBy: id_DESC, limit: $limit, offset: $offset) {
+export async function preimagesPage(status: string, hash: string, limit: number, offset: number) {
+    const match = hash ? 'hash_containsInsensitive: $hash' : ''
+    const where = (s: string) => `{${[match, s && `status_eq: "${s}"`].filter(Boolean).join(', ')}}`
+    const counts = PREIMAGE_STATUSES.map(s => `${s}: preimagesConnection(where: ${where(s)}, orderBy: id_ASC) { totalCount }`)
+    const raw = await gql<{preimages: PreimageRow[]; conn: {totalCount: number}; all: {totalCount: number}} & Record<PreimageStatus, {totalCount: number}>>(
+        `query (${hash ? '$hash: String!, ' : ''}$limit: Int!, $offset: Int!) {
+            preimages(where: ${where(status)}, orderBy: id_DESC, limit: $limit, offset: $offset) {
                 id hash status requestCount len deposit notedBlock clearedBlock kind title bytes calls
                 depositor { ${ACCOUNT_REF} }
                 metadataActions(where: {method_eq: "MetadataSet"}, orderBy: id_ASC) { referendum { index title } }
                 referenda(orderBy: index_ASC) { index title }
             }
+            conn: preimagesConnection(where: ${where(status)}, orderBy: id_ASC) { totalCount }
+            all: preimagesConnection(where: ${where('')}, orderBy: id_ASC) { totalCount }
+            ${counts.join('\n            ')}
         }`,
-        {limit, offset}
+        {...(hash && {hash}), limit, offset}
     )
-    return preimages
+    return {
+        rows: raw.preimages,
+        total: raw.conn.totalCount,
+        all: raw.all.totalCount,
+        counts: Object.fromEntries(PREIMAGE_STATUSES.map(s => [s, raw[s].totalCount])) as Record<PreimageStatus, number>,
+    }
 }
 
 export interface RegistrarRow {
