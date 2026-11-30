@@ -555,6 +555,18 @@ type Referendum @entity {
   "issuance at the block the tally is from, the support denominator is total less inactive"
   totalIssuance: BigInt!
   inactiveIssuance: BigInt!
+  "accounts holding a standing direct vote on it"
+  directVoters: Int!
+  "accounts whose delegation counts through a standing standard vote on it"
+  delegatedVoters: Int!
+  "capital of its standing direct votes, split parts summed"
+  directCapital: BigInt!
+  "balance of the delegations it counts"
+  delegatedCapital: BigInt!
+  "conviction weighted votes of its standing direct votes, split parts at a tenth"
+  directVotes: BigInt!
+  "conviction weighted votes of the delegations it counts"
+  delegatedVotes: BigInt!
   "one step per lifecycle event with id, qualified name, block and timestamp, Scheduler.Dispatched steps also carry the dispatch error or null, Cancelled and Killed steps raised by an enactment carry byReferendum, the index of the enacted referendum"
   timeline: JSON!
   deposits: [ReferendumDeposit!]! @derivedFrom(field: "referendum")

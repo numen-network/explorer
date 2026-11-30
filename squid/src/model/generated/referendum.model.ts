@@ -185,6 +185,42 @@ export class Referendum {
     inactiveIssuance!: bigint
 
     /**
+     * accounts holding a standing direct vote on it
+     */
+    @IntColumn_({nullable: false})
+    directVoters!: number
+
+    /**
+     * accounts whose delegation counts through a standing standard vote on it
+     */
+    @IntColumn_({nullable: false})
+    delegatedVoters!: number
+
+    /**
+     * capital of its standing direct votes, split parts summed
+     */
+    @BigIntColumn_({nullable: false})
+    directCapital!: bigint
+
+    /**
+     * balance of the delegations it counts
+     */
+    @BigIntColumn_({nullable: false})
+    delegatedCapital!: bigint
+
+    /**
+     * conviction weighted votes of its standing direct votes, split parts at a tenth
+     */
+    @BigIntColumn_({nullable: false})
+    directVotes!: bigint
+
+    /**
+     * conviction weighted votes of the delegations it counts
+     */
+    @BigIntColumn_({nullable: false})
+    delegatedVotes!: bigint
+
+    /**
      * one step per lifecycle event with id, qualified name, block and timestamp, Scheduler.Dispatched steps also carry the dispatch error or null, Cancelled and Killed steps raised by an enactment carry byReferendum, the index of the enacted referendum
      */
     @JSONColumn_({nullable: false})

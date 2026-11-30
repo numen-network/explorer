@@ -2557,6 +2557,31 @@ export function bountiesByIndex(indices: number[]) {
     )
 }
 
+export interface GovernanceStatRow {
+    index: number
+    status: string
+    totalIssuance: string
+    inactiveIssuance: string
+    directVoters: number
+    delegatedVoters: number
+    directCapital: string
+    delegatedCapital: string
+    directVotes: string
+    delegatedVotes: string
+    track: {id: string}
+}
+
+export function governanceStats(head: number) {
+    return gql<{referendums: GovernanceStatRow[]}>(
+        `query ($head: Int!) {
+            referendums(where: {submittedAt_lte: $head}, orderBy: index_DESC) {
+                index status totalIssuance inactiveIssuance directVoters delegatedVoters directCapital delegatedCapital directVotes delegatedVotes track { id }
+            }
+        }`,
+        {head}
+    ).then(r => r.referendums)
+}
+
 export function tracksPage(limit: number, offset: number) {
     return gql<{tracks: TrackRow[]}>(
         `query ($limit: Int!, $offset: Int!) {

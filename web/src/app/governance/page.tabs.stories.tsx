@@ -28,9 +28,10 @@ export const EveryTab: StoryObj = {
         async ({canvas}) => {
             const nav = canvas.getByRole('navigation', {name: 'Governance'})
             const slugs = within(nav).getAllByRole('link').map(a => new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab')!)
-            expect(slugs).toEqual(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'preimages'])
+            expect(slugs).toEqual(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'statistics', 'preimages'])
             expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Referenda/)
-            expect(slugs.map(slug => tabCount(nav, slug))).toEqual(['12', '7', '9', '4', '3', '5'])
+            expect(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'preimages'].map(slug => tabCount(nav, slug))).toEqual(['12', '7', '9', '4', '3', '5'])
+            expect(nav.querySelector('a[href$="?tab=statistics"] [data-slot=badge]')).toBeNull()
         }
     ),
 }

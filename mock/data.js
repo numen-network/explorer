@@ -40,6 +40,11 @@ const spend = (amount, beneficiary) => ({
 function referendum({index, track, origin, submitter, steps, decidingSince = null, confirmingSince = null, inQueue = false, endedAt = null, history = [], deposits, ...rest}) {
     const t = trackById[track]
     const [, ayes, nays, support] = history.at(-1) ?? [0, 0, 0, 0]
+    const cast = ayes + nays
+    const delegatedCapital = Math.floor(support * 0.25)
+    const directCapital = Math.max(support, Math.floor(cast * 0.6)) - delegatedCapital
+    const delegatedVotes = Math.floor(ayes * 0.3)
+    const directVotes = cast - delegatedVotes
     const end = steps.find(s => s.name.startsWith('Scheduler.'))
     return {
         id: String(index),
@@ -67,6 +72,12 @@ function referendum({index, track, origin, submitter, steps, decidingSince = nul
         support: numn(support),
         totalIssuance: issuance.issuanceTotal,
         inactiveIssuance: issuance.issuanceInactive,
+        directVoters: cast > 0 ? history.length + 1 : 0,
+        delegatedVoters: delegatedCapital > 0 ? Math.max(1, history.length - 1) : 0,
+        directCapital: numn(directCapital),
+        delegatedCapital: numn(delegatedCapital),
+        directVotes: numn(directVotes),
+        delegatedVotes: numn(delegatedVotes),
         timeline: steps,
         deposits: [
             {kind: 'Submission', who: {id: account(submitter)}, amount: SUBMISSION_DEPOSIT, state: deposits ? 'Held' : rest.status === 'Killed' ? 'Slashed' : 'Refunded', endedAt: deposits ? null : endedAt},

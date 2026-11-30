@@ -85,7 +85,7 @@ export const delegateFilter = {delegate: parseAsString.withDefault('')}
 
 export const loadDelegateFilter = createLoader(delegateFilter)
 
-export const GOV_TABS = ['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'delegators', 'preimages'] as const
+export const GOV_TABS = ['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'delegators', 'statistics', 'preimages'] as const
 export type GovTab = (typeof GOV_TABS)[number]
 
 export const SPEND_KINDS = ['spend_local', 'spend'] as const

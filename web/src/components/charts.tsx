@@ -8,18 +8,21 @@ import Identicon from '@/components/Identicon'
 import IdentityName from '@/components/IdentityName'
 import Swatch from '@/components/Swatch'
 import {Badge} from '@/components/ui/badge'
-import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
+import {Card, CardAction, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Label} from '@/components/ui/label'
 import {Switch} from '@/components/ui/switch'
 import {cn} from 'cn'
+import {governanceFiltersUrl} from '@/lib/actionFilters'
 import {ACCENT, ACCENT_SOFT, GRAY, GREEN, RED, SUPPORT, tint} from '@/lib/chartColors'
 import type {CurveVoter} from '@/lib/curveVoters'
 import {curveAt, curveSamples, type Curve} from '@/lib/curves'
+import type {GovernanceStatsView, ReferendumStatPoint} from '@/lib/governanceStats'
 import type {IdentityRef} from '@/lib/identity'
-import {fmtApprox, fmtInt, fmtPct, fmtSpan, fmtTick, pctToNum, planckToNum, type Share} from '@/lib/format'
+import {fmtApprox, fmtInt, fmtPct, fmtSpan, fmtTick, pctToNum, planckToNum, trackLabel, type Share} from '@/lib/format'
 import type {GridCell, GridVote} from '@/lib/voteGrid'
 import * as echarts from 'echarts'
 import {toSvg} from 'jdenticon'
+import Link from 'next/link'
 import {useRouter} from 'next/navigation'
 import {useEffect, useId, useRef, useState, type CSSProperties} from 'react'
 import {create} from 'zustand'
@@ -1110,27 +1113,33 @@ const DELEGATE_COLOR = '#9cd3e0'
 const DELEGATED_COLOR = '#d6a77a'
 const CAPITAL_COLOR = tint(ACCENT, 0.65)
 const VOTES_COLOR = tint(SUPPORT, 0.5)
+const TURNOUT_COLOR = tint(SUPPORT, 0.45)
 
 export interface TrackBarSeries {
     name: string
     color: string
     data: (string | number)[]
+    shares?: Share[]
 }
 
 export function TrackBarsChart({
     labels,
     series,
     unit,
+    percent = false,
     height = 276,
 }: {
     labels: string[]
     series: TrackBarSeries[]
     unit?: {decimals: number; symbol: string}
+    percent?: boolean
     height?: number
 }) {
     const chartTip = useChartTip()
-    const tipOf = (v: string | number) => (unit ? <Approx planck={String(v)} decimals={unit.decimals} symbol={unit.symbol} /> : fmtInt(v))
-    const numOf = (v: string | number) => (unit ? planckToNum(String(v), unit.decimals) : Number(v))
+    const tipOf = (s: TrackBarSeries, i: number) =>
+        s.shares ? fmtPct(...s.shares[i]) : unit ? <Approx planck={String(s.data[i])} decimals={unit.decimals} symbol={unit.symbol} /> : fmtInt(s.data[i])
+    const dataOf = (s: TrackBarSeries) =>
+        s.shares ? s.shares.map(([p, w]) => pctToNum(p, w)) : s.data.map(v => (unit ? planckToNum(String(v), unit.decimals) : Number(v)))
     const ref = useChart({
         animation: false,
         tooltip: {
@@ -1144,7 +1153,7 @@ export function TrackBarsChart({
                         {series.map(s => (
                             <div key={s.name}>
                                 <Swatch color={s.color} /> <span className="ml-0.5">{s.name}</span>
-                                <span className="float-right ml-5 font-semibold">{tipOf(s.data[i])}</span>
+                                <span className="float-right ml-5 font-semibold">{tipOf(s, i)}</span>
                             </div>
                         ))}
                     </>
@@ -1154,12 +1163,12 @@ export function TrackBarsChart({
         grid: plotGrid({right: 20, top: 6, bottom: 4}),
         xAxis: {
             type: 'value',
-            minInterval: unit ? undefined : 1,
+            minInterval: unit || percent ? undefined : 1,
             splitNumber: 4,
             axisLine: {show: false},
             axisTick: {show: false},
             splitLine: {lineStyle: {color: EDGE}},
-            axisLabel: {color: SUB, fontSize: 11, textMargin: [6, 0], formatter: fmtTick},
+            axisLabel: {color: SUB, fontSize: 11, textMargin: [6, 0], formatter: percent ? (v: number) => `${fmtTick(v)}%` : fmtTick},
         },
         yAxis: {
             type: 'category',
@@ -1184,20 +1193,22 @@ export function TrackBarsChart({
             barWidth: 7,
             barGap: '35%',
             itemStyle: {color: s.color, borderRadius: [0, 2, 2, 0]},
-            data: s.data.map(numOf),
+            data: dataOf(s),
         })),
     })
     return (
         <div>
             <div ref={ref} style={{height}} />
-            <div className="mt-2 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
-                {series.map(s => (
-                    <span key={s.name} className="inline-flex items-center gap-1.5">
-                        <Swatch color={s.color} />
-                        {s.name}
-                    </span>
-                ))}
-            </div>
+            {series.length > 1 && (
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+                    {series.map(s => (
+                        <span key={s.name} className="inline-flex items-center gap-1.5">
+                            <Swatch color={s.color} />
+                            {s.name}
+                        </span>
+                    ))}
+                </div>
+            )}
         </div>
     )
 }
@@ -1244,5 +1255,346 @@ export function TrackDelegationCharts({tracks, decimals, symbol}: {tracks: Deleg
                 </CardContent>
             </Card>
         </div>
+    )
+}
+
+const SLIDER_FLOOR = 10
+const SLIDER_WINDOW = 100
+
+function referendumZoom(count: number): echarts.DataZoomComponentOption[] | undefined {
+    if (count < SLIDER_FLOOR) return undefined
+    const startValue = Math.max(0, count - SLIDER_WINDOW)
+    const endValue = count - 1
+    return [
+        {type: 'inside', startValue, endValue},
+        {
+            type: 'slider',
+            startValue,
+            endValue,
+            bottom: 6,
+            height: 10,
+            borderColor: 'transparent',
+            backgroundColor: '#f1f2f5',
+            fillerColor: 'rgba(8,145,178,.10)',
+            handleSize: 14,
+            handleStyle: {color: '#fff', borderColor: GRAY},
+            moveHandleSize: 0,
+            showDetail: false,
+            brushSelect: false,
+            showDataShadow: false,
+        },
+    ]
+}
+
+function DelegatedSwitch({checked, onChange}: {checked: boolean; onChange: (v: boolean) => void}) {
+    const id = useId()
+    return (
+        <CardAction className="flex items-center gap-2 self-center">
+            <Label htmlFor={id} className="text-xs font-normal text-muted-foreground">
+                Delegated
+            </Label>
+            <Switch id={id} checked={checked} onCheckedChange={onChange} className="data-unchecked:bg-dim" />
+        </CardAction>
+    )
+}
+
+function SeriesLegend({label, items}: {label: string; items: [color: string, name: string][]}) {
+    return (
+        <div role="group" aria-label={label} className="mt-2 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+            {items.map(([color, name]) => (
+                <span key={name} className="inline-flex items-center gap-1.5">
+                    <Swatch color={color} />
+                    {name}
+                </span>
+            ))}
+        </div>
+    )
+}
+
+export function GovernanceStatsOverview({stats}: {stats: GovernanceStatsView}) {
+    const nonZero = stats.trackCounts.filter(t => t.count > 0)
+    const shadeOf = (i: number) => tint(ACCENT, nonZero.length <= 1 ? 1 : 1 - (0.78 * i) / (nonZero.length - 1))
+    return (
+        <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+            <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
+                <CardHeader>
+                    <CardTitle className="text-sm font-semibold">Referendum Count</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-1 flex-wrap items-center justify-center gap-x-8 gap-y-5">
+                    <ul aria-label="Referendum Count" className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1.5 text-xs">
+                        {stats.trackCounts.map((t, i) => (
+                            <li key={t.id} className="col-span-4 grid grid-cols-subgrid items-center">
+                                <Swatch color={t.count > 0 ? shadeOf(i) : HOLLOW} />
+                                <Link href={governanceFiltersUrl('/governance', {tab: 'statistics', track: t.id})} scroll={false} className="min-w-0 truncate font-medium hover:text-primary hover:underline">
+                                    {trackLabel(t.name)}
+                                </Link>
+                                <span className="text-right font-mono text-muted-foreground tabular-nums">{t.count > 0 ? fmtInt(t.count) : ''}</span>
+                                <span className="text-right text-muted-foreground tabular-nums">{t.count > 0 ? fmtPct(t.count, stats.all) : ''}</span>
+                            </li>
+                        ))}
+                    </ul>
+                    <RingChart
+                        total={fmtInt(stats.all)}
+                        unit="Referenda"
+                        slices={nonZero.map((t, i) => ({
+                            label: trackLabel(t.name),
+                            value: t.count,
+                            color: shadeOf(i),
+                            tip: `${fmtInt(t.count)} · ${fmtPct(t.count, stats.all)}`,
+                        }))}
+                    />
+                </CardContent>
+            </Card>
+            <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
+                <CardHeader>
+                    <CardTitle className="text-sm font-semibold">Average Turnout Pct.</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <TrackBarsChart
+                        labels={stats.trackTurnouts.map(t => trackLabel(t.name))}
+                        percent
+                        series={[{name: 'Turnout Percentage', color: TURNOUT_COLOR, data: [], shares: stats.trackTurnouts.map(t => t.share)}]}
+                    />
+                </CardContent>
+            </Card>
+        </div>
+    )
+}
+
+function useReferendumChart(option: echarts.EChartsOption, rows: ReferendumStatPoint[]) {
+    const router = useRouter()
+    const latest = useRef(rows)
+    useEffect(() => {
+        latest.current = rows
+    })
+    const ref = useChart(option)
+    useEffect(() => {
+        const chart = echarts.getInstanceByDom(ref.current!)!
+        const zr = chart.getZr()
+        const move = ({offsetX: x, offsetY: y}: {offsetX: number; offsetY: number}) => {
+            if (chart.containPixel('grid', [x, y])) zr.setCursorStyle('pointer')
+        }
+        const click = ({offsetX: x, offsetY: y}: {offsetX: number; offsetY: number}) => {
+            if (!chart.containPixel('grid', [x, y])) return
+            const [i] = chart.convertFromPixel({gridIndex: 0}, [x, y])
+            const r = latest.current[i]
+            if (r) router.push(`/referendum/${r.index}`)
+        }
+        zr.on('mousemove', move)
+        zr.on('click', click)
+        return () => {
+            if (chart.isDisposed()) return
+            zr.off('mousemove', move)
+            zr.off('click', click)
+        }
+    }, [ref, router])
+    return ref
+}
+
+function VoteTrendCard({rows, decimals, symbol}: {rows: ReferendumStatPoint[]; decimals: number; symbol: string}) {
+    const [delegated, setDelegated] = useState(true)
+    const chartTip = useChartTip()
+    const labels = rows.map(r => `#${r.index}`)
+    const room = catRoom(labels)
+    const scrolls = rows.length >= SLIDER_FLOOR
+    const topCap = delegated ? 0 : [2, 2, 0, 0]
+    const ref = useReferendumChart(
+        {
+            animation: false,
+            tooltip: {
+                ...TOOLTIP,
+                axisPointer: {type: 'shadow', shadowStyle: {color: SUB_FILL}},
+                formatter: (params: unknown) => {
+                    const [{dataIndex: i}] = params as {dataIndex: number}[]
+                    const r = rows[i]
+                    const entries: [string, string, string][] = [
+                        [CAPITAL_COLOR, 'Direct Capital', r.directCapital],
+                        ...(delegated ? ([[DELEGATED_COLOR, 'Delegation Capital', r.delegatedCapital]] as [string, string, string][]) : []),
+                        [VOTES_COLOR, 'Direct Votes', r.directVotes],
+                        ...(delegated ? ([[DELEGATED_COLOR, 'Delegation Votes', r.delegatedVotes]] as [string, string, string][]) : []),
+                    ]
+                    return chartTip(
+                        <>
+                            <div className="mb-1">Referendum #{r.index}</div>
+                            {entries.map(([color, name, val]) => (
+                                <div key={name} className="flex items-center justify-between gap-3">
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <Swatch color={color} />
+                                        {name}
+                                    </span>
+                                    <span className="font-semibold">
+                                        <Approx planck={val} decimals={decimals} symbol={symbol} />
+                                    </span>
+                                </div>
+                            ))}
+                        </>
+                    )
+                },
+            },
+            grid: plotGrid({left: room, right: room, top: 12, bottom: scrolls ? 28 : 0}),
+            dataZoom: referendumZoom(rows.length),
+            xAxis: catAxis(labels),
+            yAxis: valAxis() as never,
+            series: [
+                {name: 'Direct Capital', type: 'bar', stack: 'Capital', cursor: 'pointer', barMaxWidth: 12, barGap: '25%', itemStyle: {color: CAPITAL_COLOR, borderRadius: topCap}, data: rows.map(r => planckToNum(r.directCapital, decimals))},
+                {name: 'Delegation Capital', type: 'bar', stack: 'Capital', cursor: 'pointer', barMaxWidth: 12, itemStyle: {color: DELEGATED_COLOR, borderRadius: [2, 2, 0, 0]}, data: delegated ? rows.map(r => planckToNum(r.delegatedCapital, decimals)) : []},
+                {name: 'Direct Votes', type: 'bar', stack: 'Votes', cursor: 'pointer', barMaxWidth: 12, barGap: '25%', itemStyle: {color: VOTES_COLOR, borderRadius: topCap}, data: rows.map(r => planckToNum(r.directVotes, decimals))},
+                {name: 'Delegation Votes', type: 'bar', stack: 'Votes', cursor: 'pointer', barMaxWidth: 12, itemStyle: {color: DELEGATED_COLOR, borderRadius: [2, 2, 0, 0]}, data: delegated ? rows.map(r => planckToNum(r.delegatedVotes, decimals)) : []},
+            ],
+        },
+        rows
+    )
+    const legend: [string, string][] = [
+        [CAPITAL_COLOR, 'Direct Capital'],
+        [VOTES_COLOR, 'Direct Votes'],
+        ...(delegated ? ([[DELEGATED_COLOR, 'Delegated']] as [string, string][]) : []),
+    ]
+    return (
+        <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
+            <CardHeader>
+                <CardTitle className="text-sm font-semibold">Vote Trend</CardTitle>
+                <DelegatedSwitch checked={delegated} onChange={setDelegated} />
+            </CardHeader>
+            <CardContent>
+                <div ref={ref} style={{height: 256}} />
+                <SeriesLegend label="Vote Trend legend" items={legend} />
+            </CardContent>
+        </Card>
+    )
+}
+
+function AccountTrendCard({rows}: {rows: ReferendumStatPoint[]}) {
+    const [delegated, setDelegated] = useState(true)
+    const chartTip = useChartTip()
+    const labels = rows.map(r => `#${r.index}`)
+    const room = catRoom(labels)
+    const scrolls = rows.length >= SLIDER_FLOOR
+    const ref = useReferendumChart(
+        {
+            animation: false,
+            tooltip: {
+                ...TOOLTIP,
+                axisPointer: {type: 'shadow', shadowStyle: {color: SUB_FILL}},
+                formatter: (params: unknown) => {
+                    const [{dataIndex: i}] = params as {dataIndex: number}[]
+                    const r = rows[i]
+                    const entries: [string, string, number][] = [
+                        [DELEGATE_COLOR, 'Direct', r.directVoters],
+                        ...(delegated ? ([[DELEGATED_COLOR, 'Delegated', r.delegatedVoters]] as [string, string, number][]) : []),
+                    ]
+                    return chartTip(
+                        <>
+                            <div className="mb-1">Referendum #{r.index}</div>
+                            {entries.map(([color, name, count]) => (
+                                <div key={name} className="flex items-center justify-between gap-3">
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <Swatch color={color} />
+                                        {name}
+                                    </span>
+                                    <span className="font-semibold">{fmtInt(count)}</span>
+                                </div>
+                            ))}
+                        </>
+                    )
+                },
+            },
+            grid: plotGrid({left: room, right: room, top: 12, bottom: scrolls ? 28 : 0}),
+            dataZoom: referendumZoom(rows.length),
+            xAxis: catAxis(labels),
+            yAxis: {...(valAxis() as object), minInterval: 1} as never,
+            series: [
+                {name: 'Direct', type: 'bar', stack: 'Accounts', cursor: 'pointer', barMaxWidth: 18, itemStyle: {color: DELEGATE_COLOR, borderRadius: delegated ? 0 : [2, 2, 0, 0]}, data: rows.map(r => r.directVoters)},
+                {name: 'Delegated', type: 'bar', stack: 'Accounts', cursor: 'pointer', barMaxWidth: 18, itemStyle: {color: DELEGATED_COLOR, borderRadius: [2, 2, 0, 0]}, data: delegated ? rows.map(r => r.delegatedVoters) : []},
+            ],
+        },
+        rows
+    )
+    const legend: [string, string][] = [
+        [DELEGATE_COLOR, 'Direct'],
+        ...(delegated ? ([[DELEGATED_COLOR, 'Delegated']] as [string, string][]) : []),
+    ]
+    return (
+        <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
+            <CardHeader>
+                <CardTitle className="text-sm font-semibold">Account Trend</CardTitle>
+                <DelegatedSwitch checked={delegated} onChange={setDelegated} />
+            </CardHeader>
+            <CardContent>
+                <div ref={ref} style={{height: 256}} />
+                <SeriesLegend label="Account Trend legend" items={legend} />
+            </CardContent>
+        </Card>
+    )
+}
+
+function TurnoutPctCard({rows}: {rows: ReferendumStatPoint[]}) {
+    const chartTip = useChartTip()
+    const labels = rows.map(r => `#${r.index}`)
+    const room = catRoom(labels)
+    const scrolls = rows.length >= SLIDER_FLOOR
+    const ref = useReferendumChart(
+        {
+            animation: false,
+            tooltip: {
+                ...TOOLTIP,
+                axisPointer: {type: 'shadow', shadowStyle: {color: SUB_FILL}},
+                formatter: (params: unknown) => {
+                    const [{dataIndex: i}] = params as {dataIndex: number}[]
+                    const r = rows[i]
+                    return chartTip(
+                        <>
+                            <div className="mb-1">Referendum #{r.index}</div>
+                            <div className="flex items-center justify-between gap-3">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={TURNOUT_COLOR} />
+                                    Turnout Percentage
+                                </span>
+                                <span className="font-semibold">{fmtPct(...r.turnout)}</span>
+                            </div>
+                        </>
+                    )
+                },
+            },
+            grid: plotGrid({left: room, right: room, top: 12, bottom: scrolls ? 28 : 0}),
+            dataZoom: referendumZoom(rows.length),
+            xAxis: catAxis(labels),
+            yAxis: {
+                ...(valAxis() as {axisLabel: object}),
+                axisLabel: {color: SUB, fontSize: 11, textMargin: [0, 8], formatter: (v: number) => `${fmtTick(v)}%`},
+            } as never,
+            series: [
+                {
+                    name: 'Turnout Percentage',
+                    type: 'bar',
+                    cursor: 'pointer',
+                    barMaxWidth: 22,
+                    itemStyle: {color: TURNOUT_COLOR, borderRadius: [2, 2, 0, 0]},
+                    data: rows.map(r => pctToNum(...r.turnout)),
+                },
+            ],
+        },
+        rows
+    )
+    return (
+        <Card className="mt-4 min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
+            <CardHeader>
+                <CardTitle className="text-sm font-semibold">Turnout Pct.</CardTitle>
+            </CardHeader>
+            <CardContent>
+                <div ref={ref} style={{height: 240}} />
+            </CardContent>
+        </Card>
+    )
+}
+
+export function GovernanceTurnoutCharts({rows, decimals, symbol}: {rows: ReferendumStatPoint[]; decimals: number; symbol: string}) {
+    return (
+        <>
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+                <VoteTrendCard rows={rows} decimals={decimals} symbol={symbol} />
+                <AccountTrendCard rows={rows} />
+            </div>
+            <TurnoutPctCard rows={rows} />
+        </>
     )
 }

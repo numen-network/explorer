@@ -528,6 +528,29 @@ export async function syncVoterStats(ctx: {store: any}, batch: BatchData): Promi
     if (gone.length > 0) await ctx.store.remove(VoterStat, gone)
 }
 
+export async function syncReferendumVotes(ctx: {store: any}, batch: BatchData): Promise<void> {
+    const ids = [...new Set([...[...batch.votes.values()].map(v => v.referendum.id), ...[...batch.delegatedVotes.values()].map(d => d.referendum.id)])]
+    if (ids.length === 0) return
+    const [refs, votes, delegated]: [Referendum[], Vote[], DelegatedVote[]] = await Promise.all([
+        ctx.store.find(Referendum, {where: {id: In(ids)}, relations: {track: true, trackParams: true}}),
+        ctx.store.find(Vote, {where: {referendum: {id: In(ids)}, removed: false}, relations: {referendum: true}}),
+        ctx.store.find(DelegatedVote, {where: {referendum: {id: In(ids)}, removed: false}, relations: {referendum: true}}),
+    ])
+    const byDirect = groupBy(votes, v => v.referendum.id)
+    const byDelegated = groupBy(delegated, d => d.referendum.id)
+    for (const r of refs) {
+        const ds = byDirect.get(r.id) ?? []
+        const gs = byDelegated.get(r.id) ?? []
+        r.directVoters = ds.length
+        r.delegatedVoters = gs.length
+        r.directCapital = ds.reduce((s, v) => s + (v.balance ?? 0n) + (v.ayeAmount ?? 0n) + (v.nayAmount ?? 0n) + (v.abstainAmount ?? 0n), 0n)
+        r.delegatedCapital = gs.reduce((s, d) => s + d.balance, 0n)
+        r.directVotes = ds.reduce((s, v) => s + v.votes, 0n)
+        r.delegatedVotes = gs.reduce((s, d) => s + d.votes, 0n)
+    }
+    if (refs.length > 0) await ctx.store.upsert(refs)
+}
+
 function voterStatOf(id: string, direct: Vote[], outgoing: DelegatedVote[], carried: Map<string, bigint>): VoterStat | undefined {
     if (direct.length === 0 && outgoing.length === 0) return undefined
     let maxVoted = 0n
@@ -1125,6 +1148,12 @@ function applyReferendaEvent(batch: BatchData, method: string, ev: GovEvent): vo
             ayes: 0n,
             nays: 0n,
             support: 0n,
+            directVoters: 0,
+            delegatedVoters: 0,
+            directCapital: 0n,
+            delegatedCapital: 0n,
+            directVotes: 0n,
+            delegatedVotes: 0n,
             timeline: [],
         })
         pushTimeline(r, ev)
