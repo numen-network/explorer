@@ -106,10 +106,6 @@ export function collectAnnotationEvent(batch: BatchData, id: string, name: strin
         case 'Validator.LockReleased':
             batch.touch(args.who, height)
             break
-        case 'ConvictionVoting.Delegated':
-        case 'ConvictionVoting.Undelegated':
-            batch.touch(args[0], height)
-            break
         case 'Prime.KeyChanged':
             batch.touch(args.old, height)
             batch.touch(args.new, height)
