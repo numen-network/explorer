@@ -32,7 +32,7 @@ export class TreasurySpend {
     amount!: bigint
 
     /**
-     * method of the last Treasury event the spend raised
+     * method of the last Treasury event the spend raised, Removed once Approvals drops an unawarded spend_local
      */
     @Index_("idx_treasury_spend_status_607b4e2e")
     @StringColumn_({nullable: false})

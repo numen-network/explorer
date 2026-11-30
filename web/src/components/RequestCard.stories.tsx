@@ -143,16 +143,22 @@ export const PayoutStates: Story = {
 
 export const LocalPayoutStates: Story = {
     ...card({
-        root: batch(call('Treasury', 'spend_local', {amount: numn(1_000), beneficiary: id(0)}), call('Treasury', 'spend_local', {amount: numn(2_000), beneficiary: id(1)})),
+        root: batch(
+            call('Treasury', 'spend_local', {amount: numn(1_000), beneficiary: id(0)}),
+            call('Treasury', 'spend_local', {amount: numn(2_000), beneficiary: id(1)}),
+            call('Treasury', 'spend_local', {amount: numn(3_000), beneficiary: id(2)})
+        ),
         enacted: true,
         spends: [
             {proposalCall: 1, kind: 'spend_local', status: 'SpendApproved'},
             {proposalCall: 2, kind: 'spend_local', status: 'Awarded'},
+            {proposalCall: 3, kind: 'spend_local', status: 'Removed'},
         ],
     }),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('Approved')).toBeVisible()
         await expect(canvas.getByText('Paid')).toBeVisible()
+        await expect(canvas.getByText('Voided')).toBeVisible()
         await expect(notes(canvasElement).filter(t => t?.includes('Awarded in'))).toEqual(['ApprovedAwarded in 6h 13m · #1,002,240'])
     },
 }

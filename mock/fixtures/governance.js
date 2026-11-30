@@ -81,10 +81,11 @@ export const listed = rows => args => paged(rows.filter(row => matches(row, args
 // a connection field counting the rows each query's filters pick
 export const counted = rows => ({where}) => ({totalCount: rows.filter(row => matches(row, where)).length})
 
-// the Treasury event a spend raised last, spend_local ends at Awarded and spend at SpendProcessed
+// the Treasury event a spend raised last, Removed once Approvals drops a spend_local
 const SPEND_KIND = {
     SpendApproved: 'spend_local',
     Awarded: 'spend_local',
+    Removed: 'spend_local',
     AssetSpendApproved: 'spend',
     Paid: 'spend',
     AssetSpendVoided: 'spend',

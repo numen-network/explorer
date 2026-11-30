@@ -57,7 +57,7 @@ export const EveryTab: StoryObj = {
             const slugs = within(nav).getAllByRole('link').map(a => new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab')!)
             expect(slugs).toEqual(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'statistics', 'prime', 'preimages', 'scheduler'])
             expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Referenda/)
-            expect(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'preimages', 'scheduler'].map(slug => tabCount(nav, slug))).toEqual(['12', '7', '9', '4', '3', '5', '3'])
+            expect(['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'preimages', 'scheduler'].map(slug => tabCount(nav, slug))).toEqual(['12', '8', '9', '4', '3', '5', '3'])
             expect(nav.querySelector('a[href$="?tab=statistics"] [data-slot=badge]')).toBeNull()
             expect(nav.querySelector('a[href$="?tab=prime"] [data-slot=badge]')).toBeNull()
         }

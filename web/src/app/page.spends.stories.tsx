@@ -42,7 +42,7 @@ export const ViewAll: StoryObj = {...spendsTab([spend(0, 'Paid')]), play: async 
 
 export const EveryStatus: StoryObj = {
     ...spendsTab(SPEND_STATUSES.map((status, i) => titled(i, status))),
-    play: async ({canvasElement}) => expect(badges(canvasElement)).toEqual(['Approved', 'Paid', 'Claimable', 'Paid', 'Voided', 'Failed', 'Expired']),
+    play: async ({canvasElement}) => expect(badges(canvasElement)).toEqual(['Approved', 'Paid', 'Voided', 'Claimable', 'Paid', 'Voided', 'Failed', 'Expired']),
 }
 
 // one row per state, the asset spends told apart by their bounds against the indexed head

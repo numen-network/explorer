@@ -66,6 +66,7 @@
     "Bounties.BountyDescriptions",
     "ChildBounties.ChildBounties",
     "ChildBounties.ChildBountyDescriptionsV1",
+    "Treasury.Approvals",
     "Validator.ValidatorLocks",
     "Validator.StakeExemptAccounts",
     "Validator.RejoinCooldown"

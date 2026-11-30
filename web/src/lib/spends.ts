@@ -1,7 +1,7 @@
 export const SPEND_KIND_LABEL: Record<string, string> = {spend_local: 'Local', spend: 'Spend'}
 
 // where a spend stands at the indexed head. the status is the Treasury event it
-// raised last, and an approved asset spend moves on with the head alone
+// raised last, Removed once Approvals drops it, and an approved asset spend moves on with the head alone
 export const SPEND_STATES = ['Approved', 'Pending', 'Claimable', 'Expired', 'Paid', 'Failed', 'Voided'] as const
 export type SpendState = (typeof SPEND_STATES)[number]
 
@@ -32,14 +32,18 @@ export function spendState(s: SpendTimes, head: number): SpendState {
             return 'Paid'
         case 'PaymentFailed':
             return 'Failed'
+        case 'Removed':
         case 'AssetSpendVoided':
             return 'Voided'
         case 'SpendProcessed':
             return s.paidAt != null ? 'Paid' : 'Expired'
+        case 'AssetSpendApproved':
+            if (s.expireAt != null && s.expireAt <= head) return 'Expired'
+            if (s.validFrom != null && s.validFrom > head) return 'Pending'
+            return 'Claimable'
+        default:
+            throw new Error(`unhandled spend status ${s.status}`)
     }
-    if (s.expireAt != null && s.expireAt <= head) return 'Expired'
-    if (s.validFrom != null && s.validFrom > head) return 'Pending'
-    return 'Claimable'
 }
 
 // spendState as a TreasurySpend filter, an approved asset spend always carries both bounds
@@ -59,6 +63,6 @@ export function spendStateWhere(state: SpendState, head: number): string {
         case 'Failed':
             return 'status_eq: "PaymentFailed"'
         case 'Voided':
-            return 'status_eq: "AssetSpendVoided"'
+            return 'status_in: ["AssetSpendVoided", "Removed"]'
     }
 }

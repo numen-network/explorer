@@ -119,6 +119,16 @@ export const EveryState: StoryObj = {
     },
 }
 
+// a spend_local dropped from Approvals reads as Voided and leaves To be awarded out of it
+export const RemovedLocalApproval: StoryObj = {
+    ...treasuryTab([spend(0, 'Removed', {amount: numn(50_000)}), spend(1, 'Awarded', {amount: numn(25_000)})]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(tileText(canvasElement, 'To be awarded')).toEqual(['To be awarded', '0 NUMN', '0 · claimable0 · pending'])
+        await expect(columnTexts(canvasElement, 'Status')).toEqual(['Voided', 'Paid'])
+        expect(await filterOptions(canvasElement, 'Status')).toEqual(['[All]', 'Approved 0', 'Pending 0', 'Claimable 0', 'Expired 0', 'Paid 1', 'Failed 0', 'Voided 1'])
+    }),
+}
+
 // the longest display name, a spend with no referendum on record and amounts
 // of nothing, one planck and thirty digits
 export const EdgeCases = treasuryTab([
@@ -149,6 +159,6 @@ export const FilteredEmpty: StoryObj = {
         await expect(canvas.getByText('No matching spends.')).toBeInTheDocument()
         expect(await filterOptions(canvasElement, 'Kind')).toEqual(['[All]', 'Local 0', 'Spend 0'])
         expect(await filterOptions(canvasElement, 'Status')).toEqual(['All', 'Approved 0', 'Pending 0', 'Claimable 0', 'Expired 0', 'Paid 0', '[Failed 0]', 'Voided 0'])
-        expect(await filterOptions(canvasElement, 'Track')).toEqual(['All', '[Root 0]', 'Runtime Upgrade 0', 'Wish For Change 0', 'Identity Admin 0', 'Referendum Canceller 0', 'Referendum Killer 0', 'Small Spender 2', 'Medium Spender 3', 'Big Spender 2'])
+        expect(await filterOptions(canvasElement, 'Track')).toEqual(['All', '[Root 0]', 'Runtime Upgrade 0', 'Wish For Change 0', 'Identity Admin 0', 'Referendum Canceller 0', 'Referendum Killer 0', 'Small Spender 2', 'Medium Spender 2', 'Big Spender 2'])
     },
 }

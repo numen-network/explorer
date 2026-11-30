@@ -66,6 +66,7 @@ export async function finalizeGovernance(ctx: {store: any}, batch: BatchData, la
     stampVotingActivity(batch)
     await stampIssuance(batch)
     await refreshPreimages(batch, preimages, lastHeader)
+    await refreshApprovals(ctx, batch, lastHeader)
 }
 
 function stampVotingActivity(batch: BatchData): void {
@@ -1867,7 +1868,7 @@ async function loadTouchedSpends(ctx: {store: any}, batch: BatchData): Promise<v
         if (id != null) ids.add(id)
     }
     if (ids.size === 0) return
-    const rows: TreasurySpend[] = await ctx.store.find(TreasurySpend, {where: {id: In([...ids])}, relations: {beneficiary: true}})
+    const rows: TreasurySpend[] = await ctx.store.find(TreasurySpend, {where: {id: In([...ids])}, relations: {beneficiary: true, referendum: true}})
     for (const s of rows) batch.spends.set(s.id, s)
 }
 
@@ -1896,6 +1897,7 @@ function applyTreasuryEvent(batch: BatchData, method: string, ev: GovEvent): voi
         id,
         new TreasurySpend({
             id,
+            referendum: null,
             kind,
             beneficiary: batch.touch(args.beneficiary, ev.height),
             amount: BigInt(args.amount),
@@ -1908,6 +1910,29 @@ function applyTreasuryEvent(batch: BatchData, method: string, ev: GovEvent): voi
             proposalCall: null,
         })
     )
+}
+
+// remove_approval drops an entry from Approvals without raising any event
+async function refreshApprovals(ctx: {store: any}, batch: BatchData, lastHeader: any): Promise<void> {
+    const stored: TreasurySpend[] = await ctx.store.find(TreasurySpend, {
+        where: {status: 'SpendApproved'},
+        relations: {beneficiary: true, referendum: true},
+    })
+    const open = new Map<string, TreasurySpend>()
+    for (const s of stored) open.set(s.id, s)
+    for (const [id, s] of batch.spends) {
+        if (s.status === 'SpendApproved') open.set(id, s)
+        else open.delete(id)
+    }
+    if (open.size === 0) return
+    const s = storage.treasury.approvals.v100
+    if (!s.is(lastHeader)) throw new Error(`unhandled Treasury.Approvals shape at block ${lastHeader.height}`)
+    const kept = new Set((await s.get(lastHeader)) ?? [])
+    for (const spend of open.values()) {
+        if (kept.has(Number(spend.id.slice('local-'.length)))) continue
+        spend.status = 'Removed'
+        batch.spends.set(spend.id, spend)
+    }
 }
 
 function spendPayout(s: TreasurySpend, amount: bigint, ev: GovEvent): TreasuryPayout {

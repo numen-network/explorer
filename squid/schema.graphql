@@ -981,7 +981,7 @@ type TreasurySpend @entity {
   kind: String!
   beneficiary: Account!
   amount: BigInt!
-  "method of the last Treasury event the spend raised"
+  "method of the last Treasury event the spend raised, Removed once Approvals drops an unawarded spend_local"
   status: String! @index
   block: Int!
   "indexInBlock of the event that approved the spend"
