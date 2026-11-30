@@ -35,9 +35,10 @@ export function collectGovEvent(batch: BatchData, id: string, indexInBlock: numb
 }
 
 export async function finalizeGovernance(ctx: {store: any}, batch: BatchData, lastHeader: any, rpc: RpcClient): Promise<void> {
-    const preimages = await followPreimages(ctx, batch, rpc)
+    const {open: preimages, arrivals} = await followPreimages(ctx, batch, rpc)
     if (batch.govEvents.length > 0) {
         await loadTouchedReferenda(ctx, batch)
+        await loadAwaitingReferenda(ctx, batch, arrivals)
         await loadEnactments(ctx, batch)
         await loadTouchedSpends(ctx, batch)
         const locks = await loadVoteLocks(ctx, batch)
@@ -48,7 +49,7 @@ export async function finalizeGovernance(ctx: {store: any}, batch: BatchData, la
         await scheduleEnactments(batch)
         const stray = batch.revocations[0]
         if (stray) throw new Error(`${stray.step.name} at block ${stray.height} matches no enactment`)
-        await applyProposals(batch, rpc)
+        await applyProposals(batch, rpc, arrivals)
         await recordEnactedCalls(batch, rpc)
         matchEnactedSpends(batch)
         await applyMetadata(batch, rpc)
@@ -741,12 +742,18 @@ async function applyMetadata(batch: BatchData, rpc: RpcClient): Promise<void> {
     }
 }
 
+interface PreimageArrival {
+    ev: GovEvent
+    row: Preimage
+}
+
 // walks the store's events in order, a row stays open from the Noted or
 // Requested that opened it to its Cleared, and each referendum reference lands
 // on the row open at that moment. returns the rows left open, by hash
-async function followPreimages(ctx: {store: any}, batch: BatchData, rpc: RpcClient): Promise<Map<string, Preimage>> {
+async function followPreimages(ctx: {store: any}, batch: BatchData, rpc: RpcClient): Promise<{open: Map<string, Preimage>; arrivals: PreimageArrival[]}> {
     const stored: Preimage[] = await ctx.store.find(Preimage, {where: {status: Not(PREIMAGE_CLEARED)}, relations: {depositor: true}})
     const open = new Map(stored.map(p => [p.hash, p]))
+    const arrivals: PreimageArrival[] = []
     for (const ev of batch.govEvents) {
         if (ev.name === 'Preimage.Requested') {
             const prior = open.get(ev.args.hash)
@@ -754,8 +761,10 @@ async function followPreimages(ctx: {store: any}, batch: BatchData, rpc: RpcClie
             const row = open.get(ev.args.hash) ?? openPreimage(ev)
             open.set(row.hash, row)
             batch.preimages.set(row.id, row)
+            arrivals.push({ev, row})
         } else if (ev.name === 'Preimage.Noted') {
-            await notePreimage(batch, open, ev, rpc)
+            const row = await notePreimage(batch, open, ev, rpc)
+            arrivals.push({ev, row})
         } else if (ev.name === 'Preimage.Cleared') {
             const row = open.get(ev.args.hash)
             if (row == null) throw new Error(`Preimage.Cleared at block ${ev.height} names ${ev.args.hash}, which the store never opened`)
@@ -770,7 +779,7 @@ async function followPreimages(ctx: {store: any}, batch: BatchData, rpc: RpcClie
             if (row != null) batch.preimageAt.set(ev.id, row)
         }
     }
-    return open
+    return {open, arrivals}
 }
 
 function closeUnnotedPreimage(open: Map<string, Preimage>, row: Preimage): void {
@@ -927,7 +936,7 @@ export interface ProposalNode {
  * treasury pays out is the sum of the spends anywhere inside it, so the walk
  * goes down rather than reading the outermost call alone.
  */
-async function applyProposals(batch: BatchData, rpc: RpcClient): Promise<void> {
+async function applyProposals(batch: BatchData, rpc: RpcClient, arrivals: PreimageArrival[]): Promise<void> {
     for (const ev of batch.govEvents) {
         if (ev.name !== 'Referenda.Submitted') continue
         const r = batch.referenda.get(ev.args.index)
@@ -938,6 +947,22 @@ async function applyProposals(batch: BatchData, rpc: RpcClient): Promise<void> {
         const call = await proposalCall(rpc, ev.args.proposal, ev.header.hash, runtime)
         if (call != null) await setProposal(batch, r, call, runtime, rpc, ev.header.hash)
     }
+    for (const {ev, row} of arrivals) {
+        const call = ev.name === 'Preimage.Noted' && row.bytes != null ? decodeCall(row.bytes, ev.header._runtime) : undefined
+        for (const r of batch.referenda.values()) {
+            if (r.proposalHash !== row.hash || !referendumAwaitsPreimageAt(r, ev.id)) continue
+            const held = r.proposalPreimage && (batch.preimages.get(r.proposalPreimage.id) ?? r.proposalPreimage)
+            if (held == null || held.status === PREIMAGE_CLEARED) r.proposalPreimage = row
+            if (call != null && r.proposalCalls == null) await setProposal(batch, r, call, ev.header._runtime, rpc, ev.header.hash)
+        }
+    }
+}
+
+function referendumAwaitsPreimageAt(r: Referendum, eventId: string): boolean {
+    const steps = (r.timeline as {event: string; name: string}[] | null) ?? []
+    if (!steps[0] || steps[0].event > eventId) return false
+    const closed = steps.find(s => (END_EVENTS.has(s.name.split('.')[1]) && s.name !== 'Referenda.Confirmed') || ENACTMENT_ENDS.has(s.name))
+    return closed == null || closed.event > eventId
 }
 
 async function setProposal(batch: BatchData, r: Referendum, call: Call, runtime: Runtime, rpc: RpcClient, at: string): Promise<void> {
@@ -1083,7 +1108,7 @@ async function loadTouchedReferenda(ctx: {store: any}, batch: BatchData): Promis
     if (indices.size === 0) return
     const rows: Referendum[] = await ctx.store.find(Referendum, {
         where: {index: In([...indices])},
-        relations: {track: true},
+        relations: {track: true, proposalPreimage: true},
     })
     for (const r of rows) batch.referenda.set(r.index, r)
     const deposits: ReferendumDeposit[] = await ctx.store.find(ReferendumDeposit, {
@@ -1091,6 +1116,19 @@ async function loadTouchedReferenda(ctx: {store: any}, batch: BatchData): Promis
         relations: {referendum: true},
     })
     for (const d of deposits) batch.deposits.set(d.id, d)
+}
+
+async function loadAwaitingReferenda(ctx: {store: any}, batch: BatchData, arrivals: PreimageArrival[]): Promise<void> {
+    if (arrivals.length === 0) return
+    const hashes = [...new Set(arrivals.map(a => a.row.hash))]
+    const rows: Referendum[] = await ctx.store.find(Referendum, {
+        where: [
+            {proposalHash: In(hashes), status: ReferendumStatus.Ongoing},
+            {proposalHash: In(hashes), status: ReferendumStatus.Approved, enactmentStatus: IsNull()},
+        ],
+        relations: {track: true, proposalPreimage: true},
+    })
+    for (const r of rows) if (!batch.referenda.has(r.index)) batch.referenda.set(r.index, r)
 }
 
 // the scheduler ends a task with one of these, the named ones carry the task id
@@ -1101,7 +1139,7 @@ async function loadEnactments(ctx: {store: any}, batch: BatchData): Promise<void
     const named = batch.govEvents.filter(e => ENACTMENT_ENDS.has(e.name) && e.args.id != null)
     if (named.length === 0) return
     const ids = new Set(named.map(e => e.args.id))
-    const rows: Referendum[] = await ctx.store.find(Referendum, {where: {status: ReferendumStatus.Approved}, relations: {track: true}})
+    const rows: Referendum[] = await ctx.store.find(Referendum, {where: {status: ReferendumStatus.Approved}, relations: {track: true, proposalPreimage: true}})
     for (const r of rows) {
         const id = enactmentId(r.index)
         if (!ids.has(id)) continue
