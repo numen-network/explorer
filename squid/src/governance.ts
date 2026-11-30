@@ -748,11 +748,14 @@ async function followPreimages(ctx: {store: any}, batch: BatchData, rpc: RpcClie
     const stored: Preimage[] = await ctx.store.find(Preimage, {where: {status: Not(PREIMAGE_CLEARED)}, relations: {depositor: true}})
     const open = new Map(stored.map(p => [p.hash, p]))
     for (const ev of batch.govEvents) {
-        if (ev.name === 'Preimage.Noted' || ev.name === 'Preimage.Requested') {
+        if (ev.name === 'Preimage.Requested') {
+            const prior = open.get(ev.args.hash)
+            if (prior != null && prior.notedBlock == null) closeUnnotedPreimage(open, prior)
             const row = open.get(ev.args.hash) ?? openPreimage(ev)
             open.set(row.hash, row)
             batch.preimages.set(row.id, row)
-            if (ev.name === 'Preimage.Noted') await notePreimage(batch, row, ev, rpc)
+        } else if (ev.name === 'Preimage.Noted') {
+            await notePreimage(batch, open, ev, rpc)
         } else if (ev.name === 'Preimage.Cleared') {
             const row = open.get(ev.args.hash)
             if (row == null) throw new Error(`Preimage.Cleared at block ${ev.height} names ${ev.args.hash}, which the store never opened`)
@@ -768,6 +771,12 @@ async function followPreimages(ctx: {store: any}, batch: BatchData, rpc: RpcClie
         }
     }
     return open
+}
+
+function closeUnnotedPreimage(open: Map<string, Preimage>, row: Preimage): void {
+    open.delete(row.hash)
+    row.status = PREIMAGE_CLEARED
+    row.requestCount = 0
 }
 
 function openPreimage(ev: GovEvent): Preimage {
@@ -792,16 +801,22 @@ function openPreimage(ev: GovEvent): Preimage {
 }
 
 // the block that noted a row may be the last one to hold its bytes and ticket
-async function notePreimage(batch: BatchData, row: Preimage, ev: GovEvent, rpc: RpcClient): Promise<void> {
+async function notePreimage(batch: BatchData, open: Map<string, Preimage>, ev: GovEvent, rpc: RpcClient): Promise<Preimage> {
+    const status = await requestStatus(ev.header).get(ev.header, ev.args.hash)
+    const prior = open.get(ev.args.hash)
+    if (prior != null && prior.notedBlock == null && status?.__kind === 'Unrequested') closeUnnotedPreimage(open, prior)
+    const row = open.get(ev.args.hash) ?? openPreimage(ev)
+    open.set(row.hash, row)
+    batch.preimages.set(row.id, row)
     row.notedBlock = ev.height
     row.notedAt = stampOf(ev)
     row.extrinsic = ev.extrinsic == null ? null : new Extrinsic({id: ev.extrinsic})
-    const status = await requestStatus(ev.header).get(ev.header, row.hash)
     if (status != null) applyRequestStatus(batch, row, status, ev.height)
     const bytes = await fetchPreimage(rpc, row.hash, ev.header.hash)
-    if (bytes == null) return
+    if (bytes == null) return row
     row.bytes = bytes
     Object.assign(row, readPreimage(bytes, ev.header._runtime))
+    return row
 }
 
 function requestStatus(header: any) {
@@ -810,14 +825,21 @@ function requestStatus(header: any) {
     return s
 }
 
-// a request count moves without an event, so every row still open is read back
+// a request count moves without an event, and an unnoted request drops out of
+// storage without Cleared when its last request is removed
 async function refreshPreimages(batch: BatchData, open: Map<string, Preimage>, lastHeader: any): Promise<void> {
     if (open.size === 0) return
     const rows = [...open.values()]
     const statuses = await requestStatus(lastHeader).getMany(lastHeader, rows.map(p => p.hash))
     rows.forEach((row, i) => {
         const status = statuses[i]
-        if (status == null) throw new Error(`preimage ${row.hash} has no status at block ${lastHeader.height}`)
+        if (status == null) {
+            if (row.notedBlock != null) throw new Error(`preimage ${row.hash} has no status at block ${lastHeader.height}`)
+            row.status = PREIMAGE_CLEARED
+            row.requestCount = 0
+            batch.preimages.set(row.id, row)
+            return
+        }
         if (applyRequestStatus(batch, row, status, lastHeader.height)) batch.preimages.set(row.id, row)
     })
 }
