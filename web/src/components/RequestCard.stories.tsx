@@ -1,6 +1,7 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
 import type {AccountRef, ProposalNode, ReferendumSpendRow} from '@/lib/gql'
+import {spendPeriodAt} from '@/lib/spendPeriod'
 import {HEAD, hex, numn, PEOPLE} from '../../../mock/fixtures.js'
 import {CHAIN, proposal} from '../../../mock/fixtures/governance.js'
 import {RequestCard} from './RequestCard'
@@ -24,11 +25,12 @@ interface Case {
     track?: string
     spends?: Partial<ReferendumSpendRow>[]
     enacted?: boolean
+    head?: number
     bounties?: [number, string][]
     known?: Map<string, AccountRef>
 }
 
-const card = ({root, track = 'small_spender', spends = [], enacted = false, bounties = [], known = party}: Case): Story => ({
+const card = ({root, track = 'small_spender', spends = [], enacted = false, head = HEAD, bounties = [], known = party}: Case): Story => ({
     render: () => (
         <div className="max-w-[380px]">
             <RequestCard
@@ -38,7 +40,8 @@ const card = ({root, track = 'small_spender', spends = [], enacted = false, boun
                 spends={spends.map((s, i) => ({id: `spend-${i}`, kind: 'spend', status: 'AssetSpendApproved', validFrom: null, expireAt: null, paidAt: null, proposalCall: null, ...s}))}
                 enacted={enacted}
                 chain={CHAIN}
-                head={HEAD}
+                head={head}
+                nextSpend={spendPeriodAt(head, 10000).next}
                 party={known}
                 bounties={new Map(bounties)}
             />
@@ -147,10 +150,31 @@ export const LocalPayoutStates: Story = {
             {proposalCall: 2, kind: 'spend_local', status: 'Awarded'},
         ],
     }),
-    play: async ({canvas}) => {
+    play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('Approved')).toBeVisible()
         await expect(canvas.getByText('Paid')).toBeVisible()
+        await expect(notes(canvasElement).filter(t => t?.includes('Awarded in'))).toEqual(['ApprovedAwarded in 6h 13m · #1,002,240'])
     },
+}
+
+export const LocalPayoutPeriodEnd: Story = {
+    ...card({
+        root: call('Treasury', 'spend_local', {amount: numn(1_000), beneficiary: id(0)}),
+        enacted: true,
+        head: DAY - 1,
+        spends: [{proposalCall: 0, kind: 'spend_local', status: 'SpendApproved'}],
+    }),
+    play: async ({canvas}) => expect(canvas.getByText('Awarded in 10s · #8,640')).toBeVisible(),
+}
+
+export const LocalPayoutNewPeriod: Story = {
+    ...card({
+        root: call('Treasury', 'spend_local', {amount: numn(1_000), beneficiary: id(0)}),
+        enacted: true,
+        head: DAY,
+        spends: [{proposalCall: 0, kind: 'spend_local', status: 'SpendApproved'}],
+    }),
+    play: async ({canvas}) => expect(canvas.getByText('Awarded in 1d · #17,280')).toBeVisible(),
 }
 
 export const PayeesWithoutIdentity = card({root: batch(spend(1_000, 0), spend(0.000001, 1)), known: new Map()})

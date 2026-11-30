@@ -1,25 +1,109 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
-import data from '../../../../mock/data.js'
-import {HEAD, PEOPLE} from '../../../../mock/fixtures.js'
+import {expect, screen, within} from 'storybook/test'
+import data, {referenda} from '../../../../mock/data.js'
+import {GENESIS_HASH, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {counted, listed, SPEND_STATUSES, spend, spendsInEveryState, spendsInOneBlock} from '../../../../mock/fixtures/governance.js'
-import {columnTexts, filterOptions} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts, filterOptions, progressIn, tileText} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
 
 export default {title: 'Pages/Governance/Treasury spends', ...pageMeta(GovernancePage)}
 
-const treasuryTab = (rows: object[], filters: Record<string, string> = {}) =>
-    pageStory({...data, treasurySpends: listed(rows), treasurySpendsConnection: counted(rows)}, {searchParams: {tab: 'treasury', ...filters}})
+const treasuryTab = (rows: object[], filters: Record<string, string> = {}, extra: object = {}) =>
+    pageStory({...data, treasurySpends: listed(rows), treasurySpendsConnection: counted(rows), ...extra}, {searchParams: {tab: 'treasury', ...filters}})
+
+const headAt = (height: number) => ({
+    blocks: ({where}: {where?: {height_eq?: number}} = {}) =>
+        where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height, timestamp: new Date().toISOString(), specVersion: 10000}],
+})
 
 const spends = Array.from({length: 47}, (_, i) => spend(i, SPEND_STATUSES[(i * 3) % SPEND_STATUSES.length]))
 
 export const Empty: StoryObj = {
     ...treasuryTab([]),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No spends yet.')).toBeInTheDocument()
         for (const row of ['Kind', 'Status', 'Track']) expect(await filterOptions(canvasElement, row)).toBeNull()
-    },
+        expect(tileText(canvasElement, 'Treasury requesting ')).toEqual(['Treasury requesting ', '≈3.4M NUMN', '600K · confirming4 · referenda'])
+        expect(tileText(canvasElement, 'To be awarded')).toEqual(['To be awarded', '0 NUMN', '0 · claimable0 · pending'])
+        expect(tileText(canvasElement, 'Spend period')).toEqual(['Spend period', '6h 13m / 1d', '74.07% · #1,002,240'])
+    }),
+}
+
+const AWARD_TIP = 'Approved spends users claim manually, plus local spends awarded at the end of the spend period'
+const PERIOD_TIP = 'Approved local spends and bounties are awarded at the end of each spend period'
+
+export const StatusTiles: StoryObj = {
+    ...treasuryTab([
+        spend(0, 'AssetSpendApproved', {amount: numn(180_000)}),
+        spend(1, 'AssetSpendApproved', {amount: numn(70_500.25), validFrom: HEAD + 1_000}),
+        spend(2, 'AssetSpendApproved', {amount: numn(500_000), expireAt: HEAD}),
+        spend(3, 'Paid', {amount: numn(900_000)}),
+        spend(4, 'PaymentFailed', {amount: numn(400_000)}),
+        spend(5, 'AssetSpendVoided', {amount: numn(300_000)}),
+    ]),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        expect(tileText(canvasElement, 'Treasury requesting ')).toEqual(['Treasury requesting ', '≈3.4M NUMN', '600K · confirming4 · referenda'])
+        expect(tileText(canvasElement, 'To be awarded')).toEqual(['To be awarded', '≈250.5K NUMN', '180K · claimable≈70.5K · pending'])
+        expect(tileText(canvasElement, 'Spend period')).toEqual(['Spend period', '6h 13m / 1d', '74.07% · #1,002,240'])
+        expect(progressIn(canvasElement)[0]).toBeCloseTo((6_400 / 8_640) * 100)
+
+        const reqCard = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')].find(c => c.querySelector('[data-slot=card-description]')?.textContent === 'Treasury requesting ')!
+        expect(within(reqCard).getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+            ['Treasury requesting ', '/governance?type=treasury'],
+            ['600K · confirming', '/governance?status=Confirming&type=treasury'],
+        ])
+
+        const awardCard = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')].find(c => c.querySelector('[data-slot=card-description]')?.textContent === 'To be awarded')!
+        expect(within(awardCard).getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+            ['180K · claimable', '/governance?tab=treasury&status=Claimable'],
+            ['≈70.5K · pending', '/governance?tab=treasury&status=Pending'],
+        ])
+
+        await userEvent.hover(canvas.getByLabelText(AWARD_TIP))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(AWARD_TIP)
+        await userEvent.hover(canvas.getByLabelText(PERIOD_TIP))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(PERIOD_TIP)
+    }),
+}
+
+export const LocalApprovedAndFiltered: StoryObj = {
+    ...treasuryTab(
+        [
+            spend(0, 'SpendApproved', {amount: numn(40_000)}),
+            spend(1, 'AssetSpendApproved', {amount: numn(100_000)}),
+            spend(2, 'AssetSpendApproved', {amount: numn(60_000), validFrom: HEAD + 500}),
+            spend(3, 'Paid', {amount: numn(250_000)}),
+        ],
+        {status: 'Paid'},
+        {referendums: listed(referenda.filter(r => r.index === 6))}
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(tileText(canvasElement, 'Treasury requesting ')).toEqual(['Treasury requesting ', '600K NUMN', '600K · confirming1 · referendum'])
+        expect(tileText(canvasElement, 'To be awarded')).toEqual(['To be awarded', '200K NUMN', '100K · claimable60K · pending40K · approved'])
+        const awardCard = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')].find(c => c.querySelector('[data-slot=card-description]')?.textContent === 'To be awarded')!
+        expect(within(awardCard).getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+            ['100K · claimable', '/governance?tab=treasury&status=Claimable'],
+            ['60K · pending', '/governance?tab=treasury&status=Pending'],
+            ['40K · approved', '/governance?tab=treasury&status=Approved'],
+        ])
+    }),
+}
+
+export const PeriodLastBlock: StoryObj = {
+    ...treasuryTab([], {}, {...headAt(8_639), referendums: listed(referenda.filter(r => r.status !== 'Ongoing'))}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(tileText(canvasElement, 'Treasury requesting ')).toEqual(['Treasury requesting ', '0 NUMN', '0 · confirming0 · referenda'])
+        expect(tileText(canvasElement, 'Spend period')).toEqual(['Spend period', '10s / 1d', '99.98% · #8,640'])
+    }),
+}
+
+export const PeriodStart: StoryObj = {
+    ...treasuryTab([], {}, headAt(8_640)),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(tileText(canvasElement, 'Spend period')).toEqual(['Spend period', '1d / 1d', '0.00% · #17,280'])
+        expect(progressIn(canvasElement)).toEqual([0])
+    }),
 }
 
 export const One = treasuryTab([spend(0, 'Paid')])

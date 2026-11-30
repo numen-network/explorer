@@ -77,8 +77,9 @@ export default function StatTile({
     pairs,
     row,
     chips,
+    foot,
     className,
-}: Stat & {beside?: Stat[]; even?: boolean; pairs?: boolean; row?: boolean; chips?: StatChip[]; className?: string}) {
+}: Stat & {beside?: Stat[]; even?: boolean; pairs?: boolean; row?: boolean; chips?: StatChip[]; foot?: ReactNode; className?: string}) {
     return (
         <Card className={cn('gap-1 py-3.5 sm:py-4 sm:[--card-spacing:--spacing(5)]', className)}>
             <CardHeader className={cn('gap-x-10 gap-y-2', row ? 'grid grid-flow-col auto-cols-fr gap-x-4 has-data-[slot=card-description]:grid-rows-none' : pairs ? 'grid grid-cols-2 gap-y-3 sm:grid-flow-col sm:grid-cols-none sm:grid-rows-[auto_auto] sm:auto-cols-fr' : even ? 'flex flex-col sm:flex-row sm:*:flex-1 sm:*:basis-0' : 'flex flex-wrap')}>
@@ -91,6 +92,7 @@ export default function StatTile({
                     <StatChips chips={chips} />
                 </CardContent>
             )}
+            {foot && <CardContent className="text-xs">{foot}</CardContent>}
         </Card>
     )
 }

@@ -27,6 +27,7 @@ type Row = [label: string, value: ReactNode]
 interface Ctx {
     chain: ChainProps
     head: number
+    nextSpend: number
     party: Map<string, AccountRef>
     bounties: Map<number, string>
 }
@@ -143,7 +144,7 @@ function payoutState(spend: ReferendumSpendRow | undefined, ctx: Ctx): {label: s
     const label = spendState(spend, ctx.head)
     const left = (block: number) => until(block, ctx.head, ctx.chain.blockTime)
     const note = {
-        Approved: 'Next spend period',
+        Approved: `Awarded in ${left(ctx.nextSpend)}`,
         Pending: spend.validFrom != null ? `Claimable in ${left(spend.validFrom)}` : undefined,
         Claimable: spend.expireAt != null ? `Expires in ${left(spend.expireAt)}` : undefined,
     }[label as string]
@@ -236,11 +237,12 @@ export function RequestCard(props: {
     enacted: boolean
     chain: ChainProps
     head: number
+    nextSpend: number
     party: Map<string, AccountRef>
     bounties: Map<number, string>
 }) {
     const {index, nodes, enacted} = props
-    const ctx: Ctx = {chain: props.chain, head: props.head, party: props.party, bounties: props.bounties}
+    const ctx: Ctx = {chain: props.chain, head: props.head, nextSpend: props.nextSpend, party: props.party, bounties: props.bounties}
     // a batch with nothing read under it is a call of its own
     const leaves = nodes.map((node, at) => [at, node] as [number, ProposalNode]).filter(([at, node]) => !BATCHES.has(nameOf(node)) || (nodes[at + 1]?.address.length ?? 0) <= node.address.length)
     const payouts = leaves.filter(([, node]) => node.amount != null)

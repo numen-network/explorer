@@ -35,6 +35,7 @@ import {curveAt, type Curve} from '@/lib/curves'
 import {approxParts, camelLabel, fmtBalance, fmtInt, fmtPct, fmtSpan, pctToNum, trackLabel, type Share} from '@/lib/format'
 import {activeIssuanceOf, approvalOf, confirmEstimate, isLive, originName, phaseFraction, phaseOf, tallyTargets} from '@/lib/referendum'
 import {blockTimeAt, blocksConstant, loadRuntimes} from '@/lib/runtime'
+import {spendPeriodAt} from '@/lib/spendPeriod'
 import {accountRefs, bountiesByIndex, eventsByIds, indexTitles, referendumDetail, specVersionAt, tallySnapshots, type ReferendumDepositRow, type TimelineEventRow} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
@@ -381,6 +382,7 @@ async function ReferendumPage(props: PageProps<'/referendum/[index]'>) {
             enacted={trail.some(s => s.name === 'Scheduler.Dispatched')}
             chain={chain}
             head={head.height}
+            nextSpend={spendPeriodAt(head.height, head.specVersion).next}
             party={party}
             bounties={new Map(bounties.bounties.map(b => [b.index, b.value]))}
         />

@@ -2644,7 +2644,7 @@ const fieldPred = (field: string, value: string) => (field === 'track' ? `refere
 const facetClause = (parts: string[]) => (parts.length > 1 ? `where: {AND: [${parts.map(p => `{${p}}`).join(', ')}]}, ` : clause(parts))
 
 // each chip counts the set it would produce, keeping the other dimensions on
-async function facetPage<T>(entity: string, sel: string, order: string, limit: number, offset: number, facets: Facets, on: Selected, preds: Preds = {}) {
+async function facetPage<T, E = Record<string, never>>(entity: string, sel: string, order: string, limit: number, offset: number, facets: Facets, on: Selected, preds: Preds = {}, extra: Record<string, string> = {}) {
     const pred = (field: string, value: string) => preds[field]?.(value) ?? fieldPred(field, value)
     const active = (skip?: string) =>
         Object.entries(on)
@@ -2653,28 +2653,39 @@ async function facetPage<T>(entity: string, sel: string, order: string, limit: n
     const tallies = Object.entries(facets).flatMap(([field, values]) =>
         values.map((v, i) => `${field}${i}: ${entity}Connection(${facetClause([...active(field), pred(field, v)])}orderBy: id_ASC) { totalCount }`)
     )
+    const extras = Object.entries(extra).map(([k, q]) => `${k}: ${q}`)
     const raw = await gql<Record<string, never>>(
         `query ($limit: Int!, $offset: Int!) {
             rows: ${entity}(${facetClause(active())}orderBy: ${order}, limit: $limit, offset: $offset) { ${sel} }
             conn: ${entity}Connection(${facetClause(active())}orderBy: id_ASC) { totalCount }
             all: ${entity}Connection(orderBy: id_ASC) { totalCount }
-            ${tallies.join('\n            ')}
+            ${[...tallies, ...extras].join('\n            ')}
         }`,
         {limit, offset}
     )
-    const box = raw as unknown as Record<string, {totalCount: number}> & {rows: T[]}
+    const box = raw as unknown as Record<string, {totalCount: number}> & {rows: T[]} & E
     const counts: Record<string, Record<string, number>> = {}
     for (const [field, values] of Object.entries(facets)) {
         counts[field] = Object.fromEntries(values.map((v, i) => [v, box[`${field}${i}`]?.totalCount ?? 0]))
     }
-    return {rows: box.rows, total: box.conn.totalCount, all: box.all.totalCount, counts}
+    const more = Object.fromEntries(Object.keys(extra).map(k => [k, box[k as keyof E]])) as E
+    return {...more, rows: box.rows, total: box.conn.totalCount, all: box.all.totalCount, counts}
+}
+
+export interface UnpaidSpendRow {
+    amount: string
+    status: string
+    validFrom: number | null
+    expireAt: number | null
+    paidAt: number | null
 }
 
 const SPEND_FIELDS = `id kind amount status validFrom expireAt paidAt block referendum { index status } beneficiary { ${ACCOUNT_REF} }`
 
 export function treasurySpendsPage(limit: number, offset: number, facets: Facets, on: Selected, head: number) {
     const status = (state: string) => spendStateWhere(state as SpendState, head)
-    return facetPage<TreasurySpendRow>('treasurySpends', SPEND_FIELDS, '[block_DESC, indexInBlock_DESC, id_DESC]', limit, offset, facets, on, {status})
+    const unpaid = `treasurySpends(where: {OR: [{status_eq: "SpendApproved"}, {status_eq: "AssetSpendApproved", expireAt_gt: ${head}}]}, orderBy: id_ASC) { amount status validFrom expireAt paidAt }`
+    return facetPage<TreasurySpendRow, {unpaid: UnpaidSpendRow[]}>('treasurySpends', SPEND_FIELDS, '[block_DESC, indexInBlock_DESC, id_DESC]', limit, offset, facets, on, {status}, {unpaid})
 }
 
 export function bountiesPage(limit: number, offset: number, facets: Facets, on: Selected) {

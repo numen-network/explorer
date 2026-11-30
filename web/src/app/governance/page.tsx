@@ -17,10 +17,11 @@ import {FilterSelect} from '@/components/pills'
 import {GovernanceStatsOverview, GovernanceTurnoutCharts, ThresholdChart, TrackDelegationCharts} from '@/components/charts'
 import {FinalTally, ReferendumByline, ThresholdBar, TrackDeciding, TrackPhaseCount} from '@/components/referenda'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
+import {Progress} from '@/components/ui/progress'
 import {Separator} from '@/components/ui/separator'
 import {governanceFiltersUrl, loadGovernanceFilters, PREIMAGE_STATUSES, PRIME_PALLETS, REFERENDUM_SORTS, SCHEDULER_RESULT_LABEL, SCHEDULER_RESULTS, SPEND_KINDS, type PrimePallet, type ReferendumSort, type SchedulerResult} from '@/lib/actionFilters'
 import {chainDbHead, chainProps, windowStart} from '@/lib/chain'
-import {fmtBalance, fmtCount, fmtInt, fmtSpan, shortHash, trackLabel, truncFixed} from '@/lib/format'
+import {fmtBalance, fmtCount, fmtInt, fmtPct, fmtSpan, pctToNum, shortHash, trackLabel, truncFixed} from '@/lib/format'
 import type {Curve} from '@/lib/curves'
 import {buildGovernanceStats} from '@/lib/governanceStats'
 import {primeCallViews} from '@/lib/primeCalls'
@@ -29,7 +30,8 @@ import {delegatesPage, delegatorsPage, executedTasksPage, firstBlockSince, gover
 import {paging} from '@/lib/paging'
 import {blockTimeAt, blocksConstant, callPallets, loadRuntimes} from '@/lib/runtime'
 import {scheduledTaskViews} from '@/lib/scheduler'
-import {SPEND_KIND_LABEL, SPEND_STATES} from '@/lib/spends'
+import {spendPeriodAt} from '@/lib/spendPeriod'
+import {SPEND_KIND_LABEL, SPEND_STATES, spendState} from '@/lib/spends'
 import {PrimeCallsTable, PrimeKeyChanges, PrimeOverview} from './prime'
 import {ExecutedTasksTable, ScheduledTasksTable} from './scheduler'
 import {DelegatesTable, DelegateVotesMatrix, DelegatorsTable, PreimagesTable, TracksTable, TreasuryTable, VotersTable} from './tables'
@@ -106,12 +108,14 @@ async function GovernancePage(props: PageProps<'/governance'>) {
     const phaseCounts: Partial<Record<Phase, number>> = {}
     let requesting = 0n
     let confirming = 0n
+    let requestingCount = 0
     for (const r of sum.ongoing) {
         const phase = phaseOf(r)
         phaseCounts[phase] = (phaseCounts[phase] ?? 0) + 1
         if (r.proposalAmount != null) {
             const amount = BigInt(r.proposalAmount)
             requesting += amount
+            requestingCount += 1
             if (phase === 'Confirming') confirming += amount
         }
     }
@@ -128,6 +132,88 @@ async function GovernancePage(props: PageProps<'/governance'>) {
         {text: <Approx planck={requesting} decimals={chain.decimals} />, note: 'requesting', tone: requesting > 0n ? 'fg' : 'idle'},
         {text: <Approx planck={confirming} decimals={chain.decimals} />, note: 'confirming', tone: confirming > 0n ? 'primary' : 'idle'},
     ]
+
+    let claimable = 0n
+    let pending = 0n
+    let approvedSpend = 0n
+    for (const s of spends?.unpaid ?? []) {
+        const amount = BigInt(s.amount)
+        const state = spendState(s, head.height)
+        if (state === 'Claimable') claimable += amount
+        else if (state === 'Pending') pending += amount
+        else if (state === 'Approved') approvedSpend += amount
+    }
+    const unpaidTotal = claimable + pending + approvedSpend
+    const spendPeriod = spends ? spendPeriodAt(head.height, head.specVersion) : null
+    const spendOverview = spends && spendPeriod && (
+        <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
+            <StatTile
+                label="Treasury requesting"
+                href={governanceFiltersUrl('/governance', {type: 'treasury'})}
+                value={<Approx planck={requesting} decimals={chain.decimals} symbol={chain.symbol} breakable />}
+                chips={[
+                    {
+                        text: <Approx planck={confirming} decimals={chain.decimals} />,
+                        note: 'confirming',
+                        tone: confirming > 0n ? 'primary' : 'idle',
+                        href: governanceFiltersUrl('/governance', {status: 'Confirming', type: 'treasury'}),
+                    },
+                    {
+                        text: fmtInt(requestingCount),
+                        note: requestingCount === 1 ? 'referendum' : 'referenda',
+                        tone: requestingCount > 0 ? 'fg' : 'idle',
+                    },
+                ]}
+            />
+            <StatTile
+                label="To be awarded"
+                tip="Approved spends users claim manually, plus local spends awarded at the end of the spend period"
+                value={<Approx planck={unpaidTotal} decimals={chain.decimals} symbol={chain.symbol} breakable />}
+                chips={[
+                    {
+                        text: <Approx planck={claimable} decimals={chain.decimals} />,
+                        note: 'claimable',
+                        tone: claimable > 0n ? 'warn' : 'idle',
+                        href: governanceFiltersUrl('/governance', {tab: 'treasury', status: 'Claimable'}),
+                    },
+                    {
+                        text: <Approx planck={pending} decimals={chain.decimals} />,
+                        note: 'pending',
+                        tone: pending > 0n ? 'fg' : 'idle',
+                        href: governanceFiltersUrl('/governance', {tab: 'treasury', status: 'Pending'}),
+                    },
+                    ...(approvedSpend > 0n
+                        ? [
+                              {
+                                  text: <Approx planck={approvedSpend} decimals={chain.decimals} />,
+                                  note: 'approved',
+                                  tone: 'warn' as const,
+                                  href: governanceFiltersUrl('/governance', {tab: 'treasury', status: 'Approved'}),
+                              },
+                          ]
+                        : []),
+                ]}
+            />
+            <StatTile
+                label="Spend period"
+                tip="Approved local spends and bounties are awarded at the end of each spend period"
+                value={
+                    <>
+                        {fmtSpan(spendPeriod.blocksLeft * chain.blockTime)}
+                        <span className="font-normal text-dim"> / {fmtSpan(spendPeriod.period * chain.blockTime)}</span>
+                    </>
+                }
+                foot={
+                    <div className="flex items-center gap-3">
+                        <Progress value={pctToNum(BigInt(spendPeriod.elapsed), BigInt(spendPeriod.period))} className="h-1.5 min-w-10 flex-1" />
+                        <span className="shrink-0 font-mono text-muted-foreground">
+                            {fmtPct(spendPeriod.elapsed, spendPeriod.period)} <span className="text-dim">· #{fmtInt(spendPeriod.next)}</span>
+                        </span>
+                    </div>
+                }
+            />
+        </div>
+    )
 
     // a pick keeps the other dimensions and drops paging
     const facetHref = (field: string, value: string) => {
@@ -502,6 +588,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                     {referendaFilter}
                     {selectedTrackCard}
                     {referenda}
+                    {spendOverview}
                     {spendFilter}
                     {spends && (
                         <Card size="flush">

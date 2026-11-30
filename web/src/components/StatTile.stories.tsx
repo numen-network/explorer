@@ -1,10 +1,11 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen} from 'storybook/test'
-import {all, cardsFit, expectOneLine, type Play} from '../../.storybook/fit'
+import {all, cardsFit, expectOneLine, progressIn, tileText, type Play} from '../../.storybook/fit'
 import {CHAIN} from '../../../mock/fixtures/accounts.js'
 import {numn} from '../../../mock/fixtures.js'
 import Approx from './Approx'
 import StatTile, {type StatChip} from './StatTile'
+import {Progress} from './ui/progress'
 
 const meta = {
     title: 'Components/StatTile',
@@ -223,5 +224,28 @@ export const Pairs: Story = {
     ],
     play: all(cardsFit, async ({canvasElement}) => {
         expect(new Set(figureTops(canvasElement)).size).toBe(matchMedia('(min-width: 40rem)').matches ? 1 : 2)
+    }),
+}
+
+export const ProgressFoot: Story = {
+    args: {
+        label: 'Spend period',
+        value: (
+            <>
+                6h 13m<span className="font-normal text-dim"> / 1d</span>
+            </>
+        ),
+        foot: (
+            <div className="flex items-center gap-3">
+                <Progress value={74.07} className="h-1.5 min-w-10 flex-1" />
+                <span className="shrink-0 font-mono text-muted-foreground">
+                    74.07% <span className="text-dim">· #1,002,240</span>
+                </span>
+            </div>
+        ),
+    },
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(tileText(canvasElement, 'Spend period')).toEqual(['Spend period', '6h 13m / 1d', '74.07% · #1,002,240'])
+        expect(progressIn(canvasElement)).toEqual([74.07])
     }),
 }
