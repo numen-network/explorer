@@ -194,9 +194,9 @@ export const EveryCase: StoryObj = {
         expect(columnTexts(canvasElement, 'Vote Share')).toEqual(['49.99%', '39.99%', '9.99%', '<0.01%'])
         expect(progressIn(canvasElement).map(v => Math.round(v))).toEqual([50, 40, 10, 0])
         expect(columnTexts(canvasElement, 'Vote Counts')).toEqual([
-            'Aye 6·Nay 4·Abstain 2',
-            'Aye 5·Nay 5·Split 1·Abstain 1',
-            'Aye 3·Nay 5·Abstain 1',
+            'Total 12·Aye 6·Nay 4·Abstain 2',
+            'Total 12·Aye 5·Nay 5·Split 1·Abstain 1',
+            'Total 9·Aye 3·Nay 5·Abstain 1',
             '—',
         ])
         expect(columnTexts(canvasElement, 'Participation (180d)')).toEqual(['80.00%', '80.00%', '60.00%', '0.00%'])
@@ -247,7 +247,7 @@ export const WindowBoundaries: StoryObj = {
     ),
     play: async ({canvasElement}) => {
         expect(columnTexts(canvasElement, 'Max Delegated (7d)')).toEqual(['1,000 NUMN+400', '500 NUMN0'])
-        expect(columnTexts(canvasElement, 'Vote Counts')).toEqual(['Aye 2·Nay 1·Abstain 0', '—'])
+        expect(columnTexts(canvasElement, 'Vote Counts')).toEqual(['Total 3·Aye 2·Nay 1·Abstain 0', '—'])
         // ENDED_REFS has 7 referenda, all ended at or after 520,960 >= FROM_180D, none open at HEAD
         expect(columnTexts(canvasElement, 'Participation (180d)')).toEqual(['28.57%', '—'])
         expect(columnTexts(canvasElement, 'Win Rate')).toEqual(['66.66%', '—'])
@@ -377,7 +377,7 @@ export const SelectedTrack: StoryObj = {
         expect(columnTexts(canvasElement, 'Capital')).toEqual(['≈800K NUMN', '≈400K NUMN', '100 NUMN'])
         expect(columnTexts(canvasElement, 'Votes (7d)')).toEqual(['1.6M NUMN≈−120K', '1.2M NUMN0', '100 NUMN+25'])
         expect(columnTexts(canvasElement, 'Vote Share')).toEqual(['57.14%', '42.85%', '<0.01%'])
-        expect(columnTexts(canvasElement, 'Vote Counts')).toEqual(['Aye 3·Nay 2·Split 1·Abstain 0', 'Aye 5·Nay 1·Abstain 0', '—'])
+        expect(columnTexts(canvasElement, 'Vote Counts')).toEqual(['Total 6·Aye 3·Nay 2·Split 1·Abstain 0', 'Total 6·Aye 5·Nay 1·Abstain 0', '—'])
         expect(columnTexts(canvasElement, 'Participation (180d)')).toEqual(['100.00%', '100.00%', '0.00%'])
         // Orbit has 2 wins out of 5 decided on track 30 (40.00%), Polaris has 4 wins out of 5 decided (80.00%)
         expect(columnTexts(canvasElement, 'Win Rate')).toEqual(['40.00%', '80.00%', '—'])

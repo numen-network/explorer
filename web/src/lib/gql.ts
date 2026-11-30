@@ -1520,35 +1520,73 @@ export async function delegatorsPage(limit: number, offset: number, tracks: stri
     }
 }
 
-export interface VoterRow extends AccountRef {
-    firstSeenBlock: number
-    ownVotes: string
+export interface VoterRow {
+    id: string
+    account: AccountRef
+    directVotes: string
     receivedVotes: string
     delegatedVotes: string
-    directReferenda: number
-    delegatedReferenda: number
-    lastVote: {index: number; status: string} | null
+    aye: number
+    nay: number
+    split: number
+    abstain: number
+    lastVote: {index: number; status: string}
     /** Standing votes, direct and delegated, cast since the row's window start. */
     voted: number
     /** Referenda still taking votes at the row's window start. */
     open: number
 }
 
-const VOTERS_WHERE = '{OR: [{directReferenda_gt: 0}, {delegatedReferenda_gt: 0}]}'
+interface VoterStatRow {
+    id: string
+    directVotes: string
+    aye: number
+    nay: number
+    split: number
+    abstain: number
+    lastVote: {index: number; status: string}
+    account: AccountRef & {
+        firstSeenBlock: number
+        delegate: {maxTrackVotes: string} | null
+        delegator: {maxTrackVotes: string} | null
+    }
+}
 
 // account ids are hex and window starts are numbers, safe to splice into the counts
 export async function votersPage(limit: number, offset: number, head: number, fromOf: (firstSeenBlock: number) => number): Promise<VoterRow[]> {
-    const {accounts} = await gql<{accounts: Omit<VoterRow, 'voted' | 'open'>[]}>(
+    const {voterStats} = await gql<{voterStats: VoterStatRow[]}>(
         `query ($limit: Int!, $offset: Int!) {
-            accounts(where: ${VOTERS_WHERE}, orderBy: [totalVotes_DESC, id_ASC], limit: $limit, offset: $offset) {
-                ${ACCOUNT_REF} firstSeenBlock ownVotes receivedVotes delegatedVotes directReferenda delegatedReferenda lastVote { index status }
+            voterStats(orderBy: [maxVoted_DESC, id_ASC], limit: $limit, offset: $offset) {
+                id directVotes aye nay split abstain
+                lastVote { index status }
+                account {
+                    ${ACCOUNT_REF} firstSeenBlock
+                    delegate { maxTrackVotes }
+                    delegator { maxTrackVotes }
+                }
             }
         }`,
         {limit, offset}
     )
-    if (accounts.length === 0) return []
-    const counts = await gql<Record<string, {totalCount: number}>>(`query {${accounts.map((a, i) => participationFields(`"${a.id}"`, fromOf(a.firstSeenBlock), head, String(i))).join('')}\n        }`)
-    return accounts.map((a, i) => ({...a, voted: counts[`directVoted${i}`].totalCount + counts[`delegatedVoted${i}`].totalCount, open: counts[`open${i}`].totalCount}))
+    if (voterStats.length === 0) return []
+    const counts = await gql<Record<string, {totalCount: number}>>(`query {${voterStats.map((r, i) => participationFields(`"${r.id}"`, fromOf(r.account.firstSeenBlock), head, String(i))).join('')}\n        }`)
+    return voterStats.map((r, i) => {
+        const {firstSeenBlock: _, delegate, delegator, ...account} = r.account
+        return {
+            id: r.id,
+            account,
+            directVotes: r.directVotes,
+            receivedVotes: delegate?.maxTrackVotes ?? '0',
+            delegatedVotes: delegator?.maxTrackVotes ?? '0',
+            aye: r.aye,
+            nay: r.nay,
+            split: r.split,
+            abstain: r.abstain,
+            lastVote: r.lastVote,
+            voted: counts[`directVoted${i}`].totalCount + counts[`delegatedVoted${i}`].totalCount,
+            open: counts[`open${i}`].totalCount,
+        }
+    })
 }
 
 export interface PreimageRow {
@@ -2444,7 +2482,7 @@ export function governanceSummary() {
             ongoing: referendums(where: {status_eq: Ongoing}, orderBy: index_ASC) { index title status decidingSince confirmingSince inQueue timeline ayes proposalAmount track { id name } submitter { ${ACCOUNT_REF} } }
             spends: treasurySpendsConnection(orderBy: block_DESC) { totalCount }
             tracks: tracksConnection(orderBy: index_ASC) { totalCount }
-            voters: accountsConnection(where: ${VOTERS_WHERE}, orderBy: id_ASC) { totalCount }
+            voters: voterStatsConnection(orderBy: id_ASC) { totalCount }
             delegates: delegatesConnection(orderBy: id_ASC) { totalCount }
             delegations: delegationsConnection(orderBy: id_ASC) { totalCount }
             preimages: preimagesConnection(orderBy: id_ASC) { totalCount }

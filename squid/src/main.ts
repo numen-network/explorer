@@ -17,7 +17,7 @@ import {evmStateAt} from './evmState'
 import {mapFrontierEvm, parseEvmBlockHash} from './frontier'
 import {mapReviveEvm, reviveBlockHash, reviveEvmAddresses} from './revive'
 import {Ctx, Fields, originOf, processor, rpc} from './processor'
-import {collectGovEvent, finalizeGovernance, movedDelegates, refreshDelegates, totalAccountVotes} from './governance'
+import {collectGovEvent, finalizeGovernance, movedDelegates, refreshDelegates, syncVoterStats, totalAccountVotes} from './governance'
 import {collectValidatorEvent, finalizeValidators, seedGenesisValidators} from './validators'
 import {collectAnnotationCall, collectAnnotationEvent, finalizeAnnotations, finalizeRegistrars, refreshPrime, seedGenesisVesting} from './annotations'
 import {collectMultisigCall, collectMultisigEvent, finalizeMultisig, refreshMultisigs} from './multisig'
@@ -626,13 +626,12 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.upsert([...batch.preimages.values()])
     await ctx.store.upsert([...batch.runtimeCodes.values()])
     await ctx.store.upsert([...batch.referenda.values()])
-    for (const [a, r] of batch.lastVotes) a.lastVote = r
-    await ctx.store.upsert([...batch.lastVotes.keys()])
     batch.enactedCalls.sort((a, b) => a.address.length - b.address.length)
     await ctx.store.insert(batch.enactedCalls)
     await ctx.store.upsert([...batch.deposits.values()])
     await ctx.store.upsert([...batch.votes.values()])
     await ctx.store.upsert([...batch.delegatedVotes.values()])
+    await syncVoterStats(ctx, batch)
     await ctx.store.insert(batch.delegatedVoteActions)
     await ctx.store.insert(batch.votingActions)
     await ctx.store.insert(batch.delegationActions)

@@ -14,7 +14,7 @@ const tabData = {
     ...data,
     treasurySpends: listed(spends),
     treasurySpendsConnection: counted(spends),
-    accountsConnection: {totalCount: 4},
+    voterStatsConnection: {totalCount: 4},
     delegatesConnection: {totalCount: 3},
     delegationsConnection: {totalCount: 8},
     preimagesConnection: {totalCount: 5},

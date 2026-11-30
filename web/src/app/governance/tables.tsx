@@ -118,13 +118,13 @@ export function VotersTable({rows, chain}: {rows: VoterRow[]; chain: ChainProps}
     const columns = useMemo(() => {
         const votes = (planck: string) => <Approx planck={planck} decimals={chain.decimals} symbol={chain.symbol} />
         return vcol.columns([
-            vcol.display({id: 'voter', header: 'Voter', meta: {className: 'w-full'}, cell: ({row}) => <AccountLink addr={ss58Encode(row.original.id, chain.ss58)} acc={row.original} />}),
-            vcol.display({id: 'last', header: 'Last vote', cell: ({row}) => <RefCell r={row.original.lastVote} />}),
-            vcol.display({id: 'referenda', header: 'Referenda', meta: num, cell: ({row}) => fmtInt(row.original.directReferenda + row.original.delegatedReferenda)}),
-            vcol.display({id: 'participation', header: `Participation (${PARTICIPATION_DAYS}d)`, meta: num, cell: ({row}) => (row.original.open > 0 ? fmtPct(row.original.voted, row.original.open) : '—')}),
-            vcol.display({id: 'direct', header: 'Direct votes', meta: num, cell: ({row}) => votes(row.original.ownVotes)}),
-            vcol.display({id: 'received', header: 'Received votes', meta: num, cell: ({row}) => votes(row.original.receivedVotes)}),
-            vcol.display({id: 'delegated', header: 'Delegated votes', meta: num, cell: ({row}) => votes(row.original.delegatedVotes)}),
+            vcol.display({id: 'voter', header: 'Voter', meta: {className: 'w-full'}, cell: ({row}) => <AccountLink addr={ss58Encode(row.original.id, chain.ss58)} acc={row.original.account} />}),
+            vcol.display({id: 'last', header: 'Last Vote', cell: ({row}) => <RefCell r={row.original.lastVote} />}),
+            vcol.display({id: 'counts', header: 'Vote Counts', cell: ({row}) => <VoteCounts aye={row.original.aye} nay={row.original.nay} split={row.original.split} abstain={row.original.abstain} />}),
+            vcol.display({id: 'participation', header: `Participation (${PARTICIPATION_DAYS}d)`, meta: num, cell: ({row}) => (row.original.open > 0 ? fmtPct(row.original.voted, row.original.open) : NONE)}),
+            vcol.display({id: 'direct', header: 'Direct Votes', meta: num, cell: ({row}) => votes(row.original.directVotes)}),
+            vcol.display({id: 'received', header: 'Received Votes', meta: num, cell: ({row}) => votes(row.original.receivedVotes)}),
+            vcol.display({id: 'delegated', header: 'Delegated Votes', meta: num, cell: ({row}) => votes(row.original.delegatedVotes)}),
         ])
     }, [chain])
     return <DataTable columns={columns} rows={rows} empty={emptyText('voters')} getRowId={v => v.id} />
@@ -141,7 +141,8 @@ function VotesDelta({delta, decimals}: {delta: string; decimals: number}) {
 }
 
 function VoteCounts({aye, nay, split, abstain}: {aye: number; nay: number; split: number; abstain: number}) {
-    if (aye + nay + split + abstain === 0) return NONE
+    const total = aye + nay + split + abstain
+    if (total === 0) return NONE
     const parts = [
         {label: 'Aye', n: aye, textCls: 'text-good', barCls: 'bg-good'},
         {label: 'Nay', n: nay, textCls: 'text-destructive', barCls: 'bg-destructive'},
@@ -149,11 +150,12 @@ function VoteCounts({aye, nay, split, abstain}: {aye: number; nay: number; split
         {label: 'Abstain', n: abstain, textCls: 'text-muted-foreground', barCls: 'bg-dim'},
     ]
     return (
-        <div className="inline-flex min-w-40 flex-col gap-1 py-0.5 text-left">
+        <div className="inline-flex min-w-44 flex-col gap-1 py-0.5 text-left">
             <div className="text-xs leading-none whitespace-nowrap">
-                {parts.map((p, i) => (
+                <span className="text-muted-foreground">Total</span> <span className="font-mono font-semibold text-foreground">{fmtInt(total)}</span>
+                {parts.map(p => (
                     <span key={p.label}>
-                        {i > 0 && <span className="mx-1.5 text-dim">·</span>}
+                        <span className="mx-1.5 text-dim">·</span>
                         <span className={p.textCls}>{p.label}</span> <span className="font-mono font-medium text-foreground">{fmtInt(p.n)}</span>
                     </span>
                 ))}

@@ -1,7 +1,7 @@
 import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, BigIntColumn as BigIntColumn_, IntColumn as IntColumn_, DateTimeColumn as DateTimeColumn_, Index as Index_, StringColumn as StringColumn_, JSONColumn as JSONColumn_, ManyToOne as ManyToOne_, Relation as Relation_, OneToMany as OneToMany_, OneToOne as OneToOne_} from "@subsquid/typeorm-store"
 import {Delegate} from "./delegate.model"
 import {Delegator} from "./delegator.model"
-import {Referendum} from "./referendum.model"
+import {VoterStat} from "./voterStat.model"
 
 @Entity_()
 export class Account {
@@ -100,6 +100,9 @@ export class Account {
 
     @OneToOne_(() => Delegator, e => e.account)
     delegator!: Relation_<Delegator> | undefined | null
+
+    @OneToOne_(() => VoterStat, e => e.account)
+    voterStat!: Relation_<VoterStat> | undefined | null
 
     /**
      * primary username granted through a username authority
@@ -206,13 +209,6 @@ export class Account {
     delegatedVotes!: bigint
 
     /**
-     * ownVotes, receivedVotes and delegatedVotes together
-     */
-    @Index_("idx_account_total_votes_30338453")
-    @BigIntColumn_({nullable: false})
-    totalVotes!: bigint
-
-    /**
      * the referenda it holds a standing vote on
      */
     @IntColumn_({nullable: false})
@@ -223,11 +219,4 @@ export class Account {
      */
     @IntColumn_({nullable: false})
     delegatedReferenda!: number
-
-    /**
-     * the referendum of its latest standing vote, direct or delegated. a tie in one block goes to the higher index
-     */
-    @Index_("idx_account_last_vote_58859857")
-    @ManyToOne_(() => Referendum, {nullable: true})
-    lastVote!: Relation_<Referendum> | undefined | null
 }

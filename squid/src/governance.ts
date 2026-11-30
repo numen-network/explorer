@@ -7,7 +7,7 @@ import type {Runtime} from '@subsquid/substrate-runtime'
 import {In, IsNull, Not} from 'typeorm'
 import {BatchData, GovEvent} from './batch'
 import {trackParamsId} from './tracks'
-import {Account, Block, Call as CallRow, CallKind, Delegate, DelegateTrack, Delegator, DelegatedVote, DelegatedVoteAction, Delegation, DelegationAction, DelegationSummary, Extrinsic, MetadataAction, Preimage, Referendum, ReferendumDeposit, ReferendumDepositKind, ReferendumDepositState, ReferendumStatus, ReferendumTallySnapshot, RuntimeCode, Track, TrackDelegation, TreasuryPayout, TreasuryPayoutRole, TreasuryPayoutSource, TrackParams, TreasurySpend, Vote, VotingAction} from './model'
+import {Account, Block, Call as CallRow, CallKind, Delegate, DelegateTrack, Delegator, DelegatedVote, DelegatedVoteAction, Delegation, DelegationAction, DelegationSummary, Extrinsic, MetadataAction, Preimage, Referendum, ReferendumDeposit, ReferendumDepositKind, ReferendumDepositState, ReferendumStatus, ReferendumTallySnapshot, RuntimeCode, Track, TrackDelegation, TreasuryPayout, TreasuryPayoutRole, TreasuryPayoutSource, TrackParams, TreasurySpend, Vote, VoterStat, VotingAction} from './model'
 import {convictionVotes, lockPeriods, ownVotes} from './conviction'
 import {readRuntime} from './runtimeCode'
 import {decodeUtf8} from './utf8'
@@ -320,21 +320,15 @@ async function delegationsTo(ctx: {store: any}, accounts: Set<string>): Promise<
 // runs after the account merge, which swaps the drafts for the stored rows
 export async function totalAccountVotes(ctx: {store: any}, batch: BatchData): Promise<void> {
     const moved = new Set([...batch.votes.values()].map(v => v.voter.id))
-    for (const d of batch.delegatedVotes.values()) moved.add(d.voter.id).add(d.delegator.id)
+    for (const d of batch.delegatedVoteActions) moved.add(d.voter.id).add(d.delegator.id)
     const accounts = new Map([...moved].flatMap(id => (batch.accounts.has(id) ? [[id, batch.accounts.get(id)!] as const] : [])))
     if (accounts.size === 0) return
     const ids = [...accounts.keys()]
     const [votes, delegated]: [Vote[], DelegatedVote[]] = await Promise.all([
-        ctx.store.find(Vote, {where: {voter: {id: In(ids)}}, relations: {voter: true, referendum: true}}),
-        ctx.store.find(DelegatedVote, {where: [{voter: {id: In(ids)}}, {delegator: {id: In(ids)}}], relations: {voter: true, delegator: true, referendum: true}}),
+        ctx.store.find(Vote, {where: {voter: {id: In(ids)}}, relations: {voter: true}}),
+        ctx.store.find(DelegatedVote, {where: [{voter: {id: In(ids)}}, {delegator: {id: In(ids)}}], relations: {voter: true, delegator: true}}),
     ])
     const standing = <T extends {id: string; removed: boolean}>(stored: T[], latest: Map<string, T>) => [...new Map([...stored.map(r => [r.id, r] as const), ...latest]).values()].filter(r => !r.removed)
-    const last = new Map<string, {block: number; index: number}>()
-    const voted = (a: Account, {block, referendum}: {block: number; referendum: Referendum}) => {
-        const index = Number(referendum.id)
-        const seen = last.get(a.id)
-        if (seen == null || block > seen.block || (block === seen.block && index > seen.index)) last.set(a.id, {block, index})
-    }
     for (const a of accounts.values()) {
         a.ownVotes = a.receivedVotes = a.delegatedVotes = 0n
         a.directReferenda = a.delegatedReferenda = 0
@@ -344,7 +338,6 @@ export async function totalAccountVotes(ctx: {store: any}, batch: BatchData): Pr
         if (a == null) continue
         a.ownVotes += v.votes
         a.directReferenda += 1
-        voted(a, v)
     }
     for (const d of standing(delegated, batch.delegatedVotes)) {
         const to = accounts.get(d.voter.id)
@@ -353,12 +346,6 @@ export async function totalAccountVotes(ctx: {store: any}, batch: BatchData): Pr
         if (from == null) continue
         from.delegatedVotes += d.votes
         from.delegatedReferenda += 1
-        voted(from, d)
-    }
-    for (const a of accounts.values()) {
-        a.totalVotes = a.ownVotes + a.receivedVotes + a.delegatedVotes
-        const seen = last.get(a.id)
-        batch.lastVotes.set(a, seen == null ? null : new Referendum({id: String(seen.index)}))
     }
 }
 
@@ -506,6 +493,79 @@ function trackDelegationOf(id: string, ts: DelegateTrack[]): TrackDelegation {
         delegators: ts.reduce((sum, t) => sum + t.delegators, 0),
         capital: ts.reduce((sum, t) => sum + t.capital, 0n),
         votes: ts.reduce((sum, t) => sum + t.votes, 0n),
+    })
+}
+
+export async function syncVoterStats(ctx: {store: any}, batch: BatchData): Promise<void> {
+    const moved = new Set([...batch.votes.values()].map(v => v.voter.id))
+    for (const d of batch.delegatedVoteActions) moved.add(d.voter.id).add(d.delegator.id)
+    const ended = [...batch.referenda.values()].filter(r => r.status !== ReferendumStatus.Ongoing).map(r => r.id)
+    if (ended.length > 0) {
+        const closed: Vote[] = await ctx.store.find(Vote, {where: {referendum: {id: In(ended)}, removed: false}, relations: {voter: true}})
+        for (const v of closed) moved.add(v.voter.id)
+    }
+    if (moved.size === 0) return
+    const ids = [...moved]
+    const [votes, delegated]: [Vote[], DelegatedVote[]] = await Promise.all([
+        ctx.store.find(Vote, {where: {voter: {id: In(ids)}, removed: false}, relations: {voter: true, referendum: true}}),
+        ctx.store.find(DelegatedVote, {where: [{voter: {id: In(ids)}, removed: false}, {delegator: {id: In(ids)}, removed: false}], relations: {voter: true, delegator: true, referendum: true}}),
+    ])
+    const carried = new Map<string, bigint>()
+    for (const d of delegated) {
+        const key = `${d.voter.id}-${d.referendum.id}`
+        carried.set(key, (carried.get(key) ?? 0n) + d.votes)
+    }
+    const byDirect = groupBy(votes, v => v.voter.id)
+    const byDelegator = groupBy(delegated.filter(d => moved.has(d.delegator.id)), d => d.delegator.id)
+    const next: VoterStat[] = []
+    const gone: string[] = []
+    for (const id of ids) {
+        const row = voterStatOf(id, byDirect.get(id) ?? [], byDelegator.get(id) ?? [], carried)
+        if (row == null) gone.push(id)
+        else next.push(row)
+    }
+    if (next.length > 0) await ctx.store.upsert(next)
+    if (gone.length > 0) await ctx.store.remove(VoterStat, gone)
+}
+
+function voterStatOf(id: string, direct: Vote[], outgoing: DelegatedVote[], carried: Map<string, bigint>): VoterStat | undefined {
+    if (direct.length === 0 && outgoing.length === 0) return undefined
+    let maxVoted = 0n
+    let directVotes = 0n
+    let aye = 0
+    let nay = 0
+    let split = 0
+    let abstain = 0
+    let last: {block: number; index: number} | undefined
+    const note = (block: number, index: number) => {
+        if (last == null || block > last.block || (block === last.block && index > last.index)) last = {block, index}
+    }
+    for (const v of direct) {
+        const total = v.votes + (v.kind === 'Standard' ? (carried.get(`${id}-${v.referendum.id}`) ?? 0n) : 0n)
+        if (total > maxVoted) maxVoted = total
+        if (v.referendum.status === ReferendumStatus.Ongoing && v.votes > directVotes) directVotes = v.votes
+        if (v.kind === 'Standard' && v.aye) aye += 1
+        else if (v.kind === 'Standard') nay += 1
+        else if (v.kind === 'Split') split += 1
+        else abstain += 1
+        note(v.block, v.referendum.index)
+    }
+    for (const d of outgoing) {
+        if (d.votes > maxVoted) maxVoted = d.votes
+        if (d.aye) aye += 1
+        else nay += 1
+        note(d.block, d.referendum.index)
+    }
+    return new VoterStat({
+        id,
+        account: new Account({id}),
+        maxVoted,
+        directVotes,
+        aye,
+        nay,
+        split,
+        abstain,
+        lastVote: new Referendum({id: String(last!.index)}),
     })
 }
 
