@@ -23,6 +23,7 @@ const preimage = (n: number, traits: object = {}) => ({
     id: `${String(HEAD - n).padStart(10, '0')}-00002-0000${n}`,
     hash: hashOf(n),
     status: 'Unrequested',
+    requestCount: 0,
     len: 96,
     depositor: PEOPLE[0],
     deposit: numn(5.96),
@@ -49,10 +50,10 @@ export const One = preimagesTab([preimage(1)])
 const text = (index: number, title: string | null = null) => ({referendum: {index, title}})
 const called = (index: number, title: string | null = null) => ({index, title})
 
-// each status, each kind, a request nobody noted, and a long first line
+// each status, single and multi-request counts, a request nobody noted, and a long first line
 const EVERY_CASE = [
-    preimage(1, {status: 'Requested', len: null, depositor: null, deposit: null, notedBlock: null, kind: null, referenda: [called(7)]}),
-    preimage(2, {status: 'Requested', len: 2148, depositor: null, deposit: null, kind: 'Call', bytes: encoded(REMARK_CALL), calls: [REMARK], referenda: [called(3)]}),
+    preimage(1, {status: 'Requested', requestCount: 1, len: null, depositor: null, deposit: null, notedBlock: null, kind: null, referenda: [called(7)]}),
+    preimage(2, {status: 'Requested', requestCount: 2, len: 2148, depositor: null, deposit: null, kind: 'Call', bytes: encoded(REMARK_CALL), calls: [REMARK], referenda: [called(3)]}),
     preimage(3, {kind: 'Text', title: GRANTS, bytes: GRANTS_BYTES, metadataActions: [text(3), text(3), text(4)]}),
     preimage(4, {kind: 'Text', title: 'A first line long enough that the cell has to cut it short', bytes: utf8('A first line long enough that the cell has to cut it short')}),
     preimage(5, {status: 'Cleared', clearedBlock: HEAD - 1, kind: 'Raw', bytes: '0x00ff10'}),
@@ -61,7 +62,7 @@ const EVERY_CASE = [
 export const EveryCase: StoryObj = {
     ...preimagesTab(EVERY_CASE),
     play: async ({canvasElement}) => {
-        expect(columnTexts(canvasElement, 'Status')).toEqual(['Requested', 'Requested', 'Unrequested', 'Unrequested', 'Cleared'])
+        expect(columnTexts(canvasElement, 'Status')).toEqual(['Requested(1)', 'Requested(2)', 'Unrequested', 'Unrequested', 'Cleared'])
         expect(columnTexts(canvasElement, 'Type')).toEqual(['—', 'Call', 'Text', 'Text', 'Raw'])
         expect(columnTexts(canvasElement, 'Content').slice(0, 3)).toEqual(['—', 'System.remark', 'Fund the Q4 developer grants'])
         expect(columnTexts(canvasElement, 'Referenda')).toEqual(['#7', '#3', '#3#4', '—', '—'])

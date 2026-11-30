@@ -1593,6 +1593,7 @@ export interface PreimageRow {
     id: string
     hash: string
     status: string
+    requestCount: number
     len: number | null
     depositor: AccountRef | null
     deposit: string | null
@@ -1610,7 +1611,7 @@ export async function preimagesPage(limit: number, offset: number): Promise<Prei
     const {preimages} = await gql<{preimages: PreimageRow[]}>(
         `query ($limit: Int!, $offset: Int!) {
             preimages(orderBy: id_DESC, limit: $limit, offset: $offset) {
-                id hash status len deposit notedBlock clearedBlock kind title bytes calls
+                id hash status requestCount len deposit notedBlock clearedBlock kind title bytes calls
                 depositor { ${ACCOUNT_REF} }
                 metadataActions(where: {method_eq: "MetadataSet"}, orderBy: id_ASC) { referendum { index title } }
                 referenda(orderBy: index_ASC) { index title }

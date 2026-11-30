@@ -382,7 +382,10 @@ export function PreimagesTable({rows, chain}: {rows: PreimageView[]; chain: Chai
                 pcol.display({
                     id: 'status',
                     header: 'Status',
-                    cell: ({row}) => <Badge variant={PREIMAGE_TONE[row.original.status as keyof typeof PREIMAGE_TONE] ?? 'idle'}>{row.original.status}</Badge>,
+                    cell: ({row}) => {
+                        const {status, requestCount} = row.original
+                        return <Badge variant={PREIMAGE_TONE[status as keyof typeof PREIMAGE_TONE] ?? 'idle'}>{status === 'Requested' && requestCount > 0 ? `Requested(${requestCount})` : status}</Badge>
+                    },
                 }),
                 pcol.display({id: 'size', header: 'Size', meta: num, cell: ({row}) => (row.original.len == null ? '—' : fmtCount(row.original.len, 'byte'))}),
                 pcol.display({
