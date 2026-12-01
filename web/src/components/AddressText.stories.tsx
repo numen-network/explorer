@@ -13,6 +13,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const SS58 = ss58Encode(SUBJECT, chainInfo.ss58)
+const DIGIT_X_DIGIT = 'nu2w51G2x8axRd4XWCLFKXfvugjNWMqtdiaAYofShApmA67qj'
 
 function Case({label, children}: {label: string; children: ReactNode}) {
     return (
@@ -69,5 +70,24 @@ export const FullInLineAndCell: Story = {
         }
         await expect(cell).not.toBeVisible()
         await expect(within(cell.closest('td')!).getByText(shortAddr(SS58))).toBeVisible()
+    },
+}
+
+export const DigitsAroundX: Story = {
+    render: () => (
+        <Case label="ss58">
+            <AddressText full addr={DIGIT_X_DIGIT} />
+        </Case>
+    ),
+    play: async ({canvas}) => {
+        await document.fonts.ready
+        const node = canvas.getByText(DIGIT_X_DIGIT).firstChild!
+        const glyphWidth = (at: number) => {
+            const range = document.createRange()
+            range.setStart(node, at)
+            range.setEnd(node, at + 1)
+            return range.getBoundingClientRect().width
+        }
+        expect(glyphWidth(DIGIT_X_DIGIT.indexOf('2x8') + 1)).toBe(glyphWidth(DIGIT_X_DIGIT.indexOf('axR') + 1))
     },
 }

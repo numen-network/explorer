@@ -95,6 +95,7 @@
     body {
         @apply bg-background font-sans text-foreground;
         font-size: 14px;
+        font-variant-ligatures: no-contextual;
         font-variant-numeric: tabular-nums;
     }
 }
