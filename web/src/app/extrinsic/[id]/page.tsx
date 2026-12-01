@@ -4,8 +4,9 @@ import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow} from '@/components/Detail'
 import {EventsTable} from '@/components/EventsTable'
 import Pager from '@/components/Pager'
-import {TabNav, panelTabs} from '@/components/Tabs'
+import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
+import {TransfersTable} from '@/components/TransfersTable'
 import AccountLink from '@/components/AccountLink'
 import {BlockLink, EvmTxLink} from '@/components/links'
 import {ArgsView} from '@/components/ArgsTable'
@@ -82,6 +83,15 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
     const eventRows = withEventViews(data.events)
     await markArgs([...callRows, ...eventRows].map(r => r.view))
 
+    const transfers = (
+        <>
+            <Card size="flush">
+                <TransfersTable rows={data.transfers} chain={chain} view="extrinsic" />
+            </Card>
+            <Pager paging={pg} total={data.transferCount.totalCount} href={`${path}?tab=transfers`} />
+        </>
+    )
+
     const calls = (
         <>
             <CallTree calls={callRows} chain={chain} signer={x.signer} />
@@ -99,6 +109,7 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
     )
 
     const tabs = panelTabs([
+        ...(data.transferCount.totalCount > 0 ? ([{slug: 'transfers', label: 'Transfers', count: data.transferCount.totalCount, body: () => transfers}] as Panel[]) : []),
         {slug: 'calls', label: 'Calls', count: data.callCount.totalCount, body: () => calls},
         {slug: 'events', label: 'Events', count: data.eventCount.totalCount, body: () => events},
     ], typeof sp.tab === 'string' ? sp.tab : undefined, slug => `${path}?tab=${slug}`)

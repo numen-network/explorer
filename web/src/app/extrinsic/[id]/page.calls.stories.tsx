@@ -7,6 +7,8 @@ import {of, detail, expectCallRowsFit, payout} from './page.stories.helpers'
 
 export default {title: 'Pages/Extrinsic/Calls', ...pageMeta(ExtrinsicPage)}
 
+const calls = (picked: Parameters<typeof detail>[0], page = '1') => detail(picked, {tab: 'calls', page})
+
 const expandAll: StoryObj['play'] = async ({canvasElement}) => {
     for (const trigger of within(canvasElement).getAllByRole('button', {expanded: false})) await userEvent.click(trigger)
 }
@@ -19,7 +21,7 @@ type Call = (typeof sent)['calls'][number]
 
 // a single call, open, counts the six events it raised and keeps them inside its row
 export const Transfer: StoryObj = {
-    ...detail(sent),
+    ...calls(sent),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('6 events')).toBeVisible()
         expectCallRowsFit(canvasElement)
@@ -27,30 +29,30 @@ export const Transfer: StoryObj = {
 }
 
 // a call that raised one event counts it in the singular
-export const SingleEvent: StoryObj = {...detail(of(heartbeat)), play: async ({canvas}) => expect(canvas.getByText('1 event')).toBeVisible()}
+export const SingleEvent: StoryObj = {...calls(of(heartbeat)), play: async ({canvas}) => expect(canvas.getByText('1 event')).toBeVisible()}
 
 // a failed call that can't fit its badge beside its name moves the badge under it
-export const Failed: StoryObj = {...detail(of(failedVoteRemoval)), play: async ({canvasElement}) => expectCallRowsFit(canvasElement)}
+export const Failed: StoryObj = {...calls(of(failedVoteRemoval)), play: async ({canvasElement}) => expectCallRowsFit(canvasElement)}
 
-export const BatchAll = detail(of(batchAll))
+export const BatchAll = calls(of(batchAll))
 
 // the failed item and the one past it, which never ran
 export const BatchInterrupted: StoryObj = {
-    ...detail(of(batchInterrupted)),
+    ...calls(of(batchInterrupted)),
     play: async ({canvasElement}) => expect(outcomes(canvasElement)).toEqual(['Failed', 'Not applied']),
 }
 
 // a rolled back batch fails at the root and leaves every call under it without an outcome
 export const BatchRolledBack: StoryObj = {
-    ...detail(of(failedReferendumSubmission)),
+    ...calls(of(failedReferendumSubmission)),
     play: async ({canvasElement}) => expect(outcomes(canvasElement)).toEqual(['Failed', 'Not applied', 'Not applied', 'Not applied']),
 }
 
-export const ProxyNested = detail(of(proxied))
+export const ProxyNested = calls(of(proxied))
 
 // a nested call that can't fit its event count beside its name moves the count under it
 export const ProxyNestedExpanded: StoryObj = {
-    ...detail(of(proxied)),
+    ...calls(of(proxied)),
     play: async context => {
         await expandAll!(context)
         expectCallRowsFit(context.canvasElement)
@@ -59,21 +61,21 @@ export const ProxyNestedExpanded: StoryObj = {
 
 const twoDepths = of(batchOfProxies)
 
-export const TwoDepths = detail(twoDepths)
+export const TwoDepths = calls(twoDepths)
 
-export const TwoDepthsPage2 = detail(twoDepths, {tab: 'calls', page: '2'})
+export const TwoDepthsPage2 = calls(twoDepths, '2')
 
-export const ReferendumSubmissionLongArgs = detail(of(referendumSubmission))
+export const ReferendumSubmissionLongArgs = calls(of(referendumSubmission))
 
-export const PayoutBatch = detail(payout)
+export const PayoutBatch = calls(payout)
 
-export const PayoutBatchPage2 = detail(payout, {tab: 'calls', page: '2'})
+export const PayoutBatchPage2 = calls(payout, '2')
 
-export const PayoutBatchLastPage = detail(payout, {tab: 'calls', page: lastPage(payout.calls.length)})
+export const PayoutBatchLastPage = calls(payout, lastPage(payout.calls.length))
 
 // the args switch to their JSON and back to the table
 export const ArgsToggle: StoryObj = {
-    ...detail(sent),
+    ...calls(sent),
     play: async ({canvas}) => {
         await userEvent.click(canvas.getByRole('tab', {name: 'JSON'}))
         await expect(canvas.getByText(/"dest"/)).toBeVisible()
@@ -84,7 +86,7 @@ export const ArgsToggle: StoryObj = {
 
 // a runtime newer than the metadata the explorer ships with leaves only the raw args
 export const UnknownRuntime: StoryObj = {
-    ...detail({...sent, calls: sent.calls.map((c: Call) => ({...c, block: {specVersion: 999}}))}),
+    ...calls({...sent, calls: sent.calls.map((c: Call) => ({...c, block: {specVersion: 999}}))}),
     play: async ({canvas}) => {
         await expect(canvas.queryByRole('tab', {name: 'Table'})).toBeNull()
         await expect(canvas.getByText(/"transfer_keep_alive"|"dest"/)).toBeVisible()

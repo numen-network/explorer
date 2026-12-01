@@ -497,6 +497,8 @@ export function extrinsicDetail(height: number, index: number, page: Slice) {
     const of = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}}`
     return gql<{
         extrinsics: ExtrinsicRow[]
+        transfers: TransferRow[]
+        transferCount: {totalCount: number}
         calls: CallRow[]
         callCount: {totalCount: number}
         events: EventRow[]
@@ -505,6 +507,8 @@ export function extrinsicDetail(height: number, index: number, page: Slice) {
     }>(
         `query ($height: Int!, $index: Int!, $limit: Int!, $offset: Int!) {
             extrinsics(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} }
+            transfers(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }
+            transferCount: transfersConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             calls(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${CALL_FIELDS} }
             callCount: callsConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             events(where: ${of}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }

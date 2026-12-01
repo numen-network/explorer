@@ -5,7 +5,7 @@ import {chainDbHead, chainProps} from '@/lib/chain'
 import {fmtInt} from '@/lib/format'
 import {paging} from '@/lib/paging'
 import {transfersPage} from '@/lib/gql'
-import {TransfersTable} from './table'
+import {TransfersTable} from '@/components/TransfersTable'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'

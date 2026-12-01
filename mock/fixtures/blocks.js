@@ -1,6 +1,6 @@
 import {gzipSync} from 'fflate'
 import {toHex} from '../engine.js'
-import {at, block, chainInfo, GENESIS_HASH, event, extrinsic, hashOf, hex, numn, person, squidId} from '../fixtures.js'
+import {at, block, chainInfo, GENESIS_HASH, event, extrinsic, hashOf, hex, numn, PEOPLE, person, squidId} from '../fixtures.js'
 
 export const REWARD = numn(16)
 const TREASURY = chainInfo.treasuryAccount
@@ -405,6 +405,8 @@ function leafCalls(tree) {
     return counts.size > 0 ? [...counts.values()] : null
 }
 
+const accountOf = id => PEOPLE.find(p => p.id === id) ?? {id, identityDisplay: null}
+
 // one extrinsic, its call tree and the events it raised, joined by the ids the indexer gives them
 function scene(height, index, first, {calls, events, ...traits}) {
     const x = extrinsic(height, index, traits)
@@ -422,7 +424,19 @@ function scene(height, index, first, {calls, events, ...traits}) {
         const [pallet, method] = name.split('.')
         return event(height, first + k, {pallet, method, args, extrinsic: {id: x.id}, call: raisedBy(address)})
     })
-    return {extrinsic: {...x, leafCalls: leafCalls(tree)}, calls: tree, events: raised}
+    const transfers = raised
+        .filter(e => e.pallet === 'Balances' && e.method === 'Transfer')
+        .map(e => ({
+            id: e.id,
+            amount: e.args.amount,
+            timestamp: e.block.timestamp,
+            call: e.call && {pallet: e.call.pallet, method: e.call.method},
+            from: accountOf(e.args.from),
+            to: accountOf(e.args.to),
+            block: {height},
+            extrinsic: {id: x.id},
+        }))
+    return {extrinsic: {...x, leafCalls: leafCalls(tree)}, calls: tree, events: raised, transfers}
 }
 
 const runtimeEvents = (height, list, phase, first) =>
@@ -466,6 +480,7 @@ export function mined(height, specs, {initialization, traits} = {}) {
         extrinsics,
         calls: scenes.flatMap(s => s.calls),
         events,
+        transfers: scenes.flatMap(s => s.transfers),
     }
 }
 
@@ -475,9 +490,9 @@ export const tipped = height => transfer(height, {tip: 2_000_000_000_000_000n})
 export const busy = height => mined(height, [timestampSet, heartbeat, tipped, batchAll, failedVoteRemoval, proxied, evmTransact, batchInterrupted, referendumSubmission])
 
 // one extrinsic out of a mined block, the way its detail page reads it, each call carrying the events it raised
-export function pick({extrinsics, calls, events}, index) {
+export function pick({extrinsics, calls, events, transfers = []}, index) {
     const x = extrinsics[index]
     const raised = events.filter(e => e.extrinsic?.id === x.id)
     const tree = calls.filter(c => c.id === x.id || c.id.startsWith(x.id + '-'))
-    return {extrinsics: [x], calls: tree.map(c => ({...c, events: raised.filter(e => e.call?.id === c.id)})), events: raised}
+    return {extrinsics: [x], calls: tree.map(c => ({...c, events: raised.filter(e => e.call?.id === c.id)})), events: raised, transfers: transfers.filter(t => t.extrinsic?.id === x.id)}
 }
