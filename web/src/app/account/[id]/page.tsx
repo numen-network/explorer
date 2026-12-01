@@ -3,7 +3,7 @@ import Link from 'next/link'
 import {notFound} from 'next/navigation'
 import Balance from '@/components/Balance'
 import {AmountGroup, AmountRow, AmountRows, DetailCard, DetailRow} from '@/components/Detail'
-import {TabNav, type Panel} from '@/components/Tabs'
+import {TabStrips, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import {Card} from '@/components/ui/card'
 import {Empty, EmptyDescription, EmptyHeader, EmptyTitle} from '@/components/ui/empty'
@@ -80,12 +80,6 @@ function NotActivated({hex, addr, symbol}: {hex: string; addr: string; symbol: s
     )
 }
 
-// a tab is only built when the reader is on it, so the page runs one tab query
-// instead of one per tab. group ties the sub tabs to the strip above them
-interface Tab extends Panel {
-    group?: string
-}
-
 async function AccountPage(props: PageProps<'/account/[id]'>) {
     await loadRuntimes()
     const {id: raw} = await props.params
@@ -143,56 +137,56 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
     if (s.nProxyIn.totalCount > 0) roles.push({text: 'Proxy', tone: 'idle'})
     roles.push(...controlRoles(s, refs, chain))
 
-    const tabs: Tab[] = [{slug: 'transfers', label: 'Native', group: 'Transfers', count: s.nTransfers.totalCount, body: () => <Transfers {...ctx} />}]
-    if (a.evmAddress) tabs.push({slug: 'tokens', label: 'Tokens', group: 'Transfers', count: evm.transfers, body: () => <TokenTransfers {...ctx} evm={a.evmAddress!} />})
-    if (s.nTransfers.totalCount + evm.transfers > 0) tabs.push({slug: 'counterparties', label: 'Counterparties', group: 'Transfers', body: () => <Counterparties {...ctx} evm={a.evmAddress} native={s.nTransfers.totalCount > 0} />})
-    if (evm.holdings > 0) tabs.push({slug: 'holdings', label: 'Tokens', count: evm.holdings, body: () => <Holdings {...ctx} evm={a.evmAddress!} />})
-    tabs.push({slug: 'extrinsics', label: 'Extrinsics', count: s.nExtrinsics.totalCount, body: () => <Extrinsics {...ctx} />})
-    if (locks.length > 0) tabs.push({slug: 'locks', label: 'Locks', count: locks.length, body: () => <Locks rows={locks} chain={chain} />})
-    if (vest.length > 0) tabs.push({slug: 'vesting', label: 'Vesting', count: vest.length, body: () => <Vesting vest={vest} inLock={BigInt(a.locksJson?.find(l => l.id === 'vesting')?.amount ?? 0)} chain={chain} />})
-    if (hasIdentity) tabs.push({slug: 'direct', label: 'Direct', group: 'Identity', body: () => <Identity a={a} chain={chain} />})
-    if (s.nSubs.totalCount > 0) tabs.push({slug: 'subs', label: 'Sub', group: 'Identity', count: s.nSubs.totalCount, body: () => <Subs {...ctx} />})
+    const panels: Panel[] = [{slug: 'transfers', label: 'Native', group: 'Transfers', count: s.nTransfers.totalCount, body: () => <Transfers {...ctx} />}]
+    if (a.evmAddress) panels.push({slug: 'tokens', label: 'Tokens', group: 'Transfers', count: evm.transfers, body: () => <TokenTransfers {...ctx} evm={a.evmAddress!} />})
+    if (s.nTransfers.totalCount + evm.transfers > 0) panels.push({slug: 'counterparties', label: 'Counterparties', group: 'Transfers', body: () => <Counterparties {...ctx} evm={a.evmAddress} native={s.nTransfers.totalCount > 0} />})
+    if (evm.holdings > 0) panels.push({slug: 'holdings', label: 'Tokens', count: evm.holdings, body: () => <Holdings {...ctx} evm={a.evmAddress!} />})
+    panels.push({slug: 'extrinsics', label: 'Extrinsics', count: s.nExtrinsics.totalCount, body: () => <Extrinsics {...ctx} />})
+    if (locks.length > 0) panels.push({slug: 'locks', label: 'Locks', count: locks.length, body: () => <Locks rows={locks} chain={chain} />})
+    if (vest.length > 0) panels.push({slug: 'vesting', label: 'Vesting', count: vest.length, body: () => <Vesting vest={vest} inLock={BigInt(a.locksJson?.find(l => l.id === 'vesting')?.amount ?? 0)} chain={chain} />})
+    if (hasIdentity) panels.push({slug: 'direct', label: 'Direct', group: 'Identity', body: () => <Identity a={a} chain={chain} />})
+    if (s.nSubs.totalCount > 0) panels.push({slug: 'subs', label: 'Sub', group: 'Identity', count: s.nSubs.totalCount, body: () => <Subs {...ctx} />})
     if (judgements.length > 0)
-        tabs.push({slug: 'judgements-received', label: 'Judgements', group: 'Identity', count: judgements.length, body: () => <ReceivedJudgements judgements={judgements} chain={chain} />})
+        panels.push({slug: 'judgements-received', label: 'Judgements', group: 'Identity', count: judgements.length, body: () => <ReceivedJudgements judgements={judgements} chain={chain} />})
     // an account that cleared its identity keeps every event it ever raised, so
     // the tab answers to its own rows rather than to the identity standing now
     if (s.nTimeline.totalCount > 0)
-        tabs.push({slug: 'timeline', label: 'Timeline', group: 'Identity', count: s.nTimeline.totalCount, body: () => <Timeline {...ctx} />})
+        panels.push({slug: 'timeline', label: 'Timeline', group: 'Identity', count: s.nTimeline.totalCount, body: () => <Timeline {...ctx} />})
     if (registrar && seat) {
-        tabs.push({slug: 'registrar-current', label: 'Current', group: 'Registrar', count: seat.current, body: () => <RegistrarCurrent {...ctx} r={registrar} total={seat.current} />})
-        tabs.push({slug: 'registrar', label: 'History', group: 'Registrar', count: seat.history, body: () => <Registrar {...ctx} r={registrar} />})
+        panels.push({slug: 'registrar-current', label: 'Current', group: 'Registrar', count: seat.current, body: () => <RegistrarCurrent {...ctx} r={registrar} total={seat.current} />})
+        panels.push({slug: 'registrar', label: 'History', group: 'Registrar', count: seat.history, body: () => <Registrar {...ctx} r={registrar} />})
     }
     // an exemption alone leaves no Validator row, so the steps answer for themselves
     if (s.nValidatorSteps.totalCount > 0)
-        tabs.push({slug: 'validator-timeline', label: 'Timeline', group: 'Validator', count: s.nValidatorSteps.totalCount, body: () => <ValidatorTimeline {...ctx} />})
-    if (validator) tabs.push({slug: 'validator', label: 'Offences', group: 'Validator', count: s.nOffences.totalCount, body: () => <Validator {...ctx} />})
-    if (minedBlocks > 0) tabs.push({slug: 'mining', label: 'Mining', count: minedBlocks, body: () => <Mining {...ctx} days={s.minerDays} total={minedBlocks} rewards={BigInt(a.minedRewards) + BigInt(a.minedFees)} />})
+        panels.push({slug: 'validator-timeline', label: 'Timeline', group: 'Validator', count: s.nValidatorSteps.totalCount, body: () => <ValidatorTimeline {...ctx} />})
+    if (validator) panels.push({slug: 'validator', label: 'Offences', group: 'Validator', count: s.nOffences.totalCount, body: () => <Validator {...ctx} />})
+    if (minedBlocks > 0) panels.push({slug: 'mining', label: 'Mining', count: minedBlocks, body: () => <Mining {...ctx} days={s.minerDays} total={minedBlocks} rewards={BigInt(a.minedRewards) + BigInt(a.minedFees)} />})
     if (s.nProxyOut.totalCount + s.nProxyIn.totalCount > 0)
-        tabs.push({slug: 'proxies', label: 'Proxies', count: s.nProxyOut.totalCount + s.nProxyIn.totalCount, body: () => <Proxies {...ctx} />})
+        panels.push({slug: 'proxies', label: 'Proxies', count: s.nProxyOut.totalCount + s.nProxyIn.totalCount, body: () => <Proxies {...ctx} />})
     const msig = s.multisigById
-    if (msig) tabs.push({slug: 'multisig', label: 'As a multisig address', group: 'Multisig', count: msig.operations, body: () => <MultisigAddress {...ctx} set={msig} />})
+    if (msig) panels.push({slug: 'multisig', label: 'As a multisig address', group: 'Multisig', count: msig.operations, body: () => <MultisigAddress {...ctx} set={msig} />})
     if (s.nMultisigSigner.totalCount > 0)
-        tabs.push({slug: 'multisig-signatory', label: 'As a multisig signatory', group: 'Multisig', count: s.nMultisigSigner.totalCount, body: () => <MultisigSignatory {...ctx} operations={s.nMultisigSigner.totalCount} memberships={s.nMemberships.totalCount} />})
-    if (s.nVotes.totalCount > 0) tabs.push({slug: 'direct-votes', label: 'Direct votes', group: 'Governance', count: s.nVotes.totalCount, body: () => <Votes {...ctx} voting={a} />})
+        panels.push({slug: 'multisig-signatory', label: 'As a multisig signatory', group: 'Multisig', count: s.nMultisigSigner.totalCount, body: () => <MultisigSignatory {...ctx} operations={s.nMultisigSigner.totalCount} memberships={s.nMemberships.totalCount} />})
+    if (s.nVotes.totalCount > 0) panels.push({slug: 'direct-votes', label: 'Direct votes', group: 'Governance', count: s.nVotes.totalCount, body: () => <Votes {...ctx} voting={a} />})
     if (s.nVoteHistory.totalCount > 0)
-        tabs.push({slug: 'direct-vote-history', label: 'Direct vote history', group: 'Governance', count: s.nVoteHistory.totalCount, body: () => <VoteHistory {...ctx} voting={a} />})
-    if (s.nDelegatedVotes.totalCount > 0) tabs.push({slug: 'delegated-votes', label: 'Delegated votes', group: 'Governance', count: s.nDelegatedVotes.totalCount, body: () => <DelegatedVotes {...ctx} voting={a} />})
+        panels.push({slug: 'direct-vote-history', label: 'Direct vote history', group: 'Governance', count: s.nVoteHistory.totalCount, body: () => <VoteHistory {...ctx} voting={a} />})
+    if (s.nDelegatedVotes.totalCount > 0) panels.push({slug: 'delegated-votes', label: 'Delegated votes', group: 'Governance', count: s.nDelegatedVotes.totalCount, body: () => <DelegatedVotes {...ctx} voting={a} />})
     if (s.nDelegatedVoteHistory.totalCount > 0)
-        tabs.push({slug: 'delegated-vote-history', label: 'Delegated vote history', group: 'Governance', count: s.nDelegatedVoteHistory.totalCount, body: () => <DelegatedVoteHistory {...ctx} voting={a} />})
+        panels.push({slug: 'delegated-vote-history', label: 'Delegated vote history', group: 'Governance', count: s.nDelegatedVoteHistory.totalCount, body: () => <DelegatedVoteHistory {...ctx} voting={a} />})
     if (s.delegateById) {
         const delegate = s.delegateById
-        tabs.push({slug: 'delegator-tracks', label: 'Delegator tracks', group: 'Governance', count: delegate.trackTotals.length, body: () => <DelegatorTracks {...ctx} delegate={delegate} />})
-        tabs.push({slug: 'delegators', label: 'Delegators', group: 'Governance', count: s.nDelegIn.totalCount, body: () => <Delegators {...ctx} delegate={delegate} />})
+        panels.push({slug: 'delegator-tracks', label: 'Delegator tracks', group: 'Governance', count: delegate.trackTotals.length, body: () => <DelegatorTracks {...ctx} delegate={delegate} />})
+        panels.push({slug: 'delegators', label: 'Delegators', group: 'Governance', count: s.nDelegIn.totalCount, body: () => <Delegators {...ctx} delegate={delegate} />})
     }
     if (s.nReceivedHistory.totalCount > 0)
-        tabs.push({slug: 'delegator-history', label: 'Delegator history', group: 'Governance', count: s.nReceivedHistory.totalCount, body: () => <DelegationHistory {...ctx} dir="in" slug="delegator-history" />})
+        panels.push({slug: 'delegator-history', label: 'Delegator history', group: 'Governance', count: s.nReceivedHistory.totalCount, body: () => <DelegationHistory {...ctx} dir="in" slug="delegator-history" />})
     const delegations = delegationsOf(s.delegationSteps)
-    if (delegations.length > 0) tabs.push({slug: 'delegations', label: 'Delegations', group: 'Governance', count: rowCount(delegations), body: () => <Delegations {...ctx} delegations={delegations} />})
+    if (delegations.length > 0) panels.push({slug: 'delegations', label: 'Delegations', group: 'Governance', count: rowCount(delegations), body: () => <Delegations {...ctx} delegations={delegations} />})
     if (s.nDelegHistory.totalCount > 0)
-        tabs.push({slug: 'delegation-history', label: 'Delegation history', group: 'Governance', count: s.nDelegHistory.totalCount, body: () => <DelegationHistory {...ctx} dir="out" slug="delegation-history" />})
-    if (s.nProposed.totalCount > 0) tabs.push({slug: 'proposed', label: 'Proposed', group: 'Governance', count: s.nProposed.totalCount, body: () => <Proposed {...ctx} />})
-    if (s.nTreasury.totalCount > 0) tabs.push({slug: 'treasury', label: 'Treasury', group: 'Governance', count: s.nTreasury.totalCount, body: () => <Treasury {...ctx} received={a} />})
-    if (s.nAccountDays.totalCount > 0) tabs.push({slug: 'charts', label: 'Charts', body: () => <Charts {...ctx} />})
+        panels.push({slug: 'delegation-history', label: 'Delegation history', group: 'Governance', count: s.nDelegHistory.totalCount, body: () => <DelegationHistory {...ctx} dir="out" slug="delegation-history" />})
+    if (s.nProposed.totalCount > 0) panels.push({slug: 'proposed', label: 'Proposed', group: 'Governance', count: s.nProposed.totalCount, body: () => <Proposed {...ctx} />})
+    if (s.nTreasury.totalCount > 0) panels.push({slug: 'treasury', label: 'Treasury', group: 'Governance', count: s.nTreasury.totalCount, body: () => <Treasury {...ctx} received={a} />})
+    if (s.nAccountDays.totalCount > 0) panels.push({slug: 'charts', label: 'Charts', body: () => <Charts {...ctx} />})
 
     // what a group shows above its tab strip, whichever of its tabs is open
     const groupHeads: Record<string, () => ReactNode> = {}
@@ -200,9 +194,8 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
     if (registrar && seat) groupHeads.Registrar = () => <RegistrarTile r={registrar} chain={chain} pending={seat.pending} latestExtrinsic={seat.latestExtrinsic} className="mt-4" />
 
     // multisig opens the signatory side of an account that is no multisig
-    const slug = sp.tab === 'multisig' && s.multisigById == null ? 'multisig-signatory' : sp.tab
-    const active = tabs.find(t => t.slug === slug) ?? tabs[0]
-    const groups = [...new Set(tabs.map(t => t.group ?? t.label))]
+    const slug = sp.tab === 'multisig' && s.multisigById == null ? 'multisig-signatory' : typeof sp.tab === 'string' ? sp.tab : undefined
+    const tabs = panelTabs(panels, slug, s => tabHref(addr, s))
 
     return (
         <div>
@@ -268,26 +261,10 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
             </div>
 
             <div className="mt-7">
-                <TabNav
-                    aria-label="Account"
-                    items={groups.map(g => {
-                        const members = tabs.filter(t => (t.group ?? t.label) === g)
-                        const counted = members.filter(t => t.count != null)
-                        return {
-                            label: g,
-                            count: counted.length > 0 ? counted.reduce((n, t) => n + t.count!, 0) : undefined,
-                            href: tabHref(addr, members[0].slug),
-                            active: (active.group ?? active.label) === g,
-                        }
-                    })}
-                />
-                {active.group && groupHeads[active.group]?.()}
-                {active.group && (
-                    <div className="mt-4">
-                        <TabNav aria-label={active.group} items={tabs.filter(t => t.group === active.group).map(t => ({label: t.label, count: t.count, href: tabHref(addr, t.slug), active: t.slug === active.slug}))} />
-                    </div>
-                )}
-                <div className="mt-4">{active.body()}</div>
+                <TabStrips aria-label="Account" tabs={tabs}>
+                    {tabs.active.group && groupHeads[tabs.active.group]?.()}
+                </TabStrips>
+                <div className="mt-4">{tabs.active.body()}</div>
             </div>
         </div>
     )

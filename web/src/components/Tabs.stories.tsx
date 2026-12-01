@@ -2,7 +2,7 @@ import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {Card} from '@/components/ui/card'
 import {all, expectArrowsOnLabelLine, linksByKeyboard, linkStrip, tabCount} from '../../.storybook/fit'
-import {TabNav, panelTabs, type Panel, type TabItem} from './Tabs'
+import {TabNav, TabStrips, panelTabs, type Panel, type TabItem} from './Tabs'
 
 const meta = {title: 'Components/Tabs'} satisfies Meta
 export default meta
@@ -25,9 +25,10 @@ const currentInView: Play = async ({canvas, canvasElement}) => {
     expectArrowsOnLabelLine(canvasElement)
 }
 
-const panel = (label: string, count?: number): Panel => ({
+const panel = (label: string, count?: number, group?: string): Panel => ({
     slug: label.toLowerCase(),
     label,
+    group,
     count,
     body: () => <Card className="px-5 py-6 text-sm text-muted-foreground">{label} panel</Card>,
 })
@@ -84,3 +85,47 @@ export const PanelsSecondActive: Story = {render: () => <PanelsPage at="calls" /
 
 // an unknown slug opens the first panel
 export const PanelsUnknownSlug: Story = {render: () => <PanelsPage at="nope" />, play: all(linkStrip('Block', 'Events'), opens('Events'))}
+
+const GROUPED = [panel('Extrinsics', 9), panel('Native', 12, 'Transfers'), panel('Tokens', 1, 'Transfers'), panel('Direct', undefined, 'Identity'), panel('Logs', 3)]
+
+const GroupedPage = ({panels = GROUPED, at, head}: {panels?: Panel[]; at: string; head?: string}) => {
+    const tabs = panelTabs(panels, at, s => `?tab=${s}`)
+    return (
+        <>
+            <TabStrips aria-label="Block" tabs={tabs}>
+                {head && <div className="mt-4 text-sm text-muted-foreground">{head}</div>}
+            </TabStrips>
+            <div className="mt-4">{tabs.active.body()}</div>
+        </>
+    )
+}
+
+export const GroupedStrips: Story = {
+    render: () => <GroupedPage at="tokens" head="Group summary" />,
+    play: all(
+        linkStrip('Block', 'Transfers'),
+        linkStrip('Transfers', 'Tokens'),
+        async ({canvas, canvasElement}) => {
+            expect(['extrinsics', 'native', 'logs'].map(slug => tabCount(canvasElement, slug))).toEqual(['9', '13', '3'])
+            expect(canvasElement.querySelector('nav a[href$="?tab=direct"] [data-slot=badge]')).toBeNull()
+            const sub = canvas.getByRole('navigation', {name: 'Transfers'})
+            expect(['native', 'tokens'].map(slug => tabCount(sub, slug))).toEqual(['12', '1'])
+            await expect(canvas.getByText('Group summary')).toBeVisible()
+            await expect(canvas.getByText('Tokens panel')).toBeVisible()
+        }
+    ),
+}
+
+// a group with one member still draws its secondary strip
+export const GroupedSingleMember: Story = {
+    render: () => <GroupedPage panels={[panel('Extrinsics', 4), panel('Tokens', 2, 'Transfers'), panel('Events', 9)]} at="tokens" />,
+    play: all(
+        linkStrip('Block', 'Transfers'),
+        linkStrip('Transfers', 'Tokens'),
+        async ({canvas}) => {
+            const sub = canvas.getByRole('navigation', {name: 'Transfers'})
+            expect(within(sub).getAllByRole('link')).toHaveLength(1)
+            expect(tabCount(sub, 'tokens')).toBe('2')
+        }
+    ),
+}

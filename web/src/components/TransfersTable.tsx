@@ -14,11 +14,12 @@ import {ss58Encode} from '@/lib/ss58'
 
 const col = columnsFor<TransferRow>()
 
-export type TransfersView = 'list' | 'extrinsic'
+export type TransfersView = 'list' | 'block' | 'extrinsic'
 
-// the extrinsic page already names the extrinsic, its block and its time
+// a detail page leaves out what its heading already names
 const VIEW: Record<TransfersView, string[]> = {
     list: ['extrinsic', 'block', 'time', 'from', 'to', 'amount', 'call'],
+    block: ['extrinsic', 'from', 'to', 'amount', 'call'],
     extrinsic: ['from', 'to', 'amount', 'call'],
 }
 

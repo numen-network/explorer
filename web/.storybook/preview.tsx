@@ -87,7 +87,7 @@ const preview: Preview = {
                         'Search',
                         ['Query', 'Tabs', 'Accounts', 'Tokens'],
                         'Block',
-                        ['Overview', 'Tabs', 'Extrinsics', 'Events', 'Logs'],
+                        ['Overview', 'Tabs', 'Extrinsics', 'Transfers | Native', 'Transfers | Tokens', 'Events', 'Logs'],
                         'Extrinsic',
                         ['Overview', 'Tabs', 'Transfers', 'Calls', 'Events', 'Ambiguous hash'],
                         'Event',

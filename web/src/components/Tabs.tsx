@@ -74,14 +74,42 @@ export function TabNav({items, className, variant, 'aria-label': label}: {items:
 export interface Panel {
     slug: string
     label: string
+    group?: string
     count?: number
     body: () => ReactNode
 }
 
-// the open panel, the one the url names or else the first, and the strip
-// linking every panel
-export function panelTabs(panels: Panel[], at: string | undefined, href: (slug: string) => string) {
+export interface PanelTabs {
+    active: Panel
+    items: TabItem[]
+    sub?: TabItem[]
+}
+
+export function panelTabs(panels: Panel[], at: string | undefined, href: (slug: string) => string): PanelTabs {
     const active = panels.find(p => p.slug === at) ?? panels[0]
-    const items = panels.map((p): TabItem => ({label: p.label, count: p.count, href: href(p.slug), active: p === active}))
-    return {active, items}
+    const groups = [...new Set(panels.map(p => p.group ?? p.label))]
+    const items = groups.map((g): TabItem => {
+        const members = panels.filter(p => (p.group ?? p.label) === g)
+        const counted = members.filter(p => p.count != null)
+        return {
+            label: g,
+            count: counted.length > 0 ? counted.reduce((n, p) => n + p.count!, 0) : undefined,
+            href: href(members[0].slug),
+            active: (active.group ?? active.label) === g,
+        }
+    })
+    const sub = active.group
+        ? panels.filter(p => p.group === active.group).map((p): TabItem => ({label: p.label, count: p.count, href: href(p.slug), active: p === active}))
+        : undefined
+    return {active, items, sub}
+}
+
+export function TabStrips({tabs, children, 'aria-label': label}: {tabs: PanelTabs; children?: ReactNode; 'aria-label': string}) {
+    return (
+        <>
+            <TabNav aria-label={label} items={tabs.items} />
+            {children}
+            {tabs.sub && <TabNav aria-label={tabs.active.group!} items={tabs.sub} className="mt-4" />}
+        </>
+    )
 }

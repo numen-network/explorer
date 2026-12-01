@@ -7,9 +7,11 @@ import DownloadObj from '@/components/DownloadObj'
 import {EventsTable} from '@/components/EventsTable'
 import {ExtrinsicsTable} from '@/components/ExtrinsicsTable'
 import Pager from '@/components/Pager'
-import {TabNav, panelTabs} from '@/components/Tabs'
+import {TabStrips, panelTabs} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import {Tip} from '@/components/Tip'
+import {TokenTransfersTable} from '@/components/TokenTransfersTable'
+import {TransfersTable} from '@/components/TransfersTable'
 import AccountLink from '@/components/AccountLink'
 import {FinalityBadge} from '@/components/blockStatus'
 import {Badge} from '@/components/ui/badge'
@@ -62,6 +64,24 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
         </>
     )
 
+    const transfers = (
+        <>
+            <Card size="flush">
+                <TransfersTable rows={data.transfers} chain={chain} view="block" />
+            </Card>
+            <Pager paging={pg} total={data.transferCount.totalCount} href={`/block/${id}?tab=transfers`} />
+        </>
+    )
+
+    const tokens = (
+        <>
+            <Card size="flush">
+                <TokenTransfersTable rows={data.tokenTransfers} view="block" />
+            </Card>
+            <Pager paging={pg} total={data.tokenTransferCount.totalCount} href={`/block/${id}?tab=tokens`} />
+        </>
+    )
+
     const events = (
         <>
             <Card size="flush">
@@ -77,11 +97,17 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
         </Card>
     )
 
-    const tabs = panelTabs([
-        {slug: 'extrinsics', label: 'Extrinsics', count: block.extrinsicCount, body: () => extrinsics},
-        {slug: 'events', label: 'Events', count: block.eventCount, body: () => events},
-        {slug: 'logs', label: 'Logs', count: logs.length, body: () => digest},
-    ], tab, s => `/block/${id}?tab=${s}`)
+    const tabs = panelTabs(
+        [
+            {slug: 'extrinsics', label: 'Extrinsics', count: block.extrinsicCount, body: () => extrinsics},
+            ...(data.transferCount.totalCount > 0 ? [{slug: 'transfers', label: 'Native', group: 'Transfers', count: data.transferCount.totalCount, body: () => transfers}] : []),
+            ...(data.tokenTransferCount.totalCount > 0 ? [{slug: 'tokens', label: 'Tokens', group: 'Transfers', count: data.tokenTransferCount.totalCount, body: () => tokens}] : []),
+            {slug: 'events', label: 'Events', count: block.eventCount, body: () => events},
+            {slug: 'logs', label: 'Logs', count: logs.length, body: () => digest},
+        ],
+        tab,
+        s => `/block/${id}?tab=${s}`
+    )
 
     return (
         <div>
@@ -183,7 +209,7 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
             </div>
 
             <div className="mt-7">
-                <TabNav aria-label="Block contents" items={tabs.items} />
+                <TabStrips aria-label="Block contents" tabs={tabs} />
                 <div className="mt-4">{tabs.active.body()}</div>
             </div>
         </div>

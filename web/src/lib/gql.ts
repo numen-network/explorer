@@ -370,20 +370,26 @@ export interface Slice {
     offset: number
 }
 
-// the block row carries extrinsicCount and eventCount, so the totals the pagers
-// need come free and no connection query is required
 export async function blockDetail(idOrHash: string, page: Slice) {
     const byHeight = /^\d+$/.test(idOrHash)
     const where = byHeight ? '{height_eq: $height}' : '{OR: [{hash_eq: $hash}, {evmHash_eq: $hash}]}'
     const data = await gql<{
         blocks: BlockRow[]
         extrinsics: ExtrinsicRow[]
+        transfers: TransferRow[]
+        transferCount: {totalCount: number}
+        tokenTransfers: TokenTransferRow[]
+        tokenTransferCount: {totalCount: number}
         events: EventRow[]
         minedObjects: {protocol: string; vertexCount: number; vertices: string}[]
     }>(
         `query (${byHeight ? '$height: Int!' : '$hash: String!'}, $limit: Int!, $offset: Int!) {
             blocks(where: ${where}, limit: 1) { ${BLOCK_FIELDS} logs }
             extrinsics(where: {block: ${where}}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EXTRINSIC_FIELDS} }
+            transfers(where: {block: ${where}}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }
+            transferCount: transfersConnection(where: {block: ${where}}, orderBy: id_ASC) { totalCount }
+            tokenTransfers(where: {block: ${where}}, orderBy: ${LOG_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }
+            tokenTransferCount: tokenTransfersConnection(where: {block: ${where}}, orderBy: id_ASC) { totalCount }
             events(where: {block: ${where}}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }
             minedObjects(where: {block: ${where}}, limit: 1) { protocol vertexCount vertices }
         }`,

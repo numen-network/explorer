@@ -1,5 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
+import type {TokenTransferRow, TransferRow} from '@/lib/gql'
 import {HEAD} from '../../../../../mock/fixtures.js'
 import {busy, GENESIS, heartbeat, mined, minedObject, timestampSet, topology, vestingPayout} from '../../../../../mock/fixtures/blocks.js'
 import {tabPanel} from '../../../../.storybook/fit'
@@ -16,11 +17,24 @@ export const AIRDROP = mined(HEAD - 500, [timestampSet, heartbeat, vestingPayout
 
 // the indexer holds a topology for every protocol the chain has mined under,
 // and the block was mined under the newest
-export function detail(b: Mined, {tab = '', page = 1, protocols = ['poscan-v1']} = {}) {
+export function detail(
+    b: Mined,
+    {
+        tab = '',
+        page = 1,
+        protocols = ['poscan-v1'],
+        transfers = b.transfers as TransferRow[],
+        tokenTransfers = b.tokenTransfers as TokenTransferRow[],
+    }: {tab?: string; page?: number; protocols?: string[]; transfers?: TransferRow[]; tokenTransfers?: TokenTransferRow[]} = {}
+) {
     const slice = <T,>(rows: T[]) => rows.slice((page - 1) * PAGE, page * PAGE)
     const data = {
         blocks: [b.block],
         extrinsics: slice(b.extrinsics),
+        transfers: slice(transfers),
+        transfersConnection: {totalCount: transfers.length},
+        tokenTransfers: slice(tokenTransfers),
+        tokenTransfersConnection: {totalCount: tokenTransfers.length},
         events: slice(b.events),
         minedObjects: [minedObject(b.block.height, protocols.at(-1))],
         meshTopologies: protocols.map(topology),

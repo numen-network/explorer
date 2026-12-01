@@ -1,6 +1,7 @@
 import {gzipSync} from 'fflate'
 import {toHex} from '../engine.js'
 import {at, block, chainInfo, GENESIS_HASH, event, extrinsic, hashOf, hex, numn, PEOPLE, person, squidId} from '../fixtures.js'
+import {TOPIC, WTMR, token, topicOf, units, word} from './evm.js'
 
 export const REWARD = numn(16)
 const TREASURY = chainInfo.treasuryAccount
@@ -368,16 +369,20 @@ export const failedTransfer = (height, {from = person(height + 3), to = person(h
 
 export const evmTxHash = height => hashOf('evm-tx', height)
 const evmAddress = n => '0x' + hashOf('evm', n).slice(2, 42)
+const TOKENS = new Map([WTMR, ...Array.from({length: 10}, (_, i) => token(i))].map(t => [t.id, {id: t.id, symbol: t.symbol, decimals: t.decimals}]))
+const tokenOf = address => TOKENS.get(address) ?? {id: address, symbol: null, decimals: null}
 
 // an ethereum transaction carries no substrate signature, it pays the base fee per gas and the priority fee as its tip
-export function evmTransact(height, {gasUsed = 51_234n, baseFee = 1_000_000_000_000n, priorityFee = 500_000_000_000n} = {}) {
-    const from = evmAddress(1)
-    const to = evmAddress(2)
+export function evmTransact(
+    height,
+    {token: tok = WTMR, from = evmAddress(1), recipient = evmAddress(3), value = units(125, tok.decimals ?? 0), gasUsed = 51_234n, baseFee = 1_000_000_000_000n, priorityFee = 500_000_000_000n, txHash = evmTxHash(height)} = {}
+) {
+    const to = tok.id
     const sender = hashOf('mapped', from)
     const fee = gasUsed * baseFee
     const tip = gasUsed * priorityFee
     const pay = charge(sender, height, fee, tip)
-    const topics = ['0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef', '0x' + from.slice(2).padStart(64, '0'), '0x' + evmAddress(3).slice(2).padStart(64, '0')]
+    const topics = [TOPIC.transfer, topicOf(from), topicOf(recipient)]
     return {
         pallet: 'Ethereum',
         method: 'transact',
@@ -386,8 +391,8 @@ export function evmTransact(height, {gasUsed = 51_234n, baseFee = 1_000_000_000_
         calls: [[[], 'Ethereum.transact', null]],
         events: [
             ...on([], pay.withdraw, ['Balances.Deposit', {who: sender, amount: '0'}], ...pay.paid.slice(0, 3)),
-            ...on([], ['EVM.Log', {log: {address: to, topics, data: '0x' + (125n * 10n ** 18n).toString(16).padStart(64, '0')}}]),
-            ...on([], ['Ethereum.Executed', {from, to, transactionHash: evmTxHash(height), exitReason: {__kind: 'Succeed', value: {__kind: 'Returned'}}, extraData: '0x'}]),
+            ...on([], ['EVM.Log', {log: {address: to, topics, data: '0x' + word(value)}}]),
+            ...on([], ['Ethereum.Executed', {from, to, transactionHash: txHash, exitReason: {__kind: 'Succeed', value: {__kind: 'Returned'}}, extraData: '0x'}]),
             ['System.ExtrinsicSuccess', info(1024680000, 5909, 'Normal', 'No'), null],
         ],
     }
@@ -424,19 +429,7 @@ function scene(height, index, first, {calls, events, ...traits}) {
         const [pallet, method] = name.split('.')
         return event(height, first + k, {pallet, method, args, extrinsic: {id: x.id}, call: raisedBy(address)})
     })
-    const transfers = raised
-        .filter(e => e.pallet === 'Balances' && e.method === 'Transfer')
-        .map(e => ({
-            id: e.id,
-            amount: e.args.amount,
-            timestamp: e.block.timestamp,
-            call: e.call && {pallet: e.call.pallet, method: e.call.method},
-            from: accountOf(e.args.from),
-            to: accountOf(e.args.to),
-            block: {height},
-            extrinsic: {id: x.id},
-        }))
-    return {extrinsic: {...x, leafCalls: leafCalls(tree)}, calls: tree, events: raised, transfers}
+    return {extrinsic: {...x, leafCalls: leafCalls(tree)}, calls: tree, events: raised}
 }
 
 const runtimeEvents = (height, list, phase, first) =>
@@ -469,6 +462,39 @@ export function mined(height, specs, {initialization, traits} = {}) {
     })
     const extrinsics = scenes.map(s => s.extrinsic)
     const events = [...runtimeEvents(height, runtime, 'Initialization', 0), ...scenes.flatMap(s => s.events), ...runtimeEvents(height, reward(height), 'Finalization', next)]
+    const transfers = events
+        .filter(e => e.pallet === 'Balances' && e.method === 'Transfer')
+        .map(e => ({
+            id: e.id,
+            amount: e.args.amount,
+            timestamp: e.block.timestamp,
+            call: e.call && {pallet: e.call.pallet, method: e.call.method},
+            from: accountOf(e.args.from),
+            to: accountOf(e.args.to),
+            block: {height},
+            extrinsic: e.extrinsic,
+        }))
+    const executed = new Map(events.filter(e => e.pallet === 'Ethereum' && e.method === 'Executed' && e.extrinsic).map(e => [e.extrinsic.id, {id: e.args.transactionHash, from: e.args.from}]))
+    const tokenTransfers = events
+        .filter(e => e.pallet === 'EVM' && e.method === 'Log' && e.args.log.topics.length === 3 && e.args.log.topics[0] === TOPIC.transfer)
+        .map((e, logIndex) => {
+            const {address, topics, data} = e.args.log
+            const from = '0x' + topics[1].slice(26)
+            const to = '0x' + topics[2].slice(26)
+            const tx = e.extrinsic && executed.get(e.extrinsic.id)
+            return {
+                id: tx ? `${tx.id}-${logIndex}` : e.id,
+                from,
+                to,
+                amount: String(BigInt(data)),
+                thirdParty: tx ? tx.from !== from && tx.from !== to : false,
+                timestamp: e.block.timestamp,
+                token: tokenOf(address),
+                transaction: tx ? {id: tx.id} : null,
+                extrinsic: e.extrinsic,
+                block: {height},
+            }
+        })
     return {
         block: sealed(height, {
             extrinsicCount: extrinsics.length,
@@ -480,7 +506,8 @@ export function mined(height, specs, {initialization, traits} = {}) {
         extrinsics,
         calls: scenes.flatMap(s => s.calls),
         events,
-        transfers: scenes.flatMap(s => s.transfers),
+        transfers,
+        tokenTransfers,
     }
 }
 
@@ -490,9 +517,9 @@ export const tipped = height => transfer(height, {tip: 2_000_000_000_000_000n})
 export const busy = height => mined(height, [timestampSet, heartbeat, tipped, batchAll, failedVoteRemoval, proxied, evmTransact, batchInterrupted, referendumSubmission])
 
 // one extrinsic out of a mined block, the way its detail page reads it, each call carrying the events it raised
-export function pick({extrinsics, calls, events, transfers = []}, index) {
+export function pick({extrinsics, calls, events, transfers}, index) {
     const x = extrinsics[index]
     const raised = events.filter(e => e.extrinsic?.id === x.id)
     const tree = calls.filter(c => c.id === x.id || c.id.startsWith(x.id + '-'))
-    return {extrinsics: [x], calls: tree.map(c => ({...c, events: raised.filter(e => e.call?.id === c.id)})), events: raised, transfers: transfers.filter(t => t.extrinsic?.id === x.id)}
+    return {extrinsics: [x], calls: tree.map(c => ({...c, events: raised.filter(e => e.call?.id === c.id)})), events: raised, transfers: (transfers ?? []).filter(t => t.extrinsic?.id === x.id)}
 }

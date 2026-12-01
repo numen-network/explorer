@@ -2,8 +2,8 @@ import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
 import {Card} from '@/components/ui/card'
 import type {TokenTransferRow} from '@/lib/gql'
-import {SUBJECT_EVM, tokenTransferCases, tokenTransferPoisoning, tokenTransferSources} from '../../../../mock/fixtures/accounts.js'
-import {poisonedRows} from '../../../.storybook/fit'
+import {SUBJECT_EVM, tokenTransferCases, tokenTransferPoisoning, tokenTransferSources} from '../../../mock/fixtures/accounts.js'
+import {poisonedRows} from '../../.storybook/fit'
 import {TokenTransfersTable} from './TokenTransfersTable'
 
 // token icons are keyed by chain id, which only the provider knows
