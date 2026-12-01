@@ -1,4 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
+import {withExtrinsicErrors} from '@/lib/args'
 import type {ExtrinsicRow} from '@/lib/gql'
 import {HEAD, person} from '../../../mock/fixtures.js'
 import {busy, callId, CHAIN_PROPS, failedReferendumSubmission, mined, referendumSubmission, timestampSet, transfer} from '../../../mock/fixtures/blocks.js'
@@ -14,7 +15,7 @@ type Mined = ReturnType<typeof mined>
 function callRow({extrinsics, calls}: Mined, index: number, address: number[]): ExtrinsicRow {
     const x = extrinsics[index] as ExtrinsicRow
     const c = calls.find((c: Mined['calls'][number]) => c.id === callId(x.block.height, index, address))!
-    return {...x, pallet: c.pallet, method: c.method, success: c.success, leafCalls: null, call: {id: c.id, within: {pallet: x.pallet, method: x.method}}}
+    return {...x, pallet: c.pallet, method: c.method, success: c.success, error: address.length === 0 ? x.error : null, leafCalls: null, call: {id: c.id, within: {pallet: x.pallet, method: x.method}}}
 }
 
 // a call that took effect inside a batch, and one a rolled back batch left without an outcome
@@ -23,7 +24,7 @@ export const CALL_ROWS = [callRow(mined(HEAD - 122, [timestampSet, referendumSub
 export const table = (view: ExtrinsicsView, rows: ExtrinsicRow[]): StoryObj => ({
     render: () => (
         <Card size="flush">
-            <ExtrinsicsTable rows={rows} chain={CHAIN_PROPS} view={view} />
+            <ExtrinsicsTable rows={withExtrinsicErrors(rows)} chain={CHAIN_PROPS} view={view} />
         </Card>
     ),
 })

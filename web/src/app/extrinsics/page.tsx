@@ -10,11 +10,13 @@ import {Card} from '@/components/ui/card'
 import {Field} from '@/components/ui/field'
 import {Input} from '@/components/ui/input'
 import {Label} from '@/components/ui/label'
+import {withExtrinsicErrors} from '@/lib/args'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {isDay} from '@/lib/day'
 import {fmtInt} from '@/lib/format'
 import {callKinds, extrinsicsPage, type ExtrinsicFilter} from '@/lib/gql'
 import {paging} from '@/lib/paging'
+import {loadRuntimes} from '@/lib/runtime'
 import {ss58Encode, ss58TryDecode} from '@/lib/ss58'
 import {withHeads} from '@/components/withHeads'
 
@@ -37,7 +39,7 @@ const RESULT_LABEL: Record<string, string> = {success: 'Success', failed: 'Faile
 
 async function ExtrinsicsPage(props: PageProps<'/extrinsics'>) {
     const sp = await props.searchParams
-    const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
+    const [chain, head] = await Promise.all([chainProps(), chainDbHead(), loadRuntimes()])
     const {callKinds: kinds} = await callKinds()
 
     // anything the url offers has to match the chain before it reaches a query
@@ -108,7 +110,7 @@ async function ExtrinsicsPage(props: PageProps<'/extrinsics'>) {
             </Card>
 
             <Card size="flush" className="mt-4">
-                <ExtrinsicsTable rows={rows} chain={chain} view="list" empty={emptyText('extrinsics', Object.values(filter).some(Boolean))} />
+                <ExtrinsicsTable rows={withExtrinsicErrors(rows)} chain={chain} view="list" empty={emptyText('extrinsics', Object.values(filter).some(Boolean))} />
             </Card>
             <Pager paging={pg} total={total} href={href({})} />
         </div>

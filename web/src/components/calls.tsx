@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import type {ReactNode} from 'react'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
 import {fmtInt} from '@/lib/format'
@@ -7,9 +8,16 @@ import type {CallCount, CallRef} from '@/lib/gql'
 export const qualified = (c: CallRef) => `${c.pallet}.${c.method}`
 
 /** How a call ended, null when nothing it did took effect and the chain recorded no outcome. */
-export function ResultBadge({success}: {success: boolean | null}) {
+export function ResultBadge({success, tip}: {success: boolean | null; tip?: ReactNode}) {
     if (success === null) return <Badge variant="idle">Not applied</Badge>
-    return <Badge variant={success ? 'pos' : 'neg'}>{success ? 'Success' : 'Failed'}</Badge>
+    const badge = <Badge variant={success ? 'pos' : 'neg'}>{success ? 'Success' : 'Failed'}</Badge>
+    return !success && tip ? (
+        <Tip text={tip} className="flex-col items-start gap-0.5">
+            <span>{badge}</span>
+        </Tip>
+    ) : (
+        badge
+    )
 }
 
 /** What a transfer really called, which a batch or a proxy hides from the extrinsic. */

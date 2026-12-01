@@ -320,6 +320,8 @@ export interface ExtrinsicRow {
     // a call row can carry null, an extrinsic never does
     success: boolean | null
     error: unknown
+    errorName?: string | null
+    errorDoc?: string | null
     fee: string | null
     tip: string | null
     minerFee: string
@@ -2036,6 +2038,7 @@ const callRow = ({id, address, pallet, method, success, block, extrinsic: x, ref
               pallet,
               method,
               success,
+              error: address.length === 0 ? x.error : null,
               leafCalls: address.length === 0 ? x.leafCalls : null,
               call: {id, within: address.length === 0 ? null : {pallet: x.pallet, method: x.method}},
           }
@@ -2364,7 +2367,7 @@ export interface EvmTxRow {
 }
 
 export interface EvmTxDetailRow extends EvmTxRow {
-    extrinsic: {id: string; fee: string | null; tip: string | null; transfers: TransferRow[]}
+    extrinsic: {id: string; fee: string | null; tip: string | null; transfers: TransferRow[]; calls: {events: {args: {extraData?: string} | null}[]}[]}
 }
 
 const EVM_TX_FIELDS = `id txIndex from to contractAddress value input inputSelector nonce gasLimit gasUsed gasPrice txType success exitReason dispatchError timestamp block { height specVersion } extrinsic { id }`
@@ -2379,7 +2382,7 @@ export function evmTxDetail(hash: string, page: Slice) {
         tokenTransferCount: {totalCount: number}
     }>(
         `query ($id: String!, $limit: Int!, $offset: Int!) {
-            evmTransactionById(id: $id) { ${EVM_TX_FIELDS} extrinsic { fee tip transfers(orderBy: id_ASC) { ${TRANSFER_FIELDS} } } }
+            evmTransactionById(id: $id) { ${EVM_TX_FIELDS} extrinsic { fee tip transfers(orderBy: id_ASC) { ${TRANSFER_FIELDS} } calls(where: {parent_isNull: true}, limit: 1) { events(where: {pallet_eq: "Ethereum", method_eq: "Executed"}, limit: 1) { args } } } }
             evmLogs(where: ${tx}, orderBy: ${LOG_ORDER}, limit: $limit, offset: $offset) { id logIndex address topics data }
             logCount: evmLogsConnection(where: ${tx}, orderBy: id_ASC) { totalCount }
             tokenTransfers(where: ${tx}, orderBy: ${LOG_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }

@@ -1,5 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
+import {expect, waitFor, within} from 'storybook/test'
 import {chainInfo, person} from '../../../../../mock/fixtures.js'
 import {batchInterrupted, evmTransact, failedTransfer, failedVoteRemoval, mined, pick, signedCall, timestampSet, tipped, transfer} from '../../../../../mock/fixtures/blocks.js'
 import {expectAddressForm, expectFits, expectTimesFit} from '../../../../.storybook/fit'
@@ -79,19 +79,30 @@ export const ExtremeFeeAndTip = feesAddUp(whale)
 
 const errorRow = (canvas: ReturnType<typeof within>) => within(canvas.getByText('Error').nextElementSibling as HTMLElement)
 
-// a module error reads by the pallet and the error the runtime names
+// a module error reads by the pallet, the error name and the doc its metadata keeps
 export const ErrorFromModule: StoryObj = {
     ...detail(of(failedVoteRemoval)),
-    play: async ({canvas}) => {
-        await expect(errorRow(canvas).getByText('Module')).toBeVisible()
-        await expect(errorRow(canvas).getByText('ConvictionVoting.NotVoter')).toBeVisible()
+    play: async ({canvas, userEvent}) => {
+        const row = errorRow(canvas)
+        await expect(canvas.getAllByText('Failed')[0]).toBeVisible()
+        await expect(row.getByText('Module')).toBeVisible()
+        await expect(row.getByText('ConvictionVoting.NotVoter')).toBeVisible()
+        await expect(row.getByText('Docs')).toBeVisible()
+        await expect(row.getByText('The given account did not vote on the poll.')).toBeVisible()
+        await userEvent.click(row.getByRole('tab', {name: 'JSON'}))
+        await expect(row.getByText(/"0x01000000"/)).toBeVisible()
+        await waitFor(() => expect(row.queryByText('Docs')).toBeNull())
+        await userEvent.click(row.getByRole('tab', {name: 'Table'}))
     },
 }
 
 export const ErrorFromToken: StoryObj = {
     ...detail(of(failedTransfer)),
     play: async ({canvas}) => {
-        await expect(errorRow(canvas).getByText('Token')).toBeVisible()
-        await expect(errorRow(canvas).getByText('FundsUnavailable')).toBeVisible()
+        const row = errorRow(canvas)
+        await expect(canvas.getAllByText('Failed')[0]).toBeVisible()
+        await expect(row.getByText('Token')).toBeVisible()
+        await expect(row.getByText('FundsUnavailable')).toBeVisible()
+        await expect(row.queryByText('Docs')).toBeNull()
     },
 }

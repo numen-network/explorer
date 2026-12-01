@@ -1,7 +1,8 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {HEAD} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, erc20Transfer, evmLog, evmTx, exit, EXIT, REVERT, reviveTx, SELECTOR, token, TOPIC, topicOf, UINT256_MAX, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {bytecode, calldata, erc20Transfer, evmLog, evmTx, exit, EXIT, REVERT, reviveTx, SELECTOR, token, TOPIC, topicOf, UINT256_MAX, units, word, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {evmRevertReason} from '@/lib/evm'
 import {fmtBalance} from '@/lib/format'
 import {expectAddressForm, expectFits, expectTimesFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
@@ -11,17 +12,74 @@ import {txPage, alice, bob, call, callTransfer, swap, wrap, payout, swapLogs} fr
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
 export default {title: 'Pages/EVM Transaction/Overview', ...pageMeta(EvmTxPage)}
 
-export const CallSucceeded = txPage(call, {logs: [callTransfer.log], transfers: [callTransfer.transfer]})
+const headerBadge = (canvasElement: HTMLElement) => canvasElement.querySelector('h1 + [data-slot=badge]')!
 
-export const Reverted = txPage(
-    evmTx(HEAD - 10, 1, {from: alice, to: WTMR.id, input: calldata(SELECTOR.transfer, bob, units(9_999_999, WTMR.decimals)), gasLimit: '65000', gasUsed: '24871', nonce: 42, ...exit(EXIT.reverted)})
-)
+export const CallSucceeded: StoryObj = {
+    ...txPage(call, {logs: [callTransfer.log], transfers: [callTransfer.transfer]}),
+    play: async ({canvas, canvasElement}) => {
+        await expect(headerBadge(canvasElement)).toHaveTextContent('Success')
+        await expect(canvas.queryByText('Error')).toBeNull()
+    },
+}
 
-export const OutOfGas = txPage(
-    evmTx(HEAD - 20, 0, {from: bob, to: token(0).id, input: calldata(SELECTOR.approve, alice, UINT256_MAX), gasLimit: '30000', gasUsed: '30000', txType: 'EIP2930', ...exit(EXIT.outOfGas)})
-)
+export const Reverted: StoryObj = {
+    ...txPage(
+        evmTx(HEAD - 10, 1, {from: alice, to: WTMR.id, input: calldata(SELECTOR.transfer, bob, units(9_999_999, WTMR.decimals)), gasLimit: '65000', gasUsed: '24871', nonce: 42, ...exit(EXIT.reverted)})
+    ),
+    play: async ({canvasElement}) => {
+        await expect(headerBadge(canvasElement)).toHaveTextContent('Failed')
+        await expect(rowText(canvasElement, 'Error')).toBe('Revert · Reverted')
+    },
+}
 
-export const FatalError = txPage(evmTx(HEAD - 30, 0, {from: bob, to: alice, value: units(1, 18), txType: 'EIP7702', ...exit(EXIT.notSupported)}))
+const REVERT_REASON = 'NumenDEXRouter: EXPIRED'
+const REVERT_HEX = '0x' + Buffer.from(REVERT_REASON).toString('hex')
+const ABI_ERROR_HEX = '0x08c379a0' + word(32) + word(REVERT_REASON.length) + Buffer.from(REVERT_REASON).toString('hex').padEnd(64, '0')
+const ABI_EMPTY_ERROR = '0x08c379a0' + word(32) + word(0)
+const PANIC_ARITHMETIC = '0x4e487b71' + word(0x11)
+
+export const RevertedWithReason: StoryObj = {
+    ...txPage(
+        evmTx(HEAD - 12, 0, {
+            from: alice,
+            to: WTMR.id,
+            input: calldata(SELECTOR.swapExactETHForTokens, units(10, 18), 0x80, bob, 1_790_000_000, 2, WTMR.id, token(0).id),
+            gasLimit: '1000000',
+            gasUsed: '98350',
+            txType: 'Legacy',
+            nonce: 7,
+            ...exit(EXIT.reverted),
+            extrinsic: {calls: [{events: [{args: {extraData: REVERT_HEX}}]}]},
+        })
+    ),
+    play: async ({canvasElement}) => {
+        await expect(headerBadge(canvasElement)).toHaveTextContent('Failed')
+        await expect(rowText(canvasElement, 'Error')).toBe(REVERT_REASON)
+        expectFits(within(canvasElement).getByText('Error').closest('[data-slot=card] > *')!)
+        expect(evmRevertReason(ABI_ERROR_HEX)).toBe(REVERT_REASON)
+        expect(evmRevertReason(ABI_EMPTY_ERROR)).toBeNull()
+        expect(evmRevertReason(PANIC_ARITHMETIC)).toBeNull()
+        expect(evmRevertReason('0x')).toBeNull()
+    },
+}
+
+export const OutOfGas: StoryObj = {
+    ...txPage(
+        evmTx(HEAD - 20, 0, {from: bob, to: token(0).id, input: calldata(SELECTOR.approve, alice, UINT256_MAX), gasLimit: '30000', gasUsed: '30000', txType: 'EIP2930', ...exit(EXIT.outOfGas)})
+    ),
+    play: async ({canvasElement}) => {
+        await expect(headerBadge(canvasElement)).toHaveTextContent('Failed')
+        await expect(rowText(canvasElement, 'Error')).toBe('Error · OutOfGas')
+    },
+}
+
+export const FatalError: StoryObj = {
+    ...txPage(evmTx(HEAD - 30, 0, {from: bob, to: alice, value: units(1, 18), txType: 'EIP7702', ...exit(EXIT.notSupported)})),
+    play: async ({canvasElement}) => {
+        await expect(headerBadge(canvasElement)).toHaveTextContent('Failed')
+        await expect(rowText(canvasElement, 'Error')).toBe('Fatal · NotSupported')
+    },
+}
 
 export const InputShorterThanSelector: StoryObj = {
     ...txPage(evmTx(HEAD - 35, 0, {from: bob, to: alice, input: '0x01', gasLimit: '25000', gasUsed: '21016'})),
@@ -82,7 +140,10 @@ export const ReviveCallSucceeded: StoryObj = {
 // the module error of EthExtrinsicRevert, named by the runtime that ran the block
 export const ReviveReverted: StoryObj = {
     ...txPage(reviveTx(HEAD - 9, 0, {dispatchError: REVERT.contractReverted, from: alice, to: WTMR.id, input: calldata(SELECTOR.transfer, bob, units(9_999_999, WTMR.decimals)), gasLimit: '200000', gasUsed: '21787'})),
-    play: async ({canvas}) => expect(canvas.getByText('Revert · Revive.ContractReverted')).toBeVisible(),
+    play: async ({canvasElement}) => {
+        await expect(headerBadge(canvasElement)).toHaveTextContent('Failed')
+        await expect(rowText(canvasElement, 'Error')).toBe('Revert · Revive.ContractReverted')
+    },
 }
 
 // revive names no contract for a creation that failed, the row stays to say none came of it

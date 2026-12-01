@@ -351,7 +351,13 @@ export const ExtrinsicError: Story = (() => {
     const node = describeError({value: {error: '0x0a000000', index: 21}, __kind: 'Module'}, block(0).specVersion)!
     return {
         render: () => <ArgsTable node={node} chain={CHAIN_PROPS} />,
-        play: async ({canvas}) => expect(canvas.getByText('Referenda.NoDeposit')).toBeVisible(),
+        play: async ({canvas, canvasElement}) => {
+            await expect(canvas.getByText('Module')).toBeVisible()
+            await expect(canvas.getByText('Referenda.NoDeposit')).toBeVisible()
+            await expect(canvas.getByText('Docs')).toBeVisible()
+            await expect(canvas.getByText('The deposit cannot be refunded since none was made.')).toBeVisible()
+            expectFits(...canvasElement.querySelectorAll('[data-slot=args-table]'))
+        },
     }
 })()
 

@@ -226,14 +226,24 @@ class Walker {
 
     // a module error is a pallet index and an index into that pallet's error enum,
     // the metadata of the runtime the block ran names both
-    moduleError(err: {index: number; error: string}): string {
+    moduleErrorVariant(err: {index: number; error: string}) {
         const meta = this.rt.metadata
         if (meta.__kind !== 'V14') throw new Error(`unhandled metadata ${meta.__kind}`)
         const pallet = meta.value.pallets.find(p => p.index === err.index)
         const def = meta.value.lookup.types.find(t => t.id === pallet?.errors?.type)?.type.def
         const variant = def?.__kind === 'Variant' ? def.value.variants.find(v => v.index === parseInt(err.error.slice(2, 4), 16)) : undefined
         if (pallet == null || variant == null) throw new Error(`no module error ${err.error} in pallet ${err.index}`)
+        return {pallet, variant}
+    }
+
+    moduleError(err: {index: number; error: string}): string {
+        const {pallet, variant} = this.moduleErrorVariant(err)
         return `${pallet.name}.${variant.name}`
+    }
+
+    moduleErrorDoc(err: {index: number; error: string}): string | null {
+        const doc = this.moduleErrorVariant(err).variant.docs.map(s => s.trim()).filter(Boolean).join(' ').replace(/\[(`[^`]+`)\]/g, '$1')
+        return doc || null
     }
 
     // a proposal small enough to ride along with its referendum, still encoded
@@ -306,23 +316,37 @@ export function describeEvent(event: {pallet: string; method: string; args: unkn
     return {kind: 'fields', fields: fields.map((f, i) => [String(i), w.node(f.type, (event.args as unknown[])[i], f.typeName)])}
 }
 
-/** The error an extrinsic failed with, named by the runtime it ran under, null when that runtime is not among the known ones. */
-export function describeError(error: unknown, specVersion: number | null): ArgNode | null {
+function dispatchVariant(error: unknown, specVersion: number | null): {node: ArgNode; doc: string | null} | null {
     const rt = error == null ? undefined : runtimeAt(specVersion)
     if (!rt) return null
     const w = new Walker(rt)
     const ti = w.types.findIndex((_, i) => w.path(i) === 'sp_runtime::DispatchError')
     if (ti < 0) throw new Error(`no DispatchError in spec ${rt.specVersion}`)
-    return w.node(ti, error)
+    const node = w.node(ti, error)
+    const mod = (error as {__kind?: string; value?: {index: number; error: string}}).__kind === 'Module' ? (error as {value: {index: number; error: string}}).value : null
+    return {node, doc: mod ? w.moduleErrorDoc(mod) : null}
+}
+
+/** The error an extrinsic failed with, named by the runtime it ran under, null when that runtime is not among the known ones. */
+export function describeError(error: unknown, specVersion: number | null): ArgNode | null {
+    const d = dispatchVariant(error, specVersion)
+    if (!d) return null
+    if (d.doc && d.node.kind === 'variant' && d.node.inner) {
+        return {kind: 'fields', fields: [[d.node.name, d.node.inner], ['Docs', {kind: 'plain', text: d.doc}]]}
+    }
+    return d.node
 }
 
 /** A DispatchError as one name, a module error by the pallet and error its runtime names, null when that runtime is not among the known ones. */
 export function dispatchErrorName(error: unknown, specVersion: number | null): string | null {
-    const node = describeError(error, specVersion)
+    const node = dispatchVariant(error, specVersion)?.node
     if (node?.kind !== 'variant') return null
     if (node.inner?.kind === 'plain') return node.inner.text
     return node.inner?.kind === 'variant' ? `${node.name}.${node.inner.name}` : node.name
 }
+
+/** The rustdoc text of a module DispatchError under the runtime that ran the block, null when none applies. */
+export const dispatchErrorDoc = (error: unknown, specVersion: number | null): string | null => dispatchVariant(error, specVersion)?.doc ?? null
 
 /** Every node of one kind in a set of args, for a lookup to mark up in place. */
 export function nodesOf<K extends ArgNode['kind']>(nodes: (ArgNode | null)[], kind: K): Extract<ArgNode, {kind: K}>[] {
@@ -461,6 +485,14 @@ export const withScheduledCallViews = <T extends {pallet: string; method: string
 
 /** Event rows with their args worked out, ready for a client table that cannot read the metadata. */
 export const withEventViews = <T extends {pallet: string; method: string; args: unknown; block: {specVersion: number}}>(rows: T[]) => rows.map(e => ({...e, view: describeEvent({...e, specVersion: e.block.specVersion})}))
+
+/** Extrinsic rows with their failure name and doc resolved on the server for client tables. */
+export const withExtrinsicErrors = <T extends {success: boolean | null; error: unknown; block: {specVersion: number}}>(rows: T[]) =>
+    rows.map(x => ({
+        ...x,
+        errorName: x.success === false ? dispatchErrorName(x.error, x.block.specVersion) : null,
+        errorDoc: x.success === false ? dispatchErrorDoc(x.error, x.block.specVersion) : null,
+    }))
 
 function isCalls(w: Walker, ti: number): boolean {
     const t = w.types[ti]

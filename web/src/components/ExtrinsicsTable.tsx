@@ -23,6 +23,16 @@ const VIEW: Record<ExtrinsicsView, string[]> = {
     account: ['extrinsic', 'block', 'time', 'call', 'result'],
 }
 
+function errorTip(row: ExtrinsicRow) {
+    if (!row.errorName && !row.errorDoc) return undefined
+    return (
+        <>
+            {row.errorName && <span className="font-mono font-medium">{row.errorName}</span>}
+            {row.errorDoc && <span className="text-background/80">{row.errorDoc}</span>}
+        </>
+    )
+}
+
 export function ExtrinsicsTable({rows, chain, view, empty}: {rows: ExtrinsicRow[]; chain: ChainProps; view: ExtrinsicsView; empty?: string}) {
     const columns = useMemo(() => {
         const all = {
@@ -39,7 +49,7 @@ export function ExtrinsicsTable({rows, chain, view, empty}: {rows: ExtrinsicRow[
                 id: 'result',
                 header: 'Result',
                 meta: view === 'account' ? {align: 'right'} : undefined,
-                cell: ({row}) => <ResultBadge success={row.original.success} />,
+                cell: ({row}) => <ResultBadge success={row.original.success} tip={errorTip(row.original)} />,
             }),
             fee: col.display({id: 'fee', header: 'Fee', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => (row.original.fee ? fmtBalance(row.original.fee, chain.decimals) : '—')}),
             tip: col.display({id: 'tip', header: 'Tip', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => (row.original.tip && row.original.tip !== '0' ? fmtBalance(row.original.tip, chain.decimals) : '—')}),

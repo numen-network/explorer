@@ -17,7 +17,7 @@ import {FinalityBadge} from '@/components/blockStatus'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {Pagination, PaginationContent, PaginationItem, PaginationNext, PaginationPrevious} from '@/components/ui/pagination'
-import {withEventViews} from '@/lib/args'
+import {withEventViews, withExtrinsicErrors} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
 import {datedOrGenesis} from '@/lib/config'
 import {parseDigest} from '@/lib/digest'
@@ -58,7 +58,7 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
     const extrinsics = (
         <>
             <Card size="flush">
-                <ExtrinsicsTable rows={data.extrinsics} chain={chain} view="block" />
+                <ExtrinsicsTable rows={withExtrinsicErrors(data.extrinsics)} chain={chain} view="block" />
             </Card>
             <Pager paging={pg} total={block.extrinsicCount} href={`/block/${id}?tab=extrinsics`} />
         </>

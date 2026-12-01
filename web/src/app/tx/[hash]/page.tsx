@@ -11,12 +11,12 @@ import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import TokenIcon from '@/components/TokenIcon'
 import {BlockLink, EvmAddrLink, ExtrinsicLink} from '@/components/links'
+import {ResultBadge} from '@/components/calls'
 import {PoisoningMark, poisoningRow} from '@/components/Poisoning'
-import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {chainProps} from '@/lib/chain'
 import {dispatchErrorName} from '@/lib/args'
-import {evmFailure, evmTxTypeLabel, exitDetail} from '@/lib/evm'
+import {evmFailure, evmRevertReason, evmTxTypeLabel, exitDetail} from '@/lib/evm'
 import {fmtBalance, fmtInt, shortHash} from '@/lib/format'
 import {evmTxDetail} from '@/lib/gql'
 import {paging} from '@/lib/paging'
@@ -40,6 +40,7 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
     const tx = data.evmTransactionById
     if (!tx) notFound()
     const detail = tx.exitReason != null ? exitDetail(tx.exitReason) : dispatchErrorName(tx.dispatchError, tx.block.specVersion)
+    const error = tx.success ? null : (evmRevertReason(tx.extrinsic.calls?.[0]?.events[0]?.args?.extraData) ?? `${evmFailure(tx)}${detail ? ` · ${detail}` : ''}`)
     // the fee the chain charged, which under revive leaves out the storage deposit its gas also covers
     const fee = BigInt(tx.extrinsic.fee!) + BigInt(tx.extrinsic.tip!)
 
@@ -123,7 +124,7 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
         <div>
             <div className="mt-6 flex items-center gap-3">
                 <h1 className="text-lg font-semibold">EVM Transaction</h1>
-                <Badge variant={tx.success ? 'pos' : 'neg'}>{tx.success ? 'Success' : `${evmFailure(tx)}${detail ? ` · ${detail}` : ''}`}</Badge>
+                <ResultBadge success={tx.success} />
             </div>
 
             <div className="mt-3">
@@ -159,6 +160,7 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
                         <ExtrinsicLink id={tx.extrinsic.id} />
                     </DetailRow>
                     <DetailRow label="Input">{tx.input === '0x' ? '0x' : <BytesToggle hex={tx.input} lead={tx.inputSelector ?? '0x'} />}</DetailRow>
+                    {error && <DetailRow label="Error">{error}</DetailRow>}
                 </DetailCard>
             </div>
 
