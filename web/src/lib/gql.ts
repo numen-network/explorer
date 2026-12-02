@@ -578,17 +578,24 @@ export interface ExtrinsicMultisigOp {
     result: unknown
 }
 
+export interface RemarkCallRow {
+    id: string
+    args: unknown
+}
+
 // squid pads every step of a call's address into its id, so id order is the
 // call tree in preorder and a page of it keeps each call at its own depth
 export function extrinsicDetail(height: number, index: number, page: Slice) {
     const of = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}}`
     const msigOf = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}, pallet_eq: "Multisig"}`
+    const remarkOf = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}, pallet_eq: "System", method_in: ["remark", "remark_with_event"]}`
     return gql<{
         extrinsics: ExtrinsicDetailRow[]
         transfers: TransferRow[]
         transferCount: {totalCount: number}
         calls: CallRow[]
         callCount: {totalCount: number}
+        remarks: RemarkCallRow[]
         events: EventRow[]
         eventCount: {totalCount: number}
         msigEvents: ExtrinsicMsigEvent[]
@@ -600,6 +607,7 @@ export function extrinsicDetail(height: number, index: number, page: Slice) {
             transferCount: transfersConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             calls(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${CALL_FIELDS} }
             callCount: callsConnection(where: ${of}, orderBy: id_ASC) { totalCount }
+            remarks: calls(where: ${remarkOf}, orderBy: id_ASC, limit: 20) { id args }
             events(where: ${of}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }
             eventCount: eventsConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             msigEvents: events(where: ${msigOf}, orderBy: indexInBlock_ASC, limit: 100) { id pallet method args call { id pallet method args } }

@@ -2,7 +2,7 @@ import {TypeKind} from '@subsquid/scale-codec'
 import {hexToBytes} from '@noble/hashes/utils.js'
 import {Runtime} from '@subsquid/substrate-runtime'
 import type {Field, Type} from '@subsquid/substrate-runtime/lib/metadata'
-import {fmtCount, fmtInt, fmtPct, textPreview, trackLabel} from '@/lib/format'
+import {fmtCount, fmtInt, fmtPct, shortHash, textPreview, trackLabel} from '@/lib/format'
 import type {AccountRef} from '@/lib/gql'
 import {blake2_256} from '@/lib/hash'
 import type {IdentityRef} from '@/lib/identity'
@@ -493,6 +493,49 @@ export const withExtrinsicErrors = <T extends {success: boolean | null; error: u
         errorName: x.success === false ? dispatchErrorName(x.error, x.block.specVersion) : null,
         errorDoc: x.success === false ? dispatchErrorDoc(x.error, x.block.specVersion) : null,
     }))
+
+const FULL_REMARK_HEX_BYTES = 64
+const HEX_BYTES = /^0x([0-9a-f]{2})+$/i
+
+export type RemarkNote =
+    | {id: string; kind: 'text'; text: string; bytes: number; full?: string}
+    | {id: string; kind: 'hex'; hex: string; bytes: number; download?: string}
+
+export function describeRemarks(calls: {id: string; args: unknown}[]): RemarkNote[] {
+    const notes: RemarkNote[] = []
+    for (const call of calls) {
+        const raw = (call.args as {remark?: unknown} | null)?.remark
+        if (typeof raw !== 'string' || !HEX_BYTES.test(raw)) continue
+        const node = bytes(raw)
+        if (node.kind === 'text') {
+            const preview = textPreview(node.text)
+            const truncated = preview !== node.text
+            const hash = truncated ? blake2_256(hexToBytes(raw.slice(2))) : undefined
+            notes.push({
+                id: call.id,
+                kind: 'text',
+                text: preview,
+                bytes: node.bytes!,
+                ...(hash && {full: `/api/bytes?call=${call.id}&hash=${hash}`}),
+            })
+        } else if (node.kind === 'hex') {
+            const size = (raw.length - 2) / 2
+            if (size <= FULL_REMARK_HEX_BYTES) {
+                notes.push({id: call.id, kind: 'hex', hex: raw, bytes: size})
+            } else {
+                const hash = blake2_256(hexToBytes(raw.slice(2)))
+                notes.push({
+                    id: call.id,
+                    kind: 'hex',
+                    hex: shortHash(raw),
+                    bytes: size,
+                    download: `/api/bytes?call=${call.id}&hash=${hash}`,
+                })
+            }
+        }
+    }
+    return notes
+}
 
 function isCalls(w: Walker, ti: number): boolean {
     const t = w.types[ti]

@@ -1,5 +1,5 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, screen} from 'storybook/test'
 import {ss58Encode} from '@/lib/ss58'
 import {CHAIN, SUBJECT_EVM} from '../../../mock/fixtures/accounts.js'
 import {account, chainInfo, numn} from '../../../mock/fixtures.js'
@@ -133,4 +133,20 @@ export const JsonTallScrolls: Story = {
             </DetailRow>
         </DetailCard>
     ),
+}
+
+const ROW_TIP = 'Message along with the extrinsic'
+
+export const RowWithTip: Story = {
+    render: () => (
+        <DetailCard>
+            <DetailRow label="Note" tip={ROW_TIP}>
+                Invoice #42
+            </DetailRow>
+        </DetailCard>
+    ),
+    play: all(cardsFit, async ({canvas, userEvent}) => {
+        await userEvent.hover(canvas.getByLabelText(ROW_TIP))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(ROW_TIP)
+    }),
 }

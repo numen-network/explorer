@@ -1,9 +1,12 @@
 import Link from 'next/link'
 import {notFound, redirect} from 'next/navigation'
+import ClampedText from '@/components/ClampedText'
 import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow} from '@/components/Detail'
 import DotRow from '@/components/DotRow'
+import DownloadBtn from '@/components/DownloadBtn'
 import {EventsTable} from '@/components/EventsTable'
+import HashText from '@/components/HashText'
 import Pager from '@/components/Pager'
 import {PrevNextNav} from '@/components/PrevNextNav'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
@@ -18,7 +21,7 @@ import {ResultBadge} from '@/components/calls'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {Item} from '@/components/ui/item'
-import {describeError, withCallViews, withEventViews} from '@/lib/args'
+import {describeError, describeRemarks, withCallViews, withEventViews, type RemarkNote} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
 import {extrinsicPath, fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
 import {extrinsicDetail, extrinsicMatches, extrinsicMultisigOps, extrinsicNeighbors, type ExtrinsicHit} from '@/lib/gql'
@@ -52,6 +55,27 @@ function ClassBadge({kind}: {kind: string}) {
         </Badge>
     )
     return meta ? <Tip text={meta.tip}>{badge}</Tip> : badge
+}
+
+function NoteItem({note}: {note: RemarkNote}) {
+    if (note.kind === 'text') {
+        if (note.full) return <ClampedText text={note.text} bytes={note.bytes} full={note.full} />
+        return <div className="max-h-48 overflow-y-auto font-sans whitespace-pre-wrap wrap-anywhere">{note.text}</div>
+    }
+    if (note.download) {
+        return (
+            <>
+                <HashText hash={note.hex} /> <span className="text-xs text-muted-foreground">({fmtCount(note.bytes, 'byte')})</span>
+                <DownloadBtn href={note.download} />
+            </>
+        )
+    }
+    return (
+        <>
+            <HashText hash={note.hex} full />
+            <CopyBtn text={note.hex} />
+        </>
+    )
 }
 
 // two extrinsics can share a hash, picking one of them silently would be a lie
@@ -102,6 +126,7 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
     const path = `/extrinsic/${x.block.height}-${x.indexInBlock}`
     const callRows = withCallViews(data.calls)
     const eventRows = withEventViews(data.events)
+    const notes = describeRemarks(data.remarks)
     const [multisigOps, , neighbors] = await Promise.all([
         extrinsicMultisigOps(x, data.msigEvents),
         markArgs([...callRows, ...eventRows].map(r => r.view)),
@@ -227,6 +252,21 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
                     {data.evm[0] && (
                         <DetailRow label="EVM view">
                             <EvmTxLink hash={data.evm[0].id} full />
+                        </DetailRow>
+                    )}
+                    {notes.length > 0 && (
+                        <DetailRow label="Note" tip="Message along with the extrinsic">
+                            {notes.length === 1 ? (
+                                <NoteItem note={notes[0]} />
+                            ) : (
+                                <div className="divide-y">
+                                    {notes.map(note => (
+                                        <div key={note.id} className="py-1.5 first:pt-0 last:pb-0">
+                                            <NoteItem note={note} />
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </DetailRow>
                     )}
                     {!x.success && (

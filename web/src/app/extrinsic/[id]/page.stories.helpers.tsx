@@ -21,7 +21,13 @@ export function detail(
             where?.id_lt ? (prev ? [{id: prev}] : []) : where?.id_gt ? (next ? [{id: next}] : []) : extrinsics,
         transfers: paged(transfers),
         transfersConnection: {totalCount: transfers.length},
-        calls: (args: {where?: {method_eq?: string}; offset?: number; limit: number}) => (args.where?.method_eq === 'note_preimage' ? calls.filter((c: {method: string}) => c.method === 'note_preimage') : paged(calls)(args)),
+        calls: (args: {where?: {pallet_eq?: string; method_eq?: string; method_in?: string[]}; offset?: number; limit: number}) => {
+            if (args.where?.method_eq === 'note_preimage') return calls.filter((c: {method: string}) => c.method === 'note_preimage')
+            if (args.where?.pallet_eq && args.where?.method_in) {
+                return calls.filter((c: {pallet: string; method: string}) => c.pallet === args.where!.pallet_eq && args.where!.method_in!.includes(c.method))
+            }
+            return paged(calls)(args)
+        },
         callsConnection: {totalCount: calls.length},
         events: (args: {where?: {pallet_eq?: string}; offset?: number; limit: number}) => (args.where?.pallet_eq ? events.filter((e: {pallet: string}) => e.pallet === args.where!.pallet_eq) : paged(events)(args)),
         eventsConnection: {totalCount: events.length},

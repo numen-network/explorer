@@ -1,7 +1,8 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
+import {http, HttpResponse} from 'msw'
 import {expect, screen, waitFor, within} from 'storybook/test'
 import {chainInfo, person, squidId} from '../../../../../mock/fixtures.js'
-import {batchInterrupted, evmTransact, failedTransfer, failedVoteRemoval, mined, pick, signedCall, timestampSet, tipped, transfer} from '../../../../../mock/fixtures/blocks.js'
+import {batchAll, batchInterrupted, evmTransact, failedTransfer, failedVoteRemoval, mined, pick, signedCall, timestampSet, tipped, transfer} from '../../../../../mock/fixtures/blocks.js'
 import {all, expectAddressForm, expectDotsBetweenFacts, expectFits, expectNamedNavs, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ExtrinsicPage from './page'
@@ -192,5 +193,128 @@ export const LatestBySigner: StoryObj = {
         await expect(next).not.toHaveAttribute('href')
         await userEvent.hover(next)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('No new extrinsic found by signer')
+    },
+}
+
+const textHex = (text: string) =>
+    `0x${Array.from(new TextEncoder().encode(text), b => b.toString(16).padStart(2, '0')).join('')}`
+
+const remarkCall = (remark: string, method: 'remark' | 'remark_with_event' = 'remark') => (height: number) =>
+    signedCall(height, `System.${method}`, {remark})
+
+const NOTE_TEXT = 'Invoice #2026-0815 payout\nQ3 contributor settlement'
+const AT_TEXT_LIMIT = `${'界'.repeat(1365)}a`
+const OVER_TEXT_LIMIT = `${'😀'.repeat(1024)}!`
+const BINARY_64 = `0x01${'ab'.repeat(63)}`
+const BINARY_65 = `0x01${'ab'.repeat(64)}`
+
+const noteValue = (canvas: ReturnType<typeof within>) => canvas.getByText('Note').nextElementSibling as HTMLElement
+
+export const RemarkText: StoryObj = {
+    ...detail(of(remarkCall(textHex(NOTE_TEXT)))),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const card = canvasElement.querySelector('[data-slot=card]')!
+        const row = within(noteValue(canvas))
+        await expect(row.getByText(/Invoice #2026-0815 payout/)).toBeVisible()
+        await expect(row.getByText(/Q3 contributor settlement/)).toBeVisible()
+        await expect(row.queryByRole('button', {name: 'View'})).toBeNull()
+        await expect(row.queryByRole('button', {name: 'copy'})).toBeNull()
+        expectFits(card)
+        await userEvent.hover(canvas.getByLabelText('Message along with the extrinsic'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Message along with the extrinsic')
+    },
+}
+
+export const RemarkAtTextLimit: StoryObj = {
+    ...detail(of(remarkCall(textHex(AT_TEXT_LIMIT)))),
+    play: async ({canvas, canvasElement}) => {
+        const card = canvasElement.querySelector('[data-slot=card]')!
+        const row = within(noteValue(canvas))
+        await expect(row.getByText(AT_TEXT_LIMIT)).toBeVisible()
+        await expect(row.queryByText(/UTF-8 \(truncated\)/)).toBeNull()
+        await expect(row.queryByRole('button', {name: 'View'})).toBeNull()
+        expectFits(card)
+    },
+}
+
+export const RemarkLongText: StoryObj = {
+    ...detail(of(remarkCall(textHex(OVER_TEXT_LIMIT))), {msw: [http.get('*/api/bytes', () => HttpResponse.text(OVER_TEXT_LIMIT))]}),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const card = canvasElement.querySelector('[data-slot=card]')!
+        const val = noteValue(canvas)
+        const row = within(val)
+        await expect(row.getByText('4,097 bytes · UTF-8 (truncated)')).toBeVisible()
+        expect(val.textContent).toContain(`${'😀'.repeat(1024)}…`)
+        expect(val.textContent).not.toContain('!')
+        expectFits(card)
+        await userEvent.click(row.getByRole('button', {name: 'View'}))
+        const dialog = within(canvasElement.ownerDocument.body).getByRole('dialog')
+        await waitFor(() => expect(dialog.textContent).toContain(OVER_TEXT_LIMIT))
+    },
+}
+
+export const RemarkBinaryHex: StoryObj = {
+    ...detail(of(remarkCall(BINARY_64, 'remark_with_event'))),
+    play: async ({canvas, canvasElement}) => {
+        const card = canvasElement.querySelector('[data-slot=card]')!
+        const row = within(noteValue(canvas))
+        await expect(row.getByText(BINARY_64)).toBeVisible()
+        await expect(row.getByRole('button', {name: 'copy'})).toBeVisible()
+        await expect(row.queryByRole('link', {name: 'download'})).toBeNull()
+        expectFits(card)
+    },
+}
+
+export const RemarkLargeBinary: StoryObj = {
+    ...detail(of(remarkCall(BINARY_65))),
+    play: async ({canvas, canvasElement}) => {
+        const card = canvasElement.querySelector('[data-slot=card]')!
+        const val = noteValue(canvas)
+        const row = within(val)
+        await expect(row.getByText('0x01ab…abab')).toBeVisible()
+        await expect(row.getByText('(65 bytes)')).toBeVisible()
+        const link = row.getByRole('link', {name: 'download'})
+        await expect(link).toHaveAttribute('href', expect.stringMatching(/^\/api\/bytes\?call=.+&hash=0x[0-9a-f]{64}$/))
+        expect(val.textContent).not.toContain(BINARY_65)
+        expectFits(card)
+    },
+}
+
+export const RemarkEmpty: StoryObj = {
+    ...detail(of(remarkCall('0x'))),
+    play: async ({canvas}) => {
+        await expect(canvas.queryByText('Note')).toBeNull()
+    },
+}
+
+const batchWithRemarks = (height: number) => {
+    const base = batchAll(height, {count: 1})
+    const rootArgs = base.calls[0][2] as {calls: unknown[]}
+    const remarks = [
+        ['System.remark', '0x'],
+        ['System.remark', textHex('Treasury batch #12')],
+        ['System.remark_with_event', '0x01ff'],
+    ] as const
+    return {
+        ...base,
+        calls: [
+            [[], 'Utility.batch_all', {calls: [...rootArgs.calls, ...remarks.map(([name, remark]) => ({__kind: 'System', value: {__kind: name.split('.')[1], remark}}))]}],
+            base.calls[1],
+            ...remarks.map(([name, remark], i) => [[i + 1], name, {remark}]),
+        ],
+    }
+}
+
+export const RemarkInBatch: StoryObj = {
+    ...detail(of(batchWithRemarks), {tab: 'calls', page: '2'}),
+    play: async ({canvas, canvasElement}) => {
+        const card = canvasElement.querySelector('[data-slot=card]')!
+        const val = noteValue(canvas)
+        const row = within(val)
+        await expect(row.getByText('Treasury batch #12')).toBeVisible()
+        await expect(row.getAllByText('0x01ff')[0]).toBeVisible()
+        await expect(row.getByRole('button', {name: 'copy'})).toBeVisible()
+        expect(val.querySelectorAll('.divide-y > div')).toHaveLength(2)
+        expectFits(card)
     },
 }
