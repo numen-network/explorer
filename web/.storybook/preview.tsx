@@ -89,7 +89,7 @@ const preview: Preview = {
                         'Block',
                         ['Overview', 'Tabs', 'Extrinsics', 'Transfers | Native', 'Transfers | Tokens', 'Events', 'Logs'],
                         'Extrinsic',
-                        ['Overview', 'Tabs', 'Transfers', 'Calls', 'Events', 'Ambiguous hash'],
+                        ['Overview', 'Tabs', 'Transfers', 'Multisig', 'Calls', 'Events', 'Ambiguous hash'],
                         'Event',
                         'Token',
                         ['Overview', 'Tabs', 'Holders', 'Transfers', 'Contract'],

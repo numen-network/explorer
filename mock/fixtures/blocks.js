@@ -367,6 +367,298 @@ export const failedVoteRemoval = height => failedCall(height, 'ConvictionVoting.
 export const failedTransfer = (height, {from = person(height + 3), to = person(height + 6)} = {}) =>
     failedCall(height, 'Balances.transfer_keep_alive', {dest: ID(to.id), value: numn(250_000)}, FUNDS_UNAVAILABLE, {from, fee: 6_562_090_000_000_000n})
 
+const MSIG_MAX_WEIGHT = {refTime: '640000000', proofSize: '8192'}
+const sortedIds = signers => [...signers.map(s => s.id)].sort()
+const othersFor = (signers, who) => sortedIds(signers).filter(id => id !== who.id)
+const msigAccount = (signers, threshold) => ({id: hashOf('multisig', threshold, ...sortedIds(signers)), identityDisplay: null})
+const msigOpIdOf = (msig, callHash, tp) => `${msig.id}-${callHash}-${tp.height}-${tp.index}`
+
+export function multisigExecuted(height, {error = null} = {}) {
+    const signers = [PEOPLE[2], PEOPLE[0], PEOPLE[1]]
+    const [opener, from] = signers
+    const to = PEOPLE[5]
+    const value = numn(420)
+    const msig = msigAccount(signers, 2)
+    const timepoint = {height: height - 24, index: 1}
+    const callHash = hashOf('msig-call', height, error ? 'failed' : 'ok')
+    const innerRaw = error ? {__kind: 'ConvictionVoting', value: {__kind: 'remove_vote', class: 32, index: 0}} : transferCall(to)(value)
+    const innerSpec = error
+        ? [[0], 'ConvictionVoting.remove_vote', {class: 32, index: 0}, {origin: msig, success: false}]
+        : [[0], 'Balances.transfer_keep_alive', {dest: ID(to.id), value}, {origin: msig}]
+    const result = error ? {__kind: 'Err', value: error} : {__kind: 'Ok'}
+    const pay = charge(from.id, height, 8_420_110_000_000_000n)
+    return {
+        pallet: 'Multisig',
+        method: 'as_multi',
+        signer: from,
+        ...pay.traits,
+        calls: [
+            [[], 'Multisig.as_multi', {threshold: 2, otherSignatories: othersFor(signers, from), maybeTimepoint: timepoint, call: innerRaw, maxWeight: MSIG_MAX_WEIGHT}],
+            innerSpec,
+        ],
+        events: [
+            ...on([], pay.withdraw),
+            ...(error ? [] : on([0], ['Balances.Transfer', {from: msig.id, to: to.id, amount: value}])),
+            ...on([], ['Balances.Unreserved', {who: opener.id, amount: numn(20.088)}], ['Multisig.MultisigExecuted', {approving: from.id, timepoint, multisig: msig.id, callHash, result}], ...pay.paid),
+            ['System.ExtrinsicSuccess', info(512340000, 9120), null],
+        ],
+        multisigOps: (x, tree, raised) => [
+            {
+                id: msigOpIdOf(msig, callHash, timepoint),
+                callHash,
+                approvals: [opener.id, from.id],
+                threshold: 2,
+                signatories: sortedIds(signers),
+                status: 'MultisigExecuted',
+                result,
+                createdBlock: timepoint.height,
+                multisig: msig,
+                depositor: opener,
+                call: tree[1],
+                timeline: [
+                    {event: squidId(timepoint.height, 2), name: 'Multisig.NewMultisig', account: opener.id, block: timepoint.height, timestamp: at(timepoint.height), extrinsic: squidId(timepoint.height, timepoint.index)},
+                    {event: raised.find(e => e.method === 'MultisigExecuted').id, name: 'Multisig.MultisigExecuted', account: from.id, block: height, timestamp: at(height), extrinsic: x.id},
+                ],
+            },
+        ],
+    }
+}
+
+export const multisigExecFailed = height => multisigExecuted(height, {error: NOT_VOTER})
+
+// approve_as_multi stops short of dispatching even at threshold, so an earlier
+// approver can come back with as_multi to execute the call
+export function multisigExecutedByOpener(height) {
+    const signers = [PEOPLE[0], PEOPLE[1], PEOPLE[2]]
+    const [opener, second] = signers
+    const to = PEOPLE[5]
+    const value = numn(150)
+    const msig = msigAccount(signers, 2)
+    const timepoint = {height: height - 40, index: 1}
+    const approvedHeight = height - 15
+    const callHash = hashOf('msig-reexec', height)
+    const pay = charge(opener.id, height, 8_420_110_000_000_000n)
+    return {
+        pallet: 'Multisig',
+        method: 'as_multi',
+        signer: opener,
+        ...pay.traits,
+        calls: [
+            [[], 'Multisig.as_multi', {threshold: 2, otherSignatories: othersFor(signers, opener), maybeTimepoint: timepoint, call: transferCall(to)(value), maxWeight: MSIG_MAX_WEIGHT}],
+            [[0], 'Balances.transfer_keep_alive', {dest: ID(to.id), value}, {origin: msig}],
+        ],
+        events: [
+            ...on([], pay.withdraw),
+            ...on([0], ['Balances.Transfer', {from: msig.id, to: to.id, amount: value}]),
+            ...on([], ['Balances.Unreserved', {who: opener.id, amount: numn(20.088)}], ['Multisig.MultisigExecuted', {approving: opener.id, timepoint, multisig: msig.id, callHash, result: {__kind: 'Ok'}}], ...pay.paid),
+            ['System.ExtrinsicSuccess', info(512340000, 9120), null],
+        ],
+        multisigOps: (x, tree, raised) => [
+            {
+                id: msigOpIdOf(msig, callHash, timepoint),
+                callHash,
+                approvals: [opener.id, second.id],
+                threshold: 2,
+                signatories: sortedIds(signers),
+                status: 'MultisigExecuted',
+                result: {__kind: 'Ok'},
+                createdBlock: timepoint.height,
+                multisig: msig,
+                depositor: opener,
+                call: tree[1],
+                timeline: [
+                    {event: squidId(timepoint.height, 2), name: 'Multisig.NewMultisig', account: opener.id, block: timepoint.height, timestamp: at(timepoint.height), extrinsic: squidId(timepoint.height, timepoint.index)},
+                    {event: squidId(approvedHeight, 3), name: 'Multisig.MultisigApproval', account: second.id, block: approvedHeight, timestamp: at(approvedHeight), extrinsic: squidId(approvedHeight, 2)},
+                    {event: raised.find(e => e.method === 'MultisigExecuted').id, name: 'Multisig.MultisigExecuted', account: opener.id, block: height, timestamp: at(height), extrinsic: x.id},
+                ],
+            },
+        ],
+    }
+}
+
+export function multisigPending(height) {
+    const signers = [PEOPLE[0], PEOPLE[1], PEOPLE[2], PEOPLE[5]]
+    const opener = PEOPLE[0]
+    const from = PEOPLE[2]
+    const msig = msigAccount(signers, 3)
+    const timepoint = {height: height - 18, index: 1}
+    const callHash = hashOf('msig-pending', height)
+    const pay = charge(from.id, height, 6_810_000_000_000_000n)
+    return {
+        pallet: 'Multisig',
+        method: 'approve_as_multi',
+        signer: from,
+        ...pay.traits,
+        calls: [[[], 'Multisig.approve_as_multi', {threshold: 3, otherSignatories: othersFor(signers, from), maybeTimepoint: timepoint, callHash, maxWeight: MSIG_MAX_WEIGHT}]],
+        events: [
+            ...on([], pay.withdraw, ['Multisig.MultisigApproval', {approving: from.id, timepoint, multisig: msig.id, callHash}], ...pay.paid),
+            ['System.ExtrinsicSuccess', info(298400000, 4120), null],
+        ],
+        multisigOps: (x, _tree, raised) => [
+            {
+                id: msigOpIdOf(msig, callHash, timepoint),
+                callHash,
+                approvals: [opener.id, from.id],
+                threshold: 3,
+                signatories: sortedIds(signers),
+                status: 'MultisigApproval',
+                result: null,
+                createdBlock: timepoint.height,
+                multisig: msig,
+                depositor: opener,
+                call: null,
+                timeline: [
+                    {event: squidId(timepoint.height, 2), name: 'Multisig.NewMultisig', account: opener.id, block: timepoint.height, timestamp: at(timepoint.height), extrinsic: squidId(timepoint.height, timepoint.index)},
+                    {event: raised.find(e => e.method === 'MultisigApproval').id, name: 'Multisig.MultisigApproval', account: from.id, block: height, timestamp: at(height), extrinsic: x.id},
+                ],
+            },
+        ],
+    }
+}
+
+export function multisigCancelled(height) {
+    const signers = [PEOPLE[2], PEOPLE[0], PEOPLE[1]]
+    const opener = PEOPLE[2]
+    const msig = msigAccount(signers, 2)
+    const cancelledAt = height + 30
+    const callHash = hashOf('msig-cancelled', height)
+    const pay = charge(opener.id, height, 6_810_000_000_000_000n)
+    return {
+        pallet: 'Multisig',
+        method: 'approve_as_multi',
+        signer: opener,
+        ...pay.traits,
+        calls: [[[], 'Multisig.approve_as_multi', {threshold: 2, otherSignatories: othersFor(signers, opener), maybeTimepoint: null, callHash, maxWeight: MSIG_MAX_WEIGHT}]],
+        events: [
+            ...on([], pay.withdraw, ['Balances.Reserved', {who: opener.id, amount: numn(20.088)}], ['Multisig.NewMultisig', {approving: opener.id, multisig: msig.id, callHash}], ...pay.paid),
+            ['System.ExtrinsicSuccess', info(312000000, 4380), null],
+        ],
+        multisigOps: (x, _tree, raised) => [
+            {
+                id: msigOpIdOf(msig, callHash, {height, index: x.indexInBlock}),
+                callHash,
+                approvals: [opener.id],
+                threshold: 2,
+                signatories: sortedIds(signers),
+                status: 'MultisigCancelled',
+                result: null,
+                createdBlock: height,
+                multisig: msig,
+                depositor: opener,
+                call: null,
+                timeline: [
+                    {event: raised.find(e => e.method === 'NewMultisig').id, name: 'Multisig.NewMultisig', account: opener.id, block: height, timestamp: at(height), extrinsic: x.id},
+                    {event: squidId(cancelledAt, 3), name: 'Multisig.MultisigCancelled', account: opener.id, block: cancelledAt, timestamp: at(cancelledAt), extrinsic: squidId(cancelledAt, 2)},
+                ],
+            },
+        ],
+    }
+}
+
+// a proxy dispatches a threshold 1 multisig call, which executes at once without writing a MultisigOp row
+export function multisigThreshold1(height) {
+    const signers = [PEOPLE[0], PEOPLE[1], PEOPLE[2]]
+    const real = PEOPLE[0]
+    const from = PEOPLE[1]
+    const to = PEOPLE[5]
+    const value = numn(88)
+    const msig = msigAccount(signers, 1)
+    const callHash = hashOf('msig-t1', height)
+    const inner = transferCall(to)(value)
+    const others = othersFor(signers, real)
+    const pay = charge(from.id, height, 9_120_000_000_000_000n)
+    return {
+        pallet: 'Proxy',
+        method: 'proxy',
+        signer: from,
+        ...pay.traits,
+        calls: [
+            [[], 'Proxy.proxy', {real: ID(real.id), call: {__kind: 'Multisig', value: {__kind: 'as_multi_threshold_1', otherSignatories: others, call: inner}}}],
+            [[0], 'Multisig.as_multi_threshold_1', {otherSignatories: others, call: inner}, {origin: real}],
+            [[0, 0], 'Balances.transfer_keep_alive', {dest: ID(to.id), value}, {origin: msig}],
+        ],
+        events: [
+            ...on([], pay.withdraw),
+            ...on([0, 0], ['Balances.Transfer', {from: msig.id, to: to.id, amount: value}]),
+            ...on([0], ['Multisig.MultisigExecuted', {approving: real.id, timepoint: {height, index: 1}, multisig: msig.id, callHash, result: {__kind: 'Ok'}}]),
+            ...on([], ['Proxy.ProxyExecuted', {result: {__kind: 'Ok'}}], ...pay.paid),
+            ['System.ExtrinsicSuccess', info(588000000, 10240), null],
+        ],
+    }
+}
+
+export function multisigBatch(height) {
+    const signers = [PEOPLE[0], PEOPLE[1], PEOPLE[2]]
+    const [opener, from] = signers
+    const to = PEOPLE[5]
+    const value = numn(64)
+    const msig = msigAccount(signers, 2)
+    const tp1 = {height: height - 12, index: 1}
+    const hash1 = hashOf('msig-batch-1', height)
+    const hash2 = hashOf('msig-batch-2', height)
+    const inner1 = transferCall(to)(value)
+    const others = othersFor(signers, from)
+    const asMultiArgs = {threshold: 2, otherSignatories: others, maybeTimepoint: tp1, call: inner1, maxWeight: MSIG_MAX_WEIGHT}
+    const approveArgs = {threshold: 2, otherSignatories: others, maybeTimepoint: null, callHash: hash2, maxWeight: MSIG_MAX_WEIGHT}
+    const pay = charge(from.id, height, 11_400_000_000_000_000n)
+    return {
+        pallet: 'Utility',
+        method: 'batch_all',
+        signer: from,
+        ...pay.traits,
+        calls: [
+            [[], 'Utility.batch_all', {calls: [{__kind: 'Multisig', value: {__kind: 'as_multi', ...asMultiArgs}}, {__kind: 'Multisig', value: {__kind: 'approve_as_multi', ...approveArgs}}]}],
+            [[0], 'Multisig.as_multi', asMultiArgs],
+            [[0, 0], 'Balances.transfer_keep_alive', {dest: ID(to.id), value}, {origin: msig}],
+            [[1], 'Multisig.approve_as_multi', approveArgs],
+        ],
+        events: [
+            ...on([0], pay.withdraw),
+            ...on([0, 0], ['Balances.Transfer', {from: msig.id, to: to.id, amount: value}]),
+            ...on([0], ['Balances.Unreserved', {who: opener.id, amount: numn(20.088)}], ['Multisig.MultisigExecuted', {approving: from.id, timepoint: tp1, multisig: msig.id, callHash: hash1, result: {__kind: 'Ok'}}]),
+            ...on([], ['Utility.ItemCompleted', null]),
+            ...on([1], ['Balances.Reserved', {who: from.id, amount: numn(20.088)}], ['Multisig.NewMultisig', {approving: from.id, multisig: msig.id, callHash: hash2}]),
+            ...on([], ['Utility.ItemCompleted', null], ['Utility.BatchCompleted', null], ...pay.paid),
+            ['System.ExtrinsicSuccess', info(812000000, 14800), null],
+        ],
+        multisigOps: (x, tree, raised) => [
+            {
+                id: msigOpIdOf(msig, hash1, tp1),
+                callHash: hash1,
+                approvals: [opener.id, from.id],
+                threshold: 2,
+                signatories: sortedIds(signers),
+                status: 'MultisigExecuted',
+                result: {__kind: 'Ok'},
+                createdBlock: tp1.height,
+                multisig: msig,
+                depositor: opener,
+                call: tree[2],
+                timeline: [
+                    {event: squidId(tp1.height, 2), name: 'Multisig.NewMultisig', account: opener.id, block: tp1.height, timestamp: at(tp1.height), extrinsic: squidId(tp1.height, tp1.index)},
+                    {event: raised.find(e => e.method === 'MultisigExecuted').id, name: 'Multisig.MultisigExecuted', account: from.id, block: height, timestamp: at(height), extrinsic: x.id},
+                ],
+            },
+            {
+                id: msigOpIdOf(msig, hash2, {height, index: x.indexInBlock}),
+                callHash: hash2,
+                approvals: [from.id],
+                threshold: 2,
+                signatories: sortedIds(signers),
+                status: 'NewMultisig',
+                result: null,
+                createdBlock: height,
+                multisig: msig,
+                depositor: from,
+                call: null,
+                timeline: [
+                    {event: raised.find(e => e.method === 'NewMultisig').id, name: 'Multisig.NewMultisig', account: from.id, block: height, timestamp: at(height), extrinsic: x.id},
+                ],
+            },
+        ],
+    }
+}
+
 export const evmTxHash = height => hashOf('evm-tx', height)
 const evmAddress = n => '0x' + hashOf('evm', n).slice(2, 42)
 const TOKENS = new Map([WTMR, ...Array.from({length: 10}, (_, i) => token(i))].map(t => [t.id, {id: t.id, symbol: t.symbol, decimals: t.decimals}]))
@@ -413,7 +705,7 @@ function leafCalls(tree) {
 const accountOf = id => PEOPLE.find(p => p.id === id) ?? {id, identityDisplay: null}
 
 // one extrinsic, its call tree and the events it raised, joined by the ids the indexer gives them
-function scene(height, index, first, {calls, events, ...traits}) {
+function scene(height, index, first, {calls, events, multisigOps, ...traits}) {
     const x = extrinsic(height, index, traits)
     const below = address => calls.filter(([a]) => a.length === address.length + 1 && address.every((step, i) => a[i] === step)).slice(0, 1)
     const tree = calls.map(([address, name, args, more]) => {
@@ -423,13 +715,14 @@ function scene(height, index, first, {calls, events, ...traits}) {
     })
     const raisedBy = address => {
         const c = address && tree.find(t => t.address.join() === address.join())
-        return c ? {id: c.id, pallet: c.pallet, method: c.method} : null
+        return c ? {id: c.id, pallet: c.pallet, method: c.method, args: c.args} : null
     }
     const raised = events.map(([name, args, address], k) => {
         const [pallet, method] = name.split('.')
         return event(height, first + k, {pallet, method, args, extrinsic: {id: x.id}, call: raisedBy(address)})
     })
-    return {extrinsic: {...x, leafCalls: leafCalls(tree)}, calls: tree, events: raised}
+    const ops = typeof multisigOps === 'function' ? multisigOps(x, tree, raised) : (multisigOps ?? [])
+    return {extrinsic: {...x, leafCalls: leafCalls(tree)}, calls: tree, events: raised, multisigOps: ops}
 }
 
 const runtimeEvents = (height, list, phase, first) =>
@@ -508,6 +801,7 @@ export function mined(height, specs, {initialization, traits} = {}) {
         events,
         transfers,
         tokenTransfers,
+        multisigOps: scenes.flatMap(s => s.multisigOps),
     }
 }
 
@@ -517,9 +811,15 @@ export const tipped = height => transfer(height, {tip: 2_000_000_000_000_000n})
 export const busy = height => mined(height, [timestampSet, heartbeat, tipped, batchAll, failedVoteRemoval, proxied, evmTransact, batchInterrupted, referendumSubmission])
 
 // one extrinsic out of a mined block, the way its detail page reads it, each call carrying the events it raised
-export function pick({extrinsics, calls, events, transfers}, index) {
+export function pick({extrinsics, calls, events, transfers, multisigOps}, index) {
     const x = extrinsics[index]
     const raised = events.filter(e => e.extrinsic?.id === x.id)
     const tree = calls.filter(c => c.id === x.id || c.id.startsWith(x.id + '-'))
-    return {extrinsics: [x], calls: tree.map(c => ({...c, events: raised.filter(e => e.call?.id === c.id)})), events: raised, transfers: (transfers ?? []).filter(t => t.extrinsic?.id === x.id)}
+    return {
+        extrinsics: [x],
+        calls: tree.map(c => ({...c, events: raised.filter(e => e.call?.id === c.id)})),
+        events: raised,
+        transfers: (transfers ?? []).filter(t => t.extrinsic?.id === x.id),
+        multisigOps: multisigOps ?? [],
+    }
 }

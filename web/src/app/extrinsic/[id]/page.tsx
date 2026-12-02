@@ -17,12 +17,13 @@ import {Item} from '@/components/ui/item'
 import {describeError, withCallViews, withEventViews} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
 import {extrinsicPath, fmtBalance, fmtCount, shortHash} from '@/lib/format'
-import {extrinsicDetail, extrinsicMatches, type ExtrinsicHit} from '@/lib/gql'
+import {extrinsicDetail, extrinsicMatches, extrinsicMultisigOps, type ExtrinsicHit} from '@/lib/gql'
 import {paging, type Paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
 import {loadRuntimes} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import {withHeads} from '@/components/withHeads'
+import {MultisigPanel} from './multisig'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,7 +82,7 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
     const path = `/extrinsic/${x.block.height}-${x.indexInBlock}`
     const callRows = withCallViews(data.calls)
     const eventRows = withEventViews(data.events)
-    await markArgs([...callRows, ...eventRows].map(r => r.view))
+    const [multisigOps] = await Promise.all([extrinsicMultisigOps(x, data.msigEvents), markArgs([...callRows, ...eventRows].map(r => r.view))])
 
     const transfers = (
         <>
@@ -91,6 +92,8 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
             <Pager paging={pg} total={data.transferCount.totalCount} href={`${path}?tab=transfers`} />
         </>
     )
+
+    const multisig = <MultisigPanel ops={multisigOps} extrinsicId={x.id} specVersion={x.block.specVersion} chain={chain} />
 
     const calls = (
         <>
@@ -110,6 +113,7 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
 
     const tabs = panelTabs([
         ...(data.transferCount.totalCount > 0 ? ([{slug: 'transfers', label: 'Transfers', count: data.transferCount.totalCount, body: () => transfers}] as Panel[]) : []),
+        ...(multisigOps.length > 0 ? ([{slug: 'multisig', label: 'Multisig', count: multisigOps.length, body: () => multisig}] as Panel[]) : []),
         {slug: 'calls', label: 'Calls', count: data.callCount.totalCount, body: () => calls},
         {slug: 'events', label: 'Events', count: data.eventCount.totalCount, body: () => events},
     ], typeof sp.tab === 'string' ? sp.tab : undefined, slug => `${path}?tab=${slug}`)

@@ -499,10 +499,45 @@ export function extrinsicMatches(hash: string, page: Slice) {
     )
 }
 
+export interface ExtrinsicMsigEvent {
+    id: string
+    pallet: string
+    method: string
+    args: {
+        approving?: string
+        cancelling?: string
+        multisig?: string
+        callHash?: string
+        timepoint?: {height: number; index: number}
+        result?: unknown
+    } | null
+    call: {
+        id: string
+        pallet: string
+        method: string
+        args: {otherSignatories?: string[]; call?: {__kind?: string; value?: {__kind?: string}}} | null
+    } | null
+}
+
+export interface ExtrinsicMultisigOp {
+    id: string
+    multisig: AccountRef
+    callHash: string
+    call: {pallet: string; method: string; specVersion: number} | null
+    threshold: number
+    signatoriesCount: number
+    approvals: {account: AccountRef; extrinsic: string | null}[]
+    executor: {account: AccountRef; extrinsic: string | null} | null
+    cancelledIn: string | null
+    status: string
+    result: unknown
+}
+
 // squid pads every step of a call's address into its id, so id order is the
 // call tree in preorder and a page of it keeps each call at its own depth
 export function extrinsicDetail(height: number, index: number, page: Slice) {
     const of = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}}`
+    const msigOf = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}, pallet_eq: "Multisig"}`
     return gql<{
         extrinsics: ExtrinsicRow[]
         transfers: TransferRow[]
@@ -511,6 +546,7 @@ export function extrinsicDetail(height: number, index: number, page: Slice) {
         callCount: {totalCount: number}
         events: EventRow[]
         eventCount: {totalCount: number}
+        msigEvents: ExtrinsicMsigEvent[]
         evm: {id: string}[]
     }>(
         `query ($height: Int!, $index: Int!, $limit: Int!, $offset: Int!) {
@@ -521,10 +557,122 @@ export function extrinsicDetail(height: number, index: number, page: Slice) {
             callCount: callsConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             events(where: ${of}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }
             eventCount: eventsConnection(where: ${of}, orderBy: id_ASC) { totalCount }
+            msigEvents: events(where: ${msigOf}, orderBy: indexInBlock_ASC, limit: 100) { id pallet method args call { id pallet method args } }
             evm: evmTransactions(where: ${of}, limit: 1) { id }
         }`,
         {height, index, limit: page.limit, offset: page.offset}
     )
+}
+
+const MSIG_STEPS = new Set(['NewMultisig', 'MultisigApproval', 'MultisigExecuted', 'MultisigCancelled'])
+
+function msigOpId(ev: ExtrinsicMsigEvent, height: number, index: number): string | null {
+    const a = ev.args
+    if (!a?.multisig || !a.callHash) return null
+    if (ev.method === 'NewMultisig') return `${a.multisig}-${a.callHash}-${height}-${index}`
+    return a.timepoint ? `${a.multisig}-${a.callHash}-${a.timepoint.height}-${a.timepoint.index}` : null
+}
+
+export async function extrinsicMultisigOps(
+    x: {id: string; indexInBlock: number; signer: AccountRef | null; block: {height: number; specVersion: number}},
+    events: ExtrinsicMsigEvent[]
+): Promise<ExtrinsicMultisigOp[]> {
+    const steps = events.filter(e => e.pallet === 'Multisig' && MSIG_STEPS.has(e.method))
+    if (steps.length === 0) return []
+    const opIds = [
+        ...new Set(
+            steps.flatMap(e => {
+                if (e.call?.method === 'as_multi_threshold_1') return []
+                const id = msigOpId(e, x.block.height, x.indexInBlock)
+                return id ? [id] : []
+            })
+        ),
+    ]
+    type StoredOp = Omit<MultisigOpRow, 'call'> & {call: {id: string; pallet: string; method: string; block: {specVersion: number}} | null}
+    const stored =
+        opIds.length > 0
+            ? (
+                  await gql<{multisigOps: StoredOp[]}>(
+                      `query ($ids: [String!]!) {
+                          multisigOps(where: {id_in: $ids}, orderBy: id_ASC) {
+                              id callHash approvals threshold signatories status result createdBlock timeline
+                              multisig { ${ACCOUNT_REF} } depositor { ${ACCOUNT_REF} } call { id pallet method block { specVersion } }
+                          }
+                      }`,
+                      {ids: opIds}
+                  )
+              ).multisigOps
+            : []
+    const byId = new Map(stored.map(o => [o.id, o]))
+    const known = new Map<string, AccountRef>()
+    if (x.signer) known.set(x.signer.id, x.signer)
+    for (const o of stored) {
+        known.set(o.multisig.id, o.multisig)
+        known.set(o.depositor.id, o.depositor)
+    }
+    const people = new Set<string>()
+    for (const o of stored) {
+        for (const a of o.approvals) people.add(a)
+        for (const s of o.timeline) people.add(s.account)
+    }
+    for (const e of steps) {
+        if (e.call?.method === 'as_multi_threshold_1') {
+            if (e.args?.multisig) people.add(e.args.multisig)
+            if (e.args?.approving) people.add(e.args.approving)
+        }
+    }
+    const missing = [...people].filter(id => !known.has(id))
+    if (missing.length > 0) {
+        const {accounts} = await accountRefs(missing)
+        for (const a of accounts) known.set(a.id, a)
+    }
+    const ref = (id: string): AccountRef => known.get(id) ?? {id, identityDisplay: null}
+    const seen = new Set<string>()
+    const out: ExtrinsicMultisigOp[] = []
+    for (const e of steps) {
+        if (e.call?.method === 'as_multi_threshold_1' && e.method === 'MultisigExecuted' && e.args?.multisig && e.args.approving && e.args.callHash) {
+            const inner = e.call.args?.call
+            const who = ref(e.args.approving)
+            out.push({
+                id: e.id,
+                multisig: ref(e.args.multisig),
+                callHash: e.args.callHash,
+                call: inner?.__kind && inner.value?.__kind ? {pallet: inner.__kind, method: inner.value.__kind, specVersion: x.block.specVersion} : null,
+                threshold: 1,
+                signatoriesCount: 1 + (e.call.args?.otherSignatories?.length ?? 0),
+                approvals: [{account: who, extrinsic: x.id}],
+                executor: {account: who, extrinsic: x.id},
+                cancelledIn: null,
+                status: 'MultisigExecuted',
+                result: e.args.result ?? null,
+            })
+            continue
+        }
+        const id = msigOpId(e, x.block.height, x.indexInBlock)
+        if (!id || seen.has(id)) continue
+        seen.add(id)
+        const op = byId.get(id)
+        if (!op) continue
+        const execStep = op.timeline.find(s => s.name === 'Multisig.MultisigExecuted')
+        const cancelStep = op.timeline.find(s => s.name === 'Multisig.MultisigCancelled')
+        out.push({
+            id: op.id,
+            multisig: op.multisig,
+            callHash: op.callHash,
+            call: op.call ? {pallet: op.call.pallet, method: op.call.method, specVersion: op.call.block.specVersion} : null,
+            threshold: op.threshold,
+            signatoriesCount: op.signatories.length,
+            approvals: op.approvals.map(who => {
+                const step = op.timeline.find(s => s.account === who && s.name !== 'Multisig.MultisigCancelled')
+                return {account: ref(who), extrinsic: step?.extrinsic ?? null}
+            }),
+            executor: execStep ? {account: ref(execStep.account), extrinsic: execStep.extrinsic} : null,
+            cancelledIn: cancelStep?.extrinsic ?? null,
+            status: op.status,
+            result: op.result,
+        })
+    }
+    return out
 }
 
 export function eventDetail(height: number, index: number) {

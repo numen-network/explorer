@@ -1,5 +1,5 @@
 import type {RequestHandler} from 'msw'
-import {HEAD, hashOf, paged} from '../../../../../mock/fixtures.js'
+import {HEAD, PEOPLE, hashOf, paged} from '../../../../../mock/fixtures.js'
 import {evmTxHash, heartbeat, mined, pick, timestampSet, vestingPayout} from '../../../../../mock/fixtures/blocks.js'
 import {expectInContentBox} from '../../../../.storybook/fit'
 import {pageStory} from '../../../../.storybook/page'
@@ -11,7 +11,7 @@ export const H = HEAD - 120
 
 export const of = (spec: Spec) => pick(mined(H, [timestampSet, spec]), 1)
 
-export function detail({extrinsics, calls, events, transfers = []}: Picked, {tab = '', page = '1', evm = false, msw = [] as RequestHandler[]} = {}) {
+export function detail({extrinsics, calls, events, transfers = [], multisigOps = []}: Picked, {tab = '', page = '1', evm = false, msw = [] as RequestHandler[]} = {}) {
     const [x] = extrinsics
     const data = {
         extrinsics,
@@ -19,8 +19,10 @@ export function detail({extrinsics, calls, events, transfers = []}: Picked, {tab
         transfersConnection: {totalCount: transfers.length},
         calls: (args: {where?: {method_eq?: string}; offset?: number; limit: number}) => (args.where?.method_eq === 'note_preimage' ? calls.filter((c: {method: string}) => c.method === 'note_preimage') : paged(calls)(args)),
         callsConnection: {totalCount: calls.length},
-        events: paged(events),
+        events: (args: {where?: {pallet_eq?: string}; offset?: number; limit: number}) => (args.where?.pallet_eq ? events.filter((e: {pallet: string}) => e.pallet === args.where!.pallet_eq) : paged(events)(args)),
         eventsConnection: {totalCount: events.length},
+        multisigOps: ({where}: {where?: {id_in?: string[]}}) => (where?.id_in ? multisigOps.filter((o: {id: string}) => where.id_in!.includes(o.id)) : multisigOps),
+        accounts: ({where}: {where?: {id_in?: string[]}}) => PEOPLE.filter(p => !where?.id_in || where.id_in.includes(p.id)),
         evmTransactions: evm ? [{id: evmTxHash(H)}] : [],
     }
     return pageStory(data, {params: {id: `${x.block.height}-${x.indexInBlock}`}, searchParams: {tab, page}, msw})
