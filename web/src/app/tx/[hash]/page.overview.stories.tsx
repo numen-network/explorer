@@ -1,13 +1,19 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
+import {encodeFunctionData, parseAbi, toFunctionSelector} from 'viem'
 import {HEAD} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, erc20Transfer, evmLog, evmTx, exit, EXIT, REVERT, reviveTx, SELECTOR, token, TOPIC, topicOf, UINT256_MAX, units, word, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {bytecode, calldata, erc20Transfer, evmAddress, evmLog, evmTx, exit, EXIT, REVERT, reviveTx, SELECTOR, token, TOPIC, topicOf, UINT256_MAX, units, word, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {NST, PROXIED, VAULT} from '../../../../../mock/fixtures/sourcify.js'
 import {evmRevertReason} from '@/lib/evm'
+import {decodeCallWithFourByte} from '@/lib/evmAbi'
+import {callDataToUtf8, splitCallData} from '@/lib/evmCallData'
 import {fmtBalance} from '@/lib/format'
 import {expectAddressForm, expectFits, expectNamedNavs, expectTimesFit} from '../../../../.storybook/fit'
+import {fourbyte, fourbyteDown} from '../../../../.storybook/fourbyte'
 import {pageMeta} from '../../../../.storybook/page'
+import {sourcify, sourcifyByAddress, sourcifyDown} from '../../../../.storybook/sourcify'
 import EvmTxPage from './page'
-import {txPage, alice, bob, call, callTransfer, swap, wrap, payout, swapLogs} from './page.stories.helpers'
+import {txPage, alice, bob, call, callTransfer, swap, wrap, wrapped, payout, swapLogs} from './page.stories.helpers'
 
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
 export default {title: 'Pages/EVM Transaction/Overview', ...pageMeta(EvmTxPage)}
@@ -200,5 +206,177 @@ export const LatestBySender: StoryObj = {
         await expect(next).not.toHaveAttribute('href')
         await userEvent.hover(next)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('No new txn found by sender')
+    },
+}
+
+const vaultAddr = evmAddress(60)
+const orderAbi = parseAbi(['function settleOrder((address maker, uint256 amount) order, address[] route)'])
+const settleInput = encodeFunctionData({
+    abi: orderAbi,
+    functionName: 'settleOrder',
+    args: [{maker: alice as `0x${string}`, amount: 42_000n}, [WTMR.id as `0x${string}`, bob as `0x${string}`]],
+})
+
+export const MethodCallingSourcify: StoryObj = {
+    ...txPage(
+        evmTx(HEAD - 16, 0, {from: alice, to: vaultAddr, input: settleInput, gasLimit: '180000', gasUsed: '112340', ...exit(EXIT.returned)}),
+        {msw: [sourcify({body: {...VAULT, abi: [...orderAbi]}})]}
+    ),
+    play: async ({canvasElement}) => {
+        const row = within(canvasElement).getByText('Method Calling').closest('[data-slot=card] > *')!
+        await expect(row).toHaveTextContent('settleOrder((address, uint256) order, address[] route)')
+        await expect(within(row as HTMLElement).queryByText('4byte')).toBeNull()
+        await expect(row).toHaveTextContent('42000')
+        await expect(row).toHaveTextContent('maker')
+        expectFits(row)
+    },
+}
+
+const proxyAddr = evmAddress(61)
+const implAddr = PROXIED.proxyResolution.implementations[0].address.toLowerCase()
+const claimEpochAbi = parseAbi(['function claimEpoch(uint256 epochId, address beneficiary)'])
+const claimEpochInput = encodeFunctionData({
+    abi: claimEpochAbi,
+    functionName: 'claimEpoch',
+    args: [14n, bob as `0x${string}`],
+})
+const proxyBody = {...PROXIED, abi: []}
+const implBody = {...NST, address: implAddr, abi: [...claimEpochAbi]}
+
+export const MethodCallingProxy: StoryObj = {
+    ...txPage(
+        evmTx(HEAD - 17, 0, {from: alice, to: proxyAddr, input: claimEpochInput, gasLimit: '80000', gasUsed: '51234', ...exit(EXIT.returned)}),
+        {msw: [sourcifyByAddress({[proxyAddr]: {body: proxyBody}, [implAddr]: {body: implBody}})]}
+    ),
+    play: async ({canvasElement}) => {
+        const row = within(canvasElement).getByText('Method Calling').closest('[data-slot=card] > *')!
+        await expect(row).toHaveTextContent('claimEpoch(uint256 epochId, address beneficiary)')
+        await expect(row).toHaveTextContent('14')
+        await expect(within(row as HTMLElement).queryByText('4byte')).toBeNull()
+        expectFits(row)
+    },
+}
+
+export const MethodCallingSwitchBack: StoryObj = {
+    ...txPage(call, {logs: [callTransfer.log], transfers: [callTransfer.transfer]}),
+    play: async ({canvasElement, userEvent}) => {
+        const row = within(canvasElement).getByText('Method Calling').closest('[data-slot=card] > *') as HTMLElement
+        const box = within(row)
+        await expect(box.getByText('transfer(address to, uint256 value)')).toBeVisible()
+        await expect(box.getByRole('columnheader', {name: '#'})).toBeVisible()
+        await expect(box.getByRole('columnheader', {name: 'Name'})).toBeVisible()
+        await expect(box.getByRole('columnheader', {name: 'Type'})).toBeVisible()
+        await expect(box.getByRole('columnheader', {name: 'Data'})).toBeVisible()
+
+        await userEvent.click(box.getByRole('button', {name: 'Switch Back'}))
+        await expect(box.getByText(/MethodID:/)).toBeVisible()
+        await expect(box.getByText(/0xa9059cbb/)).toBeVisible()
+        await expect(box.getByText(/\[0\]:/)).toBeVisible()
+
+        await userEvent.click(box.getByRole('combobox', {name: 'View input as'}))
+        await userEvent.click(await screen.findByRole('option', {name: 'Raw Data'}))
+        await expect(box.getByText(call.input)).toBeVisible()
+
+        await userEvent.click(box.getByRole('combobox', {name: 'View input as'}))
+        await userEvent.click(await screen.findByRole('option', {name: 'UTF-8'}))
+        await expect(box.queryByText(call.input)).toBeNull()
+
+        await userEvent.click(box.getByRole('button', {name: 'Decode'}))
+        await expect(box.getByRole('columnheader', {name: 'Data'})).toBeVisible()
+        expectFits(row)
+        expect(splitCallData('0x')).toEqual({methodId: '', chunks: []})
+        expect(splitCallData('0x01')).toEqual({methodId: '0x01', chunks: []})
+        expect(splitCallData('0xd0e30db0')).toEqual({methodId: '0xd0e30db0', chunks: []})
+        expect(callDataToUtf8('0x68656c6c6f0000')).toBe('hello')
+        expect(callDataToUtf8('0xabc')).toBe('')
+    },
+}
+
+const bridgeAddr = evmAddress(62)
+const transferRemoteAbi = parseAbi(['function transferRemote(uint32, bytes32, uint256)'])
+const transferRemoteSel = toFunctionSelector(transferRemoteAbi[0])
+const transferRemoteInput = encodeFunctionData({
+    abi: transferRemoteAbi,
+    functionName: 'transferRemote',
+    args: [8453, `0x${word(bob)}` as `0x${string}`, BigInt(units(285, 18))],
+})
+
+const collidingWithdrawInput = encodeFunctionData({
+    abi: parseAbi(['function XD060DE5A(uint256, address)']),
+    functionName: 'XD060DE5A',
+    args: [1n, bob as `0x${string}`],
+})
+const transferOwnershipInput = encodeFunctionData({
+    abi: parseAbi(['function transferOwnership(address)']),
+    functionName: 'transferOwnership',
+    args: [bob as `0x${string}`],
+})
+
+export const MethodCallingFourByte: StoryObj = {
+    ...txPage(
+        evmTx(HEAD - 18, 0, {from: alice, to: bridgeAddr, input: transferRemoteInput, gasLimit: '150000', gasUsed: '98200', ...exit(EXIT.returned)}),
+        {
+            msw: [
+                fourbyte({
+                    functions: {
+                        [transferRemoteSel]: [
+                            {name: 'filteredOut(uint256)', filtered: true, hasVerifiedContract: true},
+                            {name: 'transferRemote(uint32,bytes32,uint256)', hasVerifiedContract: true},
+                        ],
+                    },
+                }),
+            ],
+        }
+    ),
+    play: async ({canvasElement}) => {
+        const row = within(canvasElement).getByText('Method Calling').closest('[data-slot=card] > *') as HTMLElement
+        await expect(row).toHaveTextContent('transferRemote(uint32, bytes32, uint256)')
+        await expect(within(row).getByText('4byte')).toBeVisible()
+        await expect(row).toHaveTextContent('8453')
+        await expect(row).toHaveTextContent(units(285, 18))
+        expectFits(row)
+        // real 4-byte collision on 0x3ccfd60b: 0-arg withdraw() must reject trailing args so XD060DE5A wins
+        expect(decodeCallWithFourByte(['withdraw()', 'XD060DE5A(uint256,address)'], collidingWithdrawInput)?.name).toBe('XD060DE5A')
+        // strict round-trip rejects dirty high bits on address and trailing bytes
+        expect(decodeCallWithFourByte(['transferOwnership(address)'], `0xf2fde38b${'11'.repeat(12)}${bob.slice(2)}`)).toBeNull()
+        expect(decodeCallWithFourByte(['transferOwnership(address)'], `${transferOwnershipInput}${'00'.repeat(32)}`)).toBeNull()
+    },
+}
+
+const wethDepositInput = encodeFunctionData({abi: parseAbi(['function deposit() payable']), functionName: 'deposit'})
+
+export const MethodCallingZeroParams: StoryObj = {
+    ...txPage(evmTx(HEAD - 19, 0, {from: alice, to: wrapped.id, value: units(2, 18), input: wethDepositInput, gasLimit: '50000', gasUsed: '28000', ...exit(EXIT.returned)})),
+    play: async ({canvasElement}) => {
+        const row = within(canvasElement).getByText('Method Calling').closest('[data-slot=card] > *') as HTMLElement
+        const box = within(row)
+        await expect(box.getByText('deposit()')).toBeVisible()
+        await expect(box.getByText(/MethodID:/)).toBeVisible()
+        await expect(box.queryByRole('button', {name: 'Decode'})).toBeNull()
+        await expect(box.queryByRole('button', {name: 'Switch Back'})).toBeNull()
+        expectFits(row)
+    },
+}
+
+const unknownInput = calldata('0xdeadbeef', units(77, 18))
+
+export const MethodCallingUnknownSelector: StoryObj = {
+    ...txPage(evmTx(HEAD - 21, 0, {from: alice, to: bridgeAddr, input: unknownInput, gasLimit: '80000', gasUsed: '35000', ...exit(EXIT.returned)})),
+    play: async ({canvasElement}) => {
+        const row = within(canvasElement).getByText('Method Calling').closest('[data-slot=card] > *') as HTMLElement
+        const box = within(row)
+        await expect(box.getByText(/0xdeadbeef/)).toBeVisible()
+        await expect(box.queryByRole('button', {name: 'Decode'})).toBeNull()
+        await expect(box.queryByText('4byte')).toBeNull()
+        expectFits(row)
+    },
+}
+
+export const MethodCallingUpstreamsDown: StoryObj = {
+    ...txPage(call, {msw: [sourcifyDown, fourbyteDown]}),
+    play: async ({canvasElement}) => {
+        const row = within(canvasElement).getByText('Method Calling').closest('[data-slot=card] > *') as HTMLElement
+        await expect(row).toHaveTextContent('transfer(address to, uint256 value)')
+        expectFits(row)
     },
 }

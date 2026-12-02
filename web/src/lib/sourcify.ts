@@ -28,3 +28,60 @@ export async function sourcifyContract(chainId: number, address: string): Promis
 }
 
 export const sourcifyRepoUrl = (chainId: number, address: string) => `https://repo.sourcify.dev/${chainId}/${address}`
+
+const ABI_TIMEOUT_MS = 3_000
+const VERIFIED_TTL_MS = 60 * 60 * 1000
+const UNVERIFIED_TTL_MS = 5 * 60 * 1000
+const MAX_CACHE_ENTRIES = 500
+
+interface CachedAbi {
+    abi: unknown[] | null
+    implementations: string[]
+    expiresAt: number
+}
+
+const abiCache = new Map<string, CachedAbi>()
+
+export function clearSourcifyAbiCache() {
+    abiCache.clear()
+}
+
+function setCachedAbi(key: string, entry: CachedAbi) {
+    abiCache.delete(key)
+    if (abiCache.size >= MAX_CACHE_ENTRIES) {
+        const oldest = abiCache.keys().next().value
+        if (oldest !== undefined) abiCache.delete(oldest)
+    }
+    abiCache.set(key, entry)
+}
+
+async function fetchOneAbi(chainId: number, address: string): Promise<{abi: unknown[] | null; implementations: string[]} | null> {
+    const key = `${chainId}:${address.toLowerCase()}`
+    const hit = abiCache.get(key)
+    if (hit && hit.expiresAt > Date.now()) return {abi: hit.abi, implementations: hit.implementations}
+
+    const url = `${SOURCIFY}/v2/contract/${chainId}/${address}?fields=abi,proxyResolution`
+    const res = await fetch(url, {cache: 'no-store', signal: AbortSignal.timeout(ABI_TIMEOUT_MS)}).catch(() => null)
+    if (!res) return null
+    if (res.status === 404) {
+        setCachedAbi(key, {abi: null, implementations: [], expiresAt: Date.now() + UNVERIFIED_TTL_MS})
+        return {abi: null, implementations: []}
+    }
+    if (!res.ok) return null
+    const json = (await res.json().catch(() => null)) as Pick<SourcifyContract, 'abi' | 'proxyResolution'> | null
+    if (!json) return null
+    const abi = Array.isArray(json.abi) ? json.abi : null
+    const implementations = json.proxyResolution?.isProxy ? json.proxyResolution.implementations.map(i => i.address.toLowerCase()) : []
+    setCachedAbi(key, {abi, implementations, expiresAt: Date.now() + VERIFIED_TTL_MS})
+    return {abi, implementations}
+}
+
+export async function sourcifyAbi(chainId: number, address: string): Promise<unknown[] | null> {
+    const own = await fetchOneAbi(chainId, address)
+    if (!own) return null
+    const impls = own.implementations.length > 0 ? await Promise.all(own.implementations.map(addr => fetchOneAbi(chainId, addr))) : []
+    const merged: unknown[] = []
+    for (const impl of impls) if (impl?.abi) merged.push(...impl.abi)
+    if (own.abi) merged.push(...own.abi)
+    return merged.length > 0 ? merged : null
+}

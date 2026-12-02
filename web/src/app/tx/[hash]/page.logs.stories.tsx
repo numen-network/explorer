@@ -1,18 +1,29 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
+import {encodeAbiParameters, keccak256, parseAbi, toEventSelector, toHex} from 'viem'
+import {HEAD} from '../../../../../mock/fixtures.js'
+import {calldata, evmAddress, evmLog, evmTx, exit, EXIT, TOPIC, topicOf, units, word} from '../../../../../mock/fixtures/evm.js'
+import {NST} from '../../../../../mock/fixtures/sourcify.js'
 import {expectAddressForm, expectFits, tabPanel} from '../../../../.storybook/fit'
+import {fourbyte} from '../../../../.storybook/fourbyte'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
+import {sourcify} from '../../../../.storybook/sourcify'
 import EvmTxPage from './page'
-import {txPage, call, callTransfer, plain, swap, wrap, payout, swapLogs, drops, airdropPage, crowdedPage} from './page.stories.helpers'
+import {txPage, alice, bob, call, callTransfer, plain, swap, wrap, payout, swapLogs, drops, airdropPage, crowdedPage} from './page.stories.helpers'
 
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
-export default {title: 'Pages/EVM Transaction/Logs', ...pageMeta(EvmTxPage)}
+export default {title: 'Pages/EVM Transaction/Event Logs', ...pageMeta(EvmTxPage)}
 
 const LOGS_TAB = {tab: 'logs'}
 
 export const One = txPage(call, {logs: [callTransfer.log], transfers: [callTransfer.transfer]}, LOGS_TAB)
 
-export const Empty = txPage(plain, {}, LOGS_TAB)
+export const Empty: StoryObj = {
+    ...txPage(plain, {}, LOGS_TAB),
+    play: async ({canvas}) => {
+        await expect(canvas.getByText('No events emitted by this transaction.')).toBeVisible()
+    },
+}
 
 // every log address keeps its full form and wraps inside its row
 export const Swap: StoryObj = {
@@ -21,6 +32,128 @@ export const Swap: StoryObj = {
         const logs = tabPanel(canvasElement, 'Transaction')
         expectAddressForm(logs)
         expectFits(...[...logs.querySelectorAll('a[href^="/address/"]')].map(link => link.closest('[data-slot=card] > *')!))
+    },
+}
+
+export const DecodedToggleDecHex: StoryObj = {
+    ...txPage(swap, {logs: [swapLogs[4]], transfers: [wrap.transfer, payout.transfer]}, LOGS_TAB),
+    play: async ({canvasElement, userEvent}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const scope = within(panel)
+        await expect(scope.getByText('Event')).toBeVisible()
+        await expect(panel).toHaveTextContent('Swap')
+        await expect(panel).toHaveTextContent('index_topic_1')
+        await expect(panel).toHaveTextContent('index_topic_2')
+
+        const topic1Group = scope.getByRole('group', {name: 'Topic 1 format'})
+        await userEvent.click(within(topic1Group).getByRole('button', {name: 'Hex'}))
+        await expect(panel).toHaveTextContent(swapLogs[4].topics[1])
+        await userEvent.click(within(topic1Group).getByRole('button', {name: 'Dec'}))
+        await expect(panel).not.toHaveTextContent(swapLogs[4].topics[1])
+
+        const dataGroup = scope.getByRole('group', {name: 'Log data format'})
+        await expect(panel).toHaveTextContent('amount0In')
+        await userEvent.click(within(dataGroup).getByRole('button', {name: 'Hex'}))
+        await expect(panel).toHaveTextContent(swapLogs[4].data)
+        await userEvent.click(within(dataGroup).getByRole('button', {name: 'Dec'}))
+        await expect(panel).toHaveTextContent('amount1Out')
+        expectFits(panel.querySelector('[data-slot=card]')!)
+    },
+}
+
+const customAddr = evmAddress(70)
+const customEventAbi = parseAbi(['event ProfileUpdated(string indexed handle, address indexed owner, (uint256 tier, bool active) meta)'])
+const profileTopic0 = toEventSelector(customEventAbi[0])
+const profileTx = evmTx(HEAD - 25, 0, {from: alice, to: customAddr, input: calldata('0x12345678'), ...exit(EXIT.returned)})
+const profileLog = evmLog(profileTx, 0, {
+    address: customAddr,
+    topics: [profileTopic0, keccak256(toHex('numen-core')), topicOf(alice)],
+    data: encodeAbiParameters([{type: 'tuple', components: [{name: 'tier', type: 'uint256'}, {name: 'active', type: 'bool'}]}], [{tier: 3n, active: true}]),
+})
+
+export const SourcifyVerifiedAndHashedTopic: StoryObj = {
+    ...txPage(profileTx, {logs: [profileLog], msw: [sourcify({body: {...NST, abi: [...customEventAbi]}})]}, LOGS_TAB),
+    play: async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const scope = within(panel)
+        await expect(panel).toHaveTextContent('ProfileUpdated')
+        await expect(scope.getByText('keccak256')).toBeVisible()
+        await expect(scope.queryByRole('group', {name: 'Topic 1 format'})).toBeNull()
+        await expect(scope.getByRole('group', {name: 'Topic 2 format'})).toBeVisible()
+        await expect(panel).toHaveTextContent('tier')
+        await expect(panel).toHaveTextContent('true')
+        expectFits(panel.querySelector('[data-slot=card]')!)
+    },
+}
+
+const bridgeAddr = evmAddress(71)
+const dispatchAbi = parseAbi(['event Dispatch(address indexed sender, uint32 indexed destination, bytes32 indexed recipient, bytes message)'])
+const dispatchTopic0 = toEventSelector(dispatchAbi[0])
+const feeAbi = parseAbi(['event ProtocolFeePaid(address indexed sender, uint256 amount)'])
+const feeTopic0 = toEventSelector(feeAbi[0])
+const fbTx = evmTx(HEAD - 26, 0, {from: alice, to: bridgeAddr, input: calldata('0x81b4e8b4'), ...exit(EXIT.returned)})
+const fbLogs = [
+    evmLog(fbTx, 0, {address: bridgeAddr, topics: [TOPIC.ownershipTransferred, topicOf(alice), topicOf(bob)], data: '0x'}),
+    evmLog(fbTx, 1, {
+        address: bridgeAddr,
+        topics: [dispatchTopic0, topicOf(alice), `0x${word(8453)}`, topicOf(bob)],
+        data: encodeAbiParameters([{type: 'bytes'}], ['0xdeadbeefcafebabe0102030405060708090a0b0c0d0e0f101112131415161718191a']),
+    }),
+    evmLog(fbTx, 2, {
+        address: bridgeAddr,
+        topics: [feeTopic0, topicOf(alice)],
+        data: `0x${word(units(5, 18))}`,
+    }),
+]
+
+export const FourByteResolvedAndAmbiguous: StoryObj = {
+    ...txPage(
+        fbTx,
+        {
+            logs: fbLogs,
+            msw: [
+                fourbyte({
+                    events: {
+                        [TOPIC.ownershipTransferred]: [{name: 'OwnershipTransferred(address,address)', hasVerifiedContract: true}],
+                        [dispatchTopic0]: [{name: 'Dispatch(address,uint32,bytes32,bytes)', hasVerifiedContract: true}],
+                        [feeTopic0]: [{name: 'ProtocolFeePaid(address,uint256)', hasVerifiedContract: true}],
+                    },
+                }),
+            ],
+        },
+        LOGS_TAB
+    ),
+    play: async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const cards = [...panel.querySelectorAll('[data-slot=card] > *')] as HTMLElement[]
+        // OwnershipTransferred (k === n): topics 1 and 2 decoded
+        await expect(cards[0]).toHaveTextContent('OwnershipTransferred')
+        await expect(within(cards[0]).getByRole('group', {name: 'Topic 1 format'})).toBeVisible()
+        await expect(within(cards[0]).getByRole('group', {name: 'Topic 2 format'})).toBeVisible()
+        // Dispatch (unique valid indexed split): topics 1-3 and bytes data decoded
+        await expect(cards[1]).toHaveTextContent('Dispatch')
+        await expect(cards[1]).toHaveTextContent('8453')
+        await expect(within(cards[1]).getByRole('group', {name: 'Log data format'})).toBeVisible()
+        // ProtocolFeePaid (ambiguous indexed placement): signature shown without guessed decoding
+        await expect(cards[2]).toHaveTextContent('ProtocolFeePaid')
+        await expect(within(cards[2]).queryByRole('group', {name: 'Topic 1 format'})).toBeNull()
+        await expect(within(cards[2]).queryByRole('group', {name: 'Log data format'})).toBeNull()
+        expectFits(...cards)
+    },
+}
+
+const rawTopic0 = '0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890'
+const undecodedLog = evmLog(fbTx, 0, {address: bridgeAddr, topics: [rawTopic0], data: `0x${word(units(1, 18))}`})
+
+export const UndecodedLog: StoryObj = {
+    ...txPage(fbTx, {logs: [undecodedLog]}, LOGS_TAB),
+    play: async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const scope = within(panel)
+        await expect(scope.queryByText('Event')).toBeNull()
+        await expect(scope.queryByRole('group')).toBeNull()
+        await expect(panel).toHaveTextContent(rawTopic0)
+        expectFits(panel.querySelector('[data-slot=card]')!)
     },
 }
 

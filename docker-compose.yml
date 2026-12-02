@@ -80,6 +80,7 @@ services:
     environment:
       GQL_HTTP: http://graphql:4350/graphql
       SOURCIFY_URL: ${SOURCIFY_URL:-https://sourcify.dev/server}
+      FOURBYTE_URL: ${FOURBYTE_URL:-https://api.4byte.sourcify.dev}
       WALLET_URL: ${WALLET_URL:-https://wallet.numen-network.org}
       DISCUSSIONS_URL: ${DISCUSSIONS_URL:-}
       PUBLIC_GQL_URL: ${PUBLIC_GQL_URL:-}

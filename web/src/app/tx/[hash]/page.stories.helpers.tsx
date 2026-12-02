@@ -1,3 +1,4 @@
+import type {RequestHandler} from 'msw'
 import {evmMappedAccount} from '@/lib/evm'
 import {HEAD, paged, transfer} from '../../../../../mock/fixtures.js'
 import {calldata, erc20Transfer, evmAddress, evmLog, evmTx, exit, EXIT, SELECTOR, token, TOPIC, topicOf, units, word, WTMR} from '../../../../../mock/fixtures/evm.js'
@@ -7,7 +8,7 @@ type Tx = ReturnType<typeof evmTx>
 
 export const txPage = (
     tx: {id: string},
-    {logs = [], transfers = [], prev = null, next = null}: {logs?: object[]; transfers?: object[]; prev?: string | null; next?: string | null} = {},
+    {logs = [], transfers = [], prev = null, next = null, msw = []}: {logs?: object[]; transfers?: object[]; prev?: string | null; next?: string | null; msw?: RequestHandler[]} = {},
     searchParams = {}
 ) =>
     pageStory(
@@ -20,7 +21,7 @@ export const txPage = (
             tokenTransfers: paged(transfers),
             tokenTransfersConnection: {totalCount: transfers.length},
         },
-        {params: {hash: tx.id}, searchParams}
+        {params: {hash: tx.id}, searchParams, msw}
     )
 
 // value an EVM call moves lands as a balances transfer between the mapped substrate accounts, in the same extrinsic

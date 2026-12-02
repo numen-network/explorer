@@ -9,6 +9,8 @@ import {useCurveToggles} from '../src/components/charts'
 import {TooltipProvider} from '../src/components/ui/tooltip'
 import {WellKnownProvider} from '../src/components/wellKnown'
 import {addRuntimes} from '../src/lib/runtime'
+import {clearFourByteCache} from '../src/lib/fourbyte'
+import {clearSourcifyAbiCache} from '../src/lib/sourcify'
 import {ss58Encode} from '../src/lib/ss58'
 import {HEAD, chainInfo} from '../../mock/fixtures.js'
 import {specVersions} from './specVersions'
@@ -138,7 +140,7 @@ const preview: Preview = {
                         'EVM Address',
                         ['Overview', 'Tabs', 'Transactions', 'Tokens', 'Contract'],
                         'EVM Transaction',
-                        ['Overview', 'Tabs', 'Native transfers', 'Token transfers', 'Logs'],
+                        ['Overview', 'Tabs', 'Native transfers', 'Token transfers', 'Event Logs'],
                         'Error',
                         'Not Found',
                     ],
@@ -153,6 +155,8 @@ const preview: Preview = {
         localStorage.clear()
         useFaceOrder.setState(useFaceOrder.getInitialState())
         useCurveToggles.setState(useCurveToggles.getInitialState())
+        clearSourcifyAbiCache()
+        clearFourByteCache()
     },
     decorators: [
         // the mocked next router never moves the url, so the url state runs on

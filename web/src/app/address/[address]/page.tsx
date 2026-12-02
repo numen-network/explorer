@@ -15,6 +15,7 @@ import {chainDbHead, chainProps} from '@/lib/chain'
 import {wellKnownAccount} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {evmMappedAccount, isH160} from '@/lib/evm'
+import {decodeEvmTxMethods} from '@/lib/evmDecode'
 import {evmAddressData} from '@/lib/gql'
 import {shortHash} from '@/lib/format'
 import {paging} from '@/lib/paging'
@@ -42,12 +43,16 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     const mapped = ss58Encode(revive ? (data.mapped[0]?.id ?? evmMappedAccount(address, true)) : evmMappedAccount(address, false), chain.ss58)
     const isContract = data.created.length > 0 || data.asToken !== null
     const known = wellKnownAccount(address, chain.evmChainId)
-    const contract = isContract && tab === 'contract' ? await contractData(address) : null
+    const showTxs = !(tab === 'holdings' && data.holdingCount.totalCount > 0) && !(tab === 'contract' && isContract)
+    const [contract, methods] = await Promise.all([
+        isContract && tab === 'contract' ? contractData(address) : Promise.resolve(null),
+        showTxs ? decodeEvmTxMethods(chain.evmChainId, address, isContract, data.txs) : Promise.resolve({}),
+    ])
 
     const txs = (
         <>
             <Card size="flush">
-                <EvmTxsTable rows={data.txs} addr={address} chain={chain} />
+                <EvmTxsTable rows={data.txs} addr={address} chain={chain} methods={methods} />
             </Card>
             <Pager paging={pg} total={data.txCount.totalCount} href={`/address/${address}?tab=txs`} />
         </>

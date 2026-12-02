@@ -5,6 +5,8 @@ import HashText from '@/components/HashText'
 import BytesToggle from '@/components/BytesToggle'
 import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
+import {EventLogs} from '@/components/EventLogs'
+import {MethodCalling} from '@/components/MethodCalling'
 import Pager from '@/components/Pager'
 import {PrevNextNav} from '@/components/PrevNextNav'
 import {SplitRow, SplitRows} from '@/components/SplitRows'
@@ -14,10 +16,10 @@ import TokenIcon from '@/components/TokenIcon'
 import {BlockLink, EvmAddrLink, ExtrinsicLink} from '@/components/links'
 import {ResultBadge} from '@/components/calls'
 import {PoisoningMark, poisoningRow} from '@/components/Poisoning'
-import {Card} from '@/components/ui/card'
 import {chainProps} from '@/lib/chain'
 import {dispatchErrorName} from '@/lib/args'
 import {evmFailure, evmRevertReason, evmTxTypeLabel, exitDetail} from '@/lib/evm'
+import {decodeEvmTx} from '@/lib/evmDecode'
 import {fmtBalance, fmtInt, shortHash} from '@/lib/format'
 import {evmTxDetail, evmTxNeighbors} from '@/lib/gql'
 import {paging} from '@/lib/paging'
@@ -40,7 +42,14 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
     const [chain, data] = await Promise.all([chainProps(), evmTxDetail(hash.toLowerCase(), {limit: pg.size, offset: pg.offset}), loadRuntimes()])
     const tx = data.evmTransactionById
     if (!tx) notFound()
-    const neighbors = await evmTxNeighbors(tx.from, tx.timestamp, tx.extrinsic.id)
+    const isCall = tx.to != null && tx.inputSelector != null
+    const hasNative = tx.extrinsic.transfers.length > 0
+    const hasTokenTransfers = data.tokenTransferCount.totalCount > 0
+    const activeTab = tab === 'logs' || tab === 'transfers' || tab === 'native' ? tab : hasNative ? 'native' : hasTokenTransfers ? 'transfers' : 'logs'
+    const [neighbors, decoded] = await Promise.all([
+        evmTxNeighbors(tx.from, tx.timestamp, tx.extrinsic.id),
+        decodeEvmTx(chain.evmChainId, tx, activeTab === 'logs' ? data.evmLogs : []),
+    ])
     const detail = tx.exitReason != null ? exitDetail(tx.exitReason) : dispatchErrorName(tx.dispatchError, tx.block.specVersion)
     const error = tx.success ? null : (evmRevertReason(tx.extrinsic.calls?.[0]?.events[0]?.args?.extraData) ?? `${evmFailure(tx)}${detail ? ` · ${detail}` : ''}`)
     // the fee the chain charged, which under revive leaves out the storage deposit its gas also covers
@@ -48,22 +57,7 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
 
     const logs = (
         <>
-            <Card size="flush" className="divide-y">
-                {data.evmLogs.length === 0 && <div className="px-5 py-5 text-sm text-muted-foreground">None</div>}
-                {data.evmLogs.map(log => (
-                    <div key={log.id} className="space-y-1 px-5 py-3 font-mono text-xs">
-                        <div>
-                            <span className="text-muted-foreground">#{log.logIndex}</span> <EvmAddrLink addr={log.address} full />
-                        </div>
-                        {log.topics.map((t, i) => (
-                            <div key={i} className="break-all text-muted-foreground">
-                                <span className="text-dim">topic{i}</span> {t}
-                            </div>
-                        ))}
-                        {log.data !== '0x' && <div className="break-all text-muted-foreground">data {log.data}</div>}
-                    </div>
-                ))}
-            </Card>
+            <EventLogs logs={decoded.logs} />
             <Pager paging={pg} total={data.logCount.totalCount} href={`/tx/${hash}?tab=logs`} />
         </>
     )
@@ -116,7 +110,7 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
         </>
     )
 
-    const panels: Panel[] = [{slug: 'logs', label: 'Logs', count: data.logCount.totalCount, body: () => logs}]
+    const panels: Panel[] = [{slug: 'logs', label: 'Event Logs', count: data.logCount.totalCount, body: () => logs}]
     if (data.tokenTransferCount.totalCount > 0) panels.unshift({slug: 'transfers', label: 'Token transfers', count: data.tokenTransferCount.totalCount, body: () => tokenTransfers})
     if (tx.extrinsic.transfers.length > 0) panels.unshift({slug: 'native', label: 'Native transfers', count: tx.extrinsic.transfers.length, body: () => transfers})
 
@@ -168,7 +162,13 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
                     <DetailRow label="Substrate view">
                         <ExtrinsicLink id={tx.extrinsic.id} />
                     </DetailRow>
-                    <DetailRow label="Input">{tx.input === '0x' ? '0x' : <BytesToggle hex={tx.input} lead={tx.inputSelector ?? '0x'} />}</DetailRow>
+                    {isCall ? (
+                        <DetailRow label="Method Calling" tip="The method(s) used to trigger the smart contract">
+                            <MethodCalling input={tx.input} decoded={decoded.call} />
+                        </DetailRow>
+                    ) : (
+                        <DetailRow label="Input">{tx.input === '0x' ? '0x' : <BytesToggle hex={tx.input} lead={tx.inputSelector ?? '0x'} />}</DetailRow>
+                    )}
                     {error && <DetailRow label="Error">{error}</DetailRow>}
                 </DetailCard>
             </div>
