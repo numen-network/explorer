@@ -1,8 +1,8 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, waitFor, within} from 'storybook/test'
-import {chainInfo, person} from '../../../../../mock/fixtures.js'
+import {chainInfo, person, squidId} from '../../../../../mock/fixtures.js'
 import {batchInterrupted, evmTransact, failedTransfer, failedVoteRemoval, mined, pick, signedCall, timestampSet, tipped, transfer} from '../../../../../mock/fixtures/blocks.js'
-import {all, expectAddressForm, expectDotsBetweenFacts, expectFits, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
+import {all, expectAddressForm, expectDotsBetweenFacts, expectFits, expectNamedNavs, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ExtrinsicPage from './page'
 import {Spec, H, of, detail, wasm} from './page.stories.helpers'
@@ -82,6 +82,7 @@ export const Unsigned: StoryObj = {
     ...detail(pick(mined(H, [timestampSet]), 0)),
     play: async ({canvas, userEvent}) => {
         const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
+        await expect(canvas.queryByRole('navigation', {name: 'Signer extrinsics'})).toBeNull()
         await expect(value('Weight')).toHaveTextContent('241,801,000 ref_time')
         await expect(value('Weight')).toHaveTextContent('1,493 proof_size')
         await expect(value('Class')).toHaveTextContent(/^Mandatory$/)
@@ -95,6 +96,7 @@ export const EvmTransact: StoryObj = {
     ...evmBase,
     play: all(evmBase.play!, async ({canvas}) => {
         const cls = canvas.getByText('Class').nextElementSibling as HTMLElement
+        await expect(canvas.queryByRole('navigation', {name: 'Signer extrinsics'})).toBeNull()
         await expect(cls).toHaveTextContent(/^Normal$/)
     }),
 }
@@ -145,5 +147,50 @@ export const ErrorFromToken: StoryObj = {
         await expect(row.getByText('Token')).toBeVisible()
         await expect(row.getByText('FundsUnavailable')).toBeVisible()
         await expect(row.queryByText('Docs')).toBeNull()
+    },
+}
+
+export const AdjacentBySigner: StoryObj = {
+    ...detail(of(transfer), {prev: squidId(H - 5, 2), next: squidId(H + 3, 1)}),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        expectNamedNavs(canvasElement)
+        expectFits(canvasElement.querySelector('h1')!.parentElement!)
+        const nav = within(canvas.getByRole('navigation', {name: 'Signer extrinsics'}))
+        const prev = nav.getByRole('link', {name: 'View previous extrinsic by signer'})
+        const next = nav.getByRole('link', {name: 'View next extrinsic by signer'})
+        await expect(prev).toHaveAttribute('href', `/extrinsic/${H - 5}-2`)
+        await expect(next).toHaveAttribute('href', `/extrinsic/${H + 3}-1`)
+        await userEvent.hover(prev)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('View previous extrinsic by signer')
+        await userEvent.hover(next)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('View next extrinsic by signer')
+    },
+}
+
+export const EarliestBySigner: StoryObj = {
+    ...detail(of(transfer), {next: squidId(H + 3, 1)}),
+    play: async ({canvas, userEvent}) => {
+        const nav = within(canvas.getByRole('navigation', {name: 'Signer extrinsics'}))
+        const prev = nav.getByRole('link', {name: 'No previous extrinsic found by signer'})
+        const next = nav.getByRole('link', {name: 'View next extrinsic by signer'})
+        await expect(prev).toHaveAttribute('aria-disabled', 'true')
+        await expect(prev).not.toHaveAttribute('href')
+        await expect(next).toHaveAttribute('href', `/extrinsic/${H + 3}-1`)
+        await userEvent.hover(prev)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('No previous extrinsic found by signer')
+    },
+}
+
+export const LatestBySigner: StoryObj = {
+    ...detail(of(transfer), {prev: squidId(H - 5, 2)}),
+    play: async ({canvas, userEvent}) => {
+        const nav = within(canvas.getByRole('navigation', {name: 'Signer extrinsics'}))
+        const prev = nav.getByRole('link', {name: 'View previous extrinsic by signer'})
+        const next = nav.getByRole('link', {name: 'No new extrinsic found by signer'})
+        await expect(prev).toHaveAttribute('href', `/extrinsic/${H - 5}-2`)
+        await expect(next).toHaveAttribute('aria-disabled', 'true')
+        await expect(next).not.toHaveAttribute('href')
+        await userEvent.hover(next)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('No new extrinsic found by signer')
     },
 }

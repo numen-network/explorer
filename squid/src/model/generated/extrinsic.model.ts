@@ -1,9 +1,10 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, ManyToOne as ManyToOne_, Index as Index_, Relation as Relation_, IntColumn as IntColumn_, StringColumn as StringColumn_, OneToMany as OneToMany_, JSONColumn as JSONColumn_, BooleanColumn as BooleanColumn_, BigIntColumn as BigIntColumn_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, Index as Index_, ManyToOne as ManyToOne_, Relation as Relation_, IntColumn as IntColumn_, StringColumn as StringColumn_, OneToMany as OneToMany_, JSONColumn as JSONColumn_, BooleanColumn as BooleanColumn_, BigIntColumn as BigIntColumn_} from "@subsquid/typeorm-store"
 import {Block} from "./block.model"
 import {Account} from "./account.model"
 import {Call} from "./call.model"
 import {Transfer} from "./transfer.model"
 
+@Index_("idx_extrinsic_signer_id_1437cc79", ["signer", "id"], {unique: false})
 @Entity_()
 export class Extrinsic {
     constructor(props?: Partial<Extrinsic>) {
@@ -38,7 +39,6 @@ export class Extrinsic {
     @StringColumn_({nullable: false})
     method!: string
 
-    @Index_("idx_extrinsic_signer_ad75509b")
     @ManyToOne_(() => Account, {nullable: true})
     signer!: Relation_<Account> | undefined | null
 

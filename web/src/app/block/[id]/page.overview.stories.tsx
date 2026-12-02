@@ -20,8 +20,15 @@ const EXTREME = mined(HEAD - 113, [timestampSet, whale], {traits: {difficulty: (
 // network's genesis time from the explorer's config
 export const Genesis: StoryObj = {
     ...pageStory({blocks: [GENESIS]}, {params: {id: '0'}}),
-    play: all(cardsFit, async ({canvas}) => {
+    play: all(cardsFit, async ({canvas, userEvent}) => {
         const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
+        const nav = within(canvas.getByRole('navigation', {name: 'Block'}))
+        const noPrev = nav.getByRole('link', {name: 'No previous block'})
+        await expect(noPrev).toHaveAttribute('aria-disabled', 'true')
+        await expect(noPrev).not.toHaveAttribute('href')
+        await expect(nav.getByRole('link', {name: 'Next block'})).toHaveAttribute('href', '/block/1')
+        await userEvent.hover(noPrev)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('No previous block')
         await expect(value('Timestamp').textContent).toContain('| 2026-09-14 01:00:00 (UTC)')
         await expect(value('Calls')).toHaveTextContent('0 calls')
         await expect(value('Calls')).toHaveTextContent('0 extrinsics')

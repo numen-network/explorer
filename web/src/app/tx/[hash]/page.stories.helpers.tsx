@@ -5,9 +5,21 @@ import {pageStory} from '../../../../.storybook/page'
 
 type Tx = ReturnType<typeof evmTx>
 
-export const txPage = (tx: {id: string}, {logs = [], transfers = []}: {logs?: object[]; transfers?: object[]} = {}, searchParams = {}) =>
+export const txPage = (
+    tx: {id: string},
+    {logs = [], transfers = [], prev = null, next = null}: {logs?: object[]; transfers?: object[]; prev?: string | null; next?: string | null} = {},
+    searchParams = {}
+) =>
     pageStory(
-        {evmTransactionById: tx, evmLogs: paged(logs), evmLogsConnection: {totalCount: logs.length}, tokenTransfers: paged(transfers), tokenTransfersConnection: {totalCount: transfers.length}},
+        {
+            evmTransactionById: tx,
+            evmTransactions: ({where}: {where?: {extrinsicId_lt?: string; extrinsicId_gt?: string}}) =>
+                where?.extrinsicId_lt ? (prev ? [{id: prev}] : []) : where?.extrinsicId_gt ? (next ? [{id: next}] : []) : [],
+            evmLogs: paged(logs),
+            evmLogsConnection: {totalCount: logs.length},
+            tokenTransfers: paged(transfers),
+            tokenTransfersConnection: {totalCount: transfers.length},
+        },
         {params: {hash: tx.id}, searchParams}
     )
 

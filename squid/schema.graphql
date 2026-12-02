@@ -154,7 +154,7 @@ type Account @entity {
   delegatedReferenda: Int!
 }
 
-type Extrinsic @entity {
+type Extrinsic @entity @index(fields: ["signer", "id"]) {
   id: ID!
   block: Block! @index
   indexInBlock: Int!
@@ -163,7 +163,7 @@ type Extrinsic @entity {
   length: Int!
   pallet: String! @index
   method: String! @index
-  signer: Account @index
+  signer: Account
   calls: [Call!]! @derivedFrom(field: "extrinsic")
   "leaf calls under the root counted by name, as pallet, method and count in preorder of first appearance, null when the root wraps no call"
   leafCalls: JSON
@@ -222,13 +222,13 @@ type Event @entity {
   args: JSON
 }
 
-type EvmTransaction @entity {
+type EvmTransaction @entity @index(fields: ["from", "timestamp", "txIndex"]) {
   id: ID!
   extrinsic: Extrinsic! @unique
   block: Block! @index
   "the index the eth RPC reports, the position among the block's Ethereum transactions under Frontier and the extrinsic index under revive"
   txIndex: Int!
-  from: String! @index
+  from: String!
   to: String @index
   "the contract a creation made, as Frontier's Executed or revive's Instantiated names it. Revive names none for a creation that failed"
   contractAddress: String @index

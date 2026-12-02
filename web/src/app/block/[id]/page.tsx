@@ -9,6 +9,7 @@ import DownloadObj from '@/components/DownloadObj'
 import {EventsTable} from '@/components/EventsTable'
 import {ExtrinsicsTable} from '@/components/ExtrinsicsTable'
 import Pager from '@/components/Pager'
+import {PrevNextNav} from '@/components/PrevNextNav'
 import {TabStrips, panelTabs} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import {Tip} from '@/components/Tip'
@@ -18,7 +19,6 @@ import {UsageBar} from '@/components/UsageBar'
 import AccountLink from '@/components/AccountLink'
 import {FinalityBadge} from '@/components/blockStatus'
 import {Card} from '@/components/ui/card'
-import {Pagination, PaginationContent, PaginationItem, PaginationNext, PaginationPrevious} from '@/components/ui/pagination'
 import {withEventViews, withExtrinsicErrors} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
 import {datedOrGenesis} from '@/lib/config'
@@ -129,21 +129,16 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
 
     return (
         <div>
-            <div className="mt-6 flex items-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h1 className="text-lg font-semibold">Block #{fmtInt(block.height)}</h1>
                 <FinalityBadge height={block.height} />
-                <Pagination aria-label="Block" className="mr-0 ml-auto w-auto">
-                    <PaginationContent>
-                        {block.height > 0 && (
-                            <PaginationItem>
-                                <PaginationPrevious href={`/block/${block.height - 1}`} aria-label="Previous block" />
-                            </PaginationItem>
-                        )}
-                        <PaginationItem>
-                            <PaginationNext href={`/block/${block.height + 1}`} aria-label="Next block" />
-                        </PaginationItem>
-                    </PaginationContent>
-                </Pagination>
+                <PrevNextNav
+                    label="Block"
+                    prevHref={block.height > 0 ? `/block/${block.height - 1}` : null}
+                    nextHref={`/block/${block.height + 1}`}
+                    prevTip={block.height > 0 ? 'Previous block' : 'No previous block'}
+                    nextTip="Next block"
+                />
             </div>
 
             <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">

@@ -6,6 +6,7 @@ import BytesToggle from '@/components/BytesToggle'
 import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import Pager from '@/components/Pager'
+import {PrevNextNav} from '@/components/PrevNextNav'
 import {SplitRow, SplitRows} from '@/components/SplitRows'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
@@ -18,7 +19,7 @@ import {chainProps} from '@/lib/chain'
 import {dispatchErrorName} from '@/lib/args'
 import {evmFailure, evmRevertReason, evmTxTypeLabel, exitDetail} from '@/lib/evm'
 import {fmtBalance, fmtInt, shortHash} from '@/lib/format'
-import {evmTxDetail} from '@/lib/gql'
+import {evmTxDetail, evmTxNeighbors} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
@@ -39,6 +40,7 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
     const [chain, data] = await Promise.all([chainProps(), evmTxDetail(hash.toLowerCase(), {limit: pg.size, offset: pg.offset}), loadRuntimes()])
     const tx = data.evmTransactionById
     if (!tx) notFound()
+    const neighbors = await evmTxNeighbors(tx.from, tx.timestamp, tx.extrinsic.id)
     const detail = tx.exitReason != null ? exitDetail(tx.exitReason) : dispatchErrorName(tx.dispatchError, tx.block.specVersion)
     const error = tx.success ? null : (evmRevertReason(tx.extrinsic.calls?.[0]?.events[0]?.args?.extraData) ?? `${evmFailure(tx)}${detail ? ` · ${detail}` : ''}`)
     // the fee the chain charged, which under revive leaves out the storage deposit its gas also covers
@@ -122,9 +124,16 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
 
     return (
         <div>
-            <div className="mt-6 flex items-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h1 className="text-lg font-semibold">EVM Transaction</h1>
                 <ResultBadge success={tx.success} />
+                <PrevNextNav
+                    label="Sender transactions"
+                    prevHref={neighbors.prev ? `/tx/${neighbors.prev}` : null}
+                    nextHref={neighbors.next ? `/tx/${neighbors.next}` : null}
+                    prevTip={neighbors.prev ? 'View previous txn by sender' : 'No previous txn found by sender'}
+                    nextTip={neighbors.next ? 'View next txn by sender' : 'No new txn found by sender'}
+                />
             </div>
 
             <div className="mt-3">

@@ -1,8 +1,9 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, OneToOne as OneToOne_, Index as Index_, JoinColumn as JoinColumn_, Relation as Relation_, ManyToOne as ManyToOne_, IntColumn as IntColumn_, StringColumn as StringColumn_, BigIntColumn as BigIntColumn_, BytesColumn as BytesColumn_, BooleanColumn as BooleanColumn_, JSONColumn as JSONColumn_, DateTimeColumn as DateTimeColumn_, OneToMany as OneToMany_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, Index as Index_, OneToOne as OneToOne_, JoinColumn as JoinColumn_, Relation as Relation_, ManyToOne as ManyToOne_, IntColumn as IntColumn_, StringColumn as StringColumn_, BigIntColumn as BigIntColumn_, BytesColumn as BytesColumn_, BooleanColumn as BooleanColumn_, JSONColumn as JSONColumn_, DateTimeColumn as DateTimeColumn_, OneToMany as OneToMany_} from "@subsquid/typeorm-store"
 import {Extrinsic} from "./extrinsic.model"
 import {Block} from "./block.model"
 import {TokenTransfer} from "./tokenTransfer.model"
 
+@Index_("idx_evm_transaction_from_timestamp_tx_index_bde12306", ["from", "timestamp", "txIndex"], {unique: false})
 @Entity_()
 export class EvmTransaction {
     constructor(props?: Partial<EvmTransaction>) {
@@ -27,7 +28,6 @@ export class EvmTransaction {
     @IntColumn_({nullable: false})
     txIndex!: number
 
-    @Index_("idx_evm_transaction_from_539e4b13")
     @StringColumn_({nullable: false})
     from!: string
 

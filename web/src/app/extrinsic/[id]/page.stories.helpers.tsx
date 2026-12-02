@@ -11,10 +11,14 @@ export const H = HEAD - 120
 
 export const of = (spec: Spec) => pick(mined(H, [timestampSet, spec]), 1)
 
-export function detail({extrinsics, calls, events, transfers = [], multisigOps = []}: Picked, {tab = '', page = '1', evm = false, msw = [] as RequestHandler[]} = {}) {
+export function detail(
+    {extrinsics, calls, events, transfers = [], multisigOps = []}: Picked,
+    {tab = '', page = '1', evm = false, prev = null as string | null, next = null as string | null, msw = [] as RequestHandler[]} = {}
+) {
     const [x] = extrinsics
     const data = {
-        extrinsics,
+        extrinsics: ({where}: {where?: {id_lt?: string; id_gt?: string}}) =>
+            where?.id_lt ? (prev ? [{id: prev}] : []) : where?.id_gt ? (next ? [{id: next}] : []) : extrinsics,
         transfers: paged(transfers),
         transfersConnection: {totalCount: transfers.length},
         calls: (args: {where?: {method_eq?: string}; offset?: number; limit: number}) => (args.where?.method_eq === 'note_preimage' ? calls.filter((c: {method: string}) => c.method === 'note_preimage') : paged(calls)(args)),

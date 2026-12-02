@@ -609,6 +609,22 @@ export function extrinsicDetail(height: number, index: number, page: Slice) {
     )
 }
 
+export interface Neighbors {
+    prev: string | null
+    next: string | null
+}
+
+export async function extrinsicNeighbors(signer: string, id: string): Promise<Neighbors> {
+    const {prev, next} = await gql<{prev: {id: string}[]; next: {id: string}[]}>(
+        `query ($signer: String!, $id: String!) {
+            prev: extrinsics(where: {signerId_eq: $signer, id_lt: $id}, orderBy: id_DESC, limit: 1) { id }
+            next: extrinsics(where: {signerId_eq: $signer, id_gt: $id}, orderBy: id_ASC, limit: 1) { id }
+        }`,
+        {signer, id}
+    )
+    return {prev: prev[0]?.id ?? null, next: next[0]?.id ?? null}
+}
+
 const MSIG_STEPS = new Set(['NewMultisig', 'MultisigApproval', 'MultisigExecuted', 'MultisigCancelled'])
 
 function msigOpId(ev: ExtrinsicMsigEvent, height: number, index: number): string | null {
@@ -2583,6 +2599,17 @@ export function evmTxDetail(hash: string, page: Slice) {
         }`,
         {id: hash, limit: page.limit, offset: page.offset}
     )
+}
+
+export async function evmTxNeighbors(from: string, timestamp: string, extrinsicId: string): Promise<Neighbors> {
+    const {prev, next} = await gql<{prev: {id: string}[]; next: {id: string}[]}>(
+        `query ($from: String!, $ts: DateTime!, $extId: String!) {
+            prev: evmTransactions(where: {from_eq: $from, timestamp_lte: $ts, extrinsicId_lt: $extId}, orderBy: [timestamp_DESC, txIndex_DESC], limit: 1) { id }
+            next: evmTransactions(where: {from_eq: $from, timestamp_gte: $ts, extrinsicId_gt: $extId}, orderBy: [timestamp_ASC, txIndex_ASC], limit: 1) { id }
+        }`,
+        {from, ts: timestamp, extId: extrinsicId}
+    )
+    return {prev: prev[0]?.id ?? null, next: next[0]?.id ?? null}
 }
 
 export function evmAddressData(address: string, page: Slice) {

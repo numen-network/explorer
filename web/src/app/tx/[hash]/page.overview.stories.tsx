@@ -1,10 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
+import {expect, screen, within} from 'storybook/test'
 import {HEAD} from '../../../../../mock/fixtures.js'
 import {bytecode, calldata, erc20Transfer, evmLog, evmTx, exit, EXIT, REVERT, reviveTx, SELECTOR, token, TOPIC, topicOf, UINT256_MAX, units, word, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {evmRevertReason} from '@/lib/evm'
 import {fmtBalance} from '@/lib/format'
-import {expectAddressForm, expectFits, expectTimesFit} from '../../../../.storybook/fit'
+import {expectAddressForm, expectFits, expectNamedNavs, expectTimesFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import EvmTxPage from './page'
 import {txPage, alice, bob, call, callTransfer, swap, wrap, payout, swapLogs} from './page.stories.helpers'
@@ -152,5 +152,53 @@ export const ReviveCreationFailed: StoryObj = {
     play: async ({canvas, canvasElement}) => {
         await expect(rowText(canvasElement, 'Contract created')).toBe('—')
         await expect(canvas.queryByText('To')).toBeNull()
+    },
+}
+
+const prevTxHash = evmTx(HEAD - 15, 0, {from: alice}).id
+const nextTxHash = evmTx(HEAD - 1, 0, {from: alice}).id
+
+export const AdjacentBySender: StoryObj = {
+    ...txPage(call, {logs: [callTransfer.log], transfers: [callTransfer.transfer], prev: prevTxHash, next: nextTxHash}),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        expectNamedNavs(canvasElement)
+        expectFits(canvasElement.querySelector('h1')!.parentElement!)
+        const nav = within(canvas.getByRole('navigation', {name: 'Sender transactions'}))
+        const prev = nav.getByRole('link', {name: 'View previous txn by sender'})
+        const next = nav.getByRole('link', {name: 'View next txn by sender'})
+        await expect(prev).toHaveAttribute('href', `/tx/${prevTxHash}`)
+        await expect(next).toHaveAttribute('href', `/tx/${nextTxHash}`)
+        await userEvent.hover(prev)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('View previous txn by sender')
+        await userEvent.hover(next)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('View next txn by sender')
+    },
+}
+
+export const EarliestBySender: StoryObj = {
+    ...txPage(call, {next: nextTxHash}),
+    play: async ({canvas, userEvent}) => {
+        const nav = within(canvas.getByRole('navigation', {name: 'Sender transactions'}))
+        const prev = nav.getByRole('link', {name: 'No previous txn found by sender'})
+        const next = nav.getByRole('link', {name: 'View next txn by sender'})
+        await expect(prev).toHaveAttribute('aria-disabled', 'true')
+        await expect(prev).not.toHaveAttribute('href')
+        await expect(next).toHaveAttribute('href', `/tx/${nextTxHash}`)
+        await userEvent.hover(prev)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('No previous txn found by sender')
+    },
+}
+
+export const LatestBySender: StoryObj = {
+    ...txPage(call, {prev: prevTxHash}),
+    play: async ({canvas, userEvent}) => {
+        const nav = within(canvas.getByRole('navigation', {name: 'Sender transactions'}))
+        const prev = nav.getByRole('link', {name: 'View previous txn by sender'})
+        const next = nav.getByRole('link', {name: 'No new txn found by sender'})
+        await expect(prev).toHaveAttribute('href', `/tx/${prevTxHash}`)
+        await expect(next).toHaveAttribute('aria-disabled', 'true')
+        await expect(next).not.toHaveAttribute('href')
+        await userEvent.hover(next)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('No new txn found by sender')
     },
 }

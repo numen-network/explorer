@@ -5,6 +5,7 @@ import {DetailCard, DetailRow} from '@/components/Detail'
 import DotRow from '@/components/DotRow'
 import {EventsTable} from '@/components/EventsTable'
 import Pager from '@/components/Pager'
+import {PrevNextNav} from '@/components/PrevNextNav'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import {Tip} from '@/components/Tip'
@@ -20,7 +21,7 @@ import {Item} from '@/components/ui/item'
 import {describeError, withCallViews, withEventViews} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
 import {extrinsicPath, fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
-import {extrinsicDetail, extrinsicMatches, extrinsicMultisigOps, type ExtrinsicHit} from '@/lib/gql'
+import {extrinsicDetail, extrinsicMatches, extrinsicMultisigOps, extrinsicNeighbors, type ExtrinsicHit} from '@/lib/gql'
 import {paging, type Paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
 import {loadRuntimes} from '@/lib/runtime'
@@ -101,7 +102,11 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
     const path = `/extrinsic/${x.block.height}-${x.indexInBlock}`
     const callRows = withCallViews(data.calls)
     const eventRows = withEventViews(data.events)
-    const [multisigOps] = await Promise.all([extrinsicMultisigOps(x, data.msigEvents), markArgs([...callRows, ...eventRows].map(r => r.view))])
+    const [multisigOps, , neighbors] = await Promise.all([
+        extrinsicMultisigOps(x, data.msigEvents),
+        markArgs([...callRows, ...eventRows].map(r => r.view)),
+        x.signer ? extrinsicNeighbors(x.signer.id, x.id) : null,
+    ])
 
     const transfers = (
         <>
@@ -139,7 +144,7 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
 
     return (
         <div>
-            <div className="mt-6 flex items-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h1 className="text-lg font-semibold">
                     Extrinsic{' '}
                     <span className="font-mono">
@@ -147,6 +152,15 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
                     </span>
                 </h1>
                 <ResultBadge success={x.success} />
+                {neighbors && (
+                    <PrevNextNav
+                        label="Signer extrinsics"
+                        prevHref={neighbors.prev ? `/extrinsic/${extrinsicPath(neighbors.prev)}` : null}
+                        nextHref={neighbors.next ? `/extrinsic/${extrinsicPath(neighbors.next)}` : null}
+                        prevTip={neighbors.prev ? 'View previous extrinsic by signer' : 'No previous extrinsic found by signer'}
+                        nextTip={neighbors.next ? 'View next extrinsic by signer' : 'No new extrinsic found by signer'}
+                    />
+                )}
             </div>
 
             <div className="mt-3">
