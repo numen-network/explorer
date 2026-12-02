@@ -419,6 +419,32 @@ export async function blockDetail(idOrHash: string, page: Slice) {
     return {...data, minedObjects: await withTopology(data.minedObjects)}
 }
 
+export interface PalletCount {
+    pallet: string
+    count: number
+}
+
+export interface BlockCallMix {
+    failed: number
+    pallets: PalletCount[]
+}
+
+export async function blockCallMix(blockId: string, pallets: string[]): Promise<BlockCallMix> {
+    const tallies = pallets.map((p, i) => `p${i}: callsConnection(where: {blockId_eq: $blockId, pallet_eq: ${JSON.stringify(p)}}, orderBy: id_ASC) { totalCount }`)
+    const raw = await gql<Record<string, {totalCount: number}>>(
+        `query ($blockId: String!) {
+            failed: extrinsicsConnection(where: {blockId_eq: $blockId, success_eq: false}, orderBy: id_ASC) { totalCount }
+            ${tallies.join('\n            ')}
+        }`,
+        {blockId}
+    )
+    const counts = pallets
+        .map((pallet, i) => ({pallet, count: raw[`p${i}`]?.totalCount ?? 0}))
+        .filter(p => p.count > 0)
+        .sort((a, b) => b.count - a.count || a.pallet.localeCompare(b.pallet))
+    return {failed: raw.failed.totalCount, pallets: counts}
+}
+
 export interface PreimageHit {
     texts: {hash: string; title: string | null; description: string | null; block: number; referendum: {index: number}}[]
     proposals: {index: number; title: string | null; proposalHash: string; proposalPallet: string | null; proposalMethod: string | null; proposalCalls: ProposalNode[] | null; submittedAt: number}[]

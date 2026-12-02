@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import {notFound} from 'next/navigation'
 import Asteroid from '@/components/Asteroid'
+import {BreakdownBar} from '@/components/BreakdownBar'
 import {DetailCard, DetailRow} from '@/components/Detail'
 import CopyBtn from '@/components/CopyBtn'
 import DotRow from '@/components/DotRow'
@@ -24,7 +25,7 @@ import {datedOrGenesis} from '@/lib/config'
 import {parseDigest} from '@/lib/digest'
 import {isH256} from '@/lib/evm'
 import {fmtBalance, fmtCount, fmtInt, fmtPct, shortHash} from '@/lib/format'
-import {blockDetail} from '@/lib/gql'
+import {blockCallMix, blockDetail, callKinds} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
 import {blockMaxLength, blockMaxRefTime, loadRuntimes} from '@/lib/runtime'
@@ -46,11 +47,14 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
     const sp = await props.searchParams
     const tab = String(sp.tab ?? '')
     const pg = paging(sp)
-    const [chain, data] = await Promise.all([chainProps(), blockDetail(id, {limit: pg.size, offset: pg.offset})])
+    const [chain, {callKinds: kinds}, data] = await Promise.all([chainProps(), callKinds(), blockDetail(id, {limit: pg.size, offset: pg.offset})])
     const block = data.blocks[0]
     if (!block) notFound()
     const eventRows = withEventViews(data.events)
-    await markArgs(eventRows.map(r => r.view))
+    const pallets = [...new Set(kinds.map(k => k.pallet))].sort()
+    const [, callMix] = await Promise.all([markArgs(eventRows.map(r => r.view)), blockCallMix(block.id, pallets)])
+    const callItems = callMix.pallets.map(({pallet, count}) => ({label: pallet, count}))
+    const totalCalls = callMix.pallets.reduce((sum, p) => sum + p.count, 0)
     const object = data.minedObjects[0]
     // a block with no extrinsics pays the miner nothing beyond the mint
     const minerTake = [block.reward, block.minerFees].filter(v => v !== '0')
@@ -216,8 +220,25 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
                         )}
                     </DetailRow>
                     <DetailRow label="Spec version">{block.specVersion ?? '—'}</DetailRow>
-                    <DetailRow label="Extrinsics / events">
-                        {fmtInt(block.extrinsicCount)} / {fmtInt(block.eventCount)}
+                    <DetailRow label="Calls">
+                        <Tip text="Calls contained in this block">
+                            <div className="w-fit max-w-full">
+                                <DotRow className="gap-y-0.5">
+                                    <span>{fmtCount(totalCalls, 'call')}</span>
+                                    <span className="text-muted-foreground">
+                                        {fmtCount(block.extrinsicCount, 'extrinsic')}
+                                        {callMix.failed > 0 && (
+                                            <>
+                                                {' '}
+                                                <span className="inline-block max-w-full text-destructive">(Failed {fmtInt(callMix.failed)})</span>
+                                            </>
+                                        )}
+                                    </span>
+                                    <span className="text-muted-foreground">{fmtCount(block.eventCount, 'event')}</span>
+                                </DotRow>
+                            </div>
+                        </Tip>
+                        <BreakdownBar items={callItems} label="Calls by pallet" />
                     </DetailRow>
                     <DetailRow label="Weight">
                         <Tip text="Total weight consumed in this block">

@@ -28,9 +28,22 @@ export function detail(
     }: {tab?: string; page?: number; protocols?: string[]; transfers?: TransferRow[]; tokenTransfers?: TokenTransferRow[]} = {}
 ) {
     const slice = <T,>(rows: T[]) => rows.slice((page - 1) * PAGE, page * PAGE)
+    const blockCalls = b.calls as {pallet: string; method: string}[]
+    const blockExtrinsics = b.extrinsics as {success: boolean}[]
+    const callKinds = [...new Set(blockCalls.map(c => `${c.pallet}.${c.method}`))].map(id => {
+        const [pallet, method] = id.split('.')
+        return {id, pallet, method}
+    })
     const data = {
         blocks: [b.block],
+        callKinds,
+        callsConnection: ({where}: {where?: {pallet_eq?: string}}) => ({
+            totalCount: where?.pallet_eq ? blockCalls.filter(c => c.pallet === where.pallet_eq).length : blockCalls.length,
+        }),
         extrinsics: slice(b.extrinsics),
+        extrinsicsConnection: ({where}: {where?: {success_eq?: boolean}}) => ({
+            totalCount: where?.success_eq === undefined ? blockExtrinsics.length : blockExtrinsics.filter(x => x.success === where.success_eq).length,
+        }),
         transfers: slice(transfers),
         transfersConnection: {totalCount: transfers.length},
         tokenTransfers: slice(tokenTransfers),

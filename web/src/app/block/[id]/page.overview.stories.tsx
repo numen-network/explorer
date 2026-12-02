@@ -23,6 +23,11 @@ export const Genesis: StoryObj = {
     play: all(cardsFit, async ({canvas}) => {
         const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
         await expect(value('Timestamp').textContent).toContain('| 2026-09-14 01:00:00 (UTC)')
+        await expect(value('Calls')).toHaveTextContent('0 calls')
+        await expect(value('Calls')).toHaveTextContent('0 extrinsics')
+        await expect(value('Calls')).toHaveTextContent('0 events')
+        await expect(value('Calls')).not.toHaveTextContent('Failed')
+        await expect(canvas.getByRole('img', {name: 'Calls by pallet'}).children).toHaveLength(0)
         await expect(value('Weight')).toHaveTextContent('0 ref_time')
         await expect(value('Weight')).toHaveTextContent('0.00% (Upper limit 2,000,000,000,000)')
         await expect(value('Weight')).not.toHaveTextContent(/Normal|Operational|Mandatory|proof_size/)
@@ -68,7 +73,61 @@ export const NeighbourLinksNamed: StoryObj = {...detail(QUIET), play: async ({ca
 
 export const ThousandsOfEvents: StoryObj = {
     ...detail(AIRDROP),
-    play: async ({canvas}) => expect(canvas.getByText('Extrinsics / events').nextElementSibling).toHaveTextContent('3 / 3,694'),
+    play: async ({canvas}) => {
+        const calls = canvas.getByText('Calls').nextElementSibling as HTMLElement
+        await expect(calls).toHaveTextContent('529 calls')
+        await expect(calls).toHaveTextContent('3 extrinsics')
+        await expect(calls).toHaveTextContent('3,694 events')
+        await expect(calls).toHaveTextContent('Vesting 526')
+    },
+}
+
+export const SinglePalletCall: StoryObj = {
+    ...detail(QUIET),
+    play: all(cardsFit, async ({canvas}) => {
+        const calls = canvas.getByText('Calls').nextElementSibling as HTMLElement
+        await expect(calls).toHaveTextContent('1 call')
+        await expect(calls).toHaveTextContent('1 extrinsic')
+        await expect(calls).toHaveTextContent(`${QUIET.block.eventCount} events`)
+        await expect(calls).not.toHaveTextContent('Failed')
+        await expect(calls).toHaveTextContent('Timestamp 1')
+        await expect(canvas.getByRole('img', {name: 'Calls by pallet'}).querySelectorAll('[data-slot=segment]')).toHaveLength(1)
+    }),
+}
+
+export const CallBreakdown: StoryObj = {
+    ...detail(BUSY),
+    play: all(cardsFit, async ({canvas, userEvent}) => {
+        const calls = canvas.getByText('Calls').nextElementSibling as HTMLElement
+        await expect(calls).toHaveTextContent(`${BUSY.calls.length} calls`)
+        await expect(calls).toHaveTextContent(`${BUSY.extrinsics.length} extrinsics`)
+        await expect(calls).toHaveTextContent('(Failed 1)')
+        await expect(calls).toHaveTextContent(`${BUSY.block.eventCount} events`)
+        await expect(calls).toHaveTextContent('Balances 14')
+        await expect(calls).toHaveTextContent('Utility 4')
+        await expect(calls).toHaveTextContent('Referenda 2')
+        await expect(calls).toHaveTextContent('Others 5')
+
+        const bar = canvas.getByRole('img', {name: 'Calls by pallet'})
+        await expect(bar.querySelectorAll('[data-slot=segment]')).toHaveLength(6)
+
+        expectNoHangingDots(calls)
+        expectDotsBetweenFacts(calls)
+        expectWholeWords(calls)
+
+        await userEvent.hover(within(calls).getByText(`${BUSY.calls.length} calls`))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Calls contained in this block')
+
+        await userEvent.hover(bar)
+        const barTip = await screen.findByRole('tooltip')
+        await expect(barTip).toHaveTextContent('Balances1451.85%')
+        await expect(barTip).toHaveTextContent('Timestamp13.70%')
+
+        await userEvent.hover(within(calls).getByText('Others 5'))
+        const othersTip = await screen.findByRole('tooltip')
+        await expect(othersTip).toHaveTextContent('Timestamp13.70%')
+        await expect(othersTip).not.toHaveTextContent('Balances')
+    }),
 }
 
 export const WeightAndSize: StoryObj = {
