@@ -3,6 +3,7 @@ import {notFound} from 'next/navigation'
 import Asteroid from '@/components/Asteroid'
 import {DetailCard, DetailRow} from '@/components/Detail'
 import CopyBtn from '@/components/CopyBtn'
+import DotRow from '@/components/DotRow'
 import DownloadObj from '@/components/DownloadObj'
 import {EventsTable} from '@/components/EventsTable'
 import {ExtrinsicsTable} from '@/components/ExtrinsicsTable'
@@ -12,9 +13,9 @@ import {TimeCell} from '@/components/TimeCell'
 import {Tip} from '@/components/Tip'
 import {TokenTransfersTable} from '@/components/TokenTransfersTable'
 import {TransfersTable} from '@/components/TransfersTable'
+import {UsageBar} from '@/components/UsageBar'
 import AccountLink from '@/components/AccountLink'
 import {FinalityBadge} from '@/components/blockStatus'
-import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {Pagination, PaginationContent, PaginationItem, PaginationNext, PaginationPrevious} from '@/components/ui/pagination'
 import {withEventViews, withExtrinsicErrors} from '@/lib/args'
@@ -22,11 +23,11 @@ import {chainProps} from '@/lib/chain'
 import {datedOrGenesis} from '@/lib/config'
 import {parseDigest} from '@/lib/digest'
 import {isH256} from '@/lib/evm'
-import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
+import {fmtBalance, fmtCount, fmtInt, fmtPct, shortHash} from '@/lib/format'
 import {blockDetail} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
-import {loadRuntimes} from '@/lib/runtime'
+import {blockMaxLength, blockMaxRefTime, loadRuntimes} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import {DigestTable} from './tables'
 import {withHeads} from '@/components/withHeads'
@@ -54,6 +55,19 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
     // a block with no extrinsics pays the miner nothing beyond the mint
     const minerTake = [block.reward, block.minerFees].filter(v => v !== '0')
     const logs = parseDigest(block.logs ?? [])
+    const maxRefTime = blockMaxRefTime(block.specVersion)
+    const maxLength = blockMaxLength(block.specVersion)
+    const weightByClass = [
+        ['Normal', BigInt(block.weightNormalRefTime)],
+        ['Operational', BigInt(block.weightOperationalRefTime)],
+        ['Mandatory', BigInt(block.weightMandatoryRefTime)],
+    ] as const
+    const totalRefTime = weightByClass.reduce((sum, [, v]) => sum + v, 0n)
+    const totalProofSize = BigInt(block.weightNormalProofSize) + BigInt(block.weightOperationalProofSize) + BigInt(block.weightMandatoryProofSize)
+    const weightParts = [
+        ...weightByClass.filter(([, v]) => v > 0n).map(([name, v]) => `${name} ${fmtInt(v)}`),
+        ...(totalProofSize > 0n ? [`${fmtInt(totalProofSize)} proof_size`] : []),
+    ]
 
     const extrinsics = (
         <>
@@ -204,6 +218,42 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
                     <DetailRow label="Spec version">{block.specVersion ?? '—'}</DetailRow>
                     <DetailRow label="Extrinsics / events">
                         {fmtInt(block.extrinsicCount)} / {fmtInt(block.eventCount)}
+                    </DetailRow>
+                    <DetailRow label="Weight">
+                        <Tip text="Total weight consumed in this block">
+                            <div className="w-fit max-w-full">
+                                <DotRow className="gap-y-0.5">
+                                    <span>
+                                        {fmtInt(totalRefTime)}
+                                        <span className="text-muted-foreground"> ref_time</span>
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        {fmtPct(totalRefTime, maxRefTime)} <span className="inline-block max-w-full">(Upper limit {fmtInt(maxRefTime)})</span>
+                                    </span>
+                                </DotRow>
+                            </div>
+                        </Tip>
+                        <UsageBar used={totalRefTime} limit={maxRefTime} label="Block weight" />
+                        {weightParts.length > 0 && (
+                            <DotRow className="mt-1 gap-y-0.5 text-xs text-muted-foreground">
+                                {weightParts.map(part => (
+                                    <span key={part}>{part}</span>
+                                ))}
+                            </DotRow>
+                        )}
+                    </DetailRow>
+                    <DetailRow label="Block size">
+                        <Tip text="Bytes contained in this block">
+                            <div className="w-fit max-w-full">
+                                <DotRow className="gap-y-0.5">
+                                    <span>{fmtCount(block.size, 'byte')}</span>
+                                    <span className="text-muted-foreground">
+                                        {fmtPct(block.size, maxLength)} <span className="inline-block max-w-full">(Upper limit {fmtCount(maxLength, 'byte')})</span>
+                                    </span>
+                                </DotRow>
+                            </div>
+                        </Tip>
+                        <UsageBar used={BigInt(block.size)} limit={BigInt(maxLength)} label="Block size" />
                     </DetailRow>
                 </DetailCard>
             </div>

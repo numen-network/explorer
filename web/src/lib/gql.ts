@@ -372,11 +372,30 @@ export interface Slice {
     offset: number
 }
 
+export interface BlockDetailRow extends BlockRow {
+    logs: string[]
+    size: number
+    weightNormalRefTime: string
+    weightNormalProofSize: string
+    weightOperationalRefTime: string
+    weightOperationalProofSize: string
+    weightMandatoryRefTime: string
+    weightMandatoryProofSize: string
+}
+
+export interface ExtrinsicDetailRow extends ExtrinsicRow {
+    length: number
+    refTime: string
+    proofSize: string
+    dispatchClass: string
+    paysFee: string
+}
+
 export async function blockDetail(idOrHash: string, page: Slice) {
     const byHeight = /^\d+$/.test(idOrHash)
     const where = byHeight ? '{height_eq: $height}' : '{OR: [{hash_eq: $hash}, {evmHash_eq: $hash}]}'
     const data = await gql<{
-        blocks: BlockRow[]
+        blocks: BlockDetailRow[]
         extrinsics: ExtrinsicRow[]
         transfers: TransferRow[]
         transferCount: {totalCount: number}
@@ -386,7 +405,7 @@ export async function blockDetail(idOrHash: string, page: Slice) {
         minedObjects: {protocol: string; vertexCount: number; vertices: string}[]
     }>(
         `query (${byHeight ? '$height: Int!' : '$hash: String!'}, $limit: Int!, $offset: Int!) {
-            blocks(where: ${where}, limit: 1) { ${BLOCK_FIELDS} logs }
+            blocks(where: ${where}, limit: 1) { ${BLOCK_FIELDS} logs size weightNormalRefTime weightNormalProofSize weightOperationalRefTime weightOperationalProofSize weightMandatoryRefTime weightMandatoryProofSize }
             extrinsics(where: {block: ${where}}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EXTRINSIC_FIELDS} }
             transfers(where: {block: ${where}}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }
             transferCount: transfersConnection(where: {block: ${where}}, orderBy: id_ASC) { totalCount }
@@ -539,7 +558,7 @@ export function extrinsicDetail(height: number, index: number, page: Slice) {
     const of = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}}`
     const msigOf = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}, pallet_eq: "Multisig"}`
     return gql<{
-        extrinsics: ExtrinsicRow[]
+        extrinsics: ExtrinsicDetailRow[]
         transfers: TransferRow[]
         transferCount: {totalCount: number}
         calls: CallRow[]
@@ -550,7 +569,7 @@ export function extrinsicDetail(height: number, index: number, page: Slice) {
         evm: {id: string}[]
     }>(
         `query ($height: Int!, $index: Int!, $limit: Int!, $offset: Int!) {
-            extrinsics(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} }
+            extrinsics(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} length refTime proofSize dispatchClass paysFee }
             transfers(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }
             transferCount: transfersConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             calls(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${CALL_FIELDS} }

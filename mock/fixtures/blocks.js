@@ -11,6 +11,10 @@ export const CHAIN_PROPS = (({name, head, finalizedHead, ...rest}) => ({chain: n
 const ascii = text => Array.from(text, c => c.charCodeAt(0))
 const bytesOf = h => Array.from(h.slice(2).match(/../g) ?? [], b => parseInt(b, 16))
 const compact = n => (n < 64 ? [n << 2] : [((n << 2) | 1) & 0xff, n >> 6])
+const compactLen = n => (n < 64 ? 1 : n < 16384 ? 2 : n < 1073741824 ? 4 : 5)
+const hexLen = h => (h.length - 2) / 2
+const blockSizeOf = (height, logs, extLengths) =>
+    32 + compactLen(height) + 32 + 32 + compactLen(logs.length) + logs.reduce((s, l) => s + hexLen(l), 0) + compactLen(extLengths.length) + extLengths.reduce((s, n) => s + n, 0)
 const item = (kind, engine, payload) => toHex([kind, ...ascii(engine), ...compact(payload.length), ...payload])
 
 // header digest items, a kind byte, a four byte engine on the consensus kinds and a length prefixed payload
@@ -49,6 +53,13 @@ export const GENESIS = {
     finalized: true,
     extrinsicCount: 0,
     eventCount: 0,
+    size: blockSizeOf(0, [], []),
+    weightNormalRefTime: '0',
+    weightNormalProofSize: '0',
+    weightOperationalRefTime: '0',
+    weightOperationalProofSize: '0',
+    weightMandatoryRefTime: '0',
+    weightMandatoryProofSize: '0',
     logs: [],
 }
 
@@ -333,7 +344,7 @@ export function vestingPayout(height, {from = person(height + 9), count = 526, f
 
 // a signed call that pays its fee and raises the given events on top
 export function signedCall(height, name, args, options = {}) {
-    const {from = person(height + 2), fee = 6_562_090_000_000_000n, events = []} = options
+    const {from = person(height + 2), fee = 6_562_090_000_000_000n, events = [], refTime = 312450000, proofSize = 4210, dispatchClass = 'Normal', paysFee = 'Yes'} = options
     const [pallet, method] = name.split('.')
     const pay = charge(from.id, height, fee)
     return {
@@ -342,7 +353,7 @@ export function signedCall(height, name, args, options = {}) {
         signer: from,
         ...pay.traits,
         calls: [[[], name, args]],
-        events: [...on([], pay.withdraw, ...events, ...pay.paid), ['System.ExtrinsicSuccess', info(312450000, 4210), null]],
+        events: [...on([], pay.withdraw, ...events, ...pay.paid), ['System.ExtrinsicSuccess', info(refTime, proofSize, dispatchClass, paysFee), null]],
     }
 }
 
@@ -706,7 +717,18 @@ const accountOf = id => PEOPLE.find(p => p.id === id) ?? {id, identityDisplay: n
 
 // one extrinsic, its call tree and the events it raised, joined by the ids the indexer gives them
 function scene(height, index, first, {calls, events, multisigOps, ...traits}) {
-    const x = extrinsic(height, index, traits)
+    const outcome = events.findLast(([name]) => name === 'System.ExtrinsicSuccess' || name === 'System.ExtrinsicFailed')?.[1]?.dispatchInfo
+    const argBytes = JSON.stringify(calls[0]?.[2] ?? '').replace(/0x([0-9a-f]{2})+/gi, m => 'x'.repeat((m.length - 2) / 2)).length
+    const x = extrinsic(height, index, {
+        length: (traits.signer === null ? 6 : 104) + argBytes,
+        ...(outcome && {
+            refTime: outcome.weight.refTime,
+            proofSize: outcome.weight.proofSize,
+            dispatchClass: outcome.class.__kind,
+            paysFee: outcome.paysFee.__kind,
+        }),
+        ...traits,
+    })
     const below = address => calls.filter(([a]) => a.length === address.length + 1 && address.every((step, i) => a[i] === step)).slice(0, 1)
     const tree = calls.map(([address, name, args, more]) => {
         const [pallet, method] = name.split('.')
@@ -788,12 +810,21 @@ export function mined(height, specs, {initialization, traits} = {}) {
                 block: {height},
             }
         })
+    const classSum = (kind, field) => sum(extrinsics.filter(x => x.dispatchClass === kind).map(x => x[field]))
+    const baseLogs = sealed(height).logs
     return {
         block: sealed(height, {
+            size: blockSizeOf(height, baseLogs, extrinsics.map(x => x.length)),
             extrinsicCount: extrinsics.length,
             eventCount: events.length,
             minerFees: sum(extrinsics.map(x => BigInt(x.minerFee) + BigInt(x.tip ?? 0))),
             treasuryFees: sum(extrinsics.map(x => x.treasuryFee)),
+            weightNormalRefTime: classSum('Normal', 'refTime'),
+            weightNormalProofSize: classSum('Normal', 'proofSize'),
+            weightOperationalRefTime: classSum('Operational', 'refTime'),
+            weightOperationalProofSize: classSum('Operational', 'proofSize'),
+            weightMandatoryRefTime: String(BigInt(classSum('Mandatory', 'refTime')) + (extrinsics.length > 0 ? 7_264_000n : 0n)),
+            weightMandatoryProofSize: classSum('Mandatory', 'proofSize'),
             ...traits,
         }),
         extrinsics,

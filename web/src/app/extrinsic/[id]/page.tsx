@@ -2,21 +2,24 @@ import Link from 'next/link'
 import {notFound, redirect} from 'next/navigation'
 import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow} from '@/components/Detail'
+import DotRow from '@/components/DotRow'
 import {EventsTable} from '@/components/EventsTable'
 import Pager from '@/components/Pager'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
+import {Tip} from '@/components/Tip'
 import {TransfersTable} from '@/components/TransfersTable'
 import AccountLink from '@/components/AccountLink'
 import {BlockLink, EvmTxLink} from '@/components/links'
 import {ArgsView} from '@/components/ArgsTable'
 import {CallTree} from '@/components/CallTree'
 import {ResultBadge} from '@/components/calls'
+import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {Item} from '@/components/ui/item'
 import {describeError, withCallViews, withEventViews} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
-import {extrinsicPath, fmtBalance, fmtCount, shortHash} from '@/lib/format'
+import {extrinsicPath, fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
 import {extrinsicDetail, extrinsicMatches, extrinsicMultisigOps, type ExtrinsicHit} from '@/lib/gql'
 import {paging, type Paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
@@ -33,6 +36,22 @@ export async function generateMetadata(props: PageProps<'/extrinsic/[id]'>) {
 }
 
 const CANONICAL = /^(\d+)-(\d+)$/
+
+const CLASS_META: Record<string, {variant: 'idle' | 'primary' | 'muted'; tip: string}> = {
+    Normal: {variant: 'idle', tip: 'User extrinsic capped at the normal share of block weight and size'},
+    Operational: {variant: 'primary', tip: 'System operation allowed to use the full block limits including reserved capacity'},
+    Mandatory: {variant: 'muted', tip: 'Block inherent required to run in every block'},
+}
+
+function ClassBadge({kind}: {kind: string}) {
+    const meta = CLASS_META[kind]
+    const badge = (
+        <Badge variant={meta?.variant ?? 'idle'} className="font-sans">
+            {kind}
+        </Badge>
+    )
+    return meta ? <Tip text={meta.tip}>{badge}</Tip> : badge
+}
 
 // two extrinsics can share a hash, picking one of them silently would be a lie
 function Ambiguous({hash, hits, total, pg}: {hash: string; hits: ExtrinsicHit[]; total: number; pg: Paging}) {
@@ -170,6 +189,26 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
                         ) : (
                             '—'
                         )}
+                    </DetailRow>
+                    <DetailRow label="Weight">
+                        <Tip text="Weight consumed by this extrinsic">
+                            <div className="w-fit max-w-full">
+                                <DotRow className="gap-y-0.5">
+                                    <span>
+                                        {fmtInt(x.refTime)}
+                                        <span className="text-muted-foreground"> ref_time</span>
+                                    </span>
+                                    <span>
+                                        {fmtInt(x.proofSize)}
+                                        <span className="text-muted-foreground"> proof_size</span>
+                                    </span>
+                                </DotRow>
+                            </div>
+                        </Tip>
+                    </DetailRow>
+                    <DetailRow label="Class">
+                        <ClassBadge kind={x.dispatchClass} />
+                        {x.paysFee === 'No' && (!x.fee || x.fee === '0') && <span className="ml-2 font-sans text-xs text-muted-foreground">Pays no fee</span>}
                     </DetailRow>
                     {data.evm[0] && (
                         <DetailRow label="EVM view">

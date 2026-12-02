@@ -39,10 +39,17 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
     const {tracks, params} = readBatchTracks(ctx.blocks.map(b => b.header))
     await ctx.store.upsert(tracks)
     await ctx.store.upsert(params)
-    const finalizedHeight = await settledFinality(ctx, await fetchFinalizedHeight())
+    const [finalizedHeight, rawBlocks] = await Promise.all([
+        fetchFinalizedHeight().then(n => settledFinality(ctx, n)),
+        rpc.batchCall<{block: {extrinsics: string[]}} | null>(ctx.blocks.map(b => ({method: 'chain_getBlock', params: [b.header.hash]}))),
+    ])
     const batch = new BatchData()
     const lastHeader = ctx.blocks[ctx.blocks.length - 1].header
-    for (const b of ctx.blocks) await mapBlock(batch, b, finalizedHeight)
+    for (let i = 0; i < ctx.blocks.length; i++) {
+        const raw = rawBlocks[i]?.block
+        if (raw == null) throw new Error(`missing raw block at ${ctx.blocks[i].header.height}`)
+        await mapBlock(batch, ctx.blocks[i], raw.extrinsics, finalizedHeight)
+    }
     if (ctx.blocks[0].header.height === 0) {
         await seedGenesisBalances(batch, ctx.blocks[0].header)
         await seedGenesisVesting(batch, ctx.blocks[0].header)
@@ -72,8 +79,9 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
     await refreshChainInfo(ctx, lastHeader, finalizedHeight)
 })
 
-async function mapBlock(batch: BatchData, b: BlockData<Fields>, finalizedHeight: number): Promise<void> {
+async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: string[], finalizedHeight: number): Promise<void> {
     const h = b.header
+    if (rawExtrinsics.length !== b.extrinsics.length) throw new Error(`block ${h.height} extrinsic count mismatch`)
     const engine = constants.poscan.engine.v100
     if (!engine.is(h)) throw new Error(`unhandled Poscan.Engine shape at block ${h.height}`)
     const logs = h.digest?.logs ?? []
@@ -86,7 +94,8 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, finalizedHeight:
     // the processor reports a block with no Timestamp.set inherent as 0
     const timestamp = h.timestamp ? new Date(h.timestamp) : null
     if (h.height > 0 && !timestamp) throw new Error(`block ${h.height} has no timestamp inherent`)
-    const [difficulty, balances] = await Promise.all([currentDifficulty(h), balanceSnapshot(h)])
+    const [difficulty, balances, weight] = await Promise.all([currentDifficulty(h), balanceSnapshot(h), currentBlockWeight(h)])
+    const extLengths = rawExtrinsics.map(hexByteLength)
     const miner = author ? batch.touch(author, h.height) : undefined
     if (miner != null) miner.lastMinedTimestamp = timestamp
     const block = new Block({
@@ -110,6 +119,13 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, finalizedHeight:
         finalized: h.height <= finalizedHeight,
         extrinsicCount: b.extrinsics.length,
         eventCount: b.events.length,
+        size: encodedBlockSize(h.height, logs, extLengths),
+        weightNormalRefTime: weight.normal.refTime,
+        weightNormalProofSize: weight.normal.proofSize,
+        weightOperationalRefTime: weight.operational.refTime,
+        weightOperationalProofSize: weight.operational.proofSize,
+        weightMandatoryRefTime: weight.mandatory.refTime,
+        weightMandatoryProofSize: weight.mandatory.proofSize,
         logs,
     })
     batch.blocks.push(block)
@@ -117,7 +133,7 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, finalizedHeight:
     if (timestamp == null) return
     const transfersBefore = batch.transfers.length
     const evmBefore = batch.evmTxs.length
-    for (const ext of b.extrinsics) mapExtrinsic(batch, block, ext)
+    for (const ext of b.extrinsics) mapExtrinsic(batch, block, ext, extLengths[ext.index])
     mapCalls(batch, block, b.calls, b.events, h._runtime)
     for (const call of b.calls) {
         if (!call.success) continue
@@ -138,6 +154,7 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, finalizedHeight:
     let signed = 0
     for (const ext of b.extrinsics) {
         const x = batch.extrinsicById.get(ext.id)!
+        if (!x.dispatchClass) throw new Error(`extrinsic ${x.id} has no dispatchInfo event`)
         const tip = x.tip ?? 0n
         if (x.fee != null && x.fee > 0n) {
             const shares = feeShares(x.id, tip, deposits.get(ext.index) ?? [], author, treasury)
@@ -296,7 +313,7 @@ async function createTxs(ctx: Ctx, batch: BatchData, ids: string[]): Promise<Map
     return out
 }
 
-function mapExtrinsic(batch: BatchData, block: Block, ext: ExtrinsicData<Fields>): void {
+function mapExtrinsic(batch: BatchData, block: Block, ext: ExtrinsicData<Fields>, length: number): void {
     const [pallet, method] = splitName(ext.call?.name)
     const signer = signerOf(ext)
     const e = new Extrinsic({
@@ -304,11 +321,16 @@ function mapExtrinsic(batch: BatchData, block: Block, ext: ExtrinsicData<Fields>
         block,
         indexInBlock: ext.index,
         hash: ext.hash,
+        length,
         pallet,
         method,
         signer: signer ? batch.act(signer, block.height) : undefined,
         success: ext.success,
         error: ext.error != null ? toJSON(ext.error) : undefined,
+        refTime: 0n,
+        proofSize: 0n,
+        dispatchClass: '',
+        paysFee: '',
         tip: ext.tip,
         minerFee: 0n,
         treasuryFee: 0n,
@@ -419,6 +441,13 @@ function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields
         const d = events.balances.deposit.v100.decode(ev)
         // the reward is minted on finalization, after every extrinsic has run
         if (d.who === author && ev.phase === 'Finalization') block.reward += d.amount
+    }
+    if ((ev.name === 'System.ExtrinsicSuccess' || ev.name === 'System.ExtrinsicFailed') && extrinsic) {
+        const info = ev.args.dispatchInfo
+        extrinsic.refTime = BigInt(info.weight.refTime)
+        extrinsic.proofSize = BigInt(info.weight.proofSize)
+        extrinsic.dispatchClass = info.class.__kind
+        extrinsic.paysFee = info.paysFee.__kind
     }
     if (ev.name === 'TransactionPayment.TransactionFeePaid' && extrinsic) {
         extrinsic.tip = BigInt(ev.args.tip)
@@ -735,6 +764,29 @@ async function currentDifficulty(h: BlockHeader<Fields>): Promise<bigint> {
     const s = storage.difficulty.currentDifficulty.v100
     if (!s.is(h)) throw new Error(`unhandled spec version at block ${h.height}`)
     return (await s.get(h)) ?? s.getDefault(h)
+}
+
+async function currentBlockWeight(h: BlockHeader<Fields>) {
+    const s = storage.system.blockWeight.v100
+    if (!s.is(h)) throw new Error(`unhandled System.BlockWeight shape at block ${h.height}`)
+    return (await s.get(h)) ?? s.getDefault(h)
+}
+
+const hexByteLength = (hex: string): number => (hex.length - 2) / 2
+
+function compactByteLength(n: number): number {
+    if (n < 64) return 1
+    if (n < 16384) return 2
+    if (n < 1073741824) return 4
+    return 5
+}
+
+// parentHash, stateRoot and extrinsicsRoot are 32 bytes each, each raw extrinsic already carries its length prefix
+function encodedBlockSize(height: number, logs: string[], extLengths: number[]): number {
+    let total = 96 + compactByteLength(height) + compactByteLength(logs.length) + compactByteLength(extLengths.length)
+    for (const log of logs) total += hexByteLength(log)
+    for (const len of extLengths) total += len
+    return total
 }
 
 async function balanceSnapshot(h: BlockHeader<Fields>): Promise<{issuanceTotal: bigint; issuanceInactive: bigint; treasuryPot: bigint}> {

@@ -25,3 +25,19 @@ export interface AccountV100  {
     getPairsPaged(pageSize: number, block: Block): AsyncIterable<[k: v100.AccountId32, v: (v100.AccountInfo | undefined)][]>
     getPairsPaged(pageSize: number, block: Block, key: v100.AccountId32): AsyncIterable<[k: v100.AccountId32, v: (v100.AccountInfo | undefined)][]>
 }
+
+export const blockWeight =  {
+    /**
+     *  The current weight for the block.
+     */
+    v100: new StorageType('System.BlockWeight', 'Default', [], v100.PerDispatchClass) as BlockWeightV100,
+}
+
+/**
+ *  The current weight for the block.
+ */
+export interface BlockWeightV100  {
+    is(block: RuntimeCtx): boolean
+    getDefault(block: Block): v100.PerDispatchClass
+    get(block: Block): Promise<(v100.PerDispatchClass | undefined)>
+}

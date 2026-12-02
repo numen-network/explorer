@@ -24,6 +24,12 @@ export class Extrinsic {
     @StringColumn_({nullable: false})
     hash!: string
 
+    /**
+     * scale encoded byte length of the extrinsic
+     */
+    @IntColumn_({nullable: false})
+    length!: number
+
     @Index_("idx_extrinsic_pallet_10b2b37c")
     @StringColumn_({nullable: false})
     pallet!: string
@@ -53,6 +59,27 @@ export class Extrinsic {
 
     @JSONColumn_({nullable: true})
     error!: unknown | undefined | null
+
+    /**
+     * post-dispatch weight from System.ExtrinsicSuccess or ExtrinsicFailed, base extrinsic weight included
+     */
+    @BigIntColumn_({nullable: false})
+    refTime!: bigint
+
+    @BigIntColumn_({nullable: false})
+    proofSize!: bigint
+
+    /**
+     * DispatchClass variant name, Normal, Operational or Mandatory
+     */
+    @StringColumn_({nullable: false})
+    dispatchClass!: string
+
+    /**
+     * Pays variant name from dispatchInfo, Yes or No
+     */
+    @StringColumn_({nullable: false})
+    paysFee!: string
 
     /**
      * what running this extrinsic cost with the tip left out, null when it is unsigned and not an EVM call

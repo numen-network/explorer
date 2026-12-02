@@ -1,8 +1,8 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, screen, within} from 'storybook/test'
 import {chainInfo, HEAD} from '../../../../../mock/fixtures.js'
-import {GENESIS, mined, timestampSet, topology, transfer} from '../../../../../mock/fixtures/blocks.js'
-import {drawnCanvases, drawnFaces, expectInContentBox, expectNamedNavs, expectShortHashes} from '../../../../.storybook/fit'
+import {GENESIS, mined, signedCall, timestampSet, topology, transfer} from '../../../../../mock/fixtures/blocks.js'
+import {all, cardsFit, drawnCanvases, drawnFaces, expectDotsBetweenFacts, expectInContentBox, expectNamedNavs, expectNoHangingDots, expectShortHashes, expectWholeWords} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import BlockPage from './page'
 import {AIRDROP, BUSY, QUIET, detail} from './page.stories.helpers'
@@ -10,6 +10,8 @@ import {AIRDROP, BUSY, QUIET, detail} from './page.stories.helpers'
 export default {title: 'Pages/Block/Overview', ...pageMeta(BlockPage)}
 
 const FRESH = mined(HEAD - 1, [timestampSet, transfer])
+const operationalRemark = (height: number) => signedCall(height, 'System.remark', {remark: '0x'}, {refTime: 500_000_000_000, proofSize: 8_000, dispatchClass: 'Operational'})
+const ALL_CLASSES = mined(HEAD - 40, [timestampSet, transfer, operationalRemark])
 
 const whale = (height: number) => transfer(height, {fee: 987_654_321_987_654_321_987_654n, tip: 1_234_567_891_234_567_891_234_567n})
 const EXTREME = mined(HEAD - 113, [timestampSet, whale], {traits: {difficulty: (2n ** 128n - 1n).toString()}})
@@ -18,7 +20,17 @@ const EXTREME = mined(HEAD - 113, [timestampSet, whale], {traits: {difficulty: (
 // network's genesis time from the explorer's config
 export const Genesis: StoryObj = {
     ...pageStory({blocks: [GENESIS]}, {params: {id: '0'}}),
-    play: async ({canvas}) => expect(canvas.getByText('Timestamp').nextElementSibling!.textContent).toContain('| 2026-09-14 01:00:00 (UTC)'),
+    play: all(cardsFit, async ({canvas}) => {
+        const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
+        await expect(value('Timestamp').textContent).toContain('| 2026-09-14 01:00:00 (UTC)')
+        await expect(value('Weight')).toHaveTextContent('0 ref_time')
+        await expect(value('Weight')).toHaveTextContent('0.00% (Upper limit 2,000,000,000,000)')
+        await expect(value('Weight')).not.toHaveTextContent(/Normal|Operational|Mandatory|proof_size/)
+        await expect(canvas.getByRole('progressbar', {name: 'Block weight'}).children).toHaveLength(0)
+        await expect(value('Block size')).toHaveTextContent('99 bytes')
+        await expect(value('Block size')).toHaveTextContent('<0.01% (Upper limit 5,242,880 bytes)')
+        await expect(canvas.getByRole('progressbar', {name: 'Block size'}).firstElementChild!.getBoundingClientRect().width).toBe(4)
+    }),
 }
 
 // a network the config has no genesis time for, like the testnet, leaves the empty mark
@@ -57,4 +69,33 @@ export const NeighbourLinksNamed: StoryObj = {...detail(QUIET), play: async ({ca
 export const ThousandsOfEvents: StoryObj = {
     ...detail(AIRDROP),
     play: async ({canvas}) => expect(canvas.getByText('Extrinsics / events').nextElementSibling).toHaveTextContent('3 / 3,694'),
+}
+
+export const WeightAndSize: StoryObj = {
+    ...detail(ALL_CLASSES),
+    play: all(cardsFit, async ({canvas, userEvent}) => {
+        const weight = canvas.getByText('Weight').nextElementSibling as HTMLElement
+        const size = canvas.getByText('Block size').nextElementSibling as HTMLElement
+
+        await expect(weight).toHaveTextContent('500,540,070,000 ref_time')
+        await expect(weight).toHaveTextContent('25.02% (Upper limit 2,000,000,000,000)')
+        await expect(weight).toHaveTextContent('Normal 291,005,000')
+        await expect(weight).toHaveTextContent('Operational 500,000,000,000')
+        await expect(weight).toHaveTextContent('Mandatory 249,065,000')
+        await expect(weight).toHaveTextContent('13,086 proof_size')
+
+        await expect(size).toHaveTextContent(`${ALL_CLASSES.block.size} bytes`)
+        await expect(size).toHaveTextContent('(Upper limit 5,242,880 bytes)')
+
+        expectNoHangingDots(weight)
+        expectDotsBetweenFacts(weight)
+        expectNoHangingDots(size)
+        expectDotsBetweenFacts(size)
+        expectWholeWords(weight, size)
+
+        await userEvent.hover(within(weight).getByText('500,540,070,000'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Total weight consumed in this block')
+        await userEvent.hover(within(size).getByText(`${ALL_CLASSES.block.size} bytes`))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Bytes contained in this block')
+    }),
 }

@@ -60,6 +60,21 @@ export function balanceConstant(specVersion: number, name: `${string}.${string}`
     return value
 }
 
+export function blockMaxRefTime(specVersion: number): bigint {
+    const weights = constantAt(specVersion, 'System.BlockWeights') as {maxBlock?: {refTime?: bigint}} | undefined
+    if (typeof weights?.maxBlock?.refTime !== 'bigint') throw new Error(`System.BlockWeights of spec ${specVersion} has no maxBlock.refTime`)
+    return weights.maxBlock.refTime
+}
+
+export function blockMaxLength(specVersion: number): number {
+    const length = constantAt(specVersion, 'System.BlockLength') as {max?: {normal?: number; operational?: number; mandatory?: number}} | undefined
+    const max = length?.max
+    if (!max || typeof max.normal !== 'number' || typeof max.operational !== 'number' || typeof max.mandatory !== 'number') {
+        throw new Error(`System.BlockLength of spec ${specVersion} has no max`)
+    }
+    return Math.max(max.normal, max.operational, max.mandatory)
+}
+
 // every pallet any loaded runtime version lets a call target, in alphabetical order
 export function callPallets(): string[] {
     const out = new Set<string>()

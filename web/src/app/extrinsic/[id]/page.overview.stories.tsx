@@ -1,8 +1,8 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, waitFor, within} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
 import {chainInfo, person} from '../../../../../mock/fixtures.js'
 import {batchInterrupted, evmTransact, failedTransfer, failedVoteRemoval, mined, pick, signedCall, timestampSet, tipped, transfer} from '../../../../../mock/fixtures/blocks.js'
-import {expectAddressForm, expectFits, expectTimesFit} from '../../../../.storybook/fit'
+import {all, expectAddressForm, expectDotsBetweenFacts, expectFits, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ExtrinsicPage from './page'
 import {Spec, H, of, detail, wasm} from './page.stories.helpers'
@@ -49,31 +49,72 @@ function feesAddUp(spec: Spec, options?: Parameters<typeof detail>[1]): StoryObj
 
 const whale = (height: number) => transfer(height, {fee: 987_654_321_987_654_321_987_654n, tip: 1_234_567_891_234_567_891_234_567n})
 
-const applyUpgrade = (height: number) => signedCall(height, 'System.apply_authorized_upgrade', {code: wasm}, {fee: 0n, events: [['System.CodeUpdated', null]]})
+const applyUpgrade = (height: number) =>
+    signedCall(height, 'System.apply_authorized_upgrade', {code: wasm}, {fee: 0n, refTime: 2_000_000_000_000, proofSize: 5_242_880, dispatchClass: 'Operational', paysFee: 'No', events: [['System.CodeUpdated', null]]})
 
 // the signer keeps its full address and wraps it inside its row, and the
 // timestamp breaks after its age inside its own
 export const Transfer: StoryObj = {
     ...detail(of(transfer)),
-    play: async ({canvasElement}) => {
+    play: async ({canvas, canvasElement, userEvent}) => {
         const card = canvasElement.querySelector('[data-slot=card]')!
+        const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
         expectAddressForm(card)
-        expectFits(card.querySelector('a[href^="/account/"]')!.closest('[data-slot=card] > *')!)
+        expectFits(card, card.querySelector('a[href^="/account/"]')!.closest('[data-slot=card] > *')!)
         expectTimesFit(card)
+        expectNoHangingDots(card)
+        expectDotsBetweenFacts(card)
+
+        await expect(value('Weight')).toHaveTextContent('291,005,000 ref_time')
+        await expect(value('Weight')).toHaveTextContent('3,593 proof_size')
+        await expect(value('Class')).toHaveTextContent(/^Normal$/)
+
+        await userEvent.hover(within(value('Weight')).getByText('291,005,000'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Weight consumed by this extrinsic')
+        await userEvent.hover(within(value('Class')).getByText('Normal'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('User extrinsic capped at the normal share of block weight and size')
     },
 }
 
 export const TransferWithTip = feesAddUp(tipped)
 
-export const Unsigned = detail(pick(mined(H, [timestampSet]), 0))
+export const Unsigned: StoryObj = {
+    ...detail(pick(mined(H, [timestampSet]), 0)),
+    play: async ({canvas, userEvent}) => {
+        const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
+        await expect(value('Weight')).toHaveTextContent('241,801,000 ref_time')
+        await expect(value('Weight')).toHaveTextContent('1,493 proof_size')
+        await expect(value('Class')).toHaveTextContent(/^Mandatory$/)
+        await userEvent.hover(within(value('Class')).getByText('Mandatory'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Block inherent required to run in every block')
+    },
+}
 
-export const EvmTransact = feesAddUp(evmTransact, {evm: true})
+const evmBase = feesAddUp(evmTransact, {evm: true})
+export const EvmTransact: StoryObj = {
+    ...evmBase,
+    play: all(evmBase.play!, async ({canvas}) => {
+        const cls = canvas.getByText('Class').nextElementSibling as HTMLElement
+        await expect(cls).toHaveTextContent(/^Normal$/)
+    }),
+}
 
 // the miner pays for its own batch, so the refund for the items that never ran
 // lands on the account its fee share and the tip go to
 export const SignedByMiner = feesAddUp((height: number) => batchInterrupted(height, {from: person(height), tip: 5_000_000_000_000_003n, refund: 1_393_089_283_907_427n}))
 
-export const RuntimeUpgradeFeeWaived = detail(of(applyUpgrade))
+export const RuntimeUpgradeFeeWaived: StoryObj = {
+    ...detail(of(applyUpgrade)),
+    play: async ({canvas, userEvent}) => {
+        const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
+        await expect(value('Weight')).toHaveTextContent('2,000,000,000,000 ref_time')
+        await expect(value('Weight')).toHaveTextContent('5,242,880 proof_size')
+        await expect(value('Class')).toHaveTextContent('Operational')
+        await expect(value('Class')).toHaveTextContent('Pays no fee')
+        await userEvent.hover(within(value('Class')).getByText('Operational'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('System operation allowed to use the full block limits including reserved capacity')
+    },
+}
 
 export const ExtremeFeeAndTip = feesAddUp(whale)
 

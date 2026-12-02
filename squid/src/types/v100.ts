@@ -1388,6 +1388,32 @@ export const Reasons: sts.Type<Reasons> = sts.closedEnum(() => {
     }
 })
 
+export interface PerDispatchClass {
+    normal: Weight
+    operational: Weight
+    mandatory: Weight
+}
+
+export interface Weight {
+    refTime: bigint
+    proofSize: bigint
+}
+
+export const PerDispatchClass: sts.Type<PerDispatchClass> = sts.struct(() => {
+    return  {
+        normal: Weight,
+        operational: Weight,
+        mandatory: Weight,
+    }
+})
+
+export const Weight: sts.Type<Weight> = sts.struct(() => {
+    return  {
+        refTime: sts.bigint(),
+        proofSize: sts.bigint(),
+    }
+})
+
 export type AccountId32 = Bytes
 
 export interface AccountInfo {

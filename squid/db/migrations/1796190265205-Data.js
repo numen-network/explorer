@@ -1,5 +1,5 @@
-module.exports = class Data1796046300988 {
-    name = 'Data1796046300988'
+module.exports = class Data1796190265205 {
+    name = 'Data1796190265205'
 
     async up(db) {
         await db.query(`CREATE TABLE "runtime_version" ("id" character varying NOT NULL, "spec_version" integer NOT NULL, "spec_name" text NOT NULL, "impl_name" text NOT NULL, "impl_version" integer NOT NULL, "transaction_version" integer NOT NULL, "first_block" integer NOT NULL, "metadata" bytea NOT NULL, CONSTRAINT "PK_22d250b0d7733ed68a3700308a5" PRIMARY KEY ("id"))`)
@@ -42,7 +42,7 @@ module.exports = class Data1796046300988 {
         await db.query(`CREATE INDEX "idx_transfer_timestamp_cc1edef1" ON "transfer" ("timestamp") `)
         await db.query(`CREATE INDEX "idx_transfer_to_timestamp_7c7a109c" ON "transfer" ("to_id", "timestamp") `)
         await db.query(`CREATE INDEX "idx_transfer_from_timestamp_7990c96e" ON "transfer" ("from_id", "timestamp") `)
-        await db.query(`CREATE TABLE "extrinsic" ("id" character varying NOT NULL, "index_in_block" integer NOT NULL, "hash" text NOT NULL, "pallet" text NOT NULL, "method" text NOT NULL, "leaf_calls" jsonb, "success" boolean NOT NULL, "error" jsonb, "fee" numeric, "tip" numeric, "miner_fee" numeric NOT NULL, "treasury_fee" numeric NOT NULL, "block_id" character varying, "signer_id" character varying, CONSTRAINT "PK_80d7db0e4b1e83e30336bc76755" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE TABLE "extrinsic" ("id" character varying NOT NULL, "index_in_block" integer NOT NULL, "hash" text NOT NULL, "length" integer NOT NULL, "pallet" text NOT NULL, "method" text NOT NULL, "leaf_calls" jsonb, "success" boolean NOT NULL, "error" jsonb, "ref_time" numeric NOT NULL, "proof_size" numeric NOT NULL, "dispatch_class" text NOT NULL, "pays_fee" text NOT NULL, "fee" numeric, "tip" numeric, "miner_fee" numeric NOT NULL, "treasury_fee" numeric NOT NULL, "block_id" character varying, "signer_id" character varying, CONSTRAINT "PK_80d7db0e4b1e83e30336bc76755" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_extrinsic_block_bdb25d72" ON "extrinsic" ("block_id") `)
         await db.query(`CREATE INDEX "idx_extrinsic_hash_fb7b0484" ON "extrinsic" ("hash") `)
         await db.query(`CREATE INDEX "idx_extrinsic_pallet_10b2b37c" ON "extrinsic" ("pallet") `)
@@ -86,7 +86,7 @@ module.exports = class Data1796046300988 {
         await db.query(`CREATE INDEX "idx_account_identity_super_6eb9fc9a" ON "account" ("identity_super_id") `)
         await db.query(`CREATE INDEX "idx_account_username_e1e37d55" ON "account" ("username") `)
         await db.query(`CREATE INDEX "idx_account_evm_address_66f5172b" ON "account" ("evm_address") `)
-        await db.query(`CREATE TABLE "block" ("id" character varying NOT NULL, "height" integer NOT NULL, "hash" text NOT NULL, "evm_hash" text, "parent_hash" text NOT NULL, "timestamp" TIMESTAMP WITH TIME ZONE, "spec_version" integer NOT NULL, "difficulty" numeric NOT NULL, "reward" numeric NOT NULL, "miner_fees" numeric NOT NULL, "treasury_fees" numeric NOT NULL, "issuance_total" numeric NOT NULL, "issuance_inactive" numeric NOT NULL, "treasury_pot" numeric NOT NULL, "nonce" text, "work_hash" text, "finalized" boolean NOT NULL, "extrinsic_count" integer NOT NULL, "event_count" integer NOT NULL, "logs" text array NOT NULL, "author_id" character varying, CONSTRAINT "PK_d0925763efb591c2e2ffb267572" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE TABLE "block" ("id" character varying NOT NULL, "height" integer NOT NULL, "hash" text NOT NULL, "evm_hash" text, "parent_hash" text NOT NULL, "timestamp" TIMESTAMP WITH TIME ZONE, "spec_version" integer NOT NULL, "difficulty" numeric NOT NULL, "reward" numeric NOT NULL, "miner_fees" numeric NOT NULL, "treasury_fees" numeric NOT NULL, "issuance_total" numeric NOT NULL, "issuance_inactive" numeric NOT NULL, "treasury_pot" numeric NOT NULL, "nonce" text, "work_hash" text, "finalized" boolean NOT NULL, "extrinsic_count" integer NOT NULL, "event_count" integer NOT NULL, "size" integer NOT NULL, "weight_normal_ref_time" numeric NOT NULL, "weight_normal_proof_size" numeric NOT NULL, "weight_operational_ref_time" numeric NOT NULL, "weight_operational_proof_size" numeric NOT NULL, "weight_mandatory_ref_time" numeric NOT NULL, "weight_mandatory_proof_size" numeric NOT NULL, "logs" text array NOT NULL, "author_id" character varying, CONSTRAINT "PK_d0925763efb591c2e2ffb267572" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_block_height_b20720ad" ON "block" ("height") `)
         await db.query(`CREATE UNIQUE INDEX "idx_block_hash_b194b635" ON "block" ("hash") `)
         await db.query(`CREATE INDEX "idx_block_evm_hash_feb31750" ON "block" ("evm_hash") `)

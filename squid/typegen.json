@@ -30,6 +30,7 @@
   ],
   "storage": [
     "System.Account",
+    "System.BlockWeight",
     "EVMChainId.ChainId",
     "Difficulty.CurrentDifficulty",
     "Ethereum.CurrentReceipts",

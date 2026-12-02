@@ -95,6 +95,33 @@ export class Block {
     eventCount!: number
 
     /**
+     * scale encoded byte length of the block, header and extrinsics
+     */
+    @IntColumn_({nullable: false})
+    size!: number
+
+    /**
+     * System.BlockWeight ref_time and proof_size by dispatch class
+     */
+    @BigIntColumn_({nullable: false})
+    weightNormalRefTime!: bigint
+
+    @BigIntColumn_({nullable: false})
+    weightNormalProofSize!: bigint
+
+    @BigIntColumn_({nullable: false})
+    weightOperationalRefTime!: bigint
+
+    @BigIntColumn_({nullable: false})
+    weightOperationalProofSize!: bigint
+
+    @BigIntColumn_({nullable: false})
+    weightMandatoryRefTime!: bigint
+
+    @BigIntColumn_({nullable: false})
+    weightMandatoryProofSize!: bigint
+
+    /**
      * scale encoded digest items of the header, in header order
      */
     @StringColumn_({array: true, nullable: false})

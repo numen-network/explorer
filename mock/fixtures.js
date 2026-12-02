@@ -119,6 +119,13 @@ export const block = (height, traits = {}) => ({
     finalized: height <= HEAD - 5,
     extrinsicCount: 1 + (height % 4),
     eventCount: 3 + (height % 9),
+    size: 320 + (height % 4) * 140,
+    weightNormalRefTime: String((height % 4) * 291_005_000),
+    weightNormalProofSize: String((height % 4) * 3_593),
+    weightOperationalRefTime: '0',
+    weightOperationalProofSize: '0',
+    weightMandatoryRefTime: '249065000',
+    weightMandatoryProofSize: '1493',
     ...traits,
 })
 
@@ -137,6 +144,11 @@ export const extrinsic = (height, index, traits = {}) => ({
     tip: '0',
     minerFee: numn(0.0021),
     treasuryFee: numn(0.0084),
+    length: 140,
+    refTime: '291005000',
+    proofSize: '3593',
+    dispatchClass: 'Normal',
+    paysFee: 'Yes',
     ...traits,
 })
 
