@@ -1,5 +1,5 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, screen} from 'storybook/test'
 import {Card} from '@/components/ui/card'
 import {fmtInt, shortHash} from '@/lib/format'
 import {columnsFor, DataTable, expander, type Columns} from './DataTable'
@@ -73,6 +73,16 @@ export const ExpandableBoxedOpen: Story = {
     render: () => table(<DataTable columns={[...columns, expander(col, true)]} rows={ROWS.slice(0, 4)} getRowId={r => r.id} canExpand={() => true} expand={detail} />),
     play: async ({canvas, userEvent}) => {
         await userEvent.click(canvas.getByText('#1,000,000'))
+        await expect(canvas.getAllByRole('button', {name: 'expand'})[0]).toHaveAttribute('aria-expanded', 'true')
+    },
+}
+
+export const ExpandableLeadingWithTip: Story = {
+    render: () => table(<DataTable columns={[expander(col, true, 'Click to see additional information'), ...columns]} rows={ROWS.slice(0, 4)} getRowId={r => r.id} canExpand={() => true} expand={detail} />),
+    play: async ({canvas, userEvent}) => {
+        await userEvent.hover(canvas.getByLabelText('Click to see additional information'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Click to see additional information')
+        await userEvent.click(canvas.getAllByRole('button', {name: 'expand'})[0])
         await expect(canvas.getAllByRole('button', {name: 'expand'})[0]).toHaveAttribute('aria-expanded', 'true')
     },
 }

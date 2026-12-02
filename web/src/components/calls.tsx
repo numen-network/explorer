@@ -7,6 +7,22 @@ import type {CallCount, CallRef} from '@/lib/gql'
 
 export const qualified = (c: CallRef) => `${c.pallet}.${c.method}`
 
+const CLASS_META: Record<string, {variant: 'idle' | 'primary' | 'muted'; tip: string}> = {
+    Normal: {variant: 'idle', tip: 'User extrinsic capped at the normal share of block weight and size'},
+    Operational: {variant: 'primary', tip: 'System operation allowed to use the full block limits including reserved capacity'},
+    Mandatory: {variant: 'muted', tip: 'Block inherent required to run in every block'},
+}
+
+export function ClassBadge({kind}: {kind: string}) {
+    const meta = CLASS_META[kind]
+    const badge = (
+        <Badge variant={meta?.variant ?? 'idle'} className="font-sans">
+            {kind}
+        </Badge>
+    )
+    return meta ? <Tip text={meta.tip}>{badge}</Tip> : badge
+}
+
 /** How a call ended, null when nothing it did took effect and the chain recorded no outcome. */
 export function ResultBadge({success, tip}: {success: boolean | null; tip?: ReactNode}) {
     if (success === null) return <Badge variant="idle">Not applied</Badge>

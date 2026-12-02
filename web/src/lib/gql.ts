@@ -617,6 +617,40 @@ export function extrinsicDetail(height: number, index: number, page: Slice) {
     )
 }
 
+export const PREVIEW_LIMIT = 5
+
+export function extrinsicPreview(height: number, index: number) {
+    const of = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}}`
+    const remarkOf = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}, pallet_eq: "System", method_in: ["remark", "remark_with_event"]}`
+    const executedOf = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}, pallet_eq: "Ethereum", method_eq: "Executed"}`
+    return gql<{
+        extrinsics: ExtrinsicDetailRow[]
+        transfers: TransferRow[]
+        transferCount: {totalCount: number}
+        tokenTransfers: TokenTransferRow[]
+        tokenTransferCount: {totalCount: number}
+        calls: CallRow[]
+        callCount: {totalCount: number}
+        remarks: RemarkCallRow[]
+        evm: EvmTxRow[]
+        evmExecuted: {args: {extraData?: unknown} | null}[]
+    }>(
+        `query ($height: Int!, $index: Int!, $limit: Int!) {
+            extrinsics(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} length refTime proofSize dispatchClass paysFee }
+            transfers(where: ${of}, orderBy: id_ASC, limit: $limit) { ${TRANSFER_FIELDS} }
+            transferCount: transfersConnection(where: ${of}, orderBy: id_ASC) { totalCount }
+            tokenTransfers(where: ${of}, orderBy: ${LOG_ORDER}, limit: $limit) { ${TOKEN_TRANSFER_FIELDS} }
+            tokenTransferCount: tokenTransfersConnection(where: ${of}, orderBy: id_ASC) { totalCount }
+            calls(where: ${of}, orderBy: id_ASC, limit: $limit) { ${CALL_FIELDS} }
+            callCount: callsConnection(where: ${of}, orderBy: id_ASC) { totalCount }
+            remarks: calls(where: ${remarkOf}, orderBy: id_ASC, limit: $limit) { id args }
+            evm: evmTransactions(where: ${of}, limit: 1) { ${EVM_TX_FIELDS} }
+            evmExecuted: events(where: ${executedOf}, orderBy: indexInBlock_ASC, limit: 1) { args }
+        }`,
+        {height, index, limit: PREVIEW_LIMIT}
+    )
+}
+
 export interface Neighbors {
     prev: string | null
     next: string | null

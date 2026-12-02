@@ -1,14 +1,12 @@
 import Link from 'next/link'
 import {notFound, redirect} from 'next/navigation'
-import ClampedText from '@/components/ClampedText'
 import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow} from '@/components/Detail'
 import DotRow from '@/components/DotRow'
-import DownloadBtn from '@/components/DownloadBtn'
 import {EventsTable} from '@/components/EventsTable'
-import HashText from '@/components/HashText'
 import Pager from '@/components/Pager'
 import {PrevNextNav} from '@/components/PrevNextNav'
+import {RemarkNotes} from '@/components/RemarkNotes'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import {Tip} from '@/components/Tip'
@@ -17,11 +15,10 @@ import AccountLink from '@/components/AccountLink'
 import {BlockLink, EvmTxLink} from '@/components/links'
 import {ArgsView} from '@/components/ArgsTable'
 import {CallTree} from '@/components/CallTree'
-import {ResultBadge} from '@/components/calls'
-import {Badge} from '@/components/ui/badge'
+import {ClassBadge, ResultBadge} from '@/components/calls'
 import {Card} from '@/components/ui/card'
 import {Item} from '@/components/ui/item'
-import {describeError, describeRemarks, withCallViews, withEventViews, type RemarkNote} from '@/lib/args'
+import {describeError, describeRemarks, withCallViews, withEventViews} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
 import {extrinsicPath, fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
 import {extrinsicDetail, extrinsicMatches, extrinsicMultisigOps, extrinsicNeighbors, type ExtrinsicHit} from '@/lib/gql'
@@ -40,43 +37,6 @@ export async function generateMetadata(props: PageProps<'/extrinsic/[id]'>) {
 }
 
 const CANONICAL = /^(\d+)-(\d+)$/
-
-const CLASS_META: Record<string, {variant: 'idle' | 'primary' | 'muted'; tip: string}> = {
-    Normal: {variant: 'idle', tip: 'User extrinsic capped at the normal share of block weight and size'},
-    Operational: {variant: 'primary', tip: 'System operation allowed to use the full block limits including reserved capacity'},
-    Mandatory: {variant: 'muted', tip: 'Block inherent required to run in every block'},
-}
-
-function ClassBadge({kind}: {kind: string}) {
-    const meta = CLASS_META[kind]
-    const badge = (
-        <Badge variant={meta?.variant ?? 'idle'} className="font-sans">
-            {kind}
-        </Badge>
-    )
-    return meta ? <Tip text={meta.tip}>{badge}</Tip> : badge
-}
-
-function NoteItem({note}: {note: RemarkNote}) {
-    if (note.kind === 'text') {
-        if (note.full) return <ClampedText text={note.text} bytes={note.bytes} full={note.full} />
-        return <div className="max-h-48 overflow-y-auto font-sans whitespace-pre-wrap wrap-anywhere">{note.text}</div>
-    }
-    if (note.download) {
-        return (
-            <>
-                <HashText hash={note.hex} /> <span className="text-xs text-muted-foreground">({fmtCount(note.bytes, 'byte')})</span>
-                <DownloadBtn href={note.download} />
-            </>
-        )
-    }
-    return (
-        <>
-            <HashText hash={note.hex} full />
-            <CopyBtn text={note.hex} />
-        </>
-    )
-}
 
 // two extrinsics can share a hash, picking one of them silently would be a lie
 function Ambiguous({hash, hits, total, pg}: {hash: string; hits: ExtrinsicHit[]; total: number; pg: Paging}) {
@@ -256,17 +216,7 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
                     )}
                     {notes.length > 0 && (
                         <DetailRow label="Note" tip="Message along with the extrinsic">
-                            {notes.length === 1 ? (
-                                <NoteItem note={notes[0]} />
-                            ) : (
-                                <div className="divide-y">
-                                    {notes.map(note => (
-                                        <div key={note.id} className="py-1.5 first:pt-0 last:pb-0">
-                                            <NoteItem note={note} />
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
+                            <RemarkNotes notes={notes} />
                         </DetailRow>
                     )}
                     {!x.success && (

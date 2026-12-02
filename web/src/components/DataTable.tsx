@@ -2,8 +2,9 @@
 
 import {Fragment, type ReactNode} from 'react'
 import {createColumnHelper, rowExpandingFeature, tableFeatures, useTable, type ColumnDef, type Row, type RowData} from '@tanstack/react-table'
-import {ChevronRight} from 'lucide-react'
+import {ChevronRight, CircleQuestionMark} from 'lucide-react'
 import {cn} from 'cn'
+import {Tip} from '@/components/Tip'
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table'
 
 // className sizes or hides a column and reaches the heading and the cells
@@ -23,13 +24,32 @@ export type Columns<T extends RowData> = ColumnDef<Features, T, any>[]
 
 // the whole row is clickable, the chevron is what shows it and gives
 // keyboard users a tab stop
-export function expander<T extends RowData>(helper: ReturnType<typeof columnsFor<T>>, boxed = false) {
+export function expander<T extends RowData>(helper: ReturnType<typeof columnsFor<T>>, boxed = false, tip?: string) {
     return helper.display({
         id: 'expand',
+        header: tip
+            ? () => (
+                  <Tip text={tip}>
+                      <span aria-label={tip} className={cn('inline-grid place-items-center', boxed && 'size-6')}>
+                          <CircleQuestionMark className="size-3.5 text-muted-foreground" />
+                      </span>
+                  </Tip>
+              )
+            : undefined,
         meta: boxed ? {className: 'min-w-12 pr-0', cellClassName: 'text-muted-foreground'} : {className: 'min-w-10 px-0', cellClassName: 'text-dim'},
         cell: ({row}) =>
             row.getCanExpand() ? (
-                <button type="button" aria-label="expand" aria-expanded={row.getIsExpanded()} className={cn('grid place-items-center', boxed && 'size-6 rounded-md border')}>
+                <button
+                    type="button"
+                    data-expand
+                    aria-label="expand"
+                    aria-expanded={row.getIsExpanded()}
+                    className={cn(
+                        'grid place-items-center',
+                        boxed && 'size-6 rounded-md border bg-background',
+                        boxed && row.getIsExpanded() && 'border-primary/30 bg-primary-soft text-primary'
+                    )}
+                >
                     <ChevronRight className={cn('size-3.5 transition-transform', row.getIsExpanded() && 'rotate-90')} />
                 </button>
             ) : null,
@@ -91,7 +111,17 @@ export function DataTable<T extends RowData>({columns, rows, empty = 'None', emp
                     )}
                     {table.getRowModel().rows.map(row => (
                         <Fragment key={row.id}>
-                            <TableRow onClick={row.getCanExpand() ? row.getToggleExpandedHandler() : undefined} className={cn(row.getCanExpand() && 'cursor-pointer', rowClassName?.(row.original))}>
+                            <TableRow
+                                onClick={
+                                    row.getCanExpand()
+                                        ? e => {
+                                              if ((e.target as HTMLElement).closest('a, button:not([data-expand])')) return
+                                              row.getToggleExpandedHandler()()
+                                          }
+                                        : undefined
+                                }
+                                className={cn(row.getCanExpand() && 'cursor-pointer', rowClassName?.(row.original))}
+                            >
                                 {row.getAllCells().map(cell => (
                                     <TableCell key={cell.id} className={cellClass(cell.column.columnDef.meta)}>
                                         <table.FlexRender cell={cell} />

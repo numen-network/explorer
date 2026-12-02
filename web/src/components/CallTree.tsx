@@ -24,7 +24,7 @@ function tally(refs: CallRef[]): string[] {
 export type TreeCall = Pick<CallRow, 'address' | 'pallet' | 'method' | 'args'> & Partial<Pick<CallRow, 'success' | 'origin' | 'events'>> & {view: ArgNode | null}
 
 // calls arrive in preorder, so the length of the address is all the tree there is to draw
-export function CallTree({calls, chain, signer = null, bare = false}: {calls: TreeCall[]; chain: ChainProps; signer?: AccountRef | null; bare?: boolean}) {
+export function CallTree({calls, chain, signer = null, bare = false, defaultOpen = true}: {calls: TreeCall[]; chain: ChainProps; signer?: AccountRef | null; bare?: boolean; defaultOpen?: boolean}) {
     return (
         <Card size="flush" className={cn('divide-y', bare && 'rounded-none border-0 bg-transparent shadow-none')}>
             {calls.length === 0 && <div className="px-5 py-5 text-sm text-muted-foreground">None</div>}
@@ -34,7 +34,7 @@ export function CallTree({calls, chain, signer = null, bare = false}: {calls: Tr
                 const dispatched = c.origin && c.origin.id !== signer?.id ? c.origin : null
                 const view = c.view
                 return (
-                    <Collapsible key={c.address.join('.')} defaultOpen={c.address.length === 0} className={cn('group py-2.5', bare ? 'first:pt-0 last:pb-0' : 'pr-5')} render={<Tabs defaultValue={view ? 'table' : 'json'} className="gap-0" />}>
+                    <Collapsible key={c.address.join('.')} defaultOpen={defaultOpen && c.address.length === 0} className={cn('group py-2.5', bare ? 'first:pt-0 last:pb-0' : 'pr-5')} render={<Tabs defaultValue={view ? 'table' : 'json'} className="gap-0" />}>
                         <div className="flex flex-wrap items-start gap-x-3 gap-y-1" style={{paddingLeft: `${(bare ? 0 : 20) + c.address.length * 22}px`}}>
                             <CollapsibleTrigger className="flex min-h-6 min-w-0 grow cursor-pointer flex-wrap items-center gap-x-3 text-left text-sm">
                                 <span className="font-mono text-[13px] wrap-anywhere">{qualified(c)}</span>

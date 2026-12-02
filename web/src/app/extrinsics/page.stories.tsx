@@ -114,6 +114,10 @@ export const Many: StoryObj = {
         await expect(canvas.getAllByRole('link', {name: 'Referendum #2'})).toHaveLength(3)
         await expect(canvas.getAllByText('in Utility.batch_all')).toHaveLength(2)
         await expect(canvas.getByText('Not applied', {selector: '[data-slot=badge]'})).toBeInTheDocument()
+        // enacted referendum calls have no extrinsic behind them and stay unexpandable
+        const rows = canvas.getAllByRole('row').slice(1)
+        const expandButtons = canvas.getAllByRole('button', {name: 'expand'})
+        expect(expandButtons).toHaveLength(rows.length - 3)
     },
 }
 
