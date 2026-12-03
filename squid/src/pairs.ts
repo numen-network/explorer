@@ -50,6 +50,8 @@ export async function finalizeTransferPairs(ctx: {store: any}, batch: BatchData)
         const a = batch.accounts.get(d.owner)!
         a.transferInVolume += d.amountIn
         a.transferOutVolume += d.amountOut
+        a.transferInCount += d.countIn
+        a.transferOutCount += d.countOut
         batch.transferPairs.push(row)
     }
 }

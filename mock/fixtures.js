@@ -50,7 +50,11 @@ export const chainInfo = {
 export const issuance = {
     issuanceTotal: '602518848000000000000000000',
     issuanceInactive: '550000154663232139351368277',
+    issuanceTransferable: '550000154663232139351368277',
     treasuryPot: '550000154663232139351368277',
+    cumTransfers: '114665',
+    cumTransferVolume: numn(92_500_000),
+    cumFees: numn(842.5),
 }
 
 // the genesis and the newest indexed block, whose runtime decides which EVM the pages read the chain by

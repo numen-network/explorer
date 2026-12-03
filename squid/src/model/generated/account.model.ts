@@ -1,4 +1,4 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, BigIntColumn as BigIntColumn_, IntColumn as IntColumn_, DateTimeColumn as DateTimeColumn_, Index as Index_, StringColumn as StringColumn_, JSONColumn as JSONColumn_, ManyToOne as ManyToOne_, Relation as Relation_, OneToMany as OneToMany_, OneToOne as OneToOne_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, BigIntColumn as BigIntColumn_, Index as Index_, IntColumn as IntColumn_, DateTimeColumn as DateTimeColumn_, StringColumn as StringColumn_, JSONColumn as JSONColumn_, ManyToOne as ManyToOne_, Relation as Relation_, OneToMany as OneToMany_, OneToOne as OneToOne_} from "@subsquid/typeorm-store"
 import {Delegate} from "./delegate.model"
 import {Delegator} from "./delegator.model"
 import {VoterStat} from "./voterStat.model"
@@ -18,6 +18,7 @@ export class Account {
     @BigIntColumn_({nullable: false})
     reserved!: bigint
 
+    @Index_("idx_account_balance_fa66cb3b")
     @BigIntColumn_({nullable: false})
     balance!: bigint
 
@@ -29,6 +30,13 @@ export class Account {
      */
     @BigIntColumn_({nullable: false})
     transferable!: bigint
+
+    /**
+     * balance minus transferable, what transfer_allow_death cannot move
+     */
+    @Index_("idx_account_locked_d22dc7a0")
+    @BigIntColumn_({nullable: false})
+    locked!: bigint
 
     @IntColumn_({nullable: false})
     nonce!: number
@@ -142,11 +150,37 @@ export class Account {
     /**
      * native transfers in and out, summed since genesis
      */
+    @Index_("idx_account_transfer_in_volume_a28091b0")
     @BigIntColumn_({nullable: false})
     transferInVolume!: bigint
 
+    @Index_("idx_account_transfer_out_volume_9b78a8c2")
     @BigIntColumn_({nullable: false})
     transferOutVolume!: bigint
+
+    @Index_("idx_account_transfer_in_count_25a04ec1")
+    @IntColumn_({nullable: false})
+    transferInCount!: number
+
+    @Index_("idx_account_transfer_out_count_941c1522")
+    @IntColumn_({nullable: false})
+    transferOutCount!: number
+
+    /**
+     * fees this account paid since genesis, split the way the chain deposited them
+     */
+    @Index_("idx_account_fees_paid_e181aca5")
+    @BigIntColumn_({nullable: false})
+    feesPaid!: bigint
+
+    @BigIntColumn_({nullable: false})
+    feeTreasuryPaid!: bigint
+
+    @BigIntColumn_({nullable: false})
+    feeMinerPaid!: bigint
+
+    @BigIntColumn_({nullable: false})
+    tipPaid!: bigint
 
     /**
      * blocks it sealed

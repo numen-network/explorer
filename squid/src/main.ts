@@ -425,8 +425,12 @@ function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields
                 timestamp: at,
             })
         )
-        accountDay(batch, at, t.from).transfersOut += 1
-        accountDay(batch, at, t.to).transfersIn += 1
+        const out = accountDay(batch, at, t.from)
+        out.transfersOut += 1
+        out.transferOutVolume += t.amount
+        const into = accountDay(batch, at, t.to)
+        into.transfersIn += 1
+        into.transferInVolume += t.amount
         bookPair(batch.transferPairDeltas, '', t.from, t.to, t.amount, block.height)
     }
     // every change to an account's balance data raises a Balances event naming it
@@ -452,6 +456,7 @@ function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields
     if (ev.name === 'TransactionPayment.TransactionFeePaid' && extrinsic) {
         extrinsic.tip = BigInt(ev.args.tip)
         extrinsic.fee = BigInt(ev.args.actualFee) - extrinsic.tip
+        batch.touch(ev.args.who, block.height)
         batch.feePayers.set(extrinsic.id, ev.args.who)
     }
     const name = ev.name ?? ''
@@ -571,6 +576,7 @@ async function finalizeAccounts(ctx: Ctx, batch: BatchData, last: BlockHeader<Fi
         a.balance = a.free + a.reserved
         a.frozen = info?.data.frozen ?? 0n
         a.transferable = info ? transferable(info, ed) : 0n
+        a.locked = a.balance - a.transferable
         a.locksJson = (locks[i] ?? []).map(l => ({id: lockId(l.id), amount: l.amount.toString(), reasons: l.reasons.__kind}))
         a.holdsJson = (holds[i] ?? []).map(h => ({reason: toJSON(h.id), amount: h.amount.toString()}))
         a.depositsJson = deposits([

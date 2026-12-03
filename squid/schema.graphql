@@ -87,10 +87,12 @@ type Account @entity {
   id: ID!
   free: BigInt!
   reserved: BigInt!
-  balance: BigInt!
+  balance: BigInt! @index
   frozen: BigInt!
   "how much transfer_allow_death can move, the way Balances::reducible_balance counts it"
   transferable: BigInt!
+  "balance minus transferable, what transfer_allow_death cannot move"
+  locked: BigInt! @index
   nonce: Int!
   firstSeenBlock: Int!
   "timestamp of the first seen block, null for an account born at genesis"
@@ -126,8 +128,15 @@ type Account @entity {
   "plain reserves the chain records no reason for, each read back from the pallet that took it"
   depositsJson: JSON
   "native transfers in and out, summed since genesis"
-  transferInVolume: BigInt!
-  transferOutVolume: BigInt!
+  transferInVolume: BigInt! @index
+  transferOutVolume: BigInt! @index
+  transferInCount: Int! @index
+  transferOutCount: Int! @index
+  "fees this account paid since genesis, split the way the chain deposited them"
+  feesPaid: BigInt! @index
+  feeTreasuryPaid: BigInt!
+  feeMinerPaid: BigInt!
+  tipPaid: BigInt!
   "blocks it sealed"
   minedBlocks: Int!
   "minted for the blocks it sealed"
@@ -1229,6 +1238,7 @@ type DailyStat @entity {
   cumExtrinsicsSigned: BigInt!
   cumTransfers: BigInt!
   cumTransferVolume: BigInt!
+  cumFees: BigInt!
   "accounts the chain had seen by the end of the day"
   accountsTotal: Int!
   "referenda submitted by the end of the day"
@@ -1291,7 +1301,7 @@ type TokenTransferPair @entity @index(fields: ["address", "token", "amountIn"]) 
 "one account's day, written only for a day a block touched it"
 type AccountDay @entity @index(fields: ["account", "day"]) {
   id: ID!
-  day: String!
+  day: String! @index
   account: Account!
   "balance data at the day's last block"
   free: BigInt!
@@ -1303,7 +1313,10 @@ type AccountDay @entity @index(fields: ["account", "day"]) {
   extrinsics: Int!
   transfersIn: Int!
   transfersOut: Int!
+  transferInVolume: BigInt!
+  transferOutVolume: BigInt!
   "fees this account paid, split the way the chain deposited them"
+  fees: BigInt!
   feeTreasury: BigInt!
   feeMiner: BigInt!
   tip: BigInt!

@@ -14,6 +14,7 @@ export class AccountDay {
     @PrimaryColumn_()
     id!: string
 
+    @Index_("idx_account_day_day_1f70b32f")
     @StringColumn_({nullable: false})
     day!: string
 
@@ -50,9 +51,18 @@ export class AccountDay {
     @IntColumn_({nullable: false})
     transfersOut!: number
 
+    @BigIntColumn_({nullable: false})
+    transferInVolume!: bigint
+
+    @BigIntColumn_({nullable: false})
+    transferOutVolume!: bigint
+
     /**
      * fees this account paid, split the way the chain deposited them
      */
+    @BigIntColumn_({nullable: false})
+    fees!: bigint
+
     @BigIntColumn_({nullable: false})
     feeTreasury!: bigint
 

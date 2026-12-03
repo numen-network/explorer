@@ -1,33 +1,17 @@
-import type {Decorator, StoryObj} from '@storybook/nextjs-vite'
+import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {WellKnownProvider} from '@/components/wellKnown'
-import {ss58Encode} from '@/lib/ss58'
 import {MAX_U128, PLANCK, PRIME_KEY, TREASURY} from '../../../../mock/fixtures/accounts.js'
-import {acct, chainInfo, HEAD, identity, issuance, numn, PEOPLE} from '../../../../mock/fixtures.js'
+import {acct, HEAD, identity, issuance, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {columnTexts, expectAddressForm, expectFits} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import AccountsPage from './page'
+import {balanceRow, balanceStory, wellKnown} from './page.stories.helpers'
 
-const wellKnown: Decorator = Story => (
-    <WellKnownProvider treasury={ss58Encode(chainInfo.treasuryAccount, chainInfo.ss58)} prime={ss58Encode(PRIME_KEY.id, chainInfo.ss58)} evmChainId={chainInfo.evmChainId}>
-        <Story />
-    </WellKnownProvider>
-)
-
-export default {title: 'Pages/Accounts/List', ...pageMeta(AccountsPage), decorators: [wellKnown]}
-
-const row = (who: object, balance: string, i: number) => ({...who, balance, nonce: (i * 37) % 900, firstSeenBlock: 1_000 + i * 41_000, lastActiveBlock: HEAD - i * 1_300})
-
-const list = (rows: object[], {total = rows.length} = {}) =>
-    pageStory({
-        accounts: rows,
-        accountsConnection: {totalCount: total},
-        dailyStats: [{issuanceTotal: issuance.issuanceTotal}],
-    })
+export default {title: 'Pages/Accounts/Balance', ...pageMeta(AccountsPage), decorators: [wellKnown]}
 
 export const Empty = pageStory({})
 
-export const One = list([row(PEOPLE[0], numn(2_400_000), 0)])
+export const One = balanceStory([balanceRow(PEOPLE[0], numn(2_400_000), 0)])
 
 const DUST = acct(16, identity('Dust Collector', {judgements: []}))
 
@@ -56,7 +40,7 @@ const TIERS: [object, string][] = [
 ]
 
 export const EveryTier: StoryObj = {
-    ...list(TIERS.map(([who, balance], i) => row(who, balance, i))),
+    ...balanceStory(TIERS.map(([who, balance], i) => balanceRow(who, balance, i))),
     play: async ({canvasElement}) => {
         const marks = columnTexts(canvasElement, 'Balance').map(text => /^\p{Extended_Pictographic}/u.exec(text!)?.[0] ?? '')
         expect([...new Set(marks)]).toEqual(['\u{1F40B}', '\u{1F988}', '\u{1F42C}', '\u{1F41F}', '\u{1F980}', '\u{1F990}', ''])
@@ -64,10 +48,10 @@ export const EveryTier: StoryObj = {
 }
 
 // holders without an identity read as their address
-const HOLDERS = Array.from({length: 20}, (_, i) => row(i % 2 ? acct(30 + i) : PEOPLE[i / 2], numn(900_000 / (i + 1)), i))
+const HOLDERS = Array.from({length: 20}, (_, i) => balanceRow(i % 2 ? acct(30 + i) : PEOPLE[i / 2], numn(900_000 / (i + 1)), i))
 
 export const Many: StoryObj = {
-    ...list(HOLDERS, {total: 1_284}),
+    ...balanceStory(HOLDERS, {total: 1_284}),
     play: async ({canvasElement}) => {
         const [table] = canvasElement.querySelectorAll('[data-slot=card]')
         expectFits(table)
@@ -77,7 +61,7 @@ export const Many: StoryObj = {
 
 // a balance shortens by cutting, never rounding, and a share too small to show reads <0.01%
 export const BalancesAndShares: StoryObj = {
-    ...list([row(PEOPLE[0], numn(2_400_000), 0), row(PEOPLE[5], numn(12_345.678), 1), row(DUST, numn(2.75), 2), row(acct(18), '0', 3)]),
+    ...balanceStory([balanceRow(PEOPLE[0], numn(2_400_000), 0), balanceRow(PEOPLE[5], numn(12_345.678), 1), balanceRow(DUST, numn(2.75), 2), balanceRow(acct(18), '0', 3)]),
     play: async ({canvas, canvasElement}) => {
         const named = (name: string) => canvas.getByText(name).closest('tr')!
         expect(holding(canvasElement, named('Polaris Guild'))).toEqual(['2.4M NUMN', '0.39%'])
@@ -94,17 +78,17 @@ function holding(root: HTMLElement, row: HTMLElement) {
 }
 
 export const ExtremeNumbers: StoryObj = {
-    ...list([
-        {...row(PEOPLE[7], MAX_U128, 0), nonce: 2_147_483_647, firstSeenBlock: 0, lastActiveBlock: HEAD},
-        row(PEOPLE[8], numn(0.000001), 1),
-        {...row(acct(19), PLANCK, 2), nonce: 0},
-        {...row(acct(20), '0', 3), nonce: 0, firstSeenBlock: HEAD, lastActiveBlock: null},
+    ...balanceStory([
+        {...balanceRow(PEOPLE[7], MAX_U128, 0), nonce: 2_147_483_647, firstSeenBlock: 0, lastActiveBlock: HEAD},
+        balanceRow(PEOPLE[8], numn(0.000001), 1),
+        {...balanceRow(acct(19), PLANCK, 2), nonce: 0},
+        {...balanceRow(acct(20), '0', 3), nonce: 0, firstSeenBlock: HEAD, lastActiveBlock: null},
     ]),
     play: async ({canvas}) => expect(canvas.getByRole('cell', {name: '2,147,483,647'})).toBeVisible(),
 }
 
 // an account that never signed has no last active block, so the cell stays empty
 export const NeverActive: StoryObj = {
-    ...list([{...row(acct(21), numn(5), 0), nonce: 0, lastActiveBlock: null}]),
+    ...balanceStory([{...balanceRow(acct(21), numn(5), 0), nonce: 0, lastActiveBlock: null}]),
     play: async ({canvasElement}) => expect(columnTexts(canvasElement, 'Last active')).toEqual(['']),
 }

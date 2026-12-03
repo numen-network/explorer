@@ -46,7 +46,7 @@ export function accountDay(batch: BatchData, at: Date, account: string): Account
     const id = `${day}-${account}`
     let d = batch.accountDayDeltas.get(id)
     if (d == null) {
-        d = {day, account, extrinsics: 0, transfersIn: 0, transfersOut: 0, feeTreasury: 0n, feeMiner: 0n, tip: 0n}
+        d = {day, account, extrinsics: 0, transfersIn: 0, transfersOut: 0, transferInVolume: 0n, transferOutVolume: 0n, feeTreasury: 0n, feeMiner: 0n, tip: 0n}
         batch.accountDayDeltas.set(id, d)
     }
     return d
@@ -114,6 +114,7 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
     let cumExtrinsicsSigned = prior[0]?.cumExtrinsicsSigned ?? 0n
     let cumTransfers = prior[0]?.cumTransfers ?? 0n
     let cumTransferVolume = prior[0]?.cumTransferVolume ?? 0n
+    let cumFees = prior[0]?.cumFees ?? 0n
     // before the first day row exists, accounts a genesis-only batch persisted
     // count toward it
     let accountsTotal = prior[0]?.accountsTotal ?? (await ctx.store.countBy(Account, {firstSeenBlock: 0}))
@@ -203,6 +204,7 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
                 cumExtrinsicsSigned: cumExtrinsicsSigned,
                 cumTransfers: cumTransfers,
                 cumTransferVolume: cumTransferVolume,
+                cumFees: cumFees,
                 accountsTotal: accountsTotal,
                 referendaTotal: referendaTotal,
                 minersActive: 0,
@@ -221,6 +223,7 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
         row.cumExtrinsicsSigned = cumExtrinsicsSigned + BigInt(row.extrinsicsSigned)
         row.cumTransfers = cumTransfers + BigInt(row.transfers)
         row.cumTransferVolume = cumTransferVolume + row.transferVolume
+        row.cumFees = cumFees + row.fees
         // a new row starts at the previous day's total, an existing one already
         // carries what earlier batches counted for the same day
         row.accountsTotal += bornOn.get(day) ?? 0
@@ -231,6 +234,7 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
         cumExtrinsicsSigned = row.cumExtrinsicsSigned
         cumTransfers = row.cumTransfers
         cumTransferVolume = row.cumTransferVolume
+        cumFees = row.cumFees
         accountsTotal = row.accountsTotal
         referendaTotal = row.referendaTotal
         row.issuanceTotal = issuanceTotal ?? totalIssuanceStore.getDefault(at)
@@ -274,7 +278,20 @@ export async function finalizeAccountDays(ctx: {store: any}, batch: BatchData): 
             const {free, reserved, frozen} = info.data
             const row =
                 existing.get(id) ??
-                new AccountDay({id, day, account: new Account({id: d.account}), extrinsics: 0, transfersIn: 0, transfersOut: 0, feeTreasury: 0n, feeMiner: 0n, tip: 0n})
+                new AccountDay({
+                    id,
+                    day,
+                    account: new Account({id: d.account}),
+                    extrinsics: 0,
+                    transfersIn: 0,
+                    transfersOut: 0,
+                    transferInVolume: 0n,
+                    transferOutVolume: 0n,
+                    fees: 0n,
+                    feeTreasury: 0n,
+                    feeMiner: 0n,
+                    tip: 0n,
+                })
             row.free = free
             row.reserved = reserved
             row.frozen = frozen
@@ -282,10 +299,21 @@ export async function finalizeAccountDays(ctx: {store: any}, batch: BatchData): 
             row.extrinsics += d.extrinsics
             row.transfersIn += d.transfersIn
             row.transfersOut += d.transfersOut
+            row.transferInVolume += d.transferInVolume
+            row.transferOutVolume += d.transferOutVolume
             row.feeTreasury += d.feeTreasury
             row.feeMiner += d.feeMiner
             row.tip += d.tip
+            row.fees = row.feeTreasury + row.feeMiner + row.tip
             batch.accountDays.push(row)
+            const feeDelta = d.feeTreasury + d.feeMiner + d.tip
+            if (feeDelta > 0n) {
+                const a = batch.accounts.get(d.account)!
+                a.feeTreasuryPaid += d.feeTreasury
+                a.feeMinerPaid += d.feeMiner
+                a.tipPaid += d.tip
+                a.feesPaid += feeDelta
+            }
         })
     }
 }

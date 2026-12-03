@@ -64,6 +64,9 @@ export class DailyStat {
     @BigIntColumn_({nullable: false})
     cumTransferVolume!: bigint
 
+    @BigIntColumn_({nullable: false})
+    cumFees!: bigint
+
     /**
      * accounts the chain had seen by the end of the day
      */

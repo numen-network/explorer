@@ -678,6 +678,11 @@ export const accountDayRows = (count, {quiet = true} = {}) =>
             const free = numn(1_000 + ((k * 137) % 900) + k * 11.5)
             const reserved = numn(k > count / 2 ? 250 : 0)
             const frozen = numn(k > count / 3 ? 400 : 0)
+            const feeTreasury = numn(0.4 * ((k % 5) + 1))
+            const feeMiner = numn(0.1 * ((k % 5) + 1))
+            const tip = numn(k % 3 === 0 ? 0.05 : 0)
+            const transfersIn = (k * 3) % 4
+            const transfersOut = (k * 5) % 6
             return {
                 day: dayBefore(back),
                 free,
@@ -685,11 +690,14 @@ export const accountDayRows = (count, {quiet = true} = {}) =>
                 frozen,
                 transferable: transferable(free, reserved, frozen),
                 extrinsics: (k * 7) % 5,
-                transfersIn: (k * 3) % 4,
-                transfersOut: (k * 5) % 6,
-                feeTreasury: numn(0.4 * ((k % 5) + 1)),
-                feeMiner: numn(0.1 * ((k % 5) + 1)),
-                tip: numn(k % 3 === 0 ? 0.05 : 0),
+                transfersIn,
+                transfersOut,
+                transferInVolume: numn(transfersIn * (120 + k * 5)),
+                transferOutVolume: numn(transfersOut * (95 + k * 4)),
+                fees: sum([feeTreasury, feeMiner, tip]),
+                feeTreasury,
+                feeMiner,
+                tip,
             }
         })
 

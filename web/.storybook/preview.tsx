@@ -53,6 +53,7 @@ const preview: Preview = {
                         'Extrinsics',
                         'Events',
                         'Accounts',
+                        ['Tabs', 'Balance', 'Locked', 'Sent', 'Received', 'Fees'],
                         'People',
                         ['Overview', 'Tabs', 'Identities', 'Pending', 'Registrars', 'Usernames', 'Authorities'],
                         'Tokens',

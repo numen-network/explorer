@@ -311,6 +311,118 @@ export function accountsPage(limit: number, offset: number) {
     )
 }
 
+export interface LockedAccountRow extends AccountRef {
+    balance: string
+    frozen: string
+    reserved: string
+    locked: string
+}
+
+export function lockedAccountsPage(limit: number, offset: number) {
+    return gql<{
+        accounts: LockedAccountRow[]
+        top: (AccountRef & {locked: string})[]
+        conn: {totalCount: number}
+        dailyStats: {issuanceTotal: string; issuanceTransferable: string}[]
+    }>(
+        `query ($limit: Int!, $offset: Int!) {
+            accounts(where: {locked_gt: "0"}, orderBy: [locked_DESC, id_ASC], limit: $limit, offset: $offset) { ${ACCOUNT_REF} balance frozen reserved locked }
+            top: accounts(where: {locked_gt: "0"}, orderBy: [locked_DESC, id_ASC], limit: 5) { ${ACCOUNT_REF} locked }
+            conn: accountsConnection(where: {locked_gt: "0"}, orderBy: id_ASC) { totalCount }
+            dailyStats(orderBy: date_DESC, limit: 1) { issuanceTotal issuanceTransferable }
+        }`,
+        {limit, offset}
+    )
+}
+
+export interface TransferAccountAllRow extends AccountRef {
+    transferOutVolume?: string
+    transferOutCount?: number
+    transferInVolume?: string
+    transferInCount?: number
+}
+
+export function transferAccountsAllPage(side: 'sent' | 'received', by: 'volume' | 'transfers', limit: number, offset: number) {
+    const vol = side === 'sent' ? 'transferOutVolume' : 'transferInVolume'
+    const cnt = side === 'sent' ? 'transferOutCount' : 'transferInCount'
+    const order = by === 'volume' ? `[${vol}_DESC, ${cnt}_DESC, id_ASC]` : `[${cnt}_DESC, ${vol}_DESC, id_ASC]`
+    const where = `{${cnt}_gt: 0}`
+    return gql<{
+        accounts: TransferAccountAllRow[]
+        top: TransferAccountAllRow[]
+        conn: {totalCount: number}
+        dailyStats: {cumTransfers: string; cumTransferVolume: string}[]
+    }>(
+        `query ($limit: Int!, $offset: Int!) {
+            accounts(where: ${where}, orderBy: ${order}, limit: $limit, offset: $offset) { ${ACCOUNT_REF} ${vol} ${cnt} }
+            top: accounts(where: ${where}, orderBy: ${order}, limit: 5) { ${ACCOUNT_REF} ${vol} ${cnt} }
+            conn: accountsConnection(where: ${where}, orderBy: id_ASC) { totalCount }
+            dailyStats(orderBy: date_DESC, limit: 1) { cumTransfers cumTransferVolume }
+        }`,
+        {limit, offset}
+    )
+}
+
+export interface AccountDayTransferRow {
+    account: AccountRef
+    transfersOut: number
+    transferOutVolume: string
+    transfersIn: number
+    transferInVolume: string
+}
+
+export function transferAccountDays(side: 'sent' | 'received', since: string) {
+    const fields = side === 'sent' ? 'transfersOut transferOutVolume' : 'transfersIn transferInVolume'
+    const filter = side === 'sent' ? 'transfersOut_gt: 0' : 'transfersIn_gt: 0'
+    return gql<{accountDays: AccountDayTransferRow[]}>(
+        `query ($since: String!) {
+            accountDays(where: {day_gte: $since, ${filter}}, orderBy: id_ASC) { account { ${ACCOUNT_REF} } ${fields} }
+        }`,
+        {since}
+    ).then(r => r.accountDays)
+}
+
+export interface FeeAccountAllRow extends AccountRef {
+    feesPaid: string
+    feeTreasuryPaid: string
+    feeMinerPaid: string
+    tipPaid: string
+}
+
+export function feeAccountsAllPage(limit: number, offset: number) {
+    return gql<{
+        accounts: FeeAccountAllRow[]
+        top: (AccountRef & {feesPaid: string})[]
+        conn: {totalCount: number}
+        dailyStats: {cumFees: string}[]
+    }>(
+        `query ($limit: Int!, $offset: Int!) {
+            accounts(where: {feesPaid_gt: "0"}, orderBy: [feesPaid_DESC, id_ASC], limit: $limit, offset: $offset) { ${ACCOUNT_REF} feesPaid feeTreasuryPaid feeMinerPaid tipPaid }
+            top: accounts(where: {feesPaid_gt: "0"}, orderBy: [feesPaid_DESC, id_ASC], limit: 5) { ${ACCOUNT_REF} feesPaid }
+            conn: accountsConnection(where: {feesPaid_gt: "0"}, orderBy: id_ASC) { totalCount }
+            dailyStats(orderBy: date_DESC, limit: 1) { cumFees }
+        }`,
+        {limit, offset}
+    )
+}
+
+export interface AccountDayFeeRow {
+    account: AccountRef
+    fees: string
+    feeTreasury: string
+    feeMiner: string
+    tip: string
+}
+
+export function feeAccountDays(since: string) {
+    return gql<{accountDays: AccountDayFeeRow[]}>(
+        `query ($since: String!) {
+            accountDays(where: {day_gte: $since, fees_gt: "0"}, orderBy: id_ASC) { account { ${ACCOUNT_REF} } fees feeTreasury feeMiner tip }
+        }`,
+        {since}
+    ).then(r => r.accountDays)
+}
+
 export interface ExtrinsicRow {
     id: string
     indexInBlock: number

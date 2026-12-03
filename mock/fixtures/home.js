@@ -21,6 +21,7 @@ export function chainDays(head = HEAD) {
     let cumExtrinsics = 0n
     let cumTransfers = 0n
     let cumVolume = 0n
+    let cumFees = 0n
     let accounts = 12
     return Array.from({length: count}, (_, d) => {
         const start = Math.max(first + d * DAY, genesis)
@@ -33,10 +34,12 @@ export function chainDays(head = HEAD) {
         const evmTxs = Math.max(0, Math.round((8 + 0.4 * d) * (1 + 0.5 * swing(d, 5)) * share))
         const spent = SPENDS.filter(([back]) => count - 1 - d <= back).reduce((sum, [, amount]) => sum + BigInt(amount), 0n)
         const treasury = String(BigInt(numn(549_600_000 + 6_000 * d)) - spent)
+        const fees = numn(extrinsicsSigned * 0.0105 + evmTxs * 0.021)
         cumBlocks += blocks
         cumExtrinsics += BigInt(extrinsicsSigned)
         cumTransfers += BigInt(transfers)
         cumVolume += BigInt(transferVolume)
+        cumFees += BigInt(fees)
         accounts += Math.max(0, Math.round(14 * (1 + 0.5 * swing(d, 7)) * share))
         const issuanceTotal = numn(586_500_000 + REWARD * cumBlocks)
         const date = new Date(first + d * DAY).toISOString()
@@ -48,7 +51,7 @@ export function chainDays(head = HEAD) {
             transfers,
             transferVolume,
             evmTxs,
-            fees: numn(extrinsicsSigned * 0.0105 + evmTxs * 0.021),
+            fees,
             tsFirst: new Date(start).toISOString(),
             tsLast: new Date(end).toISOString(),
             issuanceTotal,
@@ -58,6 +61,7 @@ export function chainDays(head = HEAD) {
             cumExtrinsicsSigned: String(cumExtrinsics),
             cumTransfers: String(cumTransfers),
             cumTransferVolume: String(cumVolume),
+            cumFees: String(cumFees),
             difficultyClose: String(Math.round(3.6e9 * (1 + 0.004 * d) * (1 + 0.04 * swing(d, 1)))),
             accountsTotal: accounts,
             referendaTotal: Math.min(12, Math.floor(d / 9)),
