@@ -65,6 +65,7 @@ const preview: Preview = {
                         'Charts',
                         [
                             'Chart list',
+                            'KPI',
                             'Range',
                             'Blocks Produced',
                             'Average Block Time',

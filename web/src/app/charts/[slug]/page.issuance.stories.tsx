@@ -4,7 +4,7 @@ import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, NONE, FIRST, checked} from './page.stories.helpers'
+import {chart, NONE, FIRST, checked, kpiRows} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Total Issuance', ...pageMeta(ChartPage)}
 
@@ -13,12 +13,16 @@ export const OneDay = chart('issuance', FIRST)
 export const ManyDays = chart('issuance', DAILY)
 
 // issuance near ten billion coins, more millionths of a coin than a float
-// holds exactly, the newest day one planck short of ten billion
+// holds exactly, the latest days one planck short of ten billion
 const tenBillions = DAILY.map(d => ({...d, issuanceTotal: String(BigInt(d.issuanceTotal) + 9_397_000_000n * 10n ** 18n)}))
-const justUnderTenBillion = [...tenBillions.slice(0, -1), {...tenBillions.at(-1)!, issuanceTotal: '9999999999999999999999999999'}]
+const justUnderTenBillion = [
+    ...tenBillions.slice(0, -2),
+    {...tenBillions.at(-2)!, issuanceTotal: '9999999999999999999999999999'},
+    {...tenBillions.at(-1)!, issuanceTotal: '9999999999999999999999999999'},
+]
 
-export const PastFloat = checked(chart('issuance', justUnderTenBillion), async ({canvas, canvasElement}) => {
-    await expect(canvas.getByText(/^The latest value of Total Issuance is ≈9\.99B NUMN\./)).toBeInTheDocument()
+export const PastFloat = checked(chart('issuance', justUnderTenBillion), async ({canvasElement}) => {
+    expect(kpiRows(canvasElement)[0].slice(0, 2)).toEqual(['Yesterday', '≈9.99B NUMN'])
     expect(lastTooltipLines(canvasElement)[0]).toContain('≈9.99B NUMN')
 })
 

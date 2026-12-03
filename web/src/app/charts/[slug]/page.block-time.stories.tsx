@@ -3,7 +3,7 @@ import {expect} from 'storybook/test'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {pageMeta} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {Day, chart, NONE, FIRST, checked} from './page.stories.helpers'
+import {Day, chart, NONE, FIRST, checked, kpiRows} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Average Block Time', ...pageMeta(ChartPage)}
 
@@ -14,15 +14,15 @@ export const ManyDays = chart('block-time', DAILY)
 // a day of a thousand and one blocks, each the given milliseconds after the last
 const paced = (d: Day, ms: number) => ({...d, blocks: 1_001, tsLast: new Date(Date.parse(d.tsFirst) + ms * 1_000).toISOString()})
 
-// the newest day's blocks came 9.9961s apart and the day before's exactly 10s
+// yesterday's blocks came 9.9961s apart and the day before's exactly 10s
 export const TruncationEdge: StoryObj = {
-    ...chart('block-time', [...DAILY.slice(0, -2), paced(DAILY.at(-2)!, 10_000), paced(DAILY.at(-1)!, 9_996.1)]),
-    play: async ({canvas}) => {
-        await expect(canvas.getByText('The latest value of Average Block Time is 9.99. Compared with the day before it is down by 0.03%.')).toBeInTheDocument()
+    ...chart('block-time', [...DAILY.slice(0, -3), paced(DAILY.at(-3)!, 10_000), paced(DAILY.at(-2)!, 9_996.1), DAILY.at(-1)!]),
+    play: async ({canvasElement}) => {
+        expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '9.99s', '−0.03%'])
     },
 }
 
-// the newest day's blocks came 10.1s apart and the day before's exactly 10s
-export const ChangeEdge = checked(chart('block-time', [...DAILY.slice(0, -2), paced(DAILY.at(-2)!, 10_000), paced(DAILY.at(-1)!, 10_100)]), async ({canvas}) => {
-    await expect(canvas.getByText('The latest value of Average Block Time is 10.10. Compared with the day before it is up by 1.00%.')).toBeInTheDocument()
+// yesterday's blocks came 10.1s apart and the day before's exactly 10s
+export const ChangeEdge = checked(chart('block-time', [...DAILY.slice(0, -3), paced(DAILY.at(-3)!, 10_000), paced(DAILY.at(-2)!, 10_100), DAILY.at(-1)!]), async ({canvasElement}) => {
+    expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '10.10s', '+1.00%'])
 })

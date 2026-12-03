@@ -1,5 +1,12 @@
-import {fmtApprox, fmtInt, fmtPct, planckToNum, truncFixed} from './format'
+import {fmtApprox, fmtCompact, fmtInt, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
 import type {DailyRow} from './gql'
+
+const DAY_MS = 86_400_000
+const KPI_WINDOWS = [1, 30, 90, 365] as const
+
+export const shiftDay = (day: string, delta: number) => new Date(Date.parse(`${day}T00:00:00Z`) + delta * DAY_MS).toISOString().slice(0, 10)
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS)
 
 export interface ChartInput {
     days: DailyRow[]
@@ -7,9 +14,26 @@ export interface ChartInput {
     symbol: string
 }
 
-// a day's value as the exact quotient num / den. the tooltip and the highlight
-// print from it, only the plotted point is a float
+// a day's value as the exact quotient num / den. the tooltip and KPI figures
+// read from it, only the plotted point is a float
 export type Ratio = [num: bigint, den: bigint]
+
+export type KpiMode = 'flow' | 'stock' | 'blockTime' | 'dailyAvg'
+export type KpiUnit = 'count' | 'compact' | 'amount' | 'seconds'
+export type KpiTone = 'pos' | 'neg' | 'idle'
+
+export type KpiValue =
+    | {kind: 'none'}
+    | {kind: 'text'; text: string}
+    | {kind: 'amount'; planck: bigint; move: boolean}
+
+export interface ChartKpi {
+    label: string
+    tip: string
+    value: KpiValue
+    change: string
+    tone: KpiTone
+}
 
 export interface ChartDef {
     slug: string
@@ -19,16 +43,19 @@ export interface ChartDef {
     kind: 'line' | 'bar'
     // names the series in the tooltip and the legend
     unit: string
+    kpiMode: KpiMode
+    kpiUnit: KpiUnit
     values: (input: ChartInput) => Ratio[]
     plot: (v: Ratio, input: ChartInput) => number
     format: (v: Ratio, input: ChartInput) => string
 }
 
-type Reading = Pick<ChartDef, 'values' | 'plot' | 'format'>
+type Reading = Pick<ChartDef, 'kpiUnit' | 'values' | 'plot' | 'format'>
 
 const ratioToNum = ([num, den]: Ratio) => Number(num) / Number(den)
 
-const count = (pick: (d: DailyRow) => number | string): Reading => ({
+const count = (pick: (d: DailyRow) => number | string, kpiUnit: 'count' | 'compact' = 'count'): Reading => ({
+    kpiUnit,
     values: ({days}) => days.map(d => [BigInt(pick(d)), 1n]),
     plot: ratioToNum,
     format: ([n]) => fmtInt(n),
@@ -36,12 +63,14 @@ const count = (pick: (d: DailyRow) => number | string): Reading => ({
 
 // an amount is its planck over the planck in one coin
 const amount = (pick: (d: DailyRow) => bigint | string): Reading => ({
+    kpiUnit: 'amount',
     values: ({days, decimals}) => days.map(d => [BigInt(pick(d)), 10n ** BigInt(decimals)]),
     plot: ([planck], {decimals}) => planckToNum(planck, decimals),
     format: ([planck], {decimals, symbol}) => fmtApprox(planck, decimals, symbol),
 })
 
 const blockTime: Reading = {
+    kpiUnit: 'seconds',
     values: ({days}) => days.map(d => (d.blocks > 1 ? [BigInt(Date.parse(d.tsLast) - Date.parse(d.tsFirst)), BigInt((d.blocks - 1) * 1000)] : [0n, 1n])),
     plot: ratioToNum,
     format: ([num, den]) => truncFixed((num * 100n) / den, 2, 2),
@@ -55,6 +84,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Blocks sealed each day. A day short of the target count means the network spent time above its difficulty.',
         kind: 'bar',
         unit: 'Blocks',
+        kpiMode: 'flow',
         ...count(d => d.blocks),
     },
     {
@@ -64,6 +94,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Mean seconds between blocks, measured across the day rather than smoothed. Proof of work spaces blocks randomly, so single days wander around the target.',
         kind: 'line',
         unit: 'Seconds',
+        kpiMode: 'blockTime',
         ...blockTime,
     },
     {
@@ -73,7 +104,8 @@ export const CHARTS: ChartDef[] = [
         about: 'Difficulty at the last block of each day. It tracks how much scanning work the network is throwing at the chain.',
         kind: 'line',
         unit: 'Difficulty',
-        ...count(d => d.difficultyClose),
+        kpiMode: 'stock',
+        ...count(d => d.difficultyClose, 'compact'),
     },
     {
         slug: 'miners',
@@ -82,6 +114,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Accounts that sealed at least one block that day.',
         kind: 'line',
         unit: 'Miners',
+        kpiMode: 'dailyAvg',
         ...count(d => d.minersActive),
     },
     {
@@ -91,6 +124,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Newly issued coins paid to miners each day. The reward pallet keeps no events, so this is the deposit into the author at finalization.',
         kind: 'line',
         unit: 'Rewards',
+        kpiMode: 'flow',
         ...amount(d => d.rewards),
     },
     {
@@ -100,6 +134,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Extrinsics carrying a signature, so the inherents every block must include are left out.',
         kind: 'bar',
         unit: 'Extrinsics',
+        kpiMode: 'flow',
         ...count(d => d.extrinsicsSigned),
     },
     {
@@ -109,6 +144,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Running total of signed extrinsics since genesis.',
         kind: 'line',
         unit: 'Extrinsics',
+        kpiMode: 'stock',
         ...count(d => d.cumExtrinsicsSigned),
     },
     {
@@ -118,6 +154,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Ethereum transactions each day. Each one arrives as an unsigned extrinsic, so the signed extrinsic chart leaves it out.',
         kind: 'bar',
         unit: 'Transactions',
+        kpiMode: 'flow',
         ...count(d => d.evmTxs),
     },
     {
@@ -127,6 +164,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Fees paid each day, tips and EVM gas included.',
         kind: 'line',
         unit: 'Fees',
+        kpiMode: 'flow',
         ...amount(d => d.fees),
     },
     {
@@ -136,6 +174,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Native coin transfers each day. Transfers made inside a batch are counted individually.',
         kind: 'bar',
         unit: 'Transfers',
+        kpiMode: 'flow',
         ...count(d => d.transfers),
     },
     {
@@ -145,6 +184,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Running total of native transfers since genesis.',
         kind: 'line',
         unit: 'Transfers',
+        kpiMode: 'stock',
         ...count(d => d.cumTransfers),
     },
     {
@@ -154,6 +194,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Value moved by native transfers each day.',
         kind: 'line',
         unit: 'Volume',
+        kpiMode: 'flow',
         ...amount(d => d.transferVolume),
     },
     {
@@ -163,6 +204,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Running total of transferred value since genesis.',
         kind: 'line',
         unit: 'Volume',
+        kpiMode: 'stock',
         ...amount(d => d.cumTransferVolume),
     },
     {
@@ -172,6 +214,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Accounts the chain has ever seen. An account joins the count on the day a block first touched it, and nothing removes it again.',
         kind: 'line',
         unit: 'Accounts',
+        kpiMode: 'stock',
         ...count(d => d.accountsTotal),
     },
     {
@@ -181,6 +224,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Referenda submitted since genesis, whatever they decided.',
         kind: 'line',
         unit: 'Referenda',
+        kpiMode: 'stock',
         ...count(d => d.referendaTotal),
     },
     {
@@ -190,6 +234,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Every coin in existence, mining rewards included.',
         kind: 'line',
         unit: 'Issuance',
+        kpiMode: 'stock',
         ...amount(d => d.issuanceTotal),
     },
     {
@@ -199,6 +244,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Issuance minus the deactivated part. Governance support is measured against this number, not against total issuance.',
         kind: 'line',
         unit: 'Issuance',
+        kpiMode: 'stock',
         ...amount(d => BigInt(d.issuanceTotal) - BigInt(d.issuanceInactive)),
     },
     {
@@ -208,6 +254,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Active issuance minus everything locked or reserved. Vested coins only count once claimed.',
         kind: 'line',
         unit: 'Issuance',
+        kpiMode: 'stock',
         ...amount(d => BigInt(d.issuanceTransferable) - BigInt(d.issuanceInactive)),
     },
     {
@@ -217,6 +264,7 @@ export const CHARTS: ChartDef[] = [
         about: 'Balance of the treasury account. It is deactivated every block, which is why it drops out of the active issuance above.',
         kind: 'line',
         unit: 'Treasury',
+        kpiMode: 'stock',
         ...amount(d => d.treasuryPot),
     },
 ]
@@ -227,14 +275,134 @@ export function chartBySlug(slug: string): ChartDef | undefined {
     return CHARTS.find(c => c.slug === slug)
 }
 
-export function highlight(def: ChartDef, values: Ratio[], input: ChartInput): string | null {
-    const last = values[values.length - 1]
-    if (last == null) return null
-    const prev = values[values.length - 2]
-    const now = `The latest value of ${def.title} is ${def.format(last, input)}.`
-    if (prev == null || prev[0] === 0n) return now
-    // both days over the product of their denominators
-    const [cur, was] = [last[0] * prev[1], prev[0] * last[1]]
-    const dir = cur >= was ? 'up' : 'down'
-    return `${now} Compared with the day before it is ${dir} by ${fmtPct(cur >= was ? cur - was : was - cur, was)}.`
+const IDLE: {change: string; tone: KpiTone} = {change: '—', tone: 'idle'}
+
+function pctChange([cn, cd]: Ratio, [pn, pd]: Ratio): {change: string; tone: KpiTone} {
+    if (cd === 0n || pd === 0n || pn === 0n) return IDLE
+    const diff = cn * pd - pn * cd
+    return {
+        change: fmtPctMove(diff, pn * cd),
+        tone: diff > 0n ? 'pos' : diff < 0n ? 'neg' : 'idle',
+    }
+}
+
+function fmtUnitValue(unit: KpiUnit, n: bigint, move: boolean): KpiValue {
+    switch (unit) {
+        case 'amount':
+            return {kind: 'amount', planck: n, move}
+        case 'compact': {
+            const sign = move ? signOf(n) : n < 0n ? '−' : ''
+            return {kind: 'text', text: `${sign}${fmtCompact(n < 0n ? -n : n)}`}
+        }
+        default: {
+            const sign = move ? signOf(n) : n < 0n ? '−' : ''
+            return {kind: 'text', text: `${sign}${fmtInt(n < 0n ? -n : n)}`}
+        }
+    }
+}
+
+function fmtAvg(num: bigint, den: bigint): string {
+    const fixed = truncFixed((num * 100n) / den, 2, 2).replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1')
+    const [int, frac] = fixed.split('.')
+    return frac ? `${fmtInt(int)}.${frac}` : fmtInt(int)
+}
+
+function blockTimeWindow(days: DailyRow[], from: string, to: string): Ratio | null {
+    let num = 0n
+    let den = 0n
+    for (const d of days) {
+        if (d.id < from || d.id > to || d.blocks <= 1) continue
+        num += BigInt(Date.parse(d.tsLast) - Date.parse(d.tsFirst))
+        den += BigInt((d.blocks - 1) * 1000)
+    }
+    return den > 0n ? [num, den] : null
+}
+
+// KPI tiles always count complete UTC days before headDay so an in-progress day
+// never shows a partial-day drop or skews multi-day comparisons
+export function chartKpis(def: ChartDef, days: DailyRow[], headDay: string | null, firstDay: string | null, decimals: number, symbol: string): ChartKpi[] {
+    const completed = headDay ? days.filter(d => d.id < headDay) : days
+    if (completed.length === 0) return []
+    const endDay = completed[completed.length - 1].id
+    const origin = firstDay && firstDay <= endDay ? firstDay : completed[0].id
+    const vals = def.values({days: completed, decimals, symbol})
+
+    const sumIn = (from: string, to: string): Ratio => {
+        let total = 0n
+        for (let i = 0; i < completed.length; i++) {
+            const id = completed[i].id
+            if (id >= from && id <= to) total += vals[i][0]
+        }
+        return [total, vals[0][1]]
+    }
+
+    const closeAt = (day: string): Ratio | undefined => {
+        for (let i = completed.length - 1; i >= 0; i--) {
+            if (completed[i].id <= day) return vals[i]
+        }
+        return undefined
+    }
+
+    return KPI_WINDOWS.map(n => {
+        const start = shiftDay(endDay, -(n - 1))
+        const shownStart = start < origin ? origin : start
+        const prevEnd = shiftDay(start, -1)
+        const prevStart = shiftDay(prevEnd, -(n - 1))
+        const hasPrev = origin <= prevStart
+
+        switch (def.kpiMode) {
+            case 'flow': {
+                const cur = sumIn(start, endDay)
+                const move = hasPrev ? pctChange(cur, sumIn(prevStart, prevEnd)) : IDLE
+                return {
+                    label: n === 1 ? 'Yesterday' : `${n}d`,
+                    tip: n === 1 ? `UTC day ${endDay}. Percentage change compared to the previous day.` : `Sum from ${shownStart} to ${endDay} (UTC). Percentage change compared to the previous ${n} days.`,
+                    value: fmtUnitValue(def.kpiUnit, cur[0], false),
+                    ...move,
+                }
+            }
+            case 'blockTime': {
+                const cur = blockTimeWindow(completed, start, endDay)
+                const prev = hasPrev ? blockTimeWindow(completed, prevStart, prevEnd) : null
+                const move = cur && prev ? pctChange(cur, prev) : IDLE
+                return {
+                    label: n === 1 ? 'Yesterday' : `${n}d avg`,
+                    tip: n === 1 ? `UTC day ${endDay}. Block-weighted mean. Percentage change compared to the previous day.` : `Block-weighted mean from ${shownStart} to ${endDay} (UTC). Percentage change compared to the previous ${n} days.`,
+                    value: cur ? {kind: 'text', text: `${truncFixed((cur[0] * 100n) / cur[1], 2, 2)}s`} : {kind: 'none'},
+                    ...move,
+                }
+            }
+            case 'dailyAvg': {
+                const curSum = sumIn(shownStart, endDay)[0]
+                const span = BigInt(daysBetween(shownStart, endDay) + 1)
+                const cur: Ratio = [curSum, span]
+                const move = hasPrev ? pctChange(cur, [sumIn(prevStart, prevEnd)[0], BigInt(n)]) : IDLE
+                return {
+                    label: n === 1 ? 'Yesterday' : `${n}d avg`,
+                    tip: n === 1 ? `UTC day ${endDay}. Percentage change compared to the previous day.` : `Daily average from ${shownStart} to ${endDay} (UTC). Percentage change compared to the previous ${n} days.`,
+                    value: {kind: 'text', text: n === 1 ? fmtInt(curSum) : fmtAvg(curSum, span)},
+                    ...move,
+                }
+            }
+            case 'stock': {
+                const latest = vals[vals.length - 1]
+                const baseDay = shiftDay(endDay, -n)
+                const base = origin <= baseDay ? closeAt(baseDay) : undefined
+                if (n === 1) {
+                    return {
+                        label: 'Yesterday',
+                        tip: `Closing value on ${endDay} (UTC). Percentage change compared to the previous day.`,
+                        value: fmtUnitValue(def.kpiUnit, latest[0], false),
+                        ...(base ? pctChange(latest, base) : IDLE),
+                    }
+                }
+                return {
+                    label: `${n}d`,
+                    tip: `Change from ${baseDay} to ${endDay} (UTC).`,
+                    value: base ? fmtUnitValue(def.kpiUnit, latest[0] - base[0], true) : {kind: 'none'},
+                    ...(base ? pctChange(latest, base) : IDLE),
+                }
+            }
+        }
+    })
 }

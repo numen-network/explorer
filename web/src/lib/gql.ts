@@ -3864,11 +3864,14 @@ export function accountDays(idHex: string, since: string, until: string) {
     )
 }
 
-export function chartSeries(after: string, before: string) {
+export function chartSeries(after: string, before: string, kpiSince: string, kpiUntil: string) {
     const day = [after && `date_gte: "${after}T00:00:00.000Z"`, before && `date_lte: "${before}T00:00:00.000Z"`].filter(Boolean)
-    return gql<{dailyStats: DailyRow[]}>(
+    const kpi = [kpiSince && `date_gte: "${kpiSince}T00:00:00.000Z"`, kpiUntil && `date_lte: "${kpiUntil}T00:00:00.000Z"`].filter(Boolean)
+    return gql<{series: DailyRow[]; recent: DailyRow[]; earliest: {id: string}[]}>(
         `query {
-            dailyStats(${clause(day)}orderBy: date_ASC) { ${DAILY_FIELDS} }
+            series: dailyStats(${clause(day)}orderBy: date_ASC) { ${DAILY_FIELDS} }
+            recent: dailyStats(${clause(kpi)}orderBy: date_ASC) { ${DAILY_FIELDS} }
+            earliest: dailyStats(orderBy: date_ASC, limit: 1) { id }
         }`
     )
 }
