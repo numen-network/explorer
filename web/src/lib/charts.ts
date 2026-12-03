@@ -368,6 +368,8 @@ export interface ChartDef {
     views?: ChartView[]
     // cumulative stock column whose period-over-period change is plotted
     diff?: (d: DailyRow) => bigint
+    // initial stock before the first indexed day, omitted means 0n
+    diffGenesis?: 'issuance'
     signed?: boolean
     valueLabel?: string
     valueTip?: string
@@ -417,16 +419,39 @@ const amount = (pick: (d: DailyRow) => bigint | string): Reading => ({
     format: ([planck], {decimals, symbol}) => fmtApprox(planck, decimals, symbol),
 })
 
-const amountDiff = (pick: (d: DailyRow) => bigint): Reading => ({
+const diffBase = (def: ChartDef, ctx?: ChartContext): bigint | null => (def.diffGenesis === 'issuance' ? (ctx?.genesisIssuance ?? null) : 0n)
+
+const diffUnit = (def: ChartDef, decimals: number): bigint => (def.kpiUnit === 'amount' ? 10n ** BigInt(decimals) : 1n)
+
+function diffValues(
+    days: DailyRow[],
+    pick: (d: DailyRow) => bigint,
+    unit: bigint,
+    history?: DailyRow[],
+    genesis?: bigint | null,
+    earliestDay?: string | null
+): Ratio[] {
+    const sorted = sortedDays([...(history ?? []), ...days])
+    return days.map(d => {
+        const prev = prevStockBefore(d.id, sorted, pick, genesis, earliestDay)
+        return [prev !== null ? pick(d) - prev : 0n, unit]
+    })
+}
+
+const countDiff = (pick: (d: DailyRow) => bigint): Reading & Pick<ChartDef, 'diff'> => ({
+    kpiUnit: 'count',
+    diff: pick,
+    values: ({days, history, earliestDay}) => diffValues(days, pick, 1n, history, 0n, earliestDay),
+    plot: ratioToNum,
+    format: ([n]) => fmtInt(n),
+})
+
+const amountDiff = (pick: (d: DailyRow) => bigint): Reading & Pick<ChartDef, 'diff' | 'diffGenesis'> => ({
     kpiUnit: 'amount',
-    values: ({days, decimals, history, genesisIssuance, earliestDay}) => {
-        const sorted = sortedDays([...(history ?? []), ...days])
-        const unit = 10n ** BigInt(decimals)
-        return days.map(d => {
-            const prev = prevStockBefore(d.id, sorted, pick, genesisIssuance, earliestDay)
-            return [prev !== null ? pick(d) - prev : 0n, unit]
-        })
-    },
+    diff: pick,
+    diffGenesis: 'issuance',
+    values: ({days, decimals, history, genesisIssuance, earliestDay}) =>
+        diffValues(days, pick, 10n ** BigInt(decimals), history, genesisIssuance, earliestDay),
     plot: ([planck], {decimals}) => planckToNum(planck, decimals),
     format: ([planck], {decimals, symbol}) => {
         const {exact, figure} = approxParts(planck, decimals, symbol, true)
@@ -668,6 +693,16 @@ export const CHARTS: ChartDef[] = [
         ...count(d => d.accountsActive),
     },
     {
+        slug: 'new-accounts',
+        group: 'Accounts',
+        title: 'New Accounts',
+        about: 'The New Accounts chart shows the number of accounts first seen during each period. An account joins the count on the day a block first touches it.',
+        kind: 'bar',
+        unit: 'New Accounts',
+        kpiMode: 'flow',
+        ...countDiff(d => BigInt(d.accountsTotal)),
+    },
+    {
         slug: 'referenda',
         group: 'Governance',
         title: 'Total Referenda',
@@ -696,7 +731,6 @@ export const CHARTS: ChartDef[] = [
         kind: 'bar',
         unit: 'Net Increase',
         kpiMode: 'flow',
-        diff: d => BigInt(d.issuanceTotal),
         signed: true,
         valueLabel: 'Net Increase',
         valueTip: 'Change in total issuance from the previous close.',
@@ -843,7 +877,7 @@ export function chartKpis(
                 last = d
             }
             if (!first || !last) return [0n, unit]
-            const prev = prevStockBefore(first.id, sortedHist!, def.diff, ctx?.genesisIssuance, firstDay)
+            const prev = prevStockBefore(first.id, sortedHist!, def.diff, diffBase(def, ctx), firstDay)
             return prev !== null ? [def.diff(last) - prev, unit] : null
         }
         let total = 0n
@@ -1026,18 +1060,12 @@ function dayReading(def: ChartDef, day: DailyRow, decimals: number, symbol: stri
     return def.values({days: [day], decimals, symbol, ...(ctx ?? {})})[0]
 }
 
-function diffReading(
-    pick: (d: DailyRow) => bigint,
-    bucket: ChartBucket,
-    decimals: number,
-    sorted: DailyRow[],
-    genesis?: bigint | null,
-    earliestDay?: string | null
-): Ratio | null {
-    const prev = prevStockBefore(bucket.days[0].id, sorted, pick, genesis, earliestDay)
+function diffReading(def: ChartDef, bucket: ChartBucket, decimals: number, sorted: DailyRow[], ctx?: ChartContext): Ratio | null {
+    const pick = def.diff!
+    const prev = prevStockBefore(bucket.days[0].id, sorted, pick, diffBase(def, ctx), ctx?.earliestDay)
     if (prev === null) return null
     const last = bucket.days[bucket.days.length - 1]
-    return [pick(last) - prev, 10n ** BigInt(decimals)]
+    return [pick(last) - prev, diffUnit(def, decimals)]
 }
 
 export function bucketReading(
@@ -1051,7 +1079,7 @@ export function bucketReading(
 ): Ratio | null {
     if (def.diff) {
         const sorted = sortedDays([...(ctx?.history ?? []), ...bucket.days])
-        return diffReading(def.diff, bucket, decimals, sorted, ctx?.genesisIssuance, ctx?.earliestDay)
+        return diffReading(def, bucket, decimals, sorted, ctx)
     }
     if (granularity === 'day') return dayReading(def, bucket.days[0], decimals, symbol, ctx)
     switch (def.kpiMode) {
@@ -1128,7 +1156,7 @@ export function chartTableRows(
     const sortedHist = def.diff ? sortedDays([...(ctx?.history ?? []), ...history, ...rows]) : undefined
     const read = (bucket: ChartBucket) =>
         def.diff
-            ? diffReading(def.diff, bucket, decimals, sortedHist!, ctx?.genesisIssuance, ctx?.earliestDay)
+            ? diffReading(def, bucket, decimals, sortedHist!, ctx)
             : bucketReading(def, bucket, decimals, symbol, granularity, miners, ctx)
 
     const isAmountParts = def.kpiUnit === 'amount'

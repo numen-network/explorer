@@ -30,6 +30,7 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
             tip: '0',
             evmFees: numn(2),
             substrateFees: numn(3),
+            accountsTotal: 99_999,
             accountsActive: 99_999,
             treasuryPot: numn(999_000_000),
         }
@@ -64,7 +65,7 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
         cumTransfers: String(25_000 + (35 - back) * 110),
         transferVolume: numn(120_000 + (back % 10) * 15_000),
         cumTransferVolume: numn(40_000_000 + (35 - back) * 150_000),
-        accountsTotal: 1_200 + (35 - back) * 12,
+        accountsTotal: back === 1 ? 1_200 + 34 * 12 + 3 : 1_200 + (35 - back) * 12,
         accountsActive: back === 1 ? 150 : back === 2 ? 120 : 80 + (back % 15),
         referendaTotal: 8 + Math.floor((35 - back) / 10),
         issuanceTotal: numn(590_000_000 + (35 - back) * 130_000),
@@ -149,6 +150,7 @@ export const AllGroups: StoryObj = overviewStory(
         expect(cardReading(canvasElement, 'Calls by Pallet')).toEqual(['1,200', '+20.00%'])
         expect(cardReading(canvasElement, 'Fee Split')).toEqual(['25 NUMN', '+25.00%'])
         expect(cardReading(canvasElement, 'Active Accounts')).toEqual(['150', '+25.00%'])
+        expect(cardReading(canvasElement, 'New Accounts')).toEqual(['15', '+25.00%'])
         expect(cardReading(canvasElement, 'Net Issuance')).toEqual(['+130K NUMN', '0.00%'])
         expect(cardReading(canvasElement, 'Treasury Pot')).toEqual(['500M NUMN', '+25.00%'])
 

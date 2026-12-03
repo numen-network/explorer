@@ -93,7 +93,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         isPallets ? chartPalletDays(palletAfter, palletBefore) : Promise.resolve([]),
         isRewards ? minedRewardsTotal() : Promise.resolve(0n),
         isIssuance ? issuanceHistory() : Promise.resolve({days: [], height: null}),
-        def.diff ? genesisIssuance() : Promise.resolve(null),
+        def.diffGenesis === 'issuance' ? genesisIssuance() : Promise.resolve(null),
     ])
     const supplyHeight = supplyHistory.height ?? head.height
     const halving = isRewards ? halvingAt(head.height, head.specVersion) : isIssuance ? halvingAt(supplyHeight, head.specVersion) : null

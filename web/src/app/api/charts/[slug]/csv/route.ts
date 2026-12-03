@@ -16,13 +16,14 @@ export async function GET(request: Request, context: {params: Promise<{slug: str
     const bounds = chartFetchBounds(win, granularity)
     const isActiveAccounts = slug === 'active-accounts'
     const isPallets = slug === 'calls-by-pallet'
+    const needsGenesis = def.diffGenesis === 'issuance'
     const palletAfter = bounds.priorAfter || (bounds.after ? shiftDay(bounds.after, -1) : '')
     const [{days, prior, priorClose}, minerRows, activePeriodRows, palletRows, genesis] = await Promise.all([
         chartCsvDays(bounds.after, bounds.before, bounds.priorAfter),
         slug === 'miners' && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isActiveAccounts && granularity !== 'day' ? chartActiveAccountPeriods(granularity, bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isPallets ? chartPalletDays(palletAfter, bounds.before) : Promise.resolve([]),
-        def.diff ? genesisIssuance() : Promise.resolve(null),
+        needsGenesis ? genesisIssuance() : Promise.resolve(null),
     ])
     const distinct =
         slug === 'miners' && !isDaily
@@ -31,9 +32,9 @@ export async function GET(request: Request, context: {params: Promise<{slug: str
               ? new Map(activePeriodRows.map(r => [r.period, r.accountsActive]))
               : undefined
     const ctx: ChartContext | undefined =
-        def.diff || isPallets
+        needsGenesis || isPallets
             ? {
-                  ...(def.diff ? {genesisIssuance: genesis} : {}),
+                  ...(needsGenesis ? {genesisIssuance: genesis} : {}),
                   ...(isPallets ? {palletCalls: groupPalletDays(palletRows)} : {}),
               }
             : undefined

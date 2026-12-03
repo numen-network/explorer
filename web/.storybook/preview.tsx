@@ -91,6 +91,7 @@ const preview: Preview = {
                             'Total Transfer Volume',
                             'Total Accounts',
                             'Active Accounts',
+                            'New Accounts',
                             'Total Referenda',
                             'Total Issuance',
                             'Net Issuance',
