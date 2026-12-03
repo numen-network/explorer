@@ -97,6 +97,23 @@ function valAxis(scale = false): object {
     }
 }
 
+function percentAxis(values: number[], splitNumber?: number): object {
+    const finite = values.filter(Number.isFinite)
+    const lo = finite.length ? Math.min(...finite) : 0
+    const hi = finite.length ? Math.max(...finite) : 100
+    const span = hi - lo
+    const step = span <= 1 ? 0.5 : span <= 5 ? 1 : span <= 20 ? 5 : span <= 50 ? 10 : 20
+    const min = Math.max(0, Math.floor((lo - step * 0.2) / step) * step)
+    const max = Math.min(100, Math.ceil((hi + step * 0.2) / step) * step)
+    return {
+        ...valAxis(false),
+        min,
+        max: max > min ? max : Math.min(100, min + step),
+        ...(splitNumber != null ? {splitNumber} : {}),
+        axisLabel: {color: SUB, fontSize: 11, textMargin: [0, 8], formatter: (v: number) => `${fmtTick(v)}%`},
+    }
+}
+
 // echarts shrinks the plot from these offsets until every axis label and its
 // text margin fit on the canvas, the bottom offset staying clear for the
 // controls under a chart. a y label's side margin is its gap to the edge
@@ -762,6 +779,15 @@ function zoomRail(shadow: boolean) {
     }
 }
 
+export interface RatioTipDetail {
+    numLabel: string
+    denLabel: string
+    numPlanck: string[]
+    denPlanck: string[]
+    decimals: number
+    symbol: string
+}
+
 // the full page chart behind /charts, one series with a zoom rail under it.
 // tips are formatted server side so the registry stays the only place that
 // knows about decimals and symbols
@@ -776,6 +802,8 @@ export function SeriesChart({
     name,
     kind,
     integer = false,
+    percent = false,
+    ratioDetail,
     height = 420,
 }: {
     labels: string[]
@@ -788,6 +816,8 @@ export function SeriesChart({
     name: string
     kind: 'line' | 'bar'
     integer?: boolean
+    percent?: boolean
+    ratioDetail?: RatioTipDetail
     height?: number
 }) {
     const room = catRoom(labels)
@@ -814,6 +844,22 @@ export function SeriesChart({
                                 {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} /> : (tips[i] ?? values[i])}
                             </span>
                         </div>
+                        {ratioDetail && (
+                            <>
+                                <div className="mt-1 flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
+                                    <span className="text-muted-foreground">{ratioDetail.numLabel}</span>
+                                    <span className="ml-auto font-semibold whitespace-nowrap">
+                                        <Approx planck={ratioDetail.numPlanck[i]} decimals={ratioDetail.decimals} symbol={ratioDetail.symbol} />
+                                    </span>
+                                </div>
+                                <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
+                                    <span className="text-muted-foreground">{ratioDetail.denLabel}</span>
+                                    <span className="ml-auto font-semibold whitespace-nowrap">
+                                        <Approx planck={ratioDetail.denPlanck[i]} decimals={ratioDetail.decimals} symbol={ratioDetail.symbol} />
+                                    </span>
+                                </div>
+                            </>
+                        )}
                     </>
                 )
             },
@@ -821,7 +867,7 @@ export function SeriesChart({
         grid: plotGrid({left: room, right: room, top: 20, bottom: 58}),
         dataZoom: [{type: 'inside'}, zoomRail(values.length > 1)],
         xAxis: catAxis(labels),
-        yAxis: {...(valAxis(kind === 'line') as object), ...(integer ? {minInterval: 1} : {})} as never,
+        yAxis: (percent ? percentAxis(values) : {...(valAxis(kind === 'line') as object), ...(integer ? {minInterval: 1} : {})}) as never,
         series: [
             kind === 'bar'
                 ? {name, type: 'bar' as const, barMaxWidth: 24, itemStyle: {color: ACCENT_SOFT, borderRadius: [3, 3, 0, 0]}, data: values}
@@ -871,6 +917,9 @@ function signedBarData(values: number[], planck: string[], radius: number) {
     })
 }
 
+const SOLID_LEGEND = 'path://M0,0h18v2h-18z'
+const DASHED_LEGEND = 'path://M0,0h5v2h-5zM7,0h4v2h-4zM13,0h5v2h-5z'
+
 export function StackedSeriesChart({
     labels,
     sublabels,
@@ -881,6 +930,8 @@ export function StackedSeriesChart({
     decimals,
     symbol,
     integer = false,
+    mode = 'bar',
+    showShares = true,
     height = 420,
 }: {
     labels: string[]
@@ -892,15 +943,40 @@ export function StackedSeriesChart({
     decimals?: number
     symbol?: string
     integer?: boolean
+    mode?: 'bar' | 'area' | 'lines'
+    showShares?: boolean
     height?: number
 }) {
     const room = catRoom(labels)
     const chartTip = useChartTip()
     const isAmount = totalPlanck != null && decimals != null && symbol != null
+    const isLines = mode === 'lines'
+    const legendCount = isLines ? parts.length + 1 : parts.length
+    const legendData = isLines
+        ? [
+              {name: totalName, icon: DASHED_LEGEND, itemStyle: {color: '#1a1c22'}},
+              ...parts.map(p => ({name: p.name, icon: SOLID_LEGEND, itemStyle: {color: p.color}})),
+          ]
+        : undefined
+    const legendBase = isLines
+        ? {
+              data: legendData,
+              itemWidth: 16,
+              itemHeight: 2,
+              itemGap: legendCount > 3 ? 14 : 18,
+              textStyle: {color: SUB, fontSize: 11},
+          }
+        : {
+              icon: 'circle',
+              itemWidth: 8,
+              itemHeight: 8,
+              itemGap: legendCount > 3 ? 14 : 18,
+              textStyle: {color: SUB, fontSize: 11},
+          }
     const baseOption: echarts.EChartsOption = {
         tooltip: {
             ...TOOLTIP,
-            axisPointer: {type: 'shadow', shadowStyle: {color: SUB_FILL}},
+            ...(mode === 'bar' ? {axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}}} : {}),
             formatter: (params: unknown) => {
                 const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
                 const sub = sublabels?.[i]
@@ -909,7 +985,10 @@ export function StackedSeriesChart({
                         <div className={sub ? '' : 'mb-1'}>{sub ? labels[i] : `${labels[i]} (UTC)`}</div>
                         {sub && <div className="mb-1 text-muted-foreground">{sub}</div>}
                         <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
-                            <span className="text-muted-foreground">{totalName}</span>
+                            <span className={isLines ? 'inline-flex items-center gap-1.5 font-medium text-foreground' : 'text-muted-foreground'}>
+                                {isLines && <span aria-hidden="true" className="inline-block w-3 border-t-2 border-dashed border-foreground" />}
+                                {totalName}
+                            </span>
                             <span className="font-semibold">
                                 {isAmount ? <Approx planck={totalPlanck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(totalValues?.[i] ?? 0)}
                             </span>
@@ -921,8 +1000,13 @@ export function StackedSeriesChart({
                                     {p.name}
                                 </span>
                                 <span className="ml-auto font-semibold whitespace-nowrap">
-                                    {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(p.values[i])}{' '}
-                                    <span className="font-normal text-muted-foreground">({p.shares[i]})</span>
+                                    {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(p.values[i])}
+                                    {showShares && (
+                                        <>
+                                            {' '}
+                                            <span className="font-normal text-muted-foreground">({p.shares[i]})</span>
+                                        </>
+                                    )}
                                 </span>
                             </div>
                         ))}
@@ -932,27 +1016,59 @@ export function StackedSeriesChart({
         },
         legend: {
             bottom: 46,
-            icon: 'circle',
-            itemWidth: 8,
-            itemHeight: 8,
-            itemGap: parts.length > 3 ? 14 : 18,
-            textStyle: {color: SUB, fontSize: 11},
+            ...legendBase,
         },
         grid: plotGrid({left: room, right: room, top: 20, bottom: 86}),
         dataZoom: [{type: 'inside'}, zoomRail(labels.length > 1)],
         xAxis: catAxis(labels),
         yAxis: {...(valAxis(false) as object), ...(integer ? {minInterval: 1} : {})} as never,
-        series: parts.map(p => ({
-            name: p.name,
-            type: 'bar' as const,
-            stack: 'total',
-            barMaxWidth: 24,
-            itemStyle: {color: p.color},
-            data: p.values,
-        })),
+        series:
+            mode === 'area'
+                ? parts.map(p => ({
+                      name: p.name,
+                      type: 'line' as const,
+                      stack: 'total',
+                      smooth: 0.2,
+                      ...lineSymbol(p.values),
+                      lineStyle: {width: 1.5, color: p.color},
+                      itemStyle: {color: p.color},
+                      areaStyle: {opacity: 0.35, color: p.color},
+                      emphasis: {focus: 'series' as const},
+                      data: p.values,
+                  }))
+                : mode === 'lines'
+                  ? [
+                        {
+                            name: totalName,
+                            type: 'line' as const,
+                            smooth: 0.2,
+                            z: 4,
+                            ...lineSymbol(totalValues ?? []),
+                            lineStyle: {width: 2, type: 'dashed' as const, color: '#1a1c22'},
+                            itemStyle: {color: '#1a1c22'},
+                            data: totalValues ?? [],
+                        },
+                        ...parts.map(p => ({
+                            name: p.name,
+                            type: 'line' as const,
+                            smooth: 0.2,
+                            ...lineSymbol(p.values),
+                            lineStyle: {width: 2, color: p.color},
+                            itemStyle: {color: p.color},
+                            data: p.values,
+                        })),
+                    ]
+                  : parts.map(p => ({
+                        name: p.name,
+                        type: 'bar' as const,
+                        stack: 'total',
+                        barMaxWidth: 24,
+                        itemStyle: {color: p.color},
+                        data: p.values,
+                    })),
     }
     const option: echarts.EChartsOption =
-        parts.length > 3
+        legendCount > 3
             ? {
                   baseOption,
                   media: [
@@ -964,11 +1080,8 @@ export function StackedSeriesChart({
                                   left: 0,
                                   right: 0,
                                   bottom: 46,
-                                  icon: 'circle',
-                                  itemWidth: 8,
-                                  itemHeight: 8,
+                                  ...legendBase,
                                   itemGap: 12,
-                                  textStyle: {color: SUB, fontSize: 11},
                                   pageIconSize: 10,
                                   pageTextStyle: {color: SUB, fontSize: 11},
                               },
@@ -982,11 +1095,7 @@ export function StackedSeriesChart({
                                   left: 'center',
                                   right: 'auto',
                                   bottom: 46,
-                                  icon: 'circle',
-                                  itemWidth: 8,
-                                  itemHeight: 8,
-                                  itemGap: 14,
-                                  textStyle: {color: SUB, fontSize: 11},
+                                  ...legendBase,
                               },
                               grid: {bottom: 86, outerBounds: {bottom: 86}},
                           },
@@ -997,9 +1106,6 @@ export function StackedSeriesChart({
     const ref = useChart(option, undefined, true)
     return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
 }
-
-const SOLID_LEGEND = 'path://M0,0h18v2h-18z'
-const DASHED_LEGEND = 'path://M0,0h5v2h-5zM7,0h4v2h-4zM13,0h5v2h-5z'
 
 export function OverlaySeriesChart({
     labels,
@@ -1370,6 +1476,7 @@ export function ThumbChart({
     tips,
     planck,
     parts,
+    partsKind = 'bar',
     overlay,
     signed = false,
     decimals,
@@ -1377,6 +1484,7 @@ export function ThumbChart({
     name,
     kind,
     integer = false,
+    percent = false,
     height = 156,
 }: {
     dates: string[]
@@ -1385,6 +1493,7 @@ export function ThumbChart({
     tips?: string[]
     planck?: string[]
     parts?: StackedPart[]
+    partsKind?: 'bar' | 'area' | 'lines'
     overlay?: OverlaySeries
     signed?: boolean
     decimals?: number
@@ -1392,17 +1501,19 @@ export function ThumbChart({
     name: string
     kind: 'line' | 'bar'
     integer?: boolean
+    percent?: boolean
     height?: number
 }) {
     const room = catRoom(labels)
     const chartTip = useChartTip()
     const isAmount = planck != null && decimals != null && symbol != null
     const swatchColor = kind === 'bar' ? ACCENT_SOFT : ACCENT
+    const shadowPointer = Boolean((parts && partsKind === 'bar') || overlay || (!parts && kind === 'bar'))
     const ref = useChart({
         animation: false,
         tooltip: {
             ...TOOLTIP,
-            ...(parts || overlay || kind === 'bar' ? {axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}}} : {}),
+            ...(shadowPointer ? {axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}}} : {}),
             formatter: (params: unknown) => {
                 const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
                 if (parts) {
@@ -1476,21 +1587,36 @@ export function ThumbChart({
         },
         grid: plotGrid({left: room, right: room, top: 8, bottom: 0}),
         xAxis: catAxis(labels),
-        yAxis: {
-            ...(valAxis(kind === 'line' && !parts && !overlay) as object),
-            splitNumber: 2,
-            ...(integer ? {minInterval: 1} : {}),
-        } as never,
+        yAxis: (percent
+            ? percentAxis(values, 2)
+            : {
+                  ...(valAxis(kind === 'line' && !parts && !overlay) as object),
+                  splitNumber: 2,
+                  ...(integer ? {minInterval: 1} : {}),
+              }) as never,
         series: parts
-            ? parts.map(p => ({
-                  name: p.name,
-                  type: 'bar' as const,
-                  stack: 'total',
-                  cursor: 'pointer',
-                  barMaxWidth: 14,
-                  itemStyle: {color: p.color},
-                  data: p.values,
-              }))
+            ? partsKind === 'area'
+                ? parts.map(p => ({
+                      name: p.name,
+                      type: 'line' as const,
+                      stack: 'total',
+                      cursor: 'pointer',
+                      smooth: 0.2,
+                      ...lineSymbol(p.values),
+                      lineStyle: {width: 1.5, color: p.color},
+                      itemStyle: {color: p.color},
+                      areaStyle: {opacity: 0.35, color: p.color},
+                      data: p.values,
+                  }))
+                : parts.map(p => ({
+                      name: p.name,
+                      type: 'bar' as const,
+                      stack: 'total',
+                      cursor: 'pointer',
+                      barMaxWidth: 14,
+                      itemStyle: {color: p.color},
+                      data: p.values,
+                  }))
             : overlay && isAmount
               ? [
                     {

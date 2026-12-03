@@ -12,15 +12,21 @@ export default function ChartDataTable({
     valueHeader,
     valueTip,
     parts,
+    partsShare = true,
+    partsUnit,
+    ratioCols,
     overlayHeader,
 }: {
     rows: ChartTableRow[]
     valueHeader: string
     valueTip?: string
     parts?: {key: string; label: string; tip?: string}[]
+    partsShare?: boolean
+    partsUnit?: string
+    ratioCols?: [string, string]
     overlayHeader?: string
 }) {
-    const wide = Boolean(parts || overlayHeader)
+    const wide = Boolean(parts || ratioCols || overlayHeader)
     const pad = wide ? 'max-lg:px-2.5' : 'max-sm:px-2.5'
     const firstPad = wide ? 'max-lg:px-2.5 max-lg:first:pl-4' : 'max-sm:px-2.5 max-sm:first:pl-4'
     const lastPad = wide ? 'max-lg:px-2.5 max-lg:last:pr-4' : 'max-sm:px-2.5 max-sm:last:pr-4'
@@ -50,7 +56,7 @@ export default function ChartDataTable({
                         id: part.key,
                         header: () => (
                             <>
-                                {part.label} (%)
+                                {partsShare ? `${part.label} (%)` : partsUnit ? `${part.label} (${partsUnit})` : part.label}
                                 {part.tip && <HelpTip text={part.tip} />}
                             </>
                         ),
@@ -58,12 +64,21 @@ export default function ChartDataTable({
                         cell: ({row}) => {
                             const item = row.original.parts?.[i]
                             if (!item) return '—'
+                            if (!partsShare) return item.value
                             return (
                                 <>
                                     {item.value} <span className="text-muted-foreground">({item.share})</span>
                                 </>
                             )
                         },
+                    })
+                ),
+                ...(ratioCols ?? []).map((header, i) =>
+                    col.display({
+                        id: `ratio-${i}`,
+                        header,
+                        meta: {align: 'right', className: pad},
+                        cell: ({row}) => row.original.ratioParts?.[i]?.value ?? '—',
                     })
                 ),
                 ...(overlayHeader
@@ -83,7 +98,7 @@ export default function ChartDataTable({
                     cell: ({row}) => <span className={KPI_TONE[row.original.tone]}>{row.original.change}</span>,
                 }),
             ]),
-        [firstPad, lastPad, overlayHeader, pad, parts, valueHeader, valueTip]
+        [firstPad, lastPad, overlayHeader, pad, parts, partsShare, partsUnit, ratioCols, valueHeader, valueTip]
     )
     return <DataTable columns={columns} rows={rows} empty="No Data" getRowId={r => r.date} />
 }

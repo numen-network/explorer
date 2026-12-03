@@ -4,7 +4,7 @@ import type {Runtime} from '@subsquid/substrate-runtime'
 import {toJSON} from '@subsquid/util-internal-json'
 import pLimit from 'p-limit'
 import {In, LessThanOrEqual} from 'typeorm'
-import {Account, Block, Call, CallKind, ChainInfo, Delegation, Event, EventKind, EvmAddress, EvmTransaction, Extrinsic, IdentityJudgement, MeshTopology, MinedObject, ProxyRelation, Token, TokenHolder, Transfer, TokenTransfer, TreasuryPayoutRole} from './model'
+import {Account, Block, Call, CallKind, ChainInfo, Delegation, Event, EventKind, EvmAddress, EvmTransaction, Extrinsic, IdentityJudgement, LockDayStat, MeshTopology, MinedObject, ProxyRelation, Token, TokenHolder, Transfer, TokenTransfer, TreasuryPayoutRole} from './model'
 import {constants, events, storage} from './types'
 import type {RuntimeCtx} from './types/support'
 import {BatchData} from './batch'
@@ -22,7 +22,7 @@ import {collectValidatorEvent, finalizeValidators, seedGenesisValidators} from '
 import {collectAnnotationCall, collectAnnotationEvent, finalizeAnnotations, finalizeRegistrars, refreshPrime, seedGenesisVesting} from './annotations'
 import {collectMultisigCall, collectMultisigEvent, finalizeMultisig, refreshMultisigs} from './multisig'
 import {collectBountyCall, collectBountyEvent, finalizeBounties} from './bounties'
-import {accountDay, accumulateDay, finalizeAccountDays, finalizeStats, transferable, treasuryAccount} from './stats'
+import {accountDay, accumulateDay, finalizeAccountDays, finalizeStats, lockId, transferable, treasuryAccount} from './stats'
 import {bookPair, finalizeTokenTransferPairs, finalizeTransferPairs} from './pairs'
 import {readBatchTracks} from './tracks'
 import {readNewRuntimeVersions} from './runtimeVersions'
@@ -651,11 +651,6 @@ async function addUsernameDeposits(batch: BatchData, last: BlockHeader<Fields>, 
     }
 }
 
-// a lock identifier is eight ascii bytes chosen by the pallet that set it
-function lockId(hex: string): string {
-    return Buffer.from(hex.slice(2), 'hex').toString('utf8').replace(/\0/g, '').trim()
-}
-
 async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.upsert([...batch.accounts.values()])
     await ctx.store.insert(batch.blocks)
@@ -701,6 +696,8 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.upsert(batch.hours)
     await ctx.store.upsert(batch.minerDays)
     await ctx.store.upsert(batch.palletDays)
+    await ctx.store.upsert(batch.lockDays)
+    if (batch.lockDayRemovals.length > 0) await ctx.store.remove(LockDayStat, batch.lockDayRemovals)
     await ctx.store.upsert(batch.accountDays)
     await ctx.store.upsert(batch.activeAccountPeriods)
     if (batch.prime != null) await ctx.store.upsert(batch.prime)

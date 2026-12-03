@@ -1,8 +1,8 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor} from 'storybook/test'
 import {chartBySlug} from '@/lib/charts'
-import type {ActiveAccountPeriodRow, PalletDayRow} from '@/lib/gql'
-import {DAILY, activeAccountPeriodsFor, palletDaysFor} from '../../../../../mock/fixtures/home.js'
+import type {ActiveAccountPeriodRow, LockDayRow, PalletDayRow} from '@/lib/gql'
+import {DAILY, activeAccountPeriodsFor, lockDaysFor, palletDaysFor} from '../../../../../mock/fixtures/home.js'
 import {axesLegible, expectFits, expectLegibleAxes, lonePointsPainted} from '../../../../.storybook/fit'
 import {pageStory} from '../../../../.storybook/page'
 
@@ -70,12 +70,24 @@ export function activeAccountPeriodsMock(rows: (ActiveAccountPeriodRow & {granul
     }
 }
 
+type LockArgs = {where?: {day_gte?: string; day_lte?: string}}
+
+export function lockMock(rows: LockDayRow[]) {
+    return {
+        lockDayStats: ({where}: LockArgs = {}) => {
+            if (!where) return rows
+            return rows.filter(r => (!where.day_gte || r.day >= where.day_gte) && (!where.day_lte || r.day <= where.day_lte))
+        },
+    }
+}
+
 export const chart = (slug: string, days: Day[], searchParams = {}): StoryObj => ({
     ...pageStory(
         {
             ...dailyMock(days),
             ...(slug === 'calls-by-pallet' ? palletMock(palletDaysFor(days)) : {}),
             ...(slug === 'active-accounts' ? activeAccountPeriodsMock(activeAccountPeriodsFor(days)) : {}),
+            ...(slug === 'supply-composition' ? lockMock(lockDaysFor(days)) : {}),
         },
         {params: {slug}, searchParams}
     ),

@@ -49,6 +49,9 @@ export function chainDays(head = HEAD) {
         cumFees += BigInt(fees)
         accounts += Math.max(0, Math.round(14 * (1 + 0.5 * swing(d, 7)) * share))
         const issuanceTotal = numn(586_500_000 + REWARD * cumBlocks)
+        const lockedBig = BigInt(numn(9_000_000 + 30_000 * d))
+        const reservedBig = BigInt(numn(12_000 + 40 * d))
+        const frozenBig = lockedBig - reservedBig + BigInt(numn(2_000))
         const date = new Date(first + d * DAY).toISOString()
         return {
             id: date.slice(0, 10),
@@ -63,7 +66,11 @@ export function chainDays(head = HEAD) {
             tsLast: new Date(end).toISOString(),
             issuanceTotal,
             issuanceInactive: treasury,
-            issuanceTransferable: String(BigInt(issuanceTotal) - BigInt(numn(9_000_000 + 30_000 * d))),
+            issuanceTransferable: String(BigInt(issuanceTotal) - lockedBig),
+            issuanceReserved: String(reservedBig),
+            issuanceFrozen: String(frozenBig),
+            lockedAccounts: 520 + (d % 15),
+            reservedAccounts: 45 + (d % 12),
             treasuryPot: treasury,
             cumExtrinsicsSigned: String(cumExtrinsics),
             cumTransfers: String(cumTransfers),
@@ -139,3 +146,17 @@ export function activeAccountPeriodsFor(days) {
 }
 
 export const ACTIVE_ACCOUNT_PERIODS = activeAccountPeriodsFor(DAILY)
+
+export function lockDaysFor(days) {
+    const out = []
+    days.forEach((day, d) => {
+        const locked = BigInt(day.issuanceTotal) - BigInt(day.issuanceTransferable)
+        const vesting = (locked * 92n) / 100n
+        const pyconvot = (locked * 16n) / 100n
+        if (vesting > 0n) out.push({id: `${day.id}-vesting`, day: day.id, lockId: 'vesting', amount: String(vesting), accounts: 500 + (d % 10)})
+        if (pyconvot > 0n) out.push({id: `${day.id}-pyconvot`, day: day.id, lockId: 'pyconvot', amount: String(pyconvot), accounts: 20 + (d % 8)})
+    })
+    return out
+}
+
+export const LOCK_DAYS = lockDaysFor(DAILY)

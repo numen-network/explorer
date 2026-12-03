@@ -109,6 +109,10 @@ export interface DailyRow {
     issuanceTotal: string
     issuanceInactive: string
     issuanceTransferable: string
+    issuanceReserved: string
+    issuanceFrozen: string
+    lockedAccounts: number
+    reservedAccounts: number
     treasuryPot: string
     cumExtrinsicsSigned: string
     cumTransfers: string
@@ -134,7 +138,7 @@ const ACCOUNT_REF = `${IDENTITY_REF} username`
 const BLOCK_FIELDS = `id height hash parentHash timestamp extrinsicCount eventCount difficulty reward minerFees treasuryFees nonce workHash specVersion author { ${ACCOUNT_REF} }`
 const TRANSFER_FIELDS = `id amount timestamp call { pallet method } from { ${ACCOUNT_REF} } to { ${ACCOUNT_REF} } block { height } extrinsic { id }`
 const BASELINE_FIELDS = `difficulty issuanceTotal issuanceInactive treasuryPot`
-const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose accountsTotal accountsActive referendaTotal minersActive rewards minerFees feeTreasury feeMiner tip evmFees substrateFees`
+const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable issuanceReserved issuanceFrozen lockedAccounts reservedAccounts treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose accountsTotal accountsActive referendaTotal minersActive rewards minerFees feeTreasury feeMiner tip evmFees substrateFees`
 
 // a transfer is keyed by the event that raised it, so id order is event order
 const TRANSFER_ORDER = '[timestamp_DESC, id_DESC]'
@@ -4017,6 +4021,18 @@ export interface PalletDayRow {
 export function chartPalletDays(after: string, before: string): Promise<PalletDayRow[]> {
     const where = ['pallet_not_eq: "Timestamp"', after && `day_gte: "${after}"`, before && `day_lte: "${before}"`].filter(Boolean)
     return gql<{palletDayStats: PalletDayRow[]}>(`query { palletDayStats(${clause(where)}orderBy: id_ASC) { day pallet calls } }`).then(r => r.palletDayStats)
+}
+
+export interface LockDayRow {
+    day: string
+    lockId: string
+    amount: string
+    accounts: number
+}
+
+export function chartLockDays(after: string, before: string): Promise<LockDayRow[]> {
+    const where = [after && `day_gte: "${after}"`, before && `day_lte: "${before}"`].filter(Boolean)
+    return gql<{lockDayStats: LockDayRow[]}>(`query { lockDayStats(${clause(where)}orderBy: id_ASC) { day lockId amount accounts } }`).then(r => r.lockDayStats)
 }
 
 export function chartSeries(after: string, before: string, kpiSince: string, kpiUntil: string, page: Slice, priorAfter = '', skipTable = false) {

@@ -97,6 +97,8 @@ const preview: Preview = {
                             'Net Issuance',
                             'Active Issuance',
                             'Transferable Issuance',
+                            'Supply Composition',
+                            'Locked Share',
                             'Treasury Pot',
                         ],
                         'Search',

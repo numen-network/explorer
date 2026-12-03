@@ -183,6 +183,18 @@ export function fmtPctMove(part: number | string | bigint, whole: number | strin
     return pct(part, whole, 2, '+')
 }
 
+// difference between two shares in percentage points (pp), cut to two decimals
+// and never rounded up. a non-zero move under 0.01 pp reads <+0.01 pp or <−0.01 pp
+export function fmtPpMove(diff: bigint, den: bigint): string {
+    if (den === 0n) return '—'
+    const abs = diff < 0n ? -diff : diff
+    const absDen = den < 0n ? -den : den
+    const cut = (abs * 10_000n) / absDen
+    const sign = diff === 0n ? '' : diff < 0n !== den < 0n ? MINUS : '+'
+    if (cut === 0n && diff !== 0n) return `<${sign}0.01 pp`
+    return `${sign}${truncFixed(cut, 2, 2)} pp`
+}
+
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
 export function fmtDateTime(iso: string, utc: boolean): string {

@@ -52,6 +52,30 @@ export class DailyStat {
     @BigIntColumn_({nullable: false})
     issuanceTransferable!: bigint
 
+    /**
+     * every account's reserved balance summed at the day's last block
+     */
+    @BigIntColumn_({nullable: false})
+    issuanceReserved!: bigint
+
+    /**
+     * every account's frozen balance summed at the day's last block
+     */
+    @BigIntColumn_({nullable: false})
+    issuanceFrozen!: bigint
+
+    /**
+     * accounts with a non-zero locked balance at the day's last block
+     */
+    @IntColumn_({nullable: false})
+    lockedAccounts!: number
+
+    /**
+     * accounts with a non-zero reserved balance at the day's last block
+     */
+    @IntColumn_({nullable: false})
+    reservedAccounts!: number
+
     @BigIntColumn_({nullable: false})
     treasuryPot!: bigint
 

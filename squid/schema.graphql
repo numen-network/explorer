@@ -1234,6 +1234,14 @@ type DailyStat @entity {
   issuanceInactive: BigInt!
   "every account's transferable balance summed at the day's last block, inactive issuance included"
   issuanceTransferable: BigInt!
+  "every account's reserved balance summed at the day's last block"
+  issuanceReserved: BigInt!
+  "every account's frozen balance summed at the day's last block"
+  issuanceFrozen: BigInt!
+  "accounts with a non-zero locked balance at the day's last block"
+  lockedAccounts: Int!
+  "accounts with a non-zero reserved balance at the day's last block"
+  reservedAccounts: Int!
   treasuryPot: BigInt!
   cumExtrinsicsSigned: BigInt!
   cumTransfers: BigInt!
@@ -1290,6 +1298,16 @@ type PalletDayStat @entity @index(fields: ["pallet", "day"]) {
   day: String! @index
   pallet: String!
   calls: Int!
+}
+
+"balances locked under one lock id at the end of one UTC day"
+type LockDayStat @entity @index(fields: ["lockId", "day"]) {
+  "the UTC day and the lock id joined by a dash"
+  id: ID!
+  day: String! @index
+  lockId: String!
+  amount: BigInt!
+  accounts: Int!
 }
 
 "an account's native transfers with one counterparty, summed since genesis"

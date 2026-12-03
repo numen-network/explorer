@@ -20,6 +20,7 @@ import {
     Extrinsic,
     HourlyStat,
     IdentityJudgement,
+    LockDayStat,
     MetadataAction,
     MinedObject,
     MinerDayStat,
@@ -243,6 +244,8 @@ export class BatchData {
     minerDayDeltas = new Map<string, {day: string; account: string; blocks: number; rewards: bigint; fees: bigint}>()
     minerDays: MinerDayStat[] = []
     palletDays: PalletDayStat[] = []
+    lockDays: LockDayStat[] = []
+    lockDayRemovals: string[] = []
     accountDayDeltas = new Map<string, AccountDayDelta>()
     accountDays: AccountDay[] = []
     activeAccountPeriods: ActiveAccountPeriod[] = []

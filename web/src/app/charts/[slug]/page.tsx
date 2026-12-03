@@ -7,7 +7,7 @@ import ChartList from '@/components/ChartList'
 import ChartMobileNav from '@/components/ChartMobileNav'
 import ChartRange, {chartWindow} from '@/components/ChartRange'
 import HalvingProgress from '@/components/HalvingProgress'
-import KeyIndicators from '@/components/KeyIndicators'
+import KeyIndicators, {StockKeyIndicators} from '@/components/KeyIndicators'
 import KpiValueView from '@/components/KpiValueView'
 import Pager from '@/components/Pager'
 import SegmentedControl from '@/components/SegmentedControl'
@@ -37,14 +37,16 @@ import {
     chartView,
     chartWindowQuery,
     countBucketMiners,
+    groupLockDays,
     groupPalletDays,
     shiftDay,
+    stockIndicators,
     type ChartContext,
     type ChartInput,
     type Ratio,
 } from '@/lib/charts'
 import {fmtInt, fmtPct, planckToNum} from '@/lib/format'
-import {chartActiveAccountPeriods, chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
+import {chartActiveAccountPeriods, chartLockDays, chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
@@ -67,7 +69,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const rawDef = chartBySlug(slug)
     if (!rawDef) notFound()
     const sp = await props.searchParams
-    const {def, view} = chartView(rawDef, sp.by)
+    const {def: baseDef, view} = chartView(rawDef, sp.by)
     const byParam = view && view.key !== rawDef.views?.[0].key ? view.key : ''
     const pg = paging(sp)
     const isRewards = slug === 'block-rewards'
@@ -75,6 +77,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const isMiners = slug === 'miners'
     const isActiveAccounts = slug === 'active-accounts'
     const isPallets = slug === 'calls-by-pallet'
+    const isLocks = slug === 'supply-composition' && view?.key === 'locks'
     const granularity = chartGranularity(sp.g)
     const isDaily = granularity === 'day'
     const [chain, head] = await Promise.all([chainProps(), chainDbHead(), isRewards || isIssuance ? loadRuntimes() : Promise.resolve()])
@@ -83,17 +86,18 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const headDay = head.timestamp?.slice(0, 10) ?? null
     const kpiUntil = headDay ? shiftDay(headDay, -1) : ''
     const kpiSince = kpiUntil ? shiftDay(kpiUntil, -730) : ''
-    const tablePalletAfter = bounds.priorAfter || (bounds.after ? shiftDay(bounds.after, -1) : '')
-    const palletAfter = !tablePalletAfter || !kpiSince ? '' : tablePalletAfter < kpiSince ? tablePalletAfter : kpiSince
-    const palletBefore = !bounds.before || !kpiUntil ? '' : bounds.before > kpiUntil ? bounds.before : kpiUntil
-    const [data, minerRows, activePeriodRows, palletRows, mined, supplyHistory, genesis] = await Promise.all([
+    const tableAuxAfter = bounds.priorAfter || (bounds.after ? shiftDay(bounds.after, -1) : '')
+    const auxAfter = !tableAuxAfter || !kpiSince ? '' : tableAuxAfter < kpiSince ? tableAuxAfter : kpiSince
+    const auxBefore = !bounds.before || !kpiUntil ? '' : bounds.before > kpiUntil ? bounds.before : kpiUntil
+    const [data, minerRows, activePeriodRows, palletRows, lockRows, mined, supplyHistory, genesis] = await Promise.all([
         chartSeries(bounds.after, bounds.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset}, bounds.priorAfter, !isDaily),
         isMiners && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isActiveAccounts && granularity !== 'day' ? chartActiveAccountPeriods(granularity, bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
-        isPallets ? chartPalletDays(palletAfter, palletBefore) : Promise.resolve([]),
+        isPallets ? chartPalletDays(auxAfter, auxBefore) : Promise.resolve([]),
+        isLocks ? chartLockDays(auxAfter, auxBefore) : Promise.resolve([]),
         isRewards ? minedRewardsTotal() : Promise.resolve(0n),
         isIssuance ? issuanceHistory() : Promise.resolve({days: [], height: null}),
-        def.diffGenesis === 'issuance' ? genesisIssuance() : Promise.resolve(null),
+        baseDef.diffGenesis === 'issuance' ? genesisIssuance() : Promise.resolve(null),
     ])
     const supplyHeight = supplyHistory.height ?? head.height
     const halving = isRewards ? halvingAt(head.height, head.specVersion) : isIssuance ? halvingAt(supplyHeight, head.specVersion) : null
@@ -105,23 +109,27 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
               ? new Map(activePeriodRows.map(r => [r.period, r.accountsActive]))
               : undefined
     const palletCalls = isPallets ? groupPalletDays(palletRows) : undefined
+    const lockDays = isLocks ? groupLockDays(lockRows) : undefined
 
     const earliestDay = data.earliest[0]?.id ?? null
     const history = [...(data.priorClose ?? []), ...(data.prior ?? []), ...data.series]
     const chartCtx: ChartContext | undefined =
-        def.diff || palletCalls
+        baseDef.diff || palletCalls || lockDays
             ? {
-                  ...(def.diff ? {history, genesisIssuance: genesis, earliestDay} : {}),
+                  ...(baseDef.diff ? {history, genesisIssuance: genesis, earliestDay} : {}),
                   ...(palletCalls ? {palletCalls} : {}),
+                  ...(lockDays ? {lockDays} : {}),
               }
             : undefined
     const kpiCtx: ChartContext | undefined =
-        def.diff || palletCalls
+        baseDef.diff || palletCalls || lockDays
             ? {
-                  ...(def.diff ? {history: data.kpiPrior, genesisIssuance: genesis, earliestDay} : {}),
+                  ...(baseDef.diff ? {history: data.kpiPrior, genesisIssuance: genesis, earliestDay} : {}),
                   ...(palletCalls ? {palletCalls} : {}),
+                  ...(lockDays ? {lockDays} : {}),
               }
             : undefined
+    const def = isLocks ? chartView(rawDef, sp.by, chartCtx).def : baseDef
 
     const input: ChartInput = {
         days: data.series,
@@ -137,7 +145,9 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const sublabels = granularity === 'week' ? buckets.map(b => b.sublabel!) : undefined
     const partMeta = def.parts?.map(p => ({key: p.key, label: p.label, ...(p.tip ? {tip: p.tip} : {})}))
     const hasIndicators = Boolean(def.keyIndicators && def.parts)
-    const indicators = hasIndicators ? chartIndicators(def, data.recent, headDay, earliestDay) : []
+    const isStockIndicators = hasIndicators && def.kpiMode === 'stock'
+    const stockIndicatorData = isStockIndicators ? stockIndicators(def, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx) : null
+    const indicators = hasIndicators && !isStockIndicators ? chartIndicators(def, data.recent, headDay, earliestDay) : []
     const kpis: StatItem[] = hasIndicators
         ? []
         : chartKpis(def, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx).map(k => ({
@@ -198,7 +208,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         const s = q.toString()
         return `/charts/${slug}${s ? `?${s}` : ''}`
     }
-    const hasTop = kpis.length > 0 || indicators.length > 0 || halving != null
+    const hasTop = kpis.length > 0 || indicators.length > 0 || stockIndicatorData != null || halving != null
 
     return (
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
@@ -212,7 +222,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                     <h1 className="text-lg font-semibold">{def.title}</h1>
                     {rawDef.views && view && (
                         <SegmentedControl
-                            aria-label="Breakdown"
+                            aria-label={rawDef.viewsLabel ?? 'Breakdown'}
                             options={rawDef.views.map(v => ({
                                 label: v.label,
                                 href: `/charts/${slug}${chartWindowQuery(win, granularity, v.key === rawDef.views![0].key ? '' : v.key)}`,
@@ -221,6 +231,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         />
                     )}
                 </div>
+                {stockIndicatorData && <StockKeyIndicators data={stockIndicatorData} decimals={chain.decimals} symbol={chain.symbol} />}
                 {indicators.length > 0 && partMeta && (
                     <KeyIndicators
                         totalLabel={totalLabel}
@@ -302,11 +313,13 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             sublabels={sublabels}
                                             totalName={totalLabel}
                                             totalPlanck={isAmountParts ? values.map(v => String(v[0])) : undefined}
-                                            totalValues={isAmountParts ? undefined : values.map(v => Number(v[0]))}
+                                            totalValues={def.partsKind === 'lines' ? values.map(v => def.plot(v, input)) : isAmountParts ? undefined : values.map(v => Number(v[0]))}
                                             parts={stackedParts}
                                             decimals={isAmountParts ? chain.decimals : undefined}
                                             symbol={isAmountParts ? chain.symbol : undefined}
                                             integer={def.kpiUnit === 'count'}
+                                            mode={def.partsKind}
+                                            showShares={def.partsShare !== false}
                                         />
                                     ) : overlaySeries ? (
                                         <OverlaySeriesChart
@@ -322,6 +335,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                         />
                                     ) : (
                                         <SeriesChart
+                                            key={view?.key}
                                             labels={labels}
                                             sublabels={sublabels}
                                             values={values.map(v => def.plot(v, input))}
@@ -332,6 +346,19 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             name={def.unit}
                                             kind={def.kind}
                                             integer={def.kpiUnit === 'count'}
+                                            percent={def.kpiUnit === 'percent'}
+                                            ratioDetail={
+                                                def.ratioLabels
+                                                    ? {
+                                                          numLabel: def.ratioLabels[0],
+                                                          denLabel: def.ratioLabels[1],
+                                                          numPlanck: values.map(v => String(v[0])),
+                                                          denPlanck: values.map(v => String(v[1])),
+                                                          decimals: chain.decimals,
+                                                          symbol: chain.symbol,
+                                                      }
+                                                    : undefined
+                                            }
                                         />
                                     )}
                                 </ChartStage>
@@ -362,6 +389,9 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         valueHeader={chartValueHeader(def, chain.symbol)}
                         valueTip={def.valueTip ?? def.partsTip}
                         parts={partMeta}
+                        partsShare={def.partsShare !== false}
+                        partsUnit={isAmountParts ? chain.symbol : undefined}
+                        ratioCols={def.ratioLabels ? [`${def.ratioLabels[0]} (${chain.symbol})`, `${def.ratioLabels[1]} (${chain.symbol})`] : undefined}
                         overlayHeader={def.overlay ? `${def.overlay.label} (${chain.symbol})` : undefined}
                     />
                 </Card>

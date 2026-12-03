@@ -1,7 +1,7 @@
-import {ACCENT, DELEGATE, DELEGATED, DIM, GREEN, SUPPORT, WARN} from './chartColors'
+import {ACCENT, DELEGATE, DELEGATED, DIM, GRAY, GREEN, SUPPORT, WARN} from './chartColors'
 import {isDay} from './day'
-import {approxParts, fmtApprox, fmtBalance, fmtCompact, fmtDecimal, fmtInt, fmtPct, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
-import type {DailyRow, MinerBucketRow, PalletDayRow} from './gql'
+import {approxParts, fmtApprox, fmtBalance, fmtCompact, fmtDecimal, fmtInt, fmtPct, fmtPctMove, fmtPpMove, pctToNum, planckToNum, signOf, truncFixed} from './format'
+import type {DailyRow, LockDayRow, MinerBucketRow, PalletDayRow} from './gql'
 
 const DAY_MS = 86_400_000
 const KPI_WINDOWS = [1, 30, 90, 365] as const
@@ -264,6 +264,72 @@ export function groupPalletDays(rows: PalletDayRow[]): PalletCallsByDay {
     return out
 }
 
+export const LOCK_LABEL: Record<string, string> = {
+    vesting: 'Vesting',
+    pyconvot: 'Conviction voting',
+    validatr: 'Validator stake',
+}
+
+const KNOWN_LOCK_ORDER = ['vesting', 'pyconvot', 'validatr'] as const
+const LOCK_COLOR: Record<string, string> = {
+    vesting: ACCENT,
+    pyconvot: SUPPORT,
+    validatr: WARN,
+}
+const EXTRA_LOCK_COLORS = [DELEGATE, DELEGATED, GREEN, DIM]
+
+export interface LockDayEntry {
+    amount: bigint
+    accounts: number
+}
+
+export type LockDaysByDay = Map<string, Map<string, LockDayEntry>>
+
+export function groupLockDays(rows: LockDayRow[]): LockDaysByDay {
+    const out: LockDaysByDay = new Map()
+    for (const r of rows) {
+        const amount = BigInt(r.amount)
+        if (amount <= 0n && r.accounts <= 0) continue
+        let day = out.get(r.day)
+        if (!day) {
+            day = new Map()
+            out.set(r.day, day)
+        }
+        day.set(r.lockId, {amount, accounts: r.accounts})
+    }
+    return out
+}
+
+export function buildLockParts(lockDays?: LockDaysByDay): ChartPart[] {
+    const ids = new Set<string>()
+    if (lockDays) {
+        for (const entries of lockDays.values()) {
+            for (const id of entries.keys()) ids.add(id)
+        }
+    }
+    const ordered = [
+        ...KNOWN_LOCK_ORDER.filter(id => ids.has(id)),
+        ...[...ids].filter(id => !(KNOWN_LOCK_ORDER as readonly string[]).includes(id)).sort(),
+    ]
+    let extra = 0
+    const parts: ChartPart[] = ordered.map(id => ({
+        key: `lock-${id}`,
+        label: LOCK_LABEL[id] ?? id,
+        color: LOCK_COLOR[id] ?? EXTRA_LOCK_COLORS[extra++ % EXTRA_LOCK_COLORS.length],
+        pick: (d, ctx) => ctx?.lockDays?.get(d.id)?.get(id)?.amount ?? 0n,
+        pickAccounts: (d, ctx) => ctx?.lockDays?.get(d.id)?.get(id)?.accounts ?? 0,
+    }))
+    parts.push({
+        key: 'reserved',
+        label: 'Reserved',
+        color: GRAY,
+        tip: 'Deposits and holds recorded under account reserved balances.',
+        pick: d => BigInt(d.issuanceReserved),
+        pickAccounts: d => d.reservedAccounts,
+    })
+    return parts
+}
+
 export interface ChartInput {
     days: DailyRow[]
     decimals: number
@@ -272,6 +338,7 @@ export interface ChartInput {
     genesisIssuance?: bigint | null
     earliestDay?: string | null
     palletCalls?: PalletCallsByDay
+    lockDays?: LockDaysByDay
 }
 
 export interface ChartContext {
@@ -279,6 +346,7 @@ export interface ChartContext {
     genesisIssuance?: bigint | null
     earliestDay?: string | null
     palletCalls?: PalletCallsByDay
+    lockDays?: LockDaysByDay
 }
 
 // a day's value as the exact quotient num / den. the tooltip and KPI figures
@@ -286,7 +354,7 @@ export interface ChartContext {
 export type Ratio = [num: bigint, den: bigint]
 
 export type KpiMode = 'flow' | 'stock' | 'blockTime' | 'dailyAvg'
-export type KpiUnit = 'count' | 'compact' | 'amount' | 'seconds'
+export type KpiUnit = 'count' | 'compact' | 'amount' | 'seconds' | 'percent'
 export type KpiTone = 'pos' | 'neg' | 'idle'
 
 export const KPI_TONE: Record<KpiTone, string> = {pos: 'text-good', neg: 'text-destructive', idle: 'text-dim'}
@@ -311,6 +379,7 @@ export interface ChartPart {
     color: string
     tip?: string
     pick: (d: DailyRow, ctx?: ChartContext) => bigint
+    pickAccounts?: (d: DailyRow, ctx?: ChartContext) => number
 }
 
 export interface ChartOverlay {
@@ -338,12 +407,43 @@ export interface ChartIndicatorRow {
     parts: IndicatorPartCell[]
 }
 
+export interface StockIndicatorRow {
+    key: string
+    label: string
+    color?: string
+    dashed?: boolean
+    tip?: string
+    isTotal?: boolean
+    yesterday: IndicatorCell
+    meta: string
+    d30: IndicatorCell | null
+    d90: IndicatorCell | null
+    d365: IndicatorCell | null
+}
+
+export interface StockIndicatorsData {
+    firstHeader: string
+    metaHeader: string
+    endDay: string
+    baseDays: {d30: string; d90: string; d365: string}
+    rows: StockIndicatorRow[]
+}
+
 export interface ChartView {
     key: string
     label: string
-    parts: ChartPart[]
-    partsTip: string
-    indicatorTip: string
+    about?: string
+    valueLabel?: string
+    valueTip?: string
+    values?: (input: ChartInput) => Ratio[]
+    parts?: ChartPart[]
+    dynamicParts?: (ctx?: ChartContext) => ChartPart[]
+    partsKind?: 'bar' | 'area' | 'lines'
+    partsShare?: boolean
+    partsTip?: string
+    indicatorTip?: string
+    totalAccounts?: (d: DailyRow) => number
+    ratioLabels?: [string, string]
 }
 
 export interface ChartDef {
@@ -359,13 +459,17 @@ export interface ChartDef {
     values: (input: ChartInput) => Ratio[]
     plot: (v: Ratio, input: ChartInput) => number
     format: (v: Ratio, input: ChartInput) => string
-    // mutually exclusive flow components that sum to the chart total
+    // components that break down the chart total
     parts?: ChartPart[]
+    partsKind?: 'bar' | 'area' | 'lines'
+    partsShare?: boolean
     partsTip?: string
     indicatorTip?: string
     keyIndicators?: boolean
-    // alternate ways to partition the same total, the first one is the default
+    totalAccounts?: (d: DailyRow) => number
+    // alternate ways to view the chart, the first one is the default
     views?: ChartView[]
+    viewsLabel?: string
     // cumulative stock column whose period-over-period change is plotted
     diff?: (d: DailyRow) => bigint
     // initial stock before the first indexed day, omitted means 0n
@@ -373,17 +477,36 @@ export interface ChartDef {
     signed?: boolean
     valueLabel?: string
     valueTip?: string
+    // labels for numerator and denominator amount columns on a percent chart
+    ratioLabels?: [string, string]
     // secondary flow series drawn over the primary bars and shown beside it in the table
     overlay?: ChartOverlay
     annualized?: boolean
     granularityLabels?: Record<ChartGranularity, string>
 }
 
-export function chartView(def: ChartDef, raw?: string | string[]): {def: ChartDef; view: ChartView | null} {
+export function chartView(def: ChartDef, raw?: string | string[], ctx?: ChartContext): {def: ChartDef; view: ChartView | null} {
     if (!def.views?.length) return {def, view: null}
     const key = typeof raw === 'string' ? raw : ''
     const view = def.views.find(v => v.key === key) ?? def.views[0]
-    return {def: {...def, parts: view.parts, partsTip: view.partsTip, indicatorTip: view.indicatorTip}, view}
+    const parts = view.dynamicParts ? view.dynamicParts(ctx) : (view.parts ?? def.parts)
+    return {
+        def: {
+            ...def,
+            ...(view.about !== undefined ? {about: view.about} : {}),
+            ...(view.valueLabel !== undefined ? {valueLabel: view.valueLabel} : {}),
+            ...(view.valueTip !== undefined ? {valueTip: view.valueTip} : {}),
+            ...(view.values !== undefined ? {values: view.values} : {}),
+            ...(parts !== undefined ? {parts} : {}),
+            ...(view.partsKind !== undefined ? {partsKind: view.partsKind} : {}),
+            ...(view.partsShare !== undefined ? {partsShare: view.partsShare} : {}),
+            ...(view.partsTip !== undefined ? {partsTip: view.partsTip} : {}),
+            ...(view.indicatorTip !== undefined ? {indicatorTip: view.indicatorTip} : {}),
+            ...(view.totalAccounts !== undefined ? {totalAccounts: view.totalAccounts} : {}),
+            ...(view.ratioLabels !== undefined ? {ratioLabels: view.ratioLabels} : {}),
+        },
+        view,
+    }
 }
 
 type Reading = Pick<ChartDef, 'kpiUnit' | 'values' | 'plot' | 'format'>
@@ -418,6 +541,37 @@ const amount = (pick: (d: DailyRow) => bigint | string): Reading => ({
     plot: ([planck], {decimals}) => planckToNum(planck, decimals),
     format: ([planck], {decimals, symbol}) => fmtApprox(planck, decimals, symbol),
 })
+
+const share = (num: (d: DailyRow) => bigint, den: (d: DailyRow) => bigint): Reading => ({
+    kpiUnit: 'percent',
+    values: ({days}) => days.map(d => [num(d), den(d)]),
+    plot: ([n, d]) => pctToNum(n, d),
+    format: ([n, d]) => fmtPct(n, d),
+})
+
+const SUPPLY_TRANSFERABLE: ChartPart = {
+    key: 'transferable',
+    label: 'Transferable',
+    color: GREEN,
+    tip: 'Active coins freely transferable by their holders.',
+    pick: d => BigInt(d.issuanceTransferable) - BigInt(d.issuanceInactive),
+}
+
+const SUPPLY_LOCKED: ChartPart = {
+    key: 'locked',
+    label: 'Locked & Reserved',
+    color: ACCENT,
+    tip: 'Coins locked by vesting, voting, validator stake, or held as deposits and reserves.',
+    pick: d => BigInt(d.issuanceTotal) - BigInt(d.issuanceTransferable),
+}
+
+const SUPPLY_INACTIVE: ChartPart = {
+    key: 'inactive',
+    label: 'Inactive',
+    color: GRAY,
+    tip: 'Deactivated issuance, mainly the treasury pot and deactivated existential deposits.',
+    pick: d => BigInt(d.issuanceInactive),
+}
 
 const diffBase = (def: ChartDef, ctx?: ChartContext): bigint | null => (def.diffGenesis === 'issuance' ? (ctx?.genesisIssuance ?? null) : 0n)
 
@@ -758,6 +912,95 @@ export const CHARTS: ChartDef[] = [
         ...amount(d => BigInt(d.issuanceTransferable) - BigInt(d.issuanceInactive)),
     },
     {
+        slug: 'supply-composition',
+        group: 'Supply',
+        title: 'Supply Composition',
+        about: 'The Supply Composition chart shows the historical breakdown of total issuance into transferable, locked and reserved, and inactive balances at each UTC day close.',
+        kind: 'line',
+        unit: 'Supply',
+        valueLabel: 'Total Issuance',
+        kpiMode: 'stock',
+        keyIndicators: true,
+        partsKind: 'area',
+        partsShare: true,
+        viewsLabel: 'Breakdown',
+        ...amount(d => d.issuanceTotal),
+        views: [
+            {
+                key: 'total',
+                label: 'Total Supply',
+                valueLabel: 'Total Issuance',
+                partsTip: 'Transferable + Locked & Reserved + Inactive',
+                indicatorTip: 'Total Issuance is partitioned into transferable, locked and reserved, and inactive balances at each UTC day close.',
+                about: 'The Supply Composition chart shows the historical breakdown of total issuance into transferable, locked and reserved, and inactive balances at each UTC day close.',
+                partsKind: 'area',
+                partsShare: true,
+                values: ({days, decimals}) => days.map(d => [BigInt(d.issuanceTotal), 10n ** BigInt(decimals)]),
+                parts: [SUPPLY_TRANSFERABLE, SUPPLY_LOCKED, SUPPLY_INACTIVE],
+            },
+            {
+                key: 'active',
+                label: 'Active Supply',
+                valueLabel: 'Active Issuance',
+                partsTip: 'Transferable + Locked & Reserved',
+                indicatorTip: 'Active Issuance is total issuance minus inactive issuance, split into transferable and locked and reserved balances.',
+                about: 'The Supply Composition chart shows the historical breakdown of active issuance into transferable and locked and reserved balances at each UTC day close, excluding deactivated issuance.',
+                partsKind: 'area',
+                partsShare: true,
+                values: ({days, decimals}) => days.map(d => [BigInt(d.issuanceTotal) - BigInt(d.issuanceInactive), 10n ** BigInt(decimals)]),
+                parts: [SUPPLY_TRANSFERABLE, SUPPLY_LOCKED],
+            },
+            {
+                key: 'locks',
+                label: 'By Lock Type',
+                valueLabel: 'Total Locked',
+                valueTip: 'Total Issuance minus Transferable Issuance, counting each account’s net locked and reserved balance once.',
+                indicatorTip: 'Total Locked counts each account’s net locked and reserved balance once. Individual lock types can overlap on the same account and do not sum to Total Locked.',
+                about: 'The Supply Composition chart shows the historical balance locked under each lock type and reserved as deposits at each UTC day close. Locks on the same account can overlap, so lock types do not add up to total locked.',
+                partsKind: 'lines',
+                partsShare: false,
+                totalAccounts: d => d.lockedAccounts,
+                values: ({days, decimals}) => days.map(d => [BigInt(d.issuanceTotal) - BigInt(d.issuanceTransferable), 10n ** BigInt(decimals)]),
+                dynamicParts: ctx => buildLockParts(ctx?.lockDays),
+            },
+        ],
+    },
+    {
+        slug: 'locked-share',
+        group: 'Supply',
+        title: 'Locked Share',
+        about: 'The Locked Share chart shows the historical share of active issuance that is locked or reserved at each UTC day close, excluding deactivated issuance.',
+        kind: 'line',
+        unit: 'Locked Share',
+        valueLabel: 'Locked Share',
+        kpiMode: 'stock',
+        viewsLabel: 'Basis',
+        ...share(
+            d => BigInt(d.issuanceTotal) - BigInt(d.issuanceTransferable),
+            d => BigInt(d.issuanceTotal) - BigInt(d.issuanceInactive)
+        ),
+        views: [
+            {
+                key: 'active',
+                label: 'Of Active Issuance',
+                valueLabel: 'Locked Share',
+                valueTip: 'Locked & Reserved / Active Issuance',
+                about: 'The Locked Share chart shows the historical share of active issuance that is locked or reserved at each UTC day close, excluding deactivated issuance.',
+                ratioLabels: ['Locked & Reserved', 'Active Issuance'],
+                values: ({days}) => days.map(d => [BigInt(d.issuanceTotal) - BigInt(d.issuanceTransferable), BigInt(d.issuanceTotal) - BigInt(d.issuanceInactive)]),
+            },
+            {
+                key: 'total',
+                label: 'Of Total Issuance',
+                valueLabel: 'Locked Share',
+                valueTip: 'Locked & Reserved / Total Issuance',
+                about: 'The Locked Share chart shows the historical share of total issuance that is locked or reserved at each UTC day close, including deactivated issuance.',
+                ratioLabels: ['Locked & Reserved', 'Total Issuance'],
+                values: ({days}) => days.map(d => [BigInt(d.issuanceTotal) - BigInt(d.issuanceTransferable), BigInt(d.issuanceTotal)]),
+            },
+        ],
+    },
+    {
         slug: 'treasury',
         group: 'Supply',
         title: 'Treasury Pot',
@@ -800,6 +1043,15 @@ function pctChange([cn, cd]: Ratio, [pn, pd]: Ratio): {change: string; tone: Kpi
     const diff = cn * pd - pn * cd
     return {
         change: fmtPctMove(diff, pn * cd),
+        tone: diff > 0n ? 'pos' : diff < 0n ? 'neg' : 'idle',
+    }
+}
+
+function ppChange([cn, cd]: Ratio, [pn, pd]: Ratio): {change: string; tone: KpiTone} {
+    if (cd === 0n || pd === 0n) return IDLE
+    const diff = cn * pd - pn * cd
+    return {
+        change: fmtPpMove(diff, cd * pd),
         tone: diff > 0n ? 'pos' : diff < 0n ? 'neg' : 'idle',
     }
 }
@@ -864,7 +1116,7 @@ export function chartKpis(
     const endDay = completed[completed.length - 1].id
     const origin = firstDay && firstDay <= endDay ? firstDay : completed[0].id
     const sortedHist = def.diff ? sortedDays([...(ctx?.history ?? []), ...completed]) : undefined
-    const vals = def.values({days: completed, decimals, symbol, history: ctx?.history, genesisIssuance: ctx?.genesisIssuance, earliestDay: firstDay, palletCalls: ctx?.palletCalls})
+    const vals = def.values({days: completed, decimals, symbol, history: ctx?.history, genesisIssuance: ctx?.genesisIssuance, earliestDay: firstDay, palletCalls: ctx?.palletCalls, lockDays: ctx?.lockDays})
     const unit = vals[0][1]
 
     const sumIn = (from: string, to: string): Ratio | null => {
@@ -941,6 +1193,23 @@ export function chartKpis(
                 const latest = vals[vals.length - 1]
                 const baseDay = shiftDay(endDay, -n)
                 const base = origin <= baseDay ? closeRowAt(baseDay)?.ratio : undefined
+                if (def.kpiUnit === 'percent') {
+                    if (n === 1) {
+                        return {
+                            label: 'Yesterday',
+                            tip: `Closing value on ${endDay} (UTC). Percentage-point change compared to the previous day.`,
+                            value: latest[1] > 0n ? {kind: 'text', text: fmtPct(latest[0], latest[1])} : {kind: 'none'},
+                            ...(base ? ppChange(latest, base) : IDLE),
+                        }
+                    }
+                    const move = base ? ppChange(latest, base) : IDLE
+                    return {
+                        label: `${n}d`,
+                        tip: `Change from ${baseDay} to ${endDay} (UTC).`,
+                        value: base && move.change !== '—' ? {kind: 'text', text: move.change} : {kind: 'none'},
+                        ...(base ? pctChange(latest, base) : IDLE),
+                    }
+                }
                 if (n === 1) {
                     return {
                         label: 'Yesterday',
@@ -1024,6 +1293,90 @@ export function chartIndicators(def: ChartDef, days: DailyRow[], headDay: string
     })
 }
 
+export function stockIndicators(
+    def: ChartDef,
+    days: DailyRow[],
+    headDay: string | null,
+    firstDay: string | null,
+    decimals: number,
+    symbol: string,
+    ctx?: ChartContext
+): StockIndicatorsData | null {
+    if (!def.parts) return null
+    const completed = headDay ? days.filter(d => d.id < headDay) : days
+    if (completed.length === 0) return null
+    const lastDay = completed[completed.length - 1]
+    const endDay = lastDay.id
+    const origin = firstDay && firstDay <= endDay ? firstDay : completed[0].id
+    const closeAt = (day: string): DailyRow | undefined => {
+        for (let i = completed.length - 1; i >= 0; i--) {
+            if (completed[i].id <= day) return completed[i]
+        }
+        return undefined
+    }
+    const baseFor = (n: number): {day: string; row?: DailyRow} => {
+        const day = shiftDay(endDay, -n)
+        return {day, row: origin <= day ? closeAt(day) : undefined}
+    }
+    const b1 = baseFor(1)
+    const b30 = baseFor(30)
+    const b90 = baseFor(90)
+    const b365 = baseFor(365)
+
+    const isAccounts = def.partsShare === false
+    const totalOf = (d: DailyRow): bigint => def.values({days: [d], decimals, symbol, ...(ctx ?? {})})[0][0]
+    const moveOf = (cur: bigint, base: DailyRow | undefined, pick: (d: DailyRow) => bigint): IndicatorCell | null => {
+        if (!base) return null
+        const prev = pick(base)
+        return {planck: String(cur - prev), ...pctChange([cur, 1n], [prev, 1n])}
+    }
+    const totalCur = totalOf(lastDay)
+    const totalPrev1 = b1.row ? totalOf(b1.row) : null
+    const rows: StockIndicatorRow[] = [
+        {
+            key: '__total__',
+            label: def.valueLabel ?? def.title,
+            dashed: def.partsKind === 'lines',
+            tip: def.indicatorTip,
+            isTotal: true,
+            yesterday: {
+                planck: String(totalCur),
+                ...(totalPrev1 !== null ? pctChange([totalCur, 1n], [totalPrev1, 1n]) : IDLE),
+            },
+            meta: isAccounts ? (def.totalAccounts ? fmtInt(def.totalAccounts(lastDay)) : '—') : totalCur > 0n ? '100.00%' : '—',
+            d30: moveOf(totalCur, b30.row, totalOf),
+            d90: moveOf(totalCur, b90.row, totalOf),
+            d365: moveOf(totalCur, b365.row, totalOf),
+        },
+        ...def.parts.map(p => {
+            const pick = (d: DailyRow) => p.pick(d, ctx)
+            const cur = pick(lastDay)
+            const prev1 = b1.row ? pick(b1.row) : null
+            return {
+                key: p.key,
+                label: p.label,
+                color: p.color,
+                tip: p.tip,
+                yesterday: {
+                    planck: String(cur),
+                    ...(prev1 !== null ? pctChange([cur, 1n], [prev1, 1n]) : IDLE),
+                },
+                meta: isAccounts ? (p.pickAccounts ? fmtInt(p.pickAccounts(lastDay, ctx)) : '—') : fmtPct(cur, totalCur),
+                d30: moveOf(cur, b30.row, pick),
+                d90: moveOf(cur, b90.row, pick),
+                d365: moveOf(cur, b365.row, pick),
+            }
+        }),
+    ]
+    return {
+        firstHeader: isAccounts ? 'Lock Type' : 'Component',
+        metaHeader: isAccounts ? 'Accounts' : 'Percentage',
+        endDay,
+        baseDays: {d30: b30.day, d90: b90.day, d365: b365.day},
+        rows,
+    }
+}
+
 export interface ChartTablePart {
     key: string
     value: string
@@ -1040,6 +1393,7 @@ export interface ChartTableRow {
     csvChange: string
     tone: KpiTone
     parts?: ChartTablePart[]
+    ratioParts?: [{value: string; csvValue: string}, {value: string; csvValue: string}]
     overlay?: {value: string; csvValue: string}
 }
 
@@ -1050,6 +1404,8 @@ export function chartValueHeader(def: ChartDef, symbol: string): string {
             return `${label} (${symbol})`
         case 'seconds':
             return `${label} (s)`
+        case 'percent':
+            return `${label} (%)`
         default:
             return label
     }
@@ -1108,6 +1464,10 @@ export function bucketReading(
 
 export function bucketParts(def: ChartDef, bucket: ChartBucket, ctx?: ChartContext): bigint[] | undefined {
     if (!def.parts) return undefined
+    if (def.kpiMode === 'stock') {
+        const last = bucket.days[bucket.days.length - 1]
+        return def.parts.map(p => p.pick(last, ctx))
+    }
     return def.parts.map(p => bucket.days.reduce((sum, d) => sum + p.pick(d, ctx), 0n))
 }
 
@@ -1135,6 +1495,10 @@ function formatTableValue(def: ChartDef, ratio: Ratio | null, decimals: number):
             const s = truncFixed((ratio[0] * 100n) / ratio[1], 2, 2)
             return {value: s, csvValue: s}
         }
+        case 'percent': {
+            const p = fmtPct(ratio[0], ratio[1])
+            return {value: p, csvValue: p === '—' ? '' : p}
+        }
         default:
             return {value: fmtInt(ratio[0]), csvValue: String(ratio[0])}
     }
@@ -1160,6 +1524,7 @@ export function chartTableRows(
             : bucketReading(def, bucket, decimals, symbol, granularity, miners, ctx)
 
     const isAmountParts = def.kpiUnit === 'amount'
+    const showPartShares = def.partsShare !== false
     return rowBuckets.map(bucket => {
         const cur = read(bucket)
         const {value, csvValue} = formatTableValue(def, cur, decimals)
@@ -1167,11 +1532,11 @@ export function chartTableRows(
         const prevBucket = idx > 0 ? allBuckets[idx - 1] : undefined
         const adjacent = prevBucket !== undefined && (def.kpiMode === 'stock' || prevBucket.key === prevBucketKey(bucket.key, granularity))
         const prev = adjacent ? read(prevBucket) : null
-        const move = cur && prev ? pctChange(cur, prev) : IDLE
+        const move = cur && prev ? (def.kpiUnit === 'percent' ? ppChange(cur, prev) : pctChange(cur, prev)) : IDLE
         const rawParts = bucketParts(def, bucket, ctx)
         const parts = def.parts?.map((p, i) => {
             const partVal = rawParts![i]
-            const share = cur ? fmtPct(partVal, cur[0]) : '—'
+            const share = showPartShares && cur ? fmtPct(partVal, cur[0]) : '—'
             return {
                 key: p.key,
                 value: isAmountParts ? fmtBalance(partVal, decimals) : fmtInt(partVal),
@@ -1180,6 +1545,13 @@ export function chartTableRows(
                 csvShare: share === '—' ? '' : share,
             }
         })
+        const ratioParts: [{value: string; csvValue: string}, {value: string; csvValue: string}] | undefined =
+            def.ratioLabels && cur
+                ? [
+                      {value: fmtBalance(cur[0], decimals), csvValue: fmtDecimal(cur[0], decimals)},
+                      {value: fmtBalance(cur[1], decimals), csvValue: fmtDecimal(cur[1], decimals)},
+                  ]
+                : undefined
         const rawOverlay = bucketOverlay(def, bucket)
         const overlay = rawOverlay !== undefined ? {value: fmtBalance(rawOverlay, decimals), csvValue: fmtDecimal(rawOverlay, decimals)} : undefined
         return {
@@ -1190,6 +1562,7 @@ export function chartTableRows(
             csvChange: move.change === '—' ? '' : move.change.replace('−', '-'),
             tone: move.tone,
             ...(parts ? {parts} : {}),
+            ...(ratioParts ? {ratioParts} : {}),
             ...(overlay ? {overlay} : {}),
         }
     })
@@ -1207,14 +1580,25 @@ export function chartCsv(
     miners?: Map<string, number>,
     ctx?: ChartContext
 ): string {
+    const showPartShares = def.partsShare !== false
     const partHeaders =
-        def.parts?.flatMap(p => (def.kpiUnit === 'amount' ? [`${p.label} (${symbol})`, `${p.label} (%)`] : [p.label, `${p.label} (%)`])) ?? []
+        def.parts?.flatMap(p =>
+            def.kpiUnit === 'amount'
+                ? showPartShares
+                    ? [`${p.label} (${symbol})`, `${p.label} (%)`]
+                    : [`${p.label} (${symbol})`]
+                : showPartShares
+                  ? [p.label, `${p.label} (%)`]
+                  : [p.label]
+        ) ?? []
+    const ratioHeaders = def.ratioLabels ? [`${def.ratioLabels[0]} (${symbol})`, `${def.ratioLabels[1]} (${symbol})`] : []
     const overlayHeaders = def.overlay ? [`${def.overlay.label} (${symbol})`] : []
-    const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, ...overlayHeaders, 'Change'].map(csvCell).join(',')
+    const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, ...ratioHeaders, ...overlayHeaders, 'Change'].map(csvCell).join(',')
     const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol, granularity, miners, ctx).map(r => {
-        const partCells = r.parts?.flatMap(p => [p.csvValue, p.csvShare]) ?? []
+        const partCells = r.parts?.flatMap(p => (showPartShares ? [p.csvValue, p.csvShare] : [p.csvValue])) ?? []
+        const ratioCells = r.ratioParts ? [r.ratioParts[0].csvValue, r.ratioParts[1].csvValue] : []
         const overlayCells = r.overlay ? [r.overlay.csvValue] : []
-        return [r.date, r.csvValue, ...partCells, ...overlayCells, r.csvChange].map(csvCell).join(',')
+        return [r.date, r.csvValue, ...partCells, ...ratioCells, ...overlayCells, r.csvChange].map(csvCell).join(',')
     })
     return [header, ...lines].join('\r\n') + '\r\n'
 }

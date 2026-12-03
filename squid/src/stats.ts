@@ -1,6 +1,6 @@
 import {Between, In, LessThan} from 'typeorm'
 import {AccountDayDelta, BatchData, DayDelta, HourDelta} from './batch'
-import {Account, AccountDay, ActiveAccountPeriod, Block, DailyStat, HourlyStat, MinerDayStat, PalletDayStat} from './model'
+import {Account, AccountDay, ActiveAccountPeriod, Block, DailyStat, HourlyStat, LockDayStat, MinerDayStat, PalletDayStat} from './model'
 import {constants, storage, v100} from './types'
 import type {RuntimeCtx} from './types/support'
 
@@ -13,6 +13,11 @@ const ACCOUNT_PAGE = 1000
 
 const bigMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
+// a lock identifier is eight ascii bytes chosen by the pallet that set it
+export function lockId(hex: string): string {
+    return Buffer.from(hex.slice(2), 'hex').toString('utf8').replace(/\0/g, '').trim() || hex
+}
+
 // how much transfer_allow_death can move, the way Balances::reducible_balance
 // counts it
 export function transferable({consumers, providers, data: {free, reserved, frozen}}: v100.AccountInfo, ed: bigint): bigint {
@@ -21,12 +26,57 @@ export function transferable({consumers, providers, data: {free, reserved, froze
     return bigMax(free - untouchable, 0n)
 }
 
-async function sumTransferable(at: HourDelta['header'], ed: bigint): Promise<bigint> {
-    let sum = 0n
+interface AccountBalanceSnapshot {
+    transferable: bigint
+    reserved: bigint
+    frozen: bigint
+    lockedAccounts: number
+    reservedAccounts: number
+}
+
+async function sumAccountBalances(at: HourDelta['header'], ed: bigint): Promise<AccountBalanceSnapshot> {
+    let transferableSum = 0n
+    let reservedSum = 0n
+    let frozenSum = 0n
+    let lockedAccounts = 0
+    let reservedAccounts = 0
     for await (const page of storage.system.account.v100.getPairsPaged(ACCOUNT_PAGE, at)) {
-        for (const [, info] of page) sum += transferable(info!, ed)
+        for (const [, info] of page) {
+            const {free, reserved, frozen} = info!.data
+            const tr = transferable(info!, ed)
+            transferableSum += tr
+            reservedSum += reserved
+            frozenSum += frozen
+            if (free + reserved > tr) lockedAccounts += 1
+            if (reserved > 0n) reservedAccounts += 1
+        }
     }
-    return sum
+    return {transferable: transferableSum, reserved: reservedSum, frozen: frozenSum, lockedAccounts, reservedAccounts}
+}
+
+async function sumLocks(at: HourDelta['header']): Promise<Map<string, {amount: bigint; accounts: number}>> {
+    const out = new Map<string, {amount: bigint; accounts: number}>()
+    for await (const page of storage.balances.locks.v100.getPairsPaged(ACCOUNT_PAGE, at)) {
+        for (const [, locks] of page) {
+            if (!locks?.length) continue
+            const seen = new Set<string>()
+            for (const l of locks) {
+                if (l.amount <= 0n) continue
+                const key = lockId(l.id)
+                let entry = out.get(key)
+                if (entry == null) {
+                    entry = {amount: 0n, accounts: 0}
+                    out.set(key, entry)
+                }
+                entry.amount += l.amount
+                if (!seen.has(key)) {
+                    seen.add(key)
+                    entry.accounts += 1
+                }
+            }
+        }
+    }
+    return out
 }
 
 export function treasuryAccount(block: RuntimeCtx): string {
@@ -158,42 +208,47 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
     const totalIssuanceStore = storage.balances.totalIssuance.v100
     const inactiveIssuanceStore = storage.balances.inactiveIssuance.v100
     const accountStore = storage.system.account.v100
+    const locksStore = storage.balances.locks.v100
     const edConst = constants.balances.existentialDeposit.v100
 
-    const hourRows = new Map<string, HourlyStat>()
+    const hourBalances = new Map<string, AccountBalanceSnapshot>()
     const closingHour = new Map<string, string>()
     for (const id of [...batch.hourDeltas.keys()].sort()) {
         const {header: at, block} = batch.hourDeltas.get(id)!
         if (!inactiveIssuanceStore.is(at) || !accountStore.is(at) || !edConst.is(at)) {
             throw new Error(`unhandled spec version for issuance at block ${at.height}`)
         }
-        const [issuanceInactive, issuanceTransferable] = await Promise.all([
+        const [issuanceInactive, balances] = await Promise.all([
             inactiveIssuanceStore.get(at),
-            sumTransferable(at, edConst.get(at)),
+            sumAccountBalances(at, edConst.get(at)),
         ])
         const row = new HourlyStat({
             id,
             hour: new Date(`${id}:00:00Z`),
             block,
-            issuanceTransferable,
+            issuanceTransferable: balances.transferable,
             issuanceInactive: issuanceInactive ?? inactiveIssuanceStore.getDefault(at),
         })
-        hourRows.set(id, row)
+        hourBalances.set(id, balances)
         // the ids are sorted, so the last one written for a day is its close
         closingHour.set(id.slice(0, 10), id)
         batch.hours.push(row)
     }
 
+    const existingLockDays: LockDayStat[] = await ctx.store.find(LockDayStat, {where: {day: In(dayIds)}})
+    const writtenLockIds = new Set<string>()
+
     for (const day of dayIds) {
         const delta = batch.dayDeltas.get(day)!
         const at = delta.header
-        if (!totalIssuanceStore.is(at) || !inactiveIssuanceStore.is(at) || !accountStore.is(at)) {
+        if (!totalIssuanceStore.is(at) || !inactiveIssuanceStore.is(at) || !accountStore.is(at) || !locksStore.is(at)) {
             throw new Error(`unhandled spec version for issuance at block ${at.height}`)
         }
-        const [issuanceTotal, issuanceInactive, treasury] = await Promise.all([
+        const [issuanceTotal, issuanceInactive, treasury, locks] = await Promise.all([
             totalIssuanceStore.get(at),
             inactiveIssuanceStore.get(at),
             accountStore.get(at, treasuryAccount(at)),
+            sumLocks(at),
         ])
         let row = existing.get(day)
         if (row == null) {
@@ -212,6 +267,10 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
                 issuanceTotal: 0n,
                 issuanceInactive: 0n,
                 issuanceTransferable: 0n,
+                issuanceReserved: 0n,
+                issuanceFrozen: 0n,
+                lockedAccounts: 0,
+                reservedAccounts: 0,
                 treasuryPot: 0n,
                 cumExtrinsicsSigned: cumExtrinsicsSigned,
                 cumTransfers: cumTransfers,
@@ -261,11 +320,24 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
         cumFees = row.cumFees
         accountsTotal = row.accountsTotal
         referendaTotal = row.referendaTotal
+        const closeBalances = hourBalances.get(closingHour.get(day)!)!
         row.issuanceTotal = issuanceTotal ?? totalIssuanceStore.getDefault(at)
         row.issuanceInactive = issuanceInactive ?? inactiveIssuanceStore.getDefault(at)
-        row.issuanceTransferable = hourRows.get(closingHour.get(day)!)!.issuanceTransferable
+        row.issuanceTransferable = closeBalances.transferable
+        row.issuanceReserved = closeBalances.reserved
+        row.issuanceFrozen = closeBalances.frozen
+        row.lockedAccounts = closeBalances.lockedAccounts
+        row.reservedAccounts = closeBalances.reservedAccounts
         row.treasuryPot = (treasury ?? accountStore.getDefault(at)).data.free
         batch.days.push(row)
+        for (const [key, entry] of locks) {
+            const id = `${day}-${key}`
+            writtenLockIds.add(id)
+            batch.lockDays.push(new LockDayStat({id, day, lockId: key, amount: entry.amount, accounts: entry.accounts}))
+        }
+    }
+    for (const r of existingLockDays) {
+        if (!writtenLockIds.has(r.id)) batch.lockDayRemovals.push(r.id)
     }
 
     for (const [id, delta] of batch.minerDayDeltas) {

@@ -1,5 +1,5 @@
-module.exports = class Data1796311376469 {
-    name = 'Data1796311376469'
+module.exports = class Data1796316304060 {
+    name = 'Data1796316304060'
 
     async up(db) {
         await db.query(`CREATE TABLE "runtime_version" ("id" character varying NOT NULL, "spec_version" integer NOT NULL, "spec_name" text NOT NULL, "impl_name" text NOT NULL, "impl_version" integer NOT NULL, "transaction_version" integer NOT NULL, "first_block" integer NOT NULL, "metadata" bytea NOT NULL, CONSTRAINT "PK_22d250b0d7733ed68a3700308a5" PRIMARY KEY ("id"))`)
@@ -252,7 +252,7 @@ module.exports = class Data1796311376469 {
         await db.query(`CREATE INDEX "idx_validator_step_account_e7f7ffe7" ON "validator_step" ("account_id") `)
         await db.query(`CREATE INDEX "idx_validator_step_event_63f17947" ON "validator_step" ("event_id") `)
         await db.query(`CREATE INDEX "idx_validator_step_last_event_77b1682e" ON "validator_step" ("last_event_id") `)
-        await db.query(`CREATE TABLE "daily_stat" ("id" character varying NOT NULL, "date" TIMESTAMP WITH TIME ZONE NOT NULL, "blocks" integer NOT NULL, "extrinsics_signed" integer NOT NULL, "transfers" integer NOT NULL, "transfer_volume" numeric NOT NULL, "evm_txs" integer NOT NULL, "fees" numeric NOT NULL, "ts_first" TIMESTAMP WITH TIME ZONE NOT NULL, "ts_last" TIMESTAMP WITH TIME ZONE NOT NULL, "difficulty_close" numeric NOT NULL, "issuance_total" numeric NOT NULL, "issuance_inactive" numeric NOT NULL, "issuance_transferable" numeric NOT NULL, "treasury_pot" numeric NOT NULL, "cum_extrinsics_signed" numeric NOT NULL, "cum_transfers" numeric NOT NULL, "cum_transfer_volume" numeric NOT NULL, "cum_fees" numeric NOT NULL, "accounts_total" integer NOT NULL, "accounts_active" integer NOT NULL, "referenda_total" integer NOT NULL, "miners_active" integer NOT NULL, "rewards" numeric NOT NULL, "miner_fees" numeric NOT NULL, "fee_treasury" numeric NOT NULL, "fee_miner" numeric NOT NULL, "tip" numeric NOT NULL, "evm_fees" numeric NOT NULL, "substrate_fees" numeric NOT NULL, CONSTRAINT "PK_c2eb70552248e56c09515fb7744" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE TABLE "daily_stat" ("id" character varying NOT NULL, "date" TIMESTAMP WITH TIME ZONE NOT NULL, "blocks" integer NOT NULL, "extrinsics_signed" integer NOT NULL, "transfers" integer NOT NULL, "transfer_volume" numeric NOT NULL, "evm_txs" integer NOT NULL, "fees" numeric NOT NULL, "ts_first" TIMESTAMP WITH TIME ZONE NOT NULL, "ts_last" TIMESTAMP WITH TIME ZONE NOT NULL, "difficulty_close" numeric NOT NULL, "issuance_total" numeric NOT NULL, "issuance_inactive" numeric NOT NULL, "issuance_transferable" numeric NOT NULL, "issuance_reserved" numeric NOT NULL, "issuance_frozen" numeric NOT NULL, "locked_accounts" integer NOT NULL, "reserved_accounts" integer NOT NULL, "treasury_pot" numeric NOT NULL, "cum_extrinsics_signed" numeric NOT NULL, "cum_transfers" numeric NOT NULL, "cum_transfer_volume" numeric NOT NULL, "cum_fees" numeric NOT NULL, "accounts_total" integer NOT NULL, "accounts_active" integer NOT NULL, "referenda_total" integer NOT NULL, "miners_active" integer NOT NULL, "rewards" numeric NOT NULL, "miner_fees" numeric NOT NULL, "fee_treasury" numeric NOT NULL, "fee_miner" numeric NOT NULL, "tip" numeric NOT NULL, "evm_fees" numeric NOT NULL, "substrate_fees" numeric NOT NULL, CONSTRAINT "PK_c2eb70552248e56c09515fb7744" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_daily_stat_date_7855a7bd" ON "daily_stat" ("date") `)
         await db.query(`CREATE TABLE "hourly_stat" ("id" character varying NOT NULL, "hour" TIMESTAMP WITH TIME ZONE NOT NULL, "issuance_transferable" numeric NOT NULL, "issuance_inactive" numeric NOT NULL, "block_id" character varying, CONSTRAINT "PK_1d4e25181c19ab6559edd69473c" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_hourly_stat_hour_8c7d2a38" ON "hourly_stat" ("hour") `)
@@ -263,6 +263,9 @@ module.exports = class Data1796311376469 {
         await db.query(`CREATE TABLE "pallet_day_stat" ("id" character varying NOT NULL, "day" text NOT NULL, "pallet" text NOT NULL, "calls" integer NOT NULL, CONSTRAINT "PK_359a535198724d48c9009e589f4" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_pallet_day_stat_day_027d3fa0" ON "pallet_day_stat" ("day") `)
         await db.query(`CREATE INDEX "idx_pallet_day_stat_pallet_day_437367fe" ON "pallet_day_stat" ("pallet", "day") `)
+        await db.query(`CREATE TABLE "lock_day_stat" ("id" character varying NOT NULL, "day" text NOT NULL, "lock_id" text NOT NULL, "amount" numeric NOT NULL, "accounts" integer NOT NULL, CONSTRAINT "PK_a1111de93d66945714234e3af1a" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE INDEX "idx_lock_day_stat_day_d99d1afe" ON "lock_day_stat" ("day") `)
+        await db.query(`CREATE INDEX "idx_lock_day_stat_lock_id_day_230541eb" ON "lock_day_stat" ("lock_id", "day") `)
         await db.query(`CREATE TABLE "transfer_pair" ("id" character varying NOT NULL, "amount_in" numeric NOT NULL, "count_in" integer NOT NULL, "amount_out" numeric NOT NULL, "count_out" integer NOT NULL, "first_block" integer NOT NULL, "last_block" integer NOT NULL, "account_id" character varying, "counterparty_id" character varying, CONSTRAINT "PK_cc3f65b0637dff21baf235e75d7" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_transfer_pair_counterparty_b0f627b8" ON "transfer_pair" ("counterparty_id") `)
         await db.query(`CREATE INDEX "idx_transfer_pair_account_count_out_6e077e02" ON "transfer_pair" ("account_id", "count_out") `)
@@ -526,6 +529,9 @@ module.exports = class Data1796311376469 {
         await db.query(`DROP INDEX "public"."idx_transfer_pair_account_count_out_6e077e02"`)
         await db.query(`DROP INDEX "public"."idx_transfer_pair_counterparty_b0f627b8"`)
         await db.query(`DROP TABLE "transfer_pair"`)
+        await db.query(`DROP INDEX "public"."idx_lock_day_stat_lock_id_day_230541eb"`)
+        await db.query(`DROP INDEX "public"."idx_lock_day_stat_day_d99d1afe"`)
+        await db.query(`DROP TABLE "lock_day_stat"`)
         await db.query(`DROP INDEX "public"."idx_pallet_day_stat_pallet_day_437367fe"`)
         await db.query(`DROP INDEX "public"."idx_pallet_day_stat_day_027d3fa0"`)
         await db.query(`DROP TABLE "pallet_day_stat"`)

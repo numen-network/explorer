@@ -152,6 +152,8 @@ export const AllGroups: StoryObj = overviewStory(
         expect(cardReading(canvasElement, 'Active Accounts')).toEqual(['150', '+25.00%'])
         expect(cardReading(canvasElement, 'New Accounts')).toEqual(['15', '+25.00%'])
         expect(cardReading(canvasElement, 'Net Issuance')).toEqual(['+130K NUMN', '0.00%'])
+        expect(cardReading(canvasElement, 'Supply Composition')).toEqual(['594.42M NUMN', '+0.02%'])
+        expect(cardReading(canvasElement, 'Locked Share')).toEqual(['21.02%', '−0.03 pp'])
         expect(cardReading(canvasElement, 'Treasury Pot')).toEqual(['500M NUMN', '+25.00%'])
 
         await waitFor(() => expectLegibleAxes(canvasElement))
