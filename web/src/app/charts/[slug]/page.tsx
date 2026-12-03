@@ -3,6 +3,7 @@ import {notFound} from 'next/navigation'
 import {cn} from 'cn'
 import ChartDataTable from '@/components/ChartDataTable'
 import ChartList from '@/components/ChartList'
+import ChartMobileNav from '@/components/ChartMobileNav'
 import ChartRange, {chartWindow} from '@/components/ChartRange'
 import HalvingProgress from '@/components/HalvingProgress'
 import KeyIndicators from '@/components/KeyIndicators'
@@ -91,12 +92,12 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
 
     return (
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-            {/* on a phone the long chart list would bury the chart the reader just tapped */}
-            <ChartList active={slug} className="order-2 lg:order-1" />
+            <ChartList active={slug} className="hidden lg:block" />
 
             {/* min-w-0 or the grid track widens to fit the date row and takes
                 the chart with it */}
-            <div className="order-1 min-w-0 lg:order-2">
+            <div className="min-w-0">
+                <ChartMobileNav active={slug} className="mb-4 lg:hidden" />
                 <h1 className="text-lg font-semibold">{def.title}</h1>
                 {indicators.length > 0 && partMeta && (
                     <KeyIndicators

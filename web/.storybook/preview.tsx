@@ -68,6 +68,7 @@ const preview: Preview = {
                             'Tabs',
                             'Overview',
                             'Chart list',
+                            'Mobile menu',
                             'KPI',
                             'Range',
                             'Data table',

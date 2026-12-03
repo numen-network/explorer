@@ -4,7 +4,7 @@ import ScrollStrip from './ScrollStrip'
 
 // its source also ships as the inline script below, so it may only touch its argument and globals
 function reveal(strip: HTMLElement) {
-    const tab = strip.querySelector('[aria-current="page"]')
+    const tab = strip.querySelector('[aria-current="page"], [data-active="true"]')
     if (!tab) return
     const covered = parseFloat(getComputedStyle(strip).scrollPaddingLeft)
     const s = strip.getBoundingClientRect()

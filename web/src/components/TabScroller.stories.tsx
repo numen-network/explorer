@@ -179,3 +179,28 @@ export const SelectionMoves: Story = {
         await waitFor(() => expect(scroller(canvasElement).scrollLeft).toBe(0))
     },
 }
+
+// triggers that are not links mark their active item with data-active="true"
+export const DataActiveRevealed: Story = {
+    render: () => (
+        <div className="max-w-80">
+            <nav aria-label="Groups" className="border-b">
+                <TabScroller>
+                    {LABELS.map((label, i) => (
+                        <button key={label} type="button" data-active={i === BOUNTIES} className="shrink-0 pb-3 text-sm whitespace-nowrap text-muted-foreground data-active:font-semibold data-active:text-foreground">
+                            {label}
+                        </button>
+                    ))}
+                </TabScroller>
+            </nav>
+        </div>
+    ),
+    play: async ({canvas}) => {
+        const list = canvas.getByRole('navigation', {name: 'Groups'})
+        await within(list).findByRole('button', {name: 'Scroll left'})
+        const active = list.querySelector<HTMLElement>('[data-active="true"]')!.getBoundingClientRect()
+        const strip = scroller(list).getBoundingClientRect()
+        expect(active.left).toBeGreaterThanOrEqual(strip.left)
+        expect(active.right).toBeLessThanOrEqual(strip.right)
+    },
+}
