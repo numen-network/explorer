@@ -1,9 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {accountTransferCases, accountTransfers, delegatedOnTracks, funds, MAX_U128, subject, SUBJECT, TRACKS} from '../../../../../mock/fixtures/accounts.js'
+import {accountTransferCases, accountTransfers, delegatedOnTracks, funds, MAX_U128, subject, SUBJECT, SUBJECT_EVM, TRACKS} from '../../../../../mock/fixtures/accounts.js'
 import {chainInfo, HEAD, numn, PEOPLE} from '../../../../../mock/fixtures.js'
 import {REVIVE_SPEC} from '../../../../../mock/fixtures/evm.js'
-import {expectWholeWords} from '../../../../.storybook/fit'
+import {isRevivePaddedAccount} from '@/lib/evm'
+import {all, cardsFit, expectWholeWords} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {wellKnown, build, story, rowValue, lock, mapped} from './page.stories.helpers'
@@ -125,13 +126,37 @@ export const EvmOriginNoteWraps: StoryObj = {
     play: async ({canvas}) => expectWholeWords(await canvas.findByText('mapped account of this H160')),
 }
 
-// under revive the H160 maps both ways, so the row names it the account's EVM address
-export const EvmAddressUnderRevive: StoryObj = {
+// under revive a native Numen account's H160 works on Numen only
+export const NumenOnlyAddressUnderRevive: StoryObj = {
     ...story({account: mapped(), transfers: accountTransfers(3), specVersion: REVIVE_SPEC}),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas}) => {
+        await expect(canvas.getByText('0x address')).toBeVisible()
+        expect(canvas.queryByText('EVM address')).toBeNull()
+        const badge = canvas.getByText('Numen only')
+        await expect(badge).toBeVisible()
+        expect(badge.dataset.variant).toBe('neg')
+        expect(canvas.getByRole('link', {name: SUBJECT_EVM})).toHaveAttribute('href', `/address/${SUBJECT_EVM}`)
+        expect(canvas.queryByText('mapped both ways')).toBeNull()
+    }),
+}
+
+const PADDED_EVM_ACCOUNT = SUBJECT_EVM + 'ee'.repeat(12)
+
+// under revive an 0xEE-padded account mirrors a standard EVM address
+export const EvmAddressUnderRevive: StoryObj = {
+    ...story({account: subject({id: PADDED_EVM_ACCOUNT, evmAddress: SUBJECT_EVM}), transfers: accountTransfers(3), specVersion: REVIVE_SPEC}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('EVM address')).toBeVisible()
-        expectWholeWords(await canvas.findByText('mapped both ways'))
-    },
+        expect(canvas.queryByText('0x address')).toBeNull()
+        expect(canvas.queryByText('Numen only')).toBeNull()
+        expect(rowValue(canvasElement, 'EVM address')).toBe(SUBJECT_EVM)
+        expect(isRevivePaddedAccount(PADDED_EVM_ACCOUNT)).toBe(true)
+        expect(isRevivePaddedAccount(`0x${PADDED_EVM_ACCOUNT.slice(2).toUpperCase()}`)).toBe(true)
+        expect(isRevivePaddedAccount(SUBJECT_EVM + 'ee'.repeat(11) + 'ef')).toBe(false)
+        expect(isRevivePaddedAccount(SUBJECT_EVM + 'ee'.repeat(11))).toBe(false)
+        expect(isRevivePaddedAccount(SUBJECT_EVM + 'ee'.repeat(13))).toBe(false)
+        expect(isRevivePaddedAccount(SUBJECT)).toBe(false)
+    }),
 }
 
 const BORN_AT_GENESIS = subject({firstSeenBlock: 0, firstSeenTimestamp: null})

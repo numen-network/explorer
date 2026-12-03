@@ -61,15 +61,35 @@ export const MappedOneWay: StoryObj = {
     play: async ({canvasElement}) => expect(mapping(canvasElement)).toContain('one way, balances live there'),
 }
 
-// under revive an SS58 account whose H160 this is takes the place of the padded account
+// under revive an H160 mapped to a native Numen account works on Numen only
 const SS58_OWNER = account(3)
 export const MappedToAnAccountUnderRevive: StoryObj = {
     ...addressPage(alice, {mapped: [{id: SS58_OWNER}], specVersion: REVIVE_SPEC}),
-    play: async ({canvasElement}) => expect(mapping(canvasElement)).toBe(`Mapped substrate account${ss58Encode(SS58_OWNER, chainInfo.ss58)}both ways, balances live there`),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByRole('heading', {level: 1})).toHaveTextContent('0x address')
+        const badge = canvas.getByText('Numen only')
+        await expect(badge).toBeVisible()
+        expect(badge.dataset.variant).toBe('neg')
+        expect(within(canvasElement).getByText('Derived from').parentElement!.textContent).toBe(`Derived from${ss58Encode(SS58_OWNER, chainInfo.ss58)}balances live there`)
+    },
+}
+
+// an indexed 0xEE-padded account still presents as a standard EVM address
+export const IndexedPaddedUnderRevive: StoryObj = {
+    ...addressPage(alice, {mapped: [{id: alice + 'ee'.repeat(12)}], specVersion: REVIVE_SPEC}),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByRole('heading', {level: 1})).toHaveTextContent('EVM address')
+        expect(canvas.queryByText('Numen only')).toBeNull()
+        expect(mapping(canvasElement)).toBe(`Mapped substrate account${ss58Encode(alice + 'ee'.repeat(12), chainInfo.ss58)}both ways, balances live there`)
+    },
 }
 
 // an H160 no SS58 account owns maps to itself padded with 0xEE
 export const PaddedUnderRevive: StoryObj = {
     ...addressPage(alice, {specVersion: REVIVE_SPEC}),
-    play: async ({canvasElement}) => expect(mapping(canvasElement)).toBe(`Mapped substrate account${ss58Encode(alice + 'ee'.repeat(12), chainInfo.ss58)}both ways, balances live there`),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByRole('heading', {level: 1})).toHaveTextContent('EVM address')
+        expect(canvas.queryByText('Numen only')).toBeNull()
+        expect(mapping(canvasElement)).toBe(`Mapped substrate account${ss58Encode(alice + 'ee'.repeat(12), chainInfo.ss58)}both ways, balances live there`)
+    },
 }

@@ -9,12 +9,13 @@ import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import PairBadge from '@/components/PairBadge'
 import TokenIcon from '@/components/TokenIcon'
 import {Jump} from '@/components/links'
+import NumenOnlyBadge from '@/components/NumenOnlyBadge'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {wellKnownAccount} from '@/lib/config'
 import {contractData} from '@/lib/contract'
-import {evmMappedAccount, isH160} from '@/lib/evm'
+import {evmMappedAccount, isH160, isRevivePaddedAccount} from '@/lib/evm'
 import {decodeEvmTxMethods} from '@/lib/evmDecode'
 import {evmAddressData} from '@/lib/gql'
 import {shortHash} from '@/lib/format'
@@ -40,7 +41,9 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     const pg = paging(sp)
     const [chain, head, data] = await Promise.all([chainProps(), chainDbHead(), evmAddressData(address, {limit: pg.size, offset: pg.offset}), loadRuntimes()])
     const revive = runsRevive(head.specVersion)
-    const mapped = ss58Encode(revive ? (data.mapped[0]?.id ?? evmMappedAccount(address, true)) : evmMappedAccount(address, false), chain.ss58)
+    const owner = revive ? data.mapped[0]?.id : undefined
+    const numenOnly = owner != null && !isRevivePaddedAccount(owner)
+    const mapped = ss58Encode(owner ?? evmMappedAccount(address, revive), chain.ss58)
     const isContract = data.created.length > 0 || data.asToken !== null
     const known = wellKnownAccount(address, chain.evmChainId)
     const showTxs = !(tab === 'holdings' && data.holdingCount.totalCount > 0) && !(tab === 'contract' && isContract)
@@ -77,7 +80,8 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
         <div>
             <div className="mt-6">
                 <div className="flex flex-wrap items-center gap-2.5">
-                    <h1 className="text-lg font-semibold">EVM address</h1>
+                    <h1 className="text-lg font-semibold">{numenOnly ? '0x address' : 'EVM address'}</h1>
+                    {numenOnly && <NumenOnlyBadge />}
                     {known && <Badge variant="primary">{known.label}</Badge>}
                     {isContract && <Badge variant="primary">Contract</Badge>}
                     {data.asToken && (
@@ -93,11 +97,11 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                     <CopyBtn text={address} />
                 </div>
                 <div className="mt-1 text-[13px] text-muted-foreground">
-                    <span className="mr-2">Mapped substrate account</span>
+                    <span className="mr-2">{numenOnly ? 'Derived from' : 'Mapped substrate account'}</span>
                     <AddrMark addr={mapped} render={<Link href={`/account/${mapped}`} className="font-mono break-all text-primary hover:underline" />}>
                         {mapped}
                     </AddrMark>
-                    <span className="ml-2 text-xs text-dim">{revive ? 'both ways' : 'one way'}, balances live there</span>
+                    <span className="ml-2 text-xs text-dim">{numenOnly ? 'balances live there' : `${revive ? 'both ways' : 'one way'}, balances live there`}</span>
                 </div>
             </div>
 

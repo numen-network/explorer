@@ -45,10 +45,16 @@ export function evmRevertReason(extraData: unknown): string | null {
     }
 }
 
+const REVIVE_PAD = 'ee'.repeat(12)
+
+export function isRevivePaddedAccount(hex: string): boolean {
+    return isH256(hex) && hex.toLowerCase().endsWith(REVIVE_PAD)
+}
+
 // Frontier hashes an H160 into its account one way. revive pads it with 0xEE
 // unless OriginalAccount maps it back to an SS58 account, which only the index knows
 export function evmMappedAccount(h160: string, revive: boolean): string {
-    if (revive) return h160 + 'ee'.repeat(12)
+    if (revive) return h160 + REVIVE_PAD
     const prefix = new TextEncoder().encode('evm:')
     const addr = hexToBytes(h160.slice(2))
     const data = new Uint8Array(prefix.length + addr.length)
