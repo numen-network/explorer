@@ -118,6 +118,7 @@ export interface DailyRow {
     referendaTotal: number
     minersActive: number
     rewards: string
+    minerFees: string
 }
 
 // every list that shows an account shows the same identity trimmings
@@ -127,7 +128,7 @@ const ACCOUNT_REF = `${IDENTITY_REF} username`
 const BLOCK_FIELDS = `id height hash parentHash timestamp extrinsicCount eventCount difficulty reward minerFees treasuryFees nonce workHash specVersion author { ${ACCOUNT_REF} }`
 const TRANSFER_FIELDS = `id amount timestamp call { pallet method } from { ${ACCOUNT_REF} } to { ${ACCOUNT_REF} } block { height } extrinsic { id }`
 const BASELINE_FIELDS = `difficulty issuanceTotal issuanceInactive treasuryPot`
-const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose accountsTotal referendaTotal minersActive rewards`
+const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose accountsTotal referendaTotal minersActive rewards minerFees`
 
 // a transfer is keyed by the event that raised it, so id order is event order
 const TRANSFER_ORDER = '[timestamp_DESC, id_DESC]'
@@ -3800,6 +3801,7 @@ export interface MinerDayRow {
     day: string
     blocks: number
     rewards: string
+    fees: string
     account: AccountRef & {lastMinedTimestamp: string}
 }
 
@@ -3809,7 +3811,7 @@ export type MinerDayWhere = {day_gte?: string | null}
 export function minerDays(where: MinerDayWhere): Promise<MinerDayRow[]> {
     return gql<{minerDayStats: MinerDayRow[]}>(
         `query ($where: MinerDayStatWhereInput) {
-            minerDayStats(where: $where, orderBy: id_ASC) { day blocks rewards account { ${ACCOUNT_REF} lastMinedTimestamp } }
+            minerDayStats(where: $where, orderBy: id_ASC) { day blocks rewards fees account { ${ACCOUNT_REF} lastMinedTimestamp } }
         }`,
         {where}
     ).then(r => r.minerDayStats)

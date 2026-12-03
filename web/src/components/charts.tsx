@@ -742,6 +742,87 @@ export function SeriesChart({
     return <div ref={ref} style={{height}} />
 }
 
+export interface StackedPart {
+    name: string
+    color: string
+    values: number[]
+    planck: string[]
+    shares: string[]
+}
+
+export function StackedSeriesChart({
+    labels,
+    totalName,
+    totalPlanck,
+    parts,
+    decimals,
+    symbol,
+    height = 420,
+}: {
+    labels: string[]
+    totalName: string
+    totalPlanck: string[]
+    parts: StackedPart[]
+    decimals: number
+    symbol: string
+    height?: number
+}) {
+    const room = catRoom(labels)
+    const chartTip = useChartTip()
+    const ref = useChart({
+        tooltip: {
+            ...TOOLTIP,
+            axisPointer: {type: 'shadow', shadowStyle: {color: SUB_FILL}},
+            formatter: (params: unknown) => {
+                const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
+                return chartTip(
+                    <div className="max-w-[min(360px,calc(100vw-48px))] whitespace-normal">
+                        <div className="mb-1">{labels[i]} (UTC)</div>
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
+                            <span className="text-muted-foreground">{totalName}</span>
+                            <span className="font-semibold">
+                                <Approx planck={totalPlanck[i]} decimals={decimals} symbol={symbol} />
+                            </span>
+                        </div>
+                        {parts.map(p => (
+                            <div key={p.name} className="flex flex-wrap items-center justify-between gap-x-4">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={p.color} />
+                                    {p.name}
+                                </span>
+                                <span className="ml-auto font-semibold whitespace-nowrap">
+                                    <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> <span className="font-normal text-muted-foreground">({p.shares[i]})</span>
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                )
+            },
+        },
+        legend: {
+            bottom: 46,
+            icon: 'circle',
+            itemWidth: 8,
+            itemHeight: 8,
+            itemGap: 18,
+            textStyle: {color: SUB, fontSize: 11},
+        },
+        grid: plotGrid({left: room, right: room, top: 20, bottom: 86}),
+        dataZoom: [{type: 'inside'}, zoomRail(labels.length > 1)],
+        xAxis: catAxis(labels),
+        yAxis: valAxis(false) as never,
+        series: parts.map(p => ({
+            name: p.name,
+            type: 'bar' as const,
+            stack: 'total',
+            barMaxWidth: 24,
+            itemStyle: {color: p.color},
+            data: p.values,
+        })),
+    })
+    return <div ref={ref} style={{height}} />
+}
+
 export interface ComboSeries {
     name: string
     type: 'line' | 'bar'

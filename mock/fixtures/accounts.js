@@ -664,7 +664,7 @@ export const minedDays = count =>
     })
 
 // the 30-day window over every miner, the subject's day rows among them
-export const minerWindow = (subject, others) => [...subject.map(d => ({...d, account: ME})), ...others.map((blocks, i) => ({day: dayBefore(0), blocks, rewards: numn(blocks * 150), account: person(i)}))]
+export const minerWindow = (subject, others) => [...subject.map(d => ({...d, account: ME})), ...others.map((blocks, i) => ({day: dayBefore(0), blocks, rewards: numn(blocks * 150), fees: '0', account: person(i)}))]
 
 const dayBefore = days => new Date(HEAD_TIME - days * 86_400_000).toISOString().slice(0, 10)
 

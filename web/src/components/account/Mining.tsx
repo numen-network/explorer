@@ -5,7 +5,7 @@ import Pager from '@/components/Pager'
 import StatTile from '@/components/StatTile'
 import {Card} from '@/components/ui/card'
 import {chainDbHead, windowStart} from '@/lib/chain'
-import {fmtInt, fmtPct} from '@/lib/format'
+import {fmtBalance, fmtInt, fmtPct} from '@/lib/format'
 import {latestMined, minedBlocks, minerDays} from '@/lib/gql'
 import {rankMiners} from '@/lib/miners'
 import {paging} from '@/lib/paging'
@@ -16,12 +16,13 @@ const RANK_DAYS = 30
 
 // the summary already reads the day rows and the totals, so the tab takes
 // them from there rather than asking again
-export default async function Mining({hex, addr, chain, sp, days, total, rewards}: TabCtx & {days: MinedDay[]; total: number; rewards: bigint}) {
+export default async function Mining({hex, addr, chain, sp, days, total, rewards, fees}: TabCtx & {days: MinedDay[]; total: number; rewards: bigint; fees: bigint}) {
     const pg = paging(sp)
     const head = await chainDbHead()
     const [{blocks}, latest, window] = await Promise.all([minedBlocks(hex, pg.size, pg.offset), latestMined(hex), minerDays({day_gte: windowStart(head, RANK_DAYS)?.slice(0, 10) ?? null})])
     const {miners, totalBlocks} = rankMiners(window)
     const rank = miners.findIndex(m => m.id === hex)
+    const income = rewards + fees
     return (
         <>
             <StatTile
@@ -30,8 +31,8 @@ export default async function Mining({hex, addr, chain, sp, days, total, rewards
                 beside={[
                     {
                         label: 'Cumulative rewards',
-                        tip: "Production rewards plus the miner's share of fees and tips",
-                        value: <Approx planck={rewards} decimals={chain.decimals} symbol={chain.symbol} breakable />,
+                        tip: `Block production rewards (${fmtBalance(rewards, chain.decimals, chain.symbol)}) + fees (${fmtBalance(fees, chain.decimals, chain.symbol)}).`,
+                        value: <Approx planck={income} decimals={chain.decimals} symbol={chain.symbol} breakable />,
                     },
                     {label: `${RANK_DAYS}-day ranking/share`, href: `/miners?w=${RANK_DAYS}d`, value: rank < 0 ? '—' : `#${rank + 1} / ${fmtPct(miners[rank].blocks, totalBlocks)}`},
                     {label: 'Latest block', value: <BlockLink height={latest} />},

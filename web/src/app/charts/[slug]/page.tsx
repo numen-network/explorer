@@ -6,16 +6,17 @@ import ChartDataTable from '@/components/ChartDataTable'
 import ChartList from '@/components/ChartList'
 import ChartRange, {chartWindow} from '@/components/ChartRange'
 import HalvingProgress from '@/components/HalvingProgress'
+import KeyIndicators from '@/components/KeyIndicators'
 import Pager from '@/components/Pager'
 import StatList, {type StatItem} from '@/components/StatList'
 import StatTile from '@/components/StatTile'
-import {SeriesChart} from '@/components/charts'
+import {SeriesChart, StackedSeriesChart, type StackedPart} from '@/components/charts'
 import {buttonVariants} from '@/components/ui/button'
 import {Card, CardContent, CardHeader} from '@/components/ui/card'
 import {Empty, EmptyDescription} from '@/components/ui/empty'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {CHARTS, chartBySlug, chartKpis, chartTableRows, chartValueHeader, chartWindowQuery, shiftDay, type ChartInput, type KpiTone, type KpiValue} from '@/lib/charts'
-import {fmtInt} from '@/lib/format'
+import {CHARTS, KPI_TONE, chartBySlug, chartIndicators, chartKpis, chartTableRows, chartValueHeader, chartWindowQuery, shiftDay, type ChartInput, type KpiValue} from '@/lib/charts'
+import {fmtInt, fmtPct, planckToNum} from '@/lib/format'
 import {chartSeries, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {paging} from '@/lib/paging'
@@ -23,8 +24,6 @@ import {loadRuntimes} from '@/lib/runtime'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
-
-const KPI_TONE: Record<KpiTone, string> = {pos: 'text-good', neg: 'text-destructive', idle: 'text-dim'}
 
 function kpiValueNode(value: KpiValue, decimals: number, symbol: string) {
     switch (value.kind) {
@@ -71,28 +70,55 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     }
     const values = def.values(input)
     const labels = input.days.map(d => d.id)
-    const kpis: StatItem[] = chartKpis(def, data.recent, headDay, data.earliest[0]?.id ?? null, chain.decimals, chain.symbol).map(k => ({
-        label: k.label,
-        tip: k.tip,
-        value: kpiValueNode(k.value, chain.decimals, chain.symbol),
-        foot: <span className={KPI_TONE[k.tone]}>{k.change}</span>,
-    }))
+    const earliestDay = data.earliest[0]?.id ?? null
+    const partMeta = def.parts?.map(p => ({key: p.key, label: p.label}))
+    const indicators = def.parts ? chartIndicators(def, data.recent, headDay, earliestDay) : []
+    const kpis: StatItem[] = def.parts
+        ? []
+        : chartKpis(def, data.recent, headDay, earliestDay, chain.decimals, chain.symbol).map(k => ({
+              label: k.label,
+              tip: k.tip,
+              value: kpiValueNode(k.value, chain.decimals, chain.symbol),
+              foot: <span className={KPI_TONE[k.tone]}>{k.change}</span>,
+          }))
+    const stackedParts: StackedPart[] | null = def.parts
+        ? def.parts.map(p => {
+              const raw = input.days.map(d => p.pick(d))
+              return {
+                  name: p.label,
+                  color: p.color,
+                  values: raw.map(v => planckToNum(v, chain.decimals)),
+                  planck: raw.map(String),
+                  shares: raw.map((v, i) => fmtPct(v, values[i][0])),
+              }
+          })
+        : null
     const total = data.tableCount.totalCount
     const rangeQuery = chartWindowQuery(win)
     const pagerHref = `/charts/${slug}${rangeQuery}`
     const csvHref = `/api/charts/${slug}/csv${rangeQuery}`
     const tableRows = chartTableRows(def, data.table, [...(data.prior ?? []), ...data.series], chain.decimals, chain.symbol)
+    const hasTop = kpis.length > 0 || indicators.length > 0 || halving != null
 
     return (
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-            {/* the list is nineteen entries deep, on a phone it would bury the
-                chart the reader just tapped */}
+            {/* on a phone the long chart list would bury the chart the reader just tapped */}
             <ChartList active={slug} className="order-2 lg:order-1" />
 
             {/* min-w-0 or the grid track widens to fit the date row and takes
                 the chart with it */}
             <div className="order-1 min-w-0 lg:order-2">
                 <h1 className="text-lg font-semibold">{def.title}</h1>
+                {indicators.length > 0 && partMeta && (
+                    <KeyIndicators
+                        totalLabel={def.title}
+                        totalTip={def.indicatorTip}
+                        parts={partMeta}
+                        rows={indicators}
+                        decimals={chain.decimals}
+                        symbol={chain.symbol}
+                    />
+                )}
                 {kpis.length > 0 && (
                     <div data-slot="chart-kpis" className="mt-3 @container">
                         <StatList items={kpis} className="@min-[480px]:hidden" />
@@ -110,10 +136,10 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         blockTime={chain.blockTime}
                         decimals={chain.decimals}
                         symbol={chain.symbol}
-                        className={kpis.length > 0 ? 'mt-4' : 'mt-3'}
+                        className={kpis.length > 0 || indicators.length > 0 ? 'mt-4' : 'mt-3'}
                     />
                 )}
-                <Card className={`${kpis.length > 0 || halving ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]`}>
+                <Card className={`${hasTop ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]`}>
                     <CardHeader className="flex flex-wrap items-center justify-end gap-3">
                         <ChartRange win={win} head={head} action={`/charts/${slug}`} href={r => `/charts/${slug}${r ? `?r=${r}` : ''}`} />
                     </CardHeader>
@@ -122,6 +148,8 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                             <Empty className="h-[420px] p-0 text-wrap">
                                 <EmptyDescription className="text-sm text-dim">No data in this range.</EmptyDescription>
                             </Empty>
+                        ) : stackedParts ? (
+                            <StackedSeriesChart labels={labels} totalName={def.title} totalPlanck={values.map(v => String(v[0]))} parts={stackedParts} decimals={chain.decimals} symbol={chain.symbol} />
                         ) : (
                             <SeriesChart labels={labels} values={values.map(v => def.plot(v, input))} tips={values.map(v => def.format(v, input))} name={def.unit} kind={def.kind} />
                         )}
@@ -145,7 +173,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                             </a>
                         </div>
                     )}
-                    <ChartDataTable rows={tableRows} valueHeader={chartValueHeader(def, chain.symbol)} />
+                    <ChartDataTable rows={tableRows} valueHeader={chartValueHeader(def, chain.symbol)} valueTip={def.partsTip} parts={partMeta} />
                 </Card>
                 {total > 0 && <Pager paging={pg} total={total} href={pagerHref} />}
             </div>

@@ -25,7 +25,13 @@ const WIDEST = sealed(acct(98, identity('W'.repeat(32), {judgements: ['KnownGood
 
 const miner = (n: number) => sealed({...person(n), id: account(60 + n)}, HEAD - n * 3)
 const dayAgo = (daysAgo: number) => new Date(HEAD_TIME - daysAgo * DAY_MS).toISOString().slice(0, 10)
-const minerDay = (who: object, daysAgo: number, blocks: number, rewards = numn(blocks * REWARD)) => ({day: dayAgo(daysAgo), blocks, rewards, account: who})
+const minerDay = (who: object, daysAgo: number, blocks: number, rewards = numn(blocks * REWARD), fees = numn(blocks * 0.00125)) => ({
+    day: dayAgo(daysAgo),
+    blocks,
+    rewards,
+    fees,
+    account: who,
+})
 
 // one row per miner and day, the page sums them per miner
 const dailyRows = (dayCount: number, minerCount: number) =>
@@ -69,10 +75,32 @@ export const AddressForm: StoryObj = {
 
 // one miner holds every block but one, the other holds that one
 export const ExtremeCounts: StoryObj = {
-    ...minersIn('24h', [minerDay(WIDEST, 0, INT_MAX, U128_MAX), minerDay(WIDEST, 1, INT_MAX), minerDay(miner(2), 0, 1, '0')]),
+    ...minersIn('24h', [minerDay(WIDEST, 0, INT_MAX, U128_MAX, '0'), minerDay(WIDEST, 1, INT_MAX, numn(150), '0'), minerDay(miner(2), 0, 1, '0', '0')]),
     play: async ({canvasElement}) => {
         const shares = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')].map(row => row.cells[4].textContent)
         await expect(shares).toEqual(['99.99%', '<0.01%'])
+    },
+}
+
+// multi-day sums for Rewards, Fees and Income, covering exact figures, sub-cent truncation and zero fees
+export const FeesAndIncome: StoryObj = {
+    ...minersIn('7d', [
+        minerDay(miner(0), 0, 200, numn(3_200), '1235087049106000000'),
+        minerDay(miner(0), 1, 100, numn(1_600), '500000000000000000'),
+        minerDay(miner(1), 0, 20, numn(320), '4900000000000000'),
+        minerDay(miner(2), 0, 10, numn(160), '0'),
+    ]),
+    play: async ({canvasElement}) => {
+        const cols = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')].map(row => [
+            row.cells[5].textContent,
+            row.cells[6].textContent,
+            row.cells[7].textContent,
+        ])
+        await expect(cols).toEqual([
+            ['4,800 NUMN', '≈1.73 NUMN', '≈4,801.73 NUMN'],
+            ['320 NUMN', '≈0 NUMN', '≈320 NUMN'],
+            ['160 NUMN', '0 NUMN', '160 NUMN'],
+        ])
     },
 }
 
@@ -80,7 +108,7 @@ export const ExtremeCounts: StoryObj = {
 // block so far mined on 2026-09-14 at 16 NUMN each. the database matches no
 // day against a null start
 const REBUILT = [1_989, 1_143, 1_096, 912, 293, 82, 37, 11, 7, 6, 3, 3, 2, 2, 1, 1, 1]
-const rebuiltRows = REBUILT.map((blocks, i) => ({day: '2026-09-14', blocks, rewards: numn(blocks * 16), account: miner(i)}))
+const rebuiltRows = REBUILT.map((blocks, i) => ({day: '2026-09-14', blocks, rewards: numn(blocks * 16), fees: '0', account: miner(i)}))
 
 // the window runs back from the newest indexed block, not from today
 export const IndexBehind: StoryObj = {

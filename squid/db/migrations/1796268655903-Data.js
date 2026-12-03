@@ -1,5 +1,5 @@
-module.exports = class Data1796190265205 {
-    name = 'Data1796190265205'
+module.exports = class Data1796268655903 {
+    name = 'Data1796268655903'
 
     async up(db) {
         await db.query(`CREATE TABLE "runtime_version" ("id" character varying NOT NULL, "spec_version" integer NOT NULL, "spec_name" text NOT NULL, "impl_name" text NOT NULL, "impl_version" integer NOT NULL, "transaction_version" integer NOT NULL, "first_block" integer NOT NULL, "metadata" bytea NOT NULL, CONSTRAINT "PK_22d250b0d7733ed68a3700308a5" PRIMARY KEY ("id"))`)
@@ -47,7 +47,7 @@ module.exports = class Data1796190265205 {
         await db.query(`CREATE INDEX "idx_extrinsic_hash_fb7b0484" ON "extrinsic" ("hash") `)
         await db.query(`CREATE INDEX "idx_extrinsic_pallet_10b2b37c" ON "extrinsic" ("pallet") `)
         await db.query(`CREATE INDEX "idx_extrinsic_method_9d338e4d" ON "extrinsic" ("method") `)
-        await db.query(`CREATE INDEX "idx_extrinsic_signer_ad75509b" ON "extrinsic" ("signer_id") `)
+        await db.query(`CREATE INDEX "idx_extrinsic_signer_id_1437cc79" ON "extrinsic" ("signer_id", "id") `)
         await db.query(`CREATE TABLE "metadata_action" ("id" character varying NOT NULL, "method" text NOT NULL, "hash" text NOT NULL, "title" text, "description" text, "block" integer NOT NULL, "timestamp" TIMESTAMP WITH TIME ZONE NOT NULL, "referendum_id" character varying, "preimage_id" character varying, CONSTRAINT "PK_a8a90b1f7a4176e57dbc75b0fbc" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_metadata_action_referendum_cebd26a9" ON "metadata_action" ("referendum_id") `)
         await db.query(`CREATE INDEX "idx_metadata_action_preimage_dcad470a" ON "metadata_action" ("preimage_id") `)
@@ -111,11 +111,11 @@ module.exports = class Data1796190265205 {
         await db.query(`CREATE TABLE "evm_transaction" ("id" character varying NOT NULL, "tx_index" integer NOT NULL, "from" text NOT NULL, "to" text, "contract_address" text, "value" numeric NOT NULL, "input" bytea NOT NULL, "input_selector" text, "nonce" integer NOT NULL, "gas_limit" numeric NOT NULL, "gas_used" numeric NOT NULL, "gas_price" numeric NOT NULL, "tx_type" text NOT NULL, "success" boolean NOT NULL, "exit_reason" jsonb, "dispatch_error" jsonb, "timestamp" TIMESTAMP WITH TIME ZONE NOT NULL, "extrinsic_id" character varying, "block_id" character varying, CONSTRAINT "REL_20d8f952db57476b47a342828d" UNIQUE ("extrinsic_id"), CONSTRAINT "PK_5cb059f05ba72ac04ac1cfb3775" PRIMARY KEY ("id"))`)
         await db.query(`CREATE UNIQUE INDEX "idx_evm_transaction_extrinsic_9cdb2599" ON "evm_transaction" ("extrinsic_id") `)
         await db.query(`CREATE INDEX "idx_evm_transaction_block_4ee56ee5" ON "evm_transaction" ("block_id") `)
-        await db.query(`CREATE INDEX "idx_evm_transaction_from_539e4b13" ON "evm_transaction" ("from") `)
         await db.query(`CREATE INDEX "idx_evm_transaction_to_ec297d22" ON "evm_transaction" ("to") `)
         await db.query(`CREATE INDEX "idx_evm_transaction_contract_address_cd30fa26" ON "evm_transaction" ("contract_address") `)
         await db.query(`CREATE INDEX "idx_evm_transaction_input_selector_1e46891d" ON "evm_transaction" ("input_selector") `)
         await db.query(`CREATE INDEX "idx_evm_transaction_timestamp_2aa7be18" ON "evm_transaction" ("timestamp") `)
+        await db.query(`CREATE INDEX "idx_evm_transaction_from_timestamp_tx_index_bde12306" ON "evm_transaction" ("from", "timestamp", "tx_index") `)
         await db.query(`CREATE TABLE "evm_log" ("id" character varying NOT NULL, "log_index" integer NOT NULL, "address" text NOT NULL, "topic0" text, "topics" text array NOT NULL, "data" bytea NOT NULL, "transaction_id" character varying, "extrinsic_id" character varying, "block_id" character varying, CONSTRAINT "PK_46aa4562a71db276862c5960c85" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_evm_log_transaction_aa2eff54" ON "evm_log" ("transaction_id") `)
         await db.query(`CREATE INDEX "idx_evm_log_extrinsic_49507914" ON "evm_log" ("extrinsic_id") `)
@@ -245,7 +245,7 @@ module.exports = class Data1796190265205 {
         await db.query(`CREATE INDEX "idx_validator_step_account_e7f7ffe7" ON "validator_step" ("account_id") `)
         await db.query(`CREATE INDEX "idx_validator_step_event_63f17947" ON "validator_step" ("event_id") `)
         await db.query(`CREATE INDEX "idx_validator_step_last_event_77b1682e" ON "validator_step" ("last_event_id") `)
-        await db.query(`CREATE TABLE "daily_stat" ("id" character varying NOT NULL, "date" TIMESTAMP WITH TIME ZONE NOT NULL, "blocks" integer NOT NULL, "extrinsics_signed" integer NOT NULL, "transfers" integer NOT NULL, "transfer_volume" numeric NOT NULL, "evm_txs" integer NOT NULL, "fees" numeric NOT NULL, "ts_first" TIMESTAMP WITH TIME ZONE NOT NULL, "ts_last" TIMESTAMP WITH TIME ZONE NOT NULL, "difficulty_close" numeric NOT NULL, "issuance_total" numeric NOT NULL, "issuance_inactive" numeric NOT NULL, "issuance_transferable" numeric NOT NULL, "treasury_pot" numeric NOT NULL, "cum_extrinsics_signed" numeric NOT NULL, "cum_transfers" numeric NOT NULL, "cum_transfer_volume" numeric NOT NULL, "accounts_total" integer NOT NULL, "referenda_total" integer NOT NULL, "miners_active" integer NOT NULL, "rewards" numeric NOT NULL, CONSTRAINT "PK_c2eb70552248e56c09515fb7744" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE TABLE "daily_stat" ("id" character varying NOT NULL, "date" TIMESTAMP WITH TIME ZONE NOT NULL, "blocks" integer NOT NULL, "extrinsics_signed" integer NOT NULL, "transfers" integer NOT NULL, "transfer_volume" numeric NOT NULL, "evm_txs" integer NOT NULL, "fees" numeric NOT NULL, "ts_first" TIMESTAMP WITH TIME ZONE NOT NULL, "ts_last" TIMESTAMP WITH TIME ZONE NOT NULL, "difficulty_close" numeric NOT NULL, "issuance_total" numeric NOT NULL, "issuance_inactive" numeric NOT NULL, "issuance_transferable" numeric NOT NULL, "treasury_pot" numeric NOT NULL, "cum_extrinsics_signed" numeric NOT NULL, "cum_transfers" numeric NOT NULL, "cum_transfer_volume" numeric NOT NULL, "accounts_total" integer NOT NULL, "referenda_total" integer NOT NULL, "miners_active" integer NOT NULL, "rewards" numeric NOT NULL, "miner_fees" numeric NOT NULL, CONSTRAINT "PK_c2eb70552248e56c09515fb7744" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_daily_stat_date_7855a7bd" ON "daily_stat" ("date") `)
         await db.query(`CREATE TABLE "hourly_stat" ("id" character varying NOT NULL, "hour" TIMESTAMP WITH TIME ZONE NOT NULL, "issuance_transferable" numeric NOT NULL, "issuance_inactive" numeric NOT NULL, "block_id" character varying, CONSTRAINT "PK_1d4e25181c19ab6559edd69473c" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_hourly_stat_hour_8c7d2a38" ON "hourly_stat" ("hour") `)
@@ -645,11 +645,11 @@ module.exports = class Data1796190265205 {
         await db.query(`DROP INDEX "public"."idx_evm_log_extrinsic_49507914"`)
         await db.query(`DROP INDEX "public"."idx_evm_log_transaction_aa2eff54"`)
         await db.query(`DROP TABLE "evm_log"`)
+        await db.query(`DROP INDEX "public"."idx_evm_transaction_from_timestamp_tx_index_bde12306"`)
         await db.query(`DROP INDEX "public"."idx_evm_transaction_timestamp_2aa7be18"`)
         await db.query(`DROP INDEX "public"."idx_evm_transaction_input_selector_1e46891d"`)
         await db.query(`DROP INDEX "public"."idx_evm_transaction_contract_address_cd30fa26"`)
         await db.query(`DROP INDEX "public"."idx_evm_transaction_to_ec297d22"`)
-        await db.query(`DROP INDEX "public"."idx_evm_transaction_from_539e4b13"`)
         await db.query(`DROP INDEX "public"."idx_evm_transaction_block_4ee56ee5"`)
         await db.query(`DROP INDEX "public"."idx_evm_transaction_extrinsic_9cdb2599"`)
         await db.query(`DROP TABLE "evm_transaction"`)
@@ -713,7 +713,7 @@ module.exports = class Data1796190265205 {
         await db.query(`DROP INDEX "public"."idx_metadata_action_preimage_dcad470a"`)
         await db.query(`DROP INDEX "public"."idx_metadata_action_referendum_cebd26a9"`)
         await db.query(`DROP TABLE "metadata_action"`)
-        await db.query(`DROP INDEX "public"."idx_extrinsic_signer_ad75509b"`)
+        await db.query(`DROP INDEX "public"."idx_extrinsic_signer_id_1437cc79"`)
         await db.query(`DROP INDEX "public"."idx_extrinsic_method_9d338e4d"`)
         await db.query(`DROP INDEX "public"."idx_extrinsic_pallet_10b2b37c"`)
         await db.query(`DROP INDEX "public"."idx_extrinsic_hash_fb7b0484"`)

@@ -1237,6 +1237,8 @@ type DailyStat @entity {
   minersActive: Int!
   "minted for the miners of that day's blocks"
   rewards: BigInt!
+  "fee share and tips the miners collected from that day's blocks"
+  minerFees: BigInt!
 }
 
 type HourlyStat @entity {

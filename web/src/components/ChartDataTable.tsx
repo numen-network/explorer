@@ -2,36 +2,70 @@
 
 import {useMemo} from 'react'
 import {columnsFor, DataTable} from '@/components/DataTable'
-import type {ChartTableRow, KpiTone} from '@/lib/charts'
-
-const TONE: Record<KpiTone, string> = {pos: 'text-good', neg: 'text-destructive', idle: 'text-dim'}
+import HelpTip from '@/components/HelpTip'
+import {KPI_TONE, type ChartTableRow} from '@/lib/charts'
 
 const col = columnsFor<ChartTableRow>()
 
-export default function ChartDataTable({rows, valueHeader}: {rows: ChartTableRow[]; valueHeader: string}) {
+export default function ChartDataTable({
+    rows,
+    valueHeader,
+    valueTip,
+    parts,
+}: {
+    rows: ChartTableRow[]
+    valueHeader: string
+    valueTip?: string
+    parts?: {key: string; label: string}[]
+}) {
+    const pad = parts ? 'max-lg:px-2.5' : 'max-sm:px-2.5'
+    const firstPad = parts ? 'max-lg:px-2.5 max-lg:first:pl-4' : 'max-sm:px-2.5 max-sm:first:pl-4'
+    const lastPad = parts ? 'max-lg:px-2.5 max-lg:last:pr-4' : 'max-sm:px-2.5 max-sm:last:pr-4'
+
     const columns = useMemo(
         () =>
             col.columns([
                 col.display({
                     id: 'date',
                     header: 'Date (UTC)',
-                    meta: {className: 'max-sm:px-2.5 max-sm:first:pl-4'},
+                    meta: {className: firstPad},
                     cell: ({row}) => row.original.date,
                 }),
                 col.display({
                     id: 'value',
-                    header: valueHeader,
-                    meta: {align: 'right', className: 'max-sm:px-2.5'},
+                    header: () => (
+                        <>
+                            {valueHeader}
+                            {valueTip && <HelpTip text={valueTip} />}
+                        </>
+                    ),
+                    meta: {align: 'right', className: pad},
                     cell: ({row}) => row.original.value,
                 }),
+                ...(parts ?? []).map((part, i) =>
+                    col.display({
+                        id: part.key,
+                        header: `${part.label} (%)`,
+                        meta: {align: 'right', className: pad},
+                        cell: ({row}) => {
+                            const item = row.original.parts?.[i]
+                            if (!item) return '—'
+                            return (
+                                <>
+                                    {item.value} <span className="text-muted-foreground">({item.share})</span>
+                                </>
+                            )
+                        },
+                    })
+                ),
                 col.display({
                     id: 'change',
                     header: 'Change',
-                    meta: {align: 'right', className: 'max-sm:px-2.5 max-sm:last:pr-4'},
-                    cell: ({row}) => <span className={TONE[row.original.tone]}>{row.original.change}</span>,
+                    meta: {align: 'right', className: lastPad},
+                    cell: ({row}) => <span className={KPI_TONE[row.original.tone]}>{row.original.change}</span>,
                 }),
             ]),
-        [valueHeader]
+        [firstPad, lastPad, pad, parts, valueHeader, valueTip]
     )
     return <DataTable columns={columns} rows={rows} empty="No Data" getRowId={r => r.date} />
 }

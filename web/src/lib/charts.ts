@@ -1,5 +1,6 @@
+import {ACCENT, WARN} from './chartColors'
 import {isDay} from './day'
-import {fmtApprox, fmtBalance, fmtCompact, fmtDecimal, fmtInt, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
+import {fmtApprox, fmtBalance, fmtCompact, fmtDecimal, fmtInt, fmtPct, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
 import type {DailyRow} from './gql'
 
 const DAY_MS = 86_400_000
@@ -65,6 +66,8 @@ export type KpiMode = 'flow' | 'stock' | 'blockTime' | 'dailyAvg'
 export type KpiUnit = 'count' | 'compact' | 'amount' | 'seconds'
 export type KpiTone = 'pos' | 'neg' | 'idle'
 
+export const KPI_TONE: Record<KpiTone, string> = {pos: 'text-good', neg: 'text-destructive', idle: 'text-dim'}
+
 export type KpiValue =
     | {kind: 'none'}
     | {kind: 'text'; text: string}
@@ -76,6 +79,31 @@ export interface ChartKpi {
     value: KpiValue
     change: string
     tone: KpiTone
+}
+
+export interface ChartPart {
+    key: string
+    label: string
+    color: string
+    pick: (d: DailyRow) => bigint
+}
+
+export interface IndicatorCell {
+    planck: string
+    change: string
+    tone: KpiTone
+}
+
+export interface IndicatorPartCell extends IndicatorCell {
+    key: string
+    share: string
+}
+
+export interface ChartIndicatorRow {
+    label: string
+    tip: string
+    total: IndicatorCell
+    parts: IndicatorPartCell[]
 }
 
 export interface ChartDef {
@@ -91,6 +119,10 @@ export interface ChartDef {
     values: (input: ChartInput) => Ratio[]
     plot: (v: Ratio, input: ChartInput) => number
     format: (v: Ratio, input: ChartInput) => string
+    // mutually exclusive flow components that sum to the chart total
+    parts?: ChartPart[]
+    partsTip?: string
+    indicatorTip?: string
 }
 
 type Reading = Pick<ChartDef, 'kpiUnit' | 'values' | 'plot' | 'format'>
@@ -169,6 +201,22 @@ export const CHARTS: ChartDef[] = [
         unit: 'Rewards',
         kpiMode: 'flow',
         ...amount(d => d.rewards),
+    },
+    {
+        slug: 'miner-income',
+        group: 'Network',
+        title: 'Miner Income',
+        about: 'Daily miner income, combining block production rewards and the miner share of transaction fees and tips.',
+        kind: 'bar',
+        unit: 'Income',
+        kpiMode: 'flow',
+        ...amount(d => BigInt(d.rewards) + BigInt(d.minerFees)),
+        partsTip: 'Block production rewards + fees',
+        indicatorTip: 'Miner Income includes block production rewards and the miner share of transaction fees and tips.',
+        parts: [
+            {key: 'rewards', label: 'Block Production Rewards', color: ACCENT, pick: d => BigInt(d.rewards)},
+            {key: 'fees', label: 'Fees', color: WARN, pick: d => BigInt(d.minerFees)},
+        ],
     },
     {
         slug: 'extrinsics',
@@ -450,6 +498,55 @@ export function chartKpis(def: ChartDef, days: DailyRow[], headDay: string | nul
     })
 }
 
+export function chartIndicators(def: ChartDef, days: DailyRow[], headDay: string | null, firstDay: string | null): ChartIndicatorRow[] {
+    if (!def.parts) return []
+    const completed = headDay ? days.filter(d => d.id < headDay) : days
+    if (completed.length === 0) return []
+    const endDay = completed[completed.length - 1].id
+    const origin = firstDay && firstDay <= endDay ? firstDay : completed[0].id
+    const parts = def.parts
+
+    const sumPart = (pick: (d: DailyRow) => bigint, from: string, to: string): bigint => {
+        let total = 0n
+        for (const d of completed) {
+            if (d.id >= from && d.id <= to) total += pick(d)
+        }
+        return total
+    }
+
+    return KPI_WINDOWS.map(n => {
+        const start = shiftDay(endDay, -(n - 1))
+        const shownStart = start < origin ? origin : start
+        const prevEnd = shiftDay(start, -1)
+        const prevStart = shiftDay(prevEnd, -(n - 1))
+        const hasPrev = origin <= prevStart
+        const partCur = parts.map(p => sumPart(p.pick, start, endDay))
+        const partPrev = hasPrev ? parts.map(p => sumPart(p.pick, prevStart, prevEnd)) : null
+        const totalCur = partCur.reduce((a, b) => a + b, 0n)
+        const totalPrev = partPrev ? partPrev.reduce((a, b) => a + b, 0n) : null
+        const totalMove = totalPrev != null ? pctChange([totalCur, 1n], [totalPrev, 1n]) : IDLE
+        return {
+            label: n === 1 ? 'Yesterday' : `${n}d`,
+            tip: n === 1 ? `UTC day ${endDay}. Percentage change compared to the previous day.` : `Sum from ${shownStart} to ${endDay} (UTC). Percentage change compared to the previous ${n} days.`,
+            total: {planck: String(totalCur), ...totalMove},
+            parts: parts.map((p, i) => ({
+                key: p.key,
+                planck: String(partCur[i]),
+                ...(partPrev ? pctChange([partCur[i], 1n], [partPrev[i], 1n]) : IDLE),
+                share: fmtPct(partCur[i], totalCur),
+            })),
+        }
+    })
+}
+
+export interface ChartTablePart {
+    key: string
+    value: string
+    csvValue: string
+    share: string
+    csvShare: string
+}
+
 export interface ChartTableRow {
     date: string
     value: string
@@ -457,6 +554,7 @@ export interface ChartTableRow {
     change: string
     csvChange: string
     tone: KpiTone
+    parts?: ChartTablePart[]
 }
 
 export function chartValueHeader(def: ChartDef, symbol: string): string {
@@ -504,6 +602,17 @@ export function chartTableRows(def: ChartDef, rows: DailyRow[], history: DailyRo
         const adjacent = prevDay !== undefined && (def.kpiMode === 'stock' || prevDay.id === shiftDay(day.id, -1))
         const prev = adjacent ? dayReading(def, prevDay, decimals, symbol) : null
         const move = cur && prev ? pctChange(cur, prev) : IDLE
+        const parts = def.parts?.map(p => {
+            const partVal = p.pick(day)
+            const share = cur ? fmtPct(partVal, cur[0]) : '—'
+            return {
+                key: p.key,
+                value: fmtBalance(partVal, decimals),
+                csvValue: fmtDecimal(partVal, decimals),
+                share,
+                csvShare: share === '—' ? '' : share,
+            }
+        })
         return {
             date: day.id,
             value,
@@ -511,6 +620,7 @@ export function chartTableRows(def: ChartDef, rows: DailyRow[], history: DailyRo
             change: move.change,
             csvChange: move.change === '—' ? '' : move.change.replace('−', '-'),
             tone: move.tone,
+            ...(parts ? {parts} : {}),
         }
     })
 }
@@ -518,7 +628,11 @@ export function chartTableRows(def: ChartDef, rows: DailyRow[], history: DailyRo
 const csvCell = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
 
 export function chartCsv(def: ChartDef, rows: DailyRow[], prior: DailyRow[], decimals: number, symbol: string): string {
-    const header = ['Date (UTC)', chartValueHeader(def, symbol), 'Change'].map(csvCell).join(',')
-    const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol).map(r => [r.date, r.csvValue, r.csvChange].map(csvCell).join(','))
+    const partHeaders = def.parts?.flatMap(p => [`${p.label} (${symbol})`, `${p.label} (%)`]) ?? []
+    const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, 'Change'].map(csvCell).join(',')
+    const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol).map(r => {
+        const partCells = r.parts?.flatMap(p => [p.csvValue, p.csvShare]) ?? []
+        return [r.date, r.csvValue, ...partCells, r.csvChange].map(csvCell).join(',')
+    })
     return [header, ...lines].join('\r\n') + '\r\n'
 }

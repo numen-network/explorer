@@ -52,7 +52,7 @@ export function accountDay(batch: BatchData, at: Date, account: string): Account
     return d
 }
 
-export function accumulateDay(batch: BatchData, block: Block, at: Date, header: RuntimeCtx, delta: Omit<DayDelta, 'tsFirst' | 'tsLast' | 'difficultyClose' | 'blocks' | 'rewards' | 'header'>): void {
+export function accumulateDay(batch: BatchData, block: Block, at: Date, header: RuntimeCtx, delta: Omit<DayDelta, 'tsFirst' | 'tsLast' | 'difficultyClose' | 'blocks' | 'rewards' | 'minerFees' | 'header'>): void {
     const day = at.toISOString().slice(0, 10)
     let d = batch.dayDeltas.get(day)
     if (d == null) {
@@ -65,6 +65,7 @@ export function accumulateDay(batch: BatchData, block: Block, at: Date, header: 
             fees: 0n,
             referendaNew: 0,
             rewards: 0n,
+            minerFees: 0n,
             tsFirst: at,
             tsLast: at,
             difficultyClose: block.difficulty,
@@ -80,6 +81,7 @@ export function accumulateDay(batch: BatchData, block: Block, at: Date, header: 
     d.fees += delta.fees
     d.referendaNew += delta.referendaNew
     d.rewards += block.reward
+    d.minerFees += block.minerFees
     d.tsLast = at
     d.difficultyClose = block.difficulty
     d.header = header
@@ -205,6 +207,7 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
                 referendaTotal: referendaTotal,
                 minersActive: 0,
                 rewards: 0n,
+                minerFees: 0n,
             })
         }
         row.blocks += delta.blocks
@@ -224,6 +227,7 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
         row.referendaTotal += delta.referendaNew
         row.minersActive += newMiners.get(day) ?? 0
         row.rewards += delta.rewards
+        row.minerFees += delta.minerFees
         cumExtrinsicsSigned = row.cumExtrinsicsSigned
         cumTransfers = row.cumTransfers
         cumTransferVolume = row.cumTransferVolume

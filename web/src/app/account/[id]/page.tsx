@@ -160,7 +160,7 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
     if (s.nValidatorSteps.totalCount > 0)
         panels.push({slug: 'validator-timeline', label: 'Timeline', group: 'Validator', count: s.nValidatorSteps.totalCount, body: () => <ValidatorTimeline {...ctx} />})
     if (validator) panels.push({slug: 'validator', label: 'Offences', group: 'Validator', count: s.nOffences.totalCount, body: () => <Validator {...ctx} />})
-    if (minedBlocks > 0) panels.push({slug: 'mining', label: 'Mining', count: minedBlocks, body: () => <Mining {...ctx} days={s.minerDays} total={minedBlocks} rewards={BigInt(a.minedRewards) + BigInt(a.minedFees)} />})
+    if (minedBlocks > 0) panels.push({slug: 'mining', label: 'Mining', count: minedBlocks, body: () => <Mining {...ctx} days={s.minerDays} total={minedBlocks} rewards={BigInt(a.minedRewards)} fees={BigInt(a.minedFees)} />})
     if (s.nProxyOut.totalCount + s.nProxyIn.totalCount > 0)
         panels.push({slug: 'proxies', label: 'Proxies', count: s.nProxyOut.totalCount + s.nProxyIn.totalCount, body: () => <Proxies {...ctx} />})
     const msig = s.multisigById

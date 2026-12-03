@@ -87,4 +87,10 @@ export class DailyStat {
      */
     @BigIntColumn_({nullable: false})
     rewards!: bigint
+
+    /**
+     * fee share and tips the miners collected from that day's blocks
+     */
+    @BigIntColumn_({nullable: false})
+    minerFees!: bigint
 }

@@ -23,6 +23,7 @@ export const OneBlock: StoryObj = {
     play: async ({canvasElement}) => {
         await expect(tileFigure(canvasElement, 'Blocks produced')).toBe('1')
         await expect(tileFigure(canvasElement, 'Cumulative rewards')).toBe('150 NUMN')
+        await expect(canvasElement.querySelector('[aria-label="Block production rewards (150 NUMN) + fees (0 NUMN)."]')).not.toBeNull()
         await expect(tileFigure(canvasElement, '30-day ranking/share')).toBe('#3 / 0.23%')
         await expect(tileFigure(canvasElement, 'Latest block')).toBe(`#${minedBlockRows(1)[0].height.toLocaleString('en-US')}`)
     },

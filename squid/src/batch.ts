@@ -78,6 +78,7 @@ export interface DayDelta {
     fees: bigint
     referendaNew: number
     rewards: bigint
+    minerFees: bigint
     tsFirst: Date
     tsLast: Date
     difficultyClose: bigint
