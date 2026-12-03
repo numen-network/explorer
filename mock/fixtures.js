@@ -28,6 +28,7 @@ export const squidId = (height, index) => `${blockId(height)}-${String(index).pa
 
 export const SUBMISSION_DEPOSIT = numn(5)
 export const GENESIS_HASH = hashOf('block', 0)
+export const GENESIS_ISSUANCE = numn(586_500_000)
 
 export const chainInfo = {
     name: 'Numen Mainnet',
@@ -61,7 +62,7 @@ export const issuance = {
 export const headUnder = specVersion => ({
     blocks: ({where} = {}) => {
         if (where?.timestamp_in != null) return []
-        return where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height: HEAD, timestamp: new Date().toISOString(), specVersion: specVersion ?? block(HEAD).specVersion}]
+        return where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH, issuanceTotal: GENESIS_ISSUANCE}] : [{height: HEAD, timestamp: new Date().toISOString(), specVersion: specVersion ?? block(HEAD).specVersion}]
     },
 })
 

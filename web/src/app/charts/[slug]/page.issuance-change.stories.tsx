@@ -1,0 +1,211 @@
+import type {StoryObj} from '@storybook/nextjs-vite'
+import {expect, waitFor} from 'storybook/test'
+import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
+import {GENESIS_HASH, GENESIS_ISSUANCE, HEAD, numn} from '../../../../../mock/fixtures.js'
+import {DAILY} from '../../../../../mock/fixtures/home.js'
+import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
+import {pageMeta, pageStory} from '../../../../.storybook/page'
+import ChartPage from './page'
+import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+
+export default {title: 'Pages/Charts/Net Issuance', ...pageMeta(ChartPage)}
+
+const HEAD_DAY = '2026-12-03'
+const HEAD_AT = `${HEAD_DAY}T00:12:00.000Z`
+const GENESIS = numn(600_000_000)
+const TEMPLATE = DAILY[0]
+
+function makeDay(id: string, overrides: Partial<Day> = {}): Day {
+    return {
+        ...TEMPLATE,
+        id,
+        date: `${id}T00:00:00.000Z`,
+        tsFirst: `${id}T00:00:05.000Z`,
+        tsLast: `${id}T23:59:55.000Z`,
+        ...overrides,
+    }
+}
+
+function netIssuanceStory(days: Day[], play?: Play, searchParams: Record<string, string> = {}, genesis = GENESIS): StoryObj {
+    return {
+        ...pageStory(
+            {
+                blocks: ({where}: {where?: {height_eq?: number}}) =>
+                    where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH, issuanceTotal: genesis}] : [{height: HEAD, timestamp: HEAD_AT, specVersion: 10000}],
+                ...dailyMock(days),
+            },
+            {params: {slug: 'issuance-change'}, searchParams}
+        ),
+        play,
+    }
+}
+
+export const Empty = checked(chart('issuance-change', NONE), ({canvas, canvasElement}) => {
+    expect(canvasElement.querySelector('[data-slot=chart-kpis]')).toBeNull()
+    expect(canvas.getByText('No data in this range.')).toBeVisible()
+    expect(canvas.getByRole('cell', {name: 'No Data'})).toBeVisible()
+    expect(canvas.queryByRole('link', {name: 'Download CSV File'})).toBeNull()
+})
+
+// single day uses genesis issuance as baseline and paints the overlay dot on top of the bar
+export const OneDay = checked(chart('issuance-change', FIRST), async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    await lonePointsPainted(context)
+    expect(legendsIn(canvasElement)[0]).toEqual(['Net Increase', 'Block Production Rewards'])
+    const expected = String(BigInt(FIRST[0].issuanceTotal) - BigInt(GENESIS_ISSUANCE))
+    expect(expected).toBe(FIRST[0].rewards)
+})
+
+export const ManyDays = checked(chart('issuance-change', DAILY), async context => {
+    const {canvas, canvasElement} = context
+    expect(kpiRows(canvasElement).map(r => r[0])).toEqual(['Yesterday', '30d', '90d', '365d'])
+    expectKpisFit(canvasElement)
+    expect(legendsIn(canvasElement)[0]).toEqual(['Net Increase', 'Block Production Rewards'])
+    expect(canvas.getByRole('link', {name: 'Download CSV File'}).getAttribute('href')).toBe('/api/charts/issuance-change/csv')
+    expectPagersFit(canvasElement)
+    await tooltipsInView(context)
+})
+
+// covers inflation, partial burn, deflation, negative-prior Change guard, zero net, and 1-planck deflation
+const precisionDays = [
+    makeDay('2026-11-28', {issuanceTotal: numn(600_100_000), rewards: numn(100_000)}),
+    makeDay('2026-11-29', {issuanceTotal: numn(600_160_000), rewards: numn(100_000)}),
+    makeDay('2026-11-30', {issuanceTotal: numn(600_120_000), rewards: numn(100_000)}),
+    makeDay('2026-12-01', {issuanceTotal: numn(600_220_000), rewards: numn(100_000)}),
+    makeDay('2026-12-02', {issuanceTotal: numn(600_220_000), rewards: numn(100_000)}),
+    makeDay('2026-12-03', {issuanceTotal: String(BigInt(numn(600_220_000)) - 1n), rewards: numn(50_000)}),
+]
+
+export const DeflationAndBurnPrecision = netIssuanceStory(precisionDays, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(legendsIn(canvasElement)[0]).toEqual(['Net Increase', 'Block Production Rewards'])
+    expect(lastTooltipLines(canvasElement)[0]).toEqual([
+        '2026-12-03 (UTC)',
+        'Net Increase ≈−0 NUMN',
+        'Block Production Rewards 50K NUMN',
+    ])
+    expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '0 NUMN', '−100.00%'])
+    expect(kpiRows(canvasElement)[1]).toEqual(['30d', '+220K NUMN', '—'])
+    expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual([
+        '2026-12-03',
+        '2026-12-02',
+        '2026-12-01',
+        '2026-11-30',
+        '2026-11-29',
+        '2026-11-28',
+    ])
+    expect(columnTexts(canvasElement, 'Net Increase (NUMN)')).toEqual([
+        '−0.000000000000000001',
+        '0',
+        '+100,000',
+        '−40,000',
+        '+60,000',
+        '+100,000',
+    ])
+    expect(columnTexts(canvasElement, 'Block Production Rewards (NUMN)')).toEqual([
+        '50,000',
+        '100,000',
+        '100,000',
+        '100,000',
+        '100,000',
+        '100,000',
+    ])
+    expect(columnTexts(canvasElement, 'Change')).toEqual(['—', '−100.00%', '—', '−166.66%', '−40.00%', '—'])
+
+    const csv = chartCsv(chartBySlug('issuance-change')!, [...precisionDays].reverse(), [], 18, 'NUMN', 'day', undefined, {genesisIssuance: BigInt(GENESIS)})
+    expect(csv).toBe(
+        [
+            'Date (UTC),Net Increase (NUMN),Block Production Rewards (NUMN),Change',
+            '2026-12-03,-0.000000000000000001,50000,',
+            '2026-12-02,0,100000,-100.00%',
+            '2026-12-01,+100000,100000,',
+            '2026-11-30,-40000,100000,-166.66%',
+            '2026-11-29,+60000,100000,-40.00%',
+            '2026-11-28,+100000,100000,',
+        ].join('\r\n') + '\r\n'
+    )
+})
+
+// weekly and monthly telescoping diffs across partial burn and deflation periods
+const bucketDaysData = [
+    // Week 44 (2026-10-26..2026-11-01): +200K net, 300K rewards
+    makeDay('2026-10-28', {issuanceTotal: numn(600_100_000), rewards: numn(150_000)}),
+    makeDay('2026-11-01', {issuanceTotal: numn(600_200_000), rewards: numn(150_000)}),
+    // Week 45 (2026-11-02..2026-11-08): -50K net, 200K rewards
+    makeDay('2026-11-02', {issuanceTotal: numn(600_250_000), rewards: numn(100_000)}),
+    makeDay('2026-11-08', {issuanceTotal: numn(600_150_000), rewards: numn(100_000)}),
+    // Week 46 (2026-11-09..2026-11-15): +150K net, 200K rewards
+    makeDay('2026-11-09', {issuanceTotal: numn(600_200_000), rewards: numn(100_000)}),
+    makeDay('2026-11-15', {issuanceTotal: numn(600_300_000), rewards: numn(100_000)}),
+]
+
+export const ByWeekAndMonth = netIssuanceStory(
+    bucketDaysData,
+    async ({canvas, canvasElement}) => {
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week44', '2026-Week45', '2026-Week46'])
+        const csvLink = canvas.getByRole('link', {name: 'Download CSV File'})
+        expect(csvLink.getAttribute('href')).toBe('/api/charts/issuance-change/csv?r=all&g=week')
+        expect(csvLink.getAttribute('download')).toBe('issuance-change-week.csv')
+        expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11-09~2026-11-15', '2026-11-02~2026-11-08', '2026-10-26~2026-11-01'])
+        expect(columnTexts(canvasElement, 'Net Increase (NUMN)')).toEqual(['+150,000', '−50,000', '+200,000'])
+        expect(columnTexts(canvasElement, 'Block Production Rewards (NUMN)')).toEqual(['200,000', '200,000', '300,000'])
+        expect(columnTexts(canvasElement, 'Change')).toEqual(['—', '−125.00%', '—'])
+
+        const def = chartBySlug('issuance-change')!
+        const ctx = {genesisIssuance: BigInt(GENESIS)}
+        expect(chartCsv(def, bucketDaysData, [], 18, 'NUMN', 'week', undefined, ctx)).toBe(
+            [
+                'Date (UTC),Net Increase (NUMN),Block Production Rewards (NUMN),Change',
+                '2026-11-09~2026-11-15,+150000,200000,',
+                '2026-11-02~2026-11-08,-50000,200000,-125.00%',
+                '2026-10-26~2026-11-01,+200000,300000,',
+            ].join('\r\n') + '\r\n'
+        )
+        expect(chartCsv(def, bucketDaysData, [], 18, 'NUMN', 'month', undefined, ctx)).toBe(
+            [
+                'Date (UTC),Net Increase (NUMN),Block Production Rewards (NUMN),Change',
+                '2026-11,+200000,550000,+100.00%',
+                '2026-10,+100000,150000,',
+            ].join('\r\n') + '\r\n'
+        )
+    },
+    {g: 'week', r: 'all'}
+)
+
+// custom daily window past day 0 uses the two prior rows for both oldest Net Increase and its Change
+const customWindowDays = [
+    makeDay('2026-11-29', {issuanceTotal: numn(601_000_000), rewards: numn(100_000)}),
+    makeDay('2026-11-30', {issuanceTotal: numn(601_100_000), rewards: numn(100_000)}),
+    makeDay('2026-12-01', {issuanceTotal: numn(601_250_000), rewards: numn(150_000)}),
+    makeDay('2026-12-02', {issuanceTotal: numn(601_400_000), rewards: numn(150_000)}),
+]
+
+export const CustomDailyWindowPrior = netIssuanceStory(
+    customWindowDays,
+    ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-12-02', '2026-12-01'])
+        expect(columnTexts(canvasElement, 'Net Increase (NUMN)')).toEqual(['+150,000', '+150,000'])
+        expect(columnTexts(canvasElement, 'Change')).toEqual(['0.00%', '+50.00%'])
+    },
+    {after: '2026-12-01', before: '2026-12-02'}
+)
+
+const onlyHeadDay = [makeDay(HEAD_DAY, {issuanceTotal: numn(600_080_000), rewards: numn(80_000)})]
+
+export const InProgressOnly = netIssuanceStory(onlyHeadDay, ({canvasElement}) => {
+    expect(canvasElement.querySelector('[data-slot=chart-kpis]')).toBeNull()
+    expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual([HEAD_DAY])
+    expect(columnTexts(canvasElement, 'Net Increase (NUMN)')).toEqual(['+80,000'])
+})
+
+export const RangeIndependent = netIssuanceStory(
+    precisionDays,
+    ({canvas, canvasElement}) => {
+        expect(canvas.getByText('No data in this range.')).toBeVisible()
+        expect(canvas.getByRole('cell', {name: 'No Data'})).toBeVisible()
+        expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '0 NUMN', '−100.00%'])
+    },
+    {after: shiftDay(HEAD_DAY, -400), before: shiftDay(HEAD_DAY, -395)}
+)

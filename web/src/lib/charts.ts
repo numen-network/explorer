@@ -1,6 +1,6 @@
 import {ACCENT, WARN} from './chartColors'
 import {isDay} from './day'
-import {fmtApprox, fmtBalance, fmtCompact, fmtDecimal, fmtInt, fmtPct, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
+import {approxParts, fmtApprox, fmtBalance, fmtCompact, fmtDecimal, fmtInt, fmtPct, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
 import type {DailyRow, MinerBucketRow} from './gql'
 
 const DAY_MS = 86_400_000
@@ -157,10 +157,14 @@ function makeBucket(key: string, days: DailyRow[], granularity: ChartGranularity
     }
 }
 
-export function bucketDays(days: DailyRow[], granularity: ChartGranularity): ChartBucket[] {
+export function sortedDays(days: DailyRow[]): DailyRow[] {
     const byId = new Map<string, DailyRow>()
     for (const d of days) byId.set(d.id, d)
-    const sorted = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+export function bucketDays(days: DailyRow[], granularity: ChartGranularity): ChartBucket[] {
+    const sorted = sortedDays(days)
     const map = new Map<string, DailyRow[]>()
     for (const d of sorted) {
         const key = bucketKey(d.id, granularity)
@@ -191,6 +195,15 @@ export interface ChartInput {
     days: DailyRow[]
     decimals: number
     symbol: string
+    history?: DailyRow[]
+    genesisIssuance?: bigint | null
+    earliestDay?: string | null
+}
+
+export interface ChartContext {
+    history?: DailyRow[]
+    genesisIssuance?: bigint | null
+    earliestDay?: string | null
 }
 
 // a day's value as the exact quotient num / den. the tooltip and KPI figures
@@ -214,9 +227,17 @@ export interface ChartKpi {
     value: KpiValue
     change: string
     tone: KpiTone
+    note?: string
 }
 
 export interface ChartPart {
+    key: string
+    label: string
+    color: string
+    pick: (d: DailyRow) => bigint
+}
+
+export interface ChartOverlay {
     key: string
     label: string
     color: string
@@ -258,11 +279,33 @@ export interface ChartDef {
     parts?: ChartPart[]
     partsTip?: string
     indicatorTip?: string
+    // cumulative stock column whose period-over-period change is plotted
+    diff?: (d: DailyRow) => bigint
+    signed?: boolean
+    valueLabel?: string
+    valueTip?: string
+    // secondary flow series drawn over the primary bars and shown beside it in the table
+    overlay?: ChartOverlay
+    annualized?: boolean
 }
 
 type Reading = Pick<ChartDef, 'kpiUnit' | 'values' | 'plot' | 'format'>
 
 const ratioToNum = ([num, den]: Ratio) => Number(num) / Number(den)
+
+function prevStockBefore(
+    dayId: string,
+    sorted: DailyRow[],
+    pick: (d: DailyRow) => bigint,
+    genesis?: bigint | null,
+    earliestDay?: string | null
+): bigint | null {
+    for (let i = sorted.length - 1; i >= 0; i--) {
+        if (sorted[i].id < dayId) return pick(sorted[i])
+    }
+    if (earliestDay != null && dayId > earliestDay) return null
+    return genesis ?? null
+}
 
 const count = (pick: (d: DailyRow) => number | string, kpiUnit: 'count' | 'compact' = 'count'): Reading => ({
     kpiUnit,
@@ -277,6 +320,23 @@ const amount = (pick: (d: DailyRow) => bigint | string): Reading => ({
     values: ({days, decimals}) => days.map(d => [BigInt(pick(d)), 10n ** BigInt(decimals)]),
     plot: ([planck], {decimals}) => planckToNum(planck, decimals),
     format: ([planck], {decimals, symbol}) => fmtApprox(planck, decimals, symbol),
+})
+
+const amountDiff = (pick: (d: DailyRow) => bigint): Reading => ({
+    kpiUnit: 'amount',
+    values: ({days, decimals, history, genesisIssuance, earliestDay}) => {
+        const sorted = sortedDays([...(history ?? []), ...days])
+        const unit = 10n ** BigInt(decimals)
+        return days.map(d => {
+            const prev = prevStockBefore(d.id, sorted, pick, genesisIssuance, earliestDay)
+            return [prev !== null ? pick(d) - prev : 0n, unit]
+        })
+    },
+    plot: ([planck], {decimals}) => planckToNum(planck, decimals),
+    format: ([planck], {decimals, symbol}) => {
+        const {exact, figure} = approxParts(planck, decimals, symbol, true)
+        return `${exact ? '' : '≈'}${figure}`
+    },
 })
 
 const blockTime: Reading = {
@@ -461,7 +521,23 @@ export const CHARTS: ChartDef[] = [
         kind: 'line',
         unit: 'Issuance',
         kpiMode: 'stock',
+        annualized: true,
         ...amount(d => d.issuanceTotal),
+    },
+    {
+        slug: 'issuance-change',
+        group: 'Supply',
+        title: 'Net Issuance',
+        about: 'Net change in total issuance each period alongside block production rewards. Positive net increase means inflation, while negative net increase means deflation.',
+        kind: 'bar',
+        unit: 'Net Increase',
+        kpiMode: 'flow',
+        diff: d => BigInt(d.issuanceTotal),
+        signed: true,
+        valueLabel: 'Net Increase',
+        valueTip: 'Change in total issuance from the previous close.',
+        overlay: {key: 'rewards', label: 'Block Production Rewards', color: ACCENT, pick: d => BigInt(d.rewards)},
+        ...amountDiff(d => BigInt(d.issuanceTotal)),
     },
     {
         slug: 'active-issuance',
@@ -522,12 +598,24 @@ export function chartOverviewDays(days: DailyRow[], headDay: string | null): {co
 const IDLE: {change: string; tone: KpiTone} = {change: '—', tone: 'idle'}
 
 function pctChange([cn, cd]: Ratio, [pn, pd]: Ratio): {change: string; tone: KpiTone} {
-    if (cd === 0n || pd === 0n || pn === 0n) return IDLE
+    if (cd === 0n || pd === 0n || pn <= 0n) return IDLE
     const diff = cn * pd - pn * cd
     return {
         change: fmtPctMove(diff, pn * cd),
         tone: diff > 0n ? 'pos' : diff < 0n ? 'neg' : 'idle',
     }
+}
+
+// compound annual growth rate (end / base) ** (365 / spanDays) - 1 via expm1/log1p
+// so near-unity BigInt ratios around 10^28 keep full precision
+export function annualizedInflationRate(base: bigint, end: bigint, spanDays: number): number | null {
+    if (base <= 0n || spanDays <= 0) return null
+    if (end === base) return 0
+    if (end <= 0n) return -1
+    const delta = Number(end - base) / Number(base)
+    if (!Number.isFinite(delta) || delta <= -1) return null
+    const rate = Math.expm1((365 / spanDays) * Math.log1p(delta))
+    return Number.isFinite(rate) ? rate : null
 }
 
 function fmtUnitValue(unit: KpiUnit, n: bigint, move: boolean): KpiValue {
@@ -564,30 +652,52 @@ function blockTimeWindow(days: DailyRow[], from: string, to: string): Ratio | nu
 
 // KPI tiles always count complete UTC days before headDay so an in-progress day
 // never shows a partial-day drop or skews multi-day comparisons
-export function chartKpis(def: ChartDef, days: DailyRow[], headDay: string | null, firstDay: string | null, decimals: number, symbol: string): ChartKpi[] {
+export function chartKpis(
+    def: ChartDef,
+    days: DailyRow[],
+    headDay: string | null,
+    firstDay: string | null,
+    decimals: number,
+    symbol: string,
+    ctx?: ChartContext
+): ChartKpi[] {
     const completed = headDay ? days.filter(d => d.id < headDay) : days
     if (completed.length === 0) return []
     const endDay = completed[completed.length - 1].id
     const origin = firstDay && firstDay <= endDay ? firstDay : completed[0].id
-    const vals = def.values({days: completed, decimals, symbol})
+    const sortedHist = def.diff ? sortedDays([...(ctx?.history ?? []), ...completed]) : undefined
+    const vals = def.values({days: completed, decimals, symbol, history: ctx?.history, genesisIssuance: ctx?.genesisIssuance, earliestDay: firstDay})
+    const unit = vals[0][1]
 
-    const sumIn = (from: string, to: string): Ratio => {
+    const sumIn = (from: string, to: string): Ratio | null => {
+        if (def.diff) {
+            let first: DailyRow | undefined
+            let last: DailyRow | undefined
+            for (const d of completed) {
+                if (d.id < from || d.id > to) continue
+                if (!first) first = d
+                last = d
+            }
+            if (!first || !last) return [0n, unit]
+            const prev = prevStockBefore(first.id, sortedHist!, def.diff, ctx?.genesisIssuance, firstDay)
+            return prev !== null ? [def.diff(last) - prev, unit] : null
+        }
         let total = 0n
         for (let i = 0; i < completed.length; i++) {
             const id = completed[i].id
             if (id >= from && id <= to) total += vals[i][0]
         }
-        return [total, vals[0][1]]
+        return [total, unit]
     }
 
-    const closeAt = (day: string): Ratio | undefined => {
+    const closeRowAt = (day: string): {day: string; ratio: Ratio} | undefined => {
         for (let i = completed.length - 1; i >= 0; i--) {
-            if (completed[i].id <= day) return vals[i]
+            if (completed[i].id <= day) return {day: completed[i].id, ratio: vals[i]}
         }
         return undefined
     }
 
-    return KPI_WINDOWS.map(n => {
+    const items: ChartKpi[] = KPI_WINDOWS.map(n => {
         const start = shiftDay(endDay, -(n - 1))
         const shownStart = start < origin ? origin : start
         const prevEnd = shiftDay(start, -1)
@@ -597,11 +707,12 @@ export function chartKpis(def: ChartDef, days: DailyRow[], headDay: string | nul
         switch (def.kpiMode) {
             case 'flow': {
                 const cur = sumIn(start, endDay)
-                const move = hasPrev ? pctChange(cur, sumIn(prevStart, prevEnd)) : IDLE
+                const prev = hasPrev ? sumIn(prevStart, prevEnd) : null
+                const move = cur && prev ? pctChange(cur, prev) : IDLE
                 return {
                     label: n === 1 ? 'Yesterday' : `${n}d`,
                     tip: n === 1 ? `UTC day ${endDay}. Percentage change compared to the previous day.` : `Sum from ${shownStart} to ${endDay} (UTC). Percentage change compared to the previous ${n} days.`,
-                    value: fmtUnitValue(def.kpiUnit, cur[0], false),
+                    value: cur ? fmtUnitValue(def.kpiUnit, cur[0], Boolean(def.signed)) : {kind: 'none'},
                     ...move,
                 }
             }
@@ -617,10 +728,10 @@ export function chartKpis(def: ChartDef, days: DailyRow[], headDay: string | nul
                 }
             }
             case 'dailyAvg': {
-                const curSum = sumIn(shownStart, endDay)[0]
+                const curSum = sumIn(shownStart, endDay)![0]
                 const span = BigInt(daysBetween(shownStart, endDay) + 1)
                 const cur: Ratio = [curSum, span]
-                const move = hasPrev ? pctChange(cur, [sumIn(prevStart, prevEnd)[0], BigInt(n)]) : IDLE
+                const move = hasPrev ? pctChange(cur, [sumIn(prevStart, prevEnd)![0], BigInt(n)]) : IDLE
                 return {
                     label: n === 1 ? 'Yesterday' : `${n}d avg`,
                     tip: n === 1 ? `UTC day ${endDay}. Percentage change compared to the previous day.` : `Daily average from ${shownStart} to ${endDay} (UTC). Percentage change compared to the previous ${n} days.`,
@@ -631,7 +742,7 @@ export function chartKpis(def: ChartDef, days: DailyRow[], headDay: string | nul
             case 'stock': {
                 const latest = vals[vals.length - 1]
                 const baseDay = shiftDay(endDay, -n)
-                const base = origin <= baseDay ? closeAt(baseDay) : undefined
+                const base = origin <= baseDay ? closeRowAt(baseDay)?.ratio : undefined
                 if (n === 1) {
                     return {
                         label: 'Yesterday',
@@ -649,6 +760,29 @@ export function chartKpis(def: ChartDef, days: DailyRow[], headDay: string | nul
             }
         }
     })
+
+    if (def.annualized) {
+        const latest = vals[vals.length - 1]
+        const baseDay = shiftDay(endDay, -30)
+        const base = origin <= baseDay ? closeRowAt(baseDay) : undefined
+        const span = base ? daysBetween(base.day, endDay) : 0
+        const rate = base ? annualizedInflationRate(base.ratio[0], latest[0], span) : null
+        const tone: KpiTone = rate === null || rate === 0 ? 'idle' : rate > 0 ? 'pos' : 'neg'
+        const note = rate === null ? undefined : `${rate > 0 ? 'Inflation' : rate < 0 ? 'Deflation' : 'Stable'} · 30d`
+        const tip = base
+            ? `The annualized inflation rate calculated based on ${symbol} net increase from ${base.day} to ${endDay} (UTC). If the rate is >0%, ${symbol} is in inflation. If the rate is <0%, ${symbol} is in deflation.`
+            : `The annualized inflation rate calculated based on ${symbol} net increase in the past 30 days (UTC). If the rate is >0%, ${symbol} is in inflation. If the rate is <0%, ${symbol} is in deflation.`
+        items.splice(1, 0, {
+            label: 'Annualized Inflation Rate',
+            tip,
+            value: rate !== null ? {kind: 'text', text: fmtPctMove(rate, 1)} : {kind: 'none'},
+            change: '—',
+            tone,
+            ...(note ? {note} : {}),
+        })
+    }
+
+    return items
 }
 
 export function chartIndicators(def: ChartDef, days: DailyRow[], headDay: string | null, firstDay: string | null): ChartIndicatorRow[] {
@@ -708,16 +842,18 @@ export interface ChartTableRow {
     csvChange: string
     tone: KpiTone
     parts?: ChartTablePart[]
+    overlay?: {value: string; csvValue: string}
 }
 
 export function chartValueHeader(def: ChartDef, symbol: string): string {
+    const label = def.valueLabel ?? def.title
     switch (def.kpiUnit) {
         case 'amount':
-            return `${def.title} (${symbol})`
+            return `${label} (${symbol})`
         case 'seconds':
-            return `${def.title} (s)`
+            return `${label} (s)`
         default:
-            return def.title
+            return label
     }
 }
 
@@ -726,14 +862,33 @@ function dayReading(def: ChartDef, day: DailyRow, decimals: number, symbol: stri
     return def.values({days: [day], decimals, symbol})[0]
 }
 
+function diffReading(
+    pick: (d: DailyRow) => bigint,
+    bucket: ChartBucket,
+    decimals: number,
+    sorted: DailyRow[],
+    genesis?: bigint | null,
+    earliestDay?: string | null
+): Ratio | null {
+    const prev = prevStockBefore(bucket.days[0].id, sorted, pick, genesis, earliestDay)
+    if (prev === null) return null
+    const last = bucket.days[bucket.days.length - 1]
+    return [pick(last) - prev, 10n ** BigInt(decimals)]
+}
+
 export function bucketReading(
     def: ChartDef,
     bucket: ChartBucket,
     decimals: number,
     symbol: string,
     granularity: ChartGranularity = DEFAULT_GRANULARITY,
-    miners?: Map<string, number>
+    miners?: Map<string, number>,
+    ctx?: ChartContext
 ): Ratio | null {
+    if (def.diff) {
+        const sorted = sortedDays([...(ctx?.history ?? []), ...bucket.days])
+        return diffReading(def.diff, bucket, decimals, sorted, ctx?.genesisIssuance, ctx?.earliestDay)
+    }
     if (granularity === 'day') return dayReading(def, bucket.days[0], decimals, symbol)
     switch (def.kpiMode) {
         case 'flow': {
@@ -764,11 +919,26 @@ export function bucketParts(def: ChartDef, bucket: ChartBucket): bigint[] | unde
     return def.parts.map(p => bucket.days.reduce((sum, d) => sum + p.pick(d), 0n))
 }
 
+export function bucketOverlay(def: ChartDef, bucket: ChartBucket): bigint | undefined {
+    if (!def.overlay) return undefined
+    const pick = def.overlay.pick
+    return bucket.days.reduce((sum, d) => sum + pick(d), 0n)
+}
+
 function formatTableValue(def: ChartDef, ratio: Ratio | null, decimals: number): {value: string; csvValue: string} {
     if (!ratio) return {value: '—', csvValue: ''}
     switch (def.kpiUnit) {
-        case 'amount':
-            return {value: fmtBalance(ratio[0], decimals), csvValue: fmtDecimal(ratio[0], decimals)}
+        case 'amount': {
+            const n = ratio[0]
+            if (def.signed) {
+                const abs = n < 0n ? -n : n
+                return {
+                    value: `${signOf(n)}${fmtBalance(abs, decimals)}`,
+                    csvValue: `${n > 0n ? '+' : n < 0n ? '-' : ''}${fmtDecimal(abs, decimals)}`,
+                }
+            }
+            return {value: fmtBalance(n, decimals), csvValue: fmtDecimal(n, decimals)}
+        }
         case 'seconds': {
             const s = truncFixed((ratio[0] * 100n) / ratio[1], 2, 2)
             return {value: s, csvValue: s}
@@ -785,19 +955,25 @@ export function chartTableRows(
     decimals: number,
     symbol: string,
     granularity: ChartGranularity = DEFAULT_GRANULARITY,
-    miners?: Map<string, number>
+    miners?: Map<string, number>,
+    ctx?: ChartContext
 ): ChartTableRow[] {
     const allBuckets = bucketDays([...history, ...rows], granularity)
     const indexOf = new Map(allBuckets.map((b, i) => [b.key, i]))
     const rowBuckets = granularity === 'day' ? rows.map(d => makeBucket(d.id, [d], 'day')) : bucketDays(rows, granularity).reverse()
+    const sortedHist = def.diff ? sortedDays([...(ctx?.history ?? []), ...history, ...rows]) : undefined
+    const read = (bucket: ChartBucket) =>
+        def.diff
+            ? diffReading(def.diff, bucket, decimals, sortedHist!, ctx?.genesisIssuance, ctx?.earliestDay)
+            : bucketReading(def, bucket, decimals, symbol, granularity, miners)
 
     return rowBuckets.map(bucket => {
-        const cur = bucketReading(def, bucket, decimals, symbol, granularity, miners)
+        const cur = read(bucket)
         const {value, csvValue} = formatTableValue(def, cur, decimals)
         const idx = indexOf.get(bucket.key)!
         const prevBucket = idx > 0 ? allBuckets[idx - 1] : undefined
         const adjacent = prevBucket !== undefined && (def.kpiMode === 'stock' || prevBucket.key === prevBucketKey(bucket.key, granularity))
-        const prev = adjacent ? bucketReading(def, prevBucket, decimals, symbol, granularity, miners) : null
+        const prev = adjacent ? read(prevBucket) : null
         const move = cur && prev ? pctChange(cur, prev) : IDLE
         const rawParts = bucketParts(def, bucket)
         const parts = def.parts?.map((p, i) => {
@@ -811,6 +987,8 @@ export function chartTableRows(
                 csvShare: share === '—' ? '' : share,
             }
         })
+        const rawOverlay = bucketOverlay(def, bucket)
+        const overlay = rawOverlay !== undefined ? {value: fmtBalance(rawOverlay, decimals), csvValue: fmtDecimal(rawOverlay, decimals)} : undefined
         return {
             date: bucket.tableDate,
             value,
@@ -819,6 +997,7 @@ export function chartTableRows(
             csvChange: move.change === '—' ? '' : move.change.replace('−', '-'),
             tone: move.tone,
             ...(parts ? {parts} : {}),
+            ...(overlay ? {overlay} : {}),
         }
     })
 }
@@ -832,13 +1011,16 @@ export function chartCsv(
     decimals: number,
     symbol: string,
     granularity: ChartGranularity = DEFAULT_GRANULARITY,
-    miners?: Map<string, number>
+    miners?: Map<string, number>,
+    ctx?: ChartContext
 ): string {
     const partHeaders = def.parts?.flatMap(p => [`${p.label} (${symbol})`, `${p.label} (%)`]) ?? []
-    const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, 'Change'].map(csvCell).join(',')
-    const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol, granularity, miners).map(r => {
+    const overlayHeaders = def.overlay ? [`${def.overlay.label} (${symbol})`] : []
+    const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, ...overlayHeaders, 'Change'].map(csvCell).join(',')
+    const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol, granularity, miners, ctx).map(r => {
         const partCells = r.parts?.flatMap(p => [p.csvValue, p.csvShare]) ?? []
-        return [r.date, r.csvValue, ...partCells, r.csvChange].map(csvCell).join(',')
+        const overlayCells = r.overlay ? [r.overlay.csvValue] : []
+        return [r.date, r.csvValue, ...partCells, ...overlayCells, r.csvChange].map(csvCell).join(',')
     })
     return [header, ...lines].join('\r\n') + '\r\n'
 }

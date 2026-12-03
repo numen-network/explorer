@@ -12,15 +12,18 @@ export default function ChartDataTable({
     valueHeader,
     valueTip,
     parts,
+    overlayHeader,
 }: {
     rows: ChartTableRow[]
     valueHeader: string
     valueTip?: string
     parts?: {key: string; label: string}[]
+    overlayHeader?: string
 }) {
-    const pad = parts ? 'max-lg:px-2.5' : 'max-sm:px-2.5'
-    const firstPad = parts ? 'max-lg:px-2.5 max-lg:first:pl-4' : 'max-sm:px-2.5 max-sm:first:pl-4'
-    const lastPad = parts ? 'max-lg:px-2.5 max-lg:last:pr-4' : 'max-sm:px-2.5 max-sm:last:pr-4'
+    const wide = Boolean(parts || overlayHeader)
+    const pad = wide ? 'max-lg:px-2.5' : 'max-sm:px-2.5'
+    const firstPad = wide ? 'max-lg:px-2.5 max-lg:first:pl-4' : 'max-sm:px-2.5 max-sm:first:pl-4'
+    const lastPad = wide ? 'max-lg:px-2.5 max-lg:last:pr-4' : 'max-sm:px-2.5 max-sm:last:pr-4'
 
     const columns = useMemo(
         () =>
@@ -58,6 +61,16 @@ export default function ChartDataTable({
                         },
                     })
                 ),
+                ...(overlayHeader
+                    ? [
+                          col.display({
+                              id: 'overlay',
+                              header: overlayHeader,
+                              meta: {align: 'right', className: pad},
+                              cell: ({row}) => row.original.overlay?.value ?? '—',
+                          }),
+                      ]
+                    : []),
                 col.display({
                     id: 'change',
                     header: 'Change',
@@ -65,7 +78,7 @@ export default function ChartDataTable({
                     cell: ({row}) => <span className={KPI_TONE[row.original.tone]}>{row.original.change}</span>,
                 }),
             ]),
-        [firstPad, lastPad, pad, parts, valueHeader, valueTip]
+        [firstPad, lastPad, overlayHeader, pad, parts, valueHeader, valueTip]
     )
     return <DataTable columns={columns} rows={rows} empty="No Data" getRowId={r => r.date} />
 }

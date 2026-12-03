@@ -1,14 +1,17 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor} from 'storybook/test'
+import {annualizedInflationRate, shiftDay} from '@/lib/charts'
+import {fmtPctMove} from '@/lib/format'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {expectFits, expectLegibleAxes, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
 
 const HALVING = 12_500_000
-const HEAD_AT = '2026-12-03T10:54:46.000Z'
+const HEAD_DAY = '2026-12-03'
+const HEAD_AT = `${HEAD_DAY}T10:54:46.000Z`
 // exact pallet_reward cap for InitialReward = 16e18 and HalvingInterval = 12_500_000 plus 600M genesis
 const FULL_SUPPLY = '999999983999999999700000000'
 const TEMPLATE = DAILY[0]
@@ -24,6 +27,16 @@ function makeDay(id: string, overrides: Partial<Day> = {}): Day {
         tsLast: `${id}T23:59:55.000Z`,
         ...overrides,
     }
+}
+
+function buildDays(count: number, make: (back: number, id: string) => Partial<Day> | null): Day[] {
+    const out: Day[] = []
+    for (let back = count - 1; back >= 0; back--) {
+        const id = shiftDay(HEAD_DAY, -back)
+        const patch = make(back, id)
+        if (patch !== null) out.push(makeDay(id, patch))
+    }
+    return out
 }
 
 function supplySummaryValues(root: HTMLElement): string[] {
@@ -72,6 +85,8 @@ export const OneDay = chart('issuance', FIRST)
 
 export const ManyDays = checked(chart('issuance', DAILY), async ({canvasElement}) => {
     await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(kpiRows(canvasElement).map(r => r[0])).toEqual(['Yesterday', 'Annualized Inflation Rate', '30d', '90d', '365d'])
+    expectKpisFit(canvasElement)
     expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply', 'Planned issuance', 'Projected supply'])
     expectSupplyFits(canvasElement)
 })
@@ -161,3 +176,45 @@ export const RangeIndependent = supplyStory(
     },
     {after: '2025-01-01', before: '2025-01-05'}
 )
+
+// 30 completed days fall one day short of the 30-day span from baseDay to endDay
+const shortHistory = buildDays(31, back => ({
+    issuanceTotal: numn(600_000_000 + (30 - back) * 160_000),
+}))
+
+export const AnnualizedShortHistory = supplyStory(HEAD, shortHistory, ({canvasElement}) => {
+    const rows = kpiRows(canvasElement)
+    expect(rows[1]).toEqual(['Annualized Inflation Rate', '—', '—'])
+    expect(rows[2]).toEqual(['30d', '—', '—'])
+    expectKpisFit(canvasElement)
+})
+
+// 31 completed days (+4.8M over 600M in 30d -> +10.18% annualized) with partial head excluded
+const inflation31 = buildDays(32, back => ({
+    issuanceTotal: back === 0 ? numn(999_000_000) : numn(600_000_000 + (31 - back) * 160_000),
+}))
+
+export const AnnualizedInflation = supplyStory(HEAD, inflation31, ({canvasElement}) => {
+    const rows = kpiRows(canvasElement)
+    expect(rows[0]).toEqual(['Yesterday', '604.8M NUMN', '+0.02%'])
+    expect(rows[1]).toEqual(['Annualized Inflation Rate', '+10.18%', 'Inflation · 30d'])
+    expect(rows[2]).toEqual(['30d', '+4.8M NUMN', '+0.80%'])
+    expectKpisFit(canvasElement)
+})
+
+// gap on day -30 falls back to day -31 (31-day span, 600M -> 597M -> −5.73% deflation)
+const deflationGap = buildDays(33, back => {
+    if (back === 31) return null
+    if (back === 0) return {issuanceTotal: numn(999_000_000)}
+    return {issuanceTotal: numn(600_000_000 - Math.min(30, 32 - back) * 100_000)}
+})
+
+export const AnnualizedDeflationAndGap = supplyStory(HEAD, deflationGap, ({canvasElement}) => {
+    expect(kpiRows(canvasElement)[1]).toEqual(['Annualized Inflation Rate', '−5.73%', 'Deflation · 30d'])
+    expectKpisFit(canvasElement)
+    // precision boundaries beyond float mantissa and zero/total-burn cases
+    expect(fmtPctMove(annualizedInflationRate(10n ** 28n, 10n ** 28n, 30)!, 1)).toBe('0.00%')
+    expect(fmtPctMove(annualizedInflationRate(10n ** 28n, 10n ** 28n + 10n ** 12n, 30)!, 1)).toBe('<+0.01%')
+    expect(fmtPctMove(annualizedInflationRate(10n ** 28n, 0n, 30)!, 1)).toBe('−100.00%')
+    expect(annualizedInflationRate(0n, 10n ** 18n, 30)).toBeNull()
+})

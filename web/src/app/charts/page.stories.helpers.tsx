@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {shiftDay} from '@/lib/charts'
-import {HEAD} from '../../../../mock/fixtures.js'
+import {GENESIS_ISSUANCE, HEAD} from '../../../../mock/fixtures.js'
 import {DAILY} from '../../../../mock/fixtures/home.js'
 import {pageStory} from '../../../.storybook/page'
 import {dailyMock, type Day} from './[slug]/page.stories.helpers'
@@ -36,7 +36,7 @@ export function overviewStory(days: Day[], searchParams: Record<string, string> 
         ...pageStory(
             {
                 blocks: ({where}: {where?: {height_eq?: number}}) =>
-                    where?.height_eq === 0 ? [{height: 0, hash: '0x' + '0'.repeat(64)}] : [{height: HEAD, timestamp: HEAD_AT, specVersion: 10000}],
+                    where?.height_eq === 0 ? [{height: 0, hash: '0x' + '0'.repeat(64), issuanceTotal: GENESIS_ISSUANCE}] : [{height: HEAD, timestamp: HEAD_AT, specVersion: 10000}],
                 ...dailyMock(days),
             },
             {searchParams}

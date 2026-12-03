@@ -32,7 +32,7 @@ export const LastActive: Story = {args: {active: 'treasury'}, play: current('/ch
 export const FilteredByTitle: Story = {
     play: async ({canvas, userEvent}) => {
         await userEvent.type(canvas.getByPlaceholderText('Search by chart name'), 'issu')
-        await expect(canvas.getAllByRole('link')).toHaveLength(3)
+        await expect(canvas.getAllByRole('link')).toHaveLength(4)
         await expect(canvas.queryByRole('link', {current: 'page'})).toBeNull()
     },
 }

@@ -85,6 +85,7 @@ export const AllGroups: StoryObj = overviewStory(FULL_HISTORY, {}, async ({canva
     expect(cardReading(canvasElement, 'Difficulty')).toEqual(['5B', '+25.00%'])
     expect(cardReading(canvasElement, 'Block Rewards')).toEqual(['134.4K NUMN', '+5.00%'])
     expect(cardReading(canvasElement, 'Miner Income')).toEqual(['135K NUMN', '+5.14%'])
+    expect(cardReading(canvasElement, 'Net Issuance')).toEqual(['+130K NUMN', '0.00%'])
     expect(cardReading(canvasElement, 'Treasury Pot')).toEqual(['500M NUMN', '+25.00%'])
 
     await waitFor(() => expectLegibleAxes(canvasElement))

@@ -848,6 +848,29 @@ export interface StackedPart {
     shares: string[]
 }
 
+export interface OverlaySeries {
+    name: string
+    color: string
+    values: number[]
+    planck: string[]
+}
+
+const BAR_POS = tint(GREEN, 0.55)
+const BAR_NEG = tint(RED, 0.65)
+
+function signedBarData(values: number[], planck: string[], radius: number) {
+    return values.map((value, i) => {
+        const neg = BigInt(planck[i]) < 0n
+        return {
+            value,
+            itemStyle: {
+                color: neg ? BAR_NEG : BAR_POS,
+                borderRadius: neg ? [0, 0, radius, radius] : [radius, radius, 0, 0],
+            },
+        }
+    })
+}
+
 export function StackedSeriesChart({
     labels,
     sublabels,
@@ -927,6 +950,109 @@ export function StackedSeriesChart({
 
 const SOLID_LEGEND = 'path://M0,0h18v2h-18z'
 const DASHED_LEGEND = 'path://M0,0h5v2h-5zM7,0h4v2h-4zM13,0h5v2h-5z'
+
+export function OverlaySeriesChart({
+    labels,
+    sublabels,
+    name,
+    values,
+    planck,
+    overlay,
+    decimals,
+    symbol,
+    signed = false,
+    height = 420,
+}: {
+    labels: string[]
+    sublabels?: string[]
+    name: string
+    values: number[]
+    planck: string[]
+    overlay: OverlaySeries
+    decimals: number
+    symbol: string
+    signed?: boolean
+    height?: number
+}) {
+    const room = catRoom(labels)
+    const chartTip = useChartTip()
+    const ref = useChart(
+        {
+            tooltip: {
+                ...TOOLTIP,
+                axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}},
+                formatter: (params: unknown) => {
+                    const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
+                    const sub = sublabels?.[i]
+                    const raw = BigInt(planck[i])
+                    const barColor = signed ? (raw < 0n ? BAR_NEG : BAR_POS) : ACCENT_SOFT
+                    const valTone = signed ? (raw > 0n ? 'text-good' : raw < 0n ? 'text-destructive' : '') : ''
+                    return chartTip(
+                        <>
+                            <div className={sub ? '' : 'mb-1'}>{sub ? labels[i] : `${labels[i]} (UTC)`}</div>
+                            {sub && <div className="mb-1 text-muted-foreground">{sub}</div>}
+                            <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={barColor} />
+                                    {name}
+                                </span>{' '}
+                                <span className={cn('ml-auto font-semibold whitespace-nowrap', valTone)}>
+                                    <Approx planck={planck[i]} decimals={decimals} symbol={symbol} move={signed} />
+                                </span>
+                            </div>
+                            <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={overlay.color} />
+                                    {overlay.name}
+                                </span>{' '}
+                                <span className="ml-auto font-semibold whitespace-nowrap">
+                                    <Approx planck={overlay.planck[i]} decimals={decimals} symbol={symbol} />
+                                </span>
+                            </div>
+                        </>
+                    )
+                },
+            },
+            legend: {
+                bottom: 46,
+                itemWidth: 14,
+                itemHeight: 8,
+                itemGap: 18,
+                textStyle: {color: SUB, fontSize: 11},
+                data: [
+                    {name, icon: 'roundRect'},
+                    {name: overlay.name, icon: SOLID_LEGEND},
+                ],
+            },
+            grid: plotGrid({left: room, right: room, top: 20, bottom: 86}),
+            dataZoom: [{type: 'inside'}, zoomRail(labels.length > 1)],
+            xAxis: catAxis(labels),
+            yAxis: valAxis(false) as never,
+            series: [
+                {
+                    name,
+                    type: 'bar' as const,
+                    barMaxWidth: 24,
+                    itemStyle: {color: signed ? BAR_POS : ACCENT_SOFT, borderRadius: [3, 3, 0, 0]},
+                    data: signed ? signedBarData(values, planck, 3) : values,
+                },
+                {
+                    name: overlay.name,
+                    type: 'line' as const,
+                    z: 3,
+                    smooth: 0.2,
+                    ...lineSymbol(overlay.values),
+                    lineStyle: {width: 2, color: overlay.color},
+                    itemStyle: {color: overlay.color},
+                    data: overlay.values,
+                },
+            ],
+        },
+        undefined,
+        true
+    )
+    return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+}
 
 export function SupplyProjectionChart({
     data,
@@ -1194,6 +1320,8 @@ export function ThumbChart({
     tips,
     planck,
     parts,
+    overlay,
+    signed = false,
     decimals,
     symbol,
     name,
@@ -1207,6 +1335,8 @@ export function ThumbChart({
     tips?: string[]
     planck?: string[]
     parts?: StackedPart[]
+    overlay?: OverlaySeries
+    signed?: boolean
     decimals?: number
     symbol?: string
     name: string
@@ -1222,7 +1352,7 @@ export function ThumbChart({
         animation: false,
         tooltip: {
             ...TOOLTIP,
-            ...(parts || kind === 'bar' ? {axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}}} : {}),
+            ...(parts || overlay || kind === 'bar' ? {axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}}} : {}),
             formatter: (params: unknown) => {
                 const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
                 if (parts && isAmount) {
@@ -1249,6 +1379,34 @@ export function ThumbChart({
                         </div>
                     )
                 }
+                if (overlay && isAmount) {
+                    const raw = BigInt(planck[i])
+                    const barColor = signed ? (raw < 0n ? BAR_NEG : BAR_POS) : ACCENT_SOFT
+                    const valTone = signed ? (raw > 0n ? 'text-good' : raw < 0n ? 'text-destructive' : '') : ''
+                    return chartTip(
+                        <>
+                            <div className="mb-1">{dates[i]} (UTC)</div>
+                            <div className="flex max-w-[min(320px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={barColor} />
+                                    {name}
+                                </span>{' '}
+                                <span className={cn('ml-auto font-semibold whitespace-nowrap', valTone)}>
+                                    <Approx planck={planck[i]} decimals={decimals} symbol={symbol} move={signed} />
+                                </span>
+                            </div>
+                            <div className="flex max-w-[min(320px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={overlay.color} />
+                                    {overlay.name}
+                                </span>{' '}
+                                <span className="ml-auto font-semibold whitespace-nowrap">
+                                    <Approx planck={overlay.planck[i]} decimals={decimals} symbol={symbol} />
+                                </span>
+                            </div>
+                        </>
+                    )
+                }
                 return chartTip(
                     <>
                         <div className="mb-1">{dates[i]} (UTC)</div>
@@ -1268,7 +1426,7 @@ export function ThumbChart({
         grid: plotGrid({left: room, right: room, top: 8, bottom: 0}),
         xAxis: catAxis(labels),
         yAxis: {
-            ...(valAxis(kind === 'line' && !parts) as object),
+            ...(valAxis(kind === 'line' && !parts && !overlay) as object),
             splitNumber: 2,
             ...(integer ? {minInterval: 1} : {}),
         } as never,
@@ -1282,31 +1440,53 @@ export function ThumbChart({
                   itemStyle: {color: p.color},
                   data: p.values,
               }))
-            : kind === 'bar'
+            : overlay && isAmount
               ? [
                     {
                         name,
                         type: 'bar' as const,
                         cursor: 'pointer',
                         barMaxWidth: 14,
-                        itemStyle: {color: ACCENT_SOFT, borderRadius: [2, 2, 0, 0]},
-                        emphasis: {itemStyle: {color: ACCENT}},
-                        data: values,
+                        itemStyle: {color: signed ? BAR_POS : ACCENT_SOFT, borderRadius: [2, 2, 0, 0]},
+                        data: signed ? signedBarData(values, planck, 2) : values,
                     },
-                ]
-              : [
                     {
-                        name,
+                        name: overlay.name,
                         type: 'line' as const,
                         cursor: 'pointer',
+                        z: 3,
                         smooth: 0.2,
-                        ...lineSymbol(values),
-                        lineStyle: {width: 2, color: ACCENT},
-                        itemStyle: {color: ACCENT},
-                        areaStyle: {opacity: 0.08, color: ACCENT},
-                        data: values,
+                        ...lineSymbol(overlay.values),
+                        lineStyle: {width: 2, color: overlay.color},
+                        itemStyle: {color: overlay.color},
+                        data: overlay.values,
                     },
-                ],
+                ]
+              : kind === 'bar'
+                ? [
+                      {
+                          name,
+                          type: 'bar' as const,
+                          cursor: 'pointer',
+                          barMaxWidth: 14,
+                          itemStyle: {color: ACCENT_SOFT, borderRadius: [2, 2, 0, 0]},
+                          emphasis: {itemStyle: {color: ACCENT}},
+                          data: values,
+                      },
+                  ]
+                : [
+                      {
+                          name,
+                          type: 'line' as const,
+                          cursor: 'pointer',
+                          smooth: 0.2,
+                          ...lineSymbol(values),
+                          lineStyle: {width: 2, color: ACCENT},
+                          itemStyle: {color: ACCENT},
+                          areaStyle: {opacity: 0.08, color: ACCENT},
+                          data: values,
+                      },
+                  ],
     })
     return <div ref={ref} style={{height}} />
 }

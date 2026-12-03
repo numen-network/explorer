@@ -3994,9 +3994,10 @@ export function chartSeries(after: string, before: string, kpiSince: string, kpi
     const prior = after
         ? priorAfter
             ? `prior: dailyStats(where: {date_gte: "${priorAfter}T00:00:00.000Z", date_lt: "${after}T00:00:00.000Z"}, orderBy: date_ASC) { ${DAILY_FIELDS} }
-               priorClose: dailyStats(where: {date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }`
-            : `prior: dailyStats(where: {date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }`
+               priorClose: dailyStats(where: {date_lt: "${priorAfter}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }`
+            : `prior: dailyStats(where: {date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 2) { ${DAILY_FIELDS} }`
         : ''
+    const kpiPrior = kpiSince ? `kpiPrior: dailyStats(where: {date_lt: "${kpiSince}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }` : ''
     const tableFields = skipTable
         ? ''
         : `table: dailyStats(${clause(day)}orderBy: date_DESC, limit: $limit, offset: $offset) { ${DAILY_FIELDS} }
@@ -4010,6 +4011,7 @@ export function chartSeries(after: string, before: string, kpiSince: string, kpi
         tableCount?: {totalCount: number}
         prior?: DailyRow[]
         priorClose?: DailyRow[]
+        kpiPrior?: DailyRow[]
     }>(
         `query ${sig} {
             series: dailyStats(${clause(day)}orderBy: date_ASC) { ${DAILY_FIELDS} }
@@ -4017,6 +4019,7 @@ export function chartSeries(after: string, before: string, kpiSince: string, kpi
             earliest: dailyStats(orderBy: date_ASC, limit: 1) { id }
             ${tableFields}
             ${prior}
+            ${kpiPrior}
         }`,
         skipTable ? undefined : {limit: page.limit, offset: page.offset}
     )
@@ -4027,8 +4030,8 @@ export function chartCsvDays(after: string, before: string, priorAfter = '') {
     const prior = after
         ? priorAfter
             ? `prior: dailyStats(where: {date_gte: "${priorAfter}T00:00:00.000Z", date_lt: "${after}T00:00:00.000Z"}, orderBy: date_ASC) { ${DAILY_FIELDS} }
-               priorClose: dailyStats(where: {date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }`
-            : `prior: dailyStats(where: {date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }`
+               priorClose: dailyStats(where: {date_lt: "${priorAfter}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }`
+            : `prior: dailyStats(where: {date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 2) { ${DAILY_FIELDS} }`
         : ''
     return gql<{days: DailyRow[]; prior?: DailyRow[]; priorClose?: DailyRow[]}>(
         `query {
@@ -4036,6 +4039,11 @@ export function chartCsvDays(after: string, before: string, priorAfter = '') {
             ${prior}
         }`
     )
+}
+
+export async function genesisIssuance(): Promise<bigint | null> {
+    const {blocks} = await gql<{blocks: {issuanceTotal: string}[]}>(`query { blocks(where: {height_eq: 0}, limit: 1) { issuanceTotal } }`)
+    return blocks[0] ? BigInt(blocks[0].issuanceTotal) : null
 }
 
 export function chartOverview(until: string) {

@@ -90,6 +90,7 @@ const preview: Preview = {
                             'Total Accounts',
                             'Total Referenda',
                             'Total Issuance',
+                            'Net Issuance',
                             'Active Issuance',
                             'Transferable Issuance',
                             'Treasury Pot',

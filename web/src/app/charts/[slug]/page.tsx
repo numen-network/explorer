@@ -14,7 +14,7 @@ import SegmentedControl from '@/components/SegmentedControl'
 import StatList, {type StatItem} from '@/components/StatList'
 import StatTile from '@/components/StatTile'
 import SupplyProjection from '@/components/SupplyProjection'
-import {SeriesChart, StackedSeriesChart, type StackedPart} from '@/components/charts'
+import {OverlaySeriesChart, SeriesChart, StackedSeriesChart, type OverlaySeries, type StackedPart} from '@/components/charts'
 import {buttonVariants} from '@/components/ui/button'
 import {Card, CardContent, CardHeader} from '@/components/ui/card'
 import {Empty, EmptyDescription} from '@/components/ui/empty'
@@ -24,6 +24,7 @@ import {
     GRANULARITIES,
     KPI_TONE,
     bucketDays,
+    bucketOverlay,
     bucketParts,
     bucketReading,
     chartBySlug,
@@ -36,11 +37,12 @@ import {
     chartWindowQuery,
     countBucketMiners,
     shiftDay,
+    type ChartContext,
     type ChartInput,
     type Ratio,
 } from '@/lib/charts'
 import {fmtInt, fmtPct, planckToNum} from '@/lib/format'
-import {chartMinerDays, chartSeries, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
+import {chartMinerDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
@@ -75,39 +77,46 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const headDay = head.timestamp?.slice(0, 10) ?? null
     const kpiUntil = headDay ? shiftDay(headDay, -1) : ''
     const kpiSince = kpiUntil ? shiftDay(kpiUntil, -730) : ''
-    const [data, minerRows, mined, supplyHistory] = await Promise.all([
+    const [data, minerRows, mined, supplyHistory, genesis] = await Promise.all([
         chartSeries(bounds.after, bounds.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset}, bounds.priorAfter, !isDaily),
         isMiners && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isRewards ? minedRewardsTotal() : Promise.resolve(0n),
         isIssuance ? issuanceHistory() : Promise.resolve({days: [], height: null}),
+        def.diff ? genesisIssuance() : Promise.resolve(null),
     ])
     const supplyHeight = supplyHistory.height ?? head.height
     const halving = isRewards ? halvingAt(head.height, head.specVersion) : isIssuance ? halvingAt(supplyHeight, head.specVersion) : null
     const supplyProjection = isIssuance && halving ? buildSupplyProjection({history: supplyHistory.days, halving, headHeight: supplyHeight, blockTime: chain.blockTime, decimals: chain.decimals}) : null
     const miners = isMiners && !isDaily ? countBucketMiners(minerRows, granularity) : undefined
 
+    const earliestDay = data.earliest[0]?.id ?? null
+    const history = [...(data.priorClose ?? []), ...(data.prior ?? []), ...data.series]
+    const chartCtx: ChartContext | undefined = def.diff ? {history, genesisIssuance: genesis, earliestDay} : undefined
+    const kpiCtx: ChartContext | undefined = def.diff ? {history: data.kpiPrior, genesisIssuance: genesis, earliestDay} : undefined
+
     const input: ChartInput = {
         days: data.series,
         decimals: chain.decimals,
         symbol: chain.symbol,
+        ...(chartCtx ?? {}),
     }
     const buckets = bucketDays(data.series, granularity)
     const values: Ratio[] = isDaily
         ? def.values(input)
-        : buckets.map(b => bucketReading(def, b, chain.decimals, chain.symbol, granularity, miners) ?? [0n, 1n])
+        : buckets.map(b => bucketReading(def, b, chain.decimals, chain.symbol, granularity, miners, chartCtx) ?? [0n, 1n])
     const labels = isDaily ? input.days.map(d => d.id) : buckets.map(b => b.label)
     const sublabels = granularity === 'week' ? buckets.map(b => b.sublabel!) : undefined
-    const earliestDay = data.earliest[0]?.id ?? null
     const partMeta = def.parts?.map(p => ({key: p.key, label: p.label}))
     const indicators = def.parts ? chartIndicators(def, data.recent, headDay, earliestDay) : []
     const kpis: StatItem[] = def.parts
         ? []
-        : chartKpis(def, data.recent, headDay, earliestDay, chain.decimals, chain.symbol).map(k => ({
+        : chartKpis(def, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx).map(k => ({
               label: k.label,
               tip: k.tip,
               value: <KpiValueView value={k.value} decimals={chain.decimals} symbol={chain.symbol} />,
-              foot: <span className={KPI_TONE[k.tone]}>{k.change}</span>,
+              foot: <span className={KPI_TONE[k.tone]}>{k.note ?? k.change}</span>,
           }))
+    const fiveKpis = kpis.length === 5
     const bucketedParts = !isDaily && def.parts ? buckets.map(b => bucketParts(def, b)!) : null
     const stackedParts: StackedPart[] | null = def.parts
         ? def.parts.map((p, partIndex) => {
@@ -121,10 +130,21 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
               }
           })
         : null
-    const history = [...(data.priorClose ?? []), ...(data.prior ?? []), ...data.series]
+    const overlaySeries: OverlaySeries | null = def.overlay
+        ? (() => {
+              const ov = def.overlay
+              const raw = isDaily ? input.days.map(d => ov.pick(d)) : buckets.map(b => bucketOverlay(def, b)!)
+              return {
+                  name: ov.label,
+                  color: ov.color,
+                  values: raw.map(v => planckToNum(v, chain.decimals)),
+                  planck: raw.map(String),
+              }
+          })()
+        : null
     const allTableRows = isDaily
-        ? chartTableRows(def, data.table ?? [], history, chain.decimals, chain.symbol)
-        : chartTableRows(def, data.series, history, chain.decimals, chain.symbol, granularity, miners)
+        ? chartTableRows(def, data.table ?? [], history, chain.decimals, chain.symbol, 'day', undefined, chartCtx)
+        : chartTableRows(def, data.series, history, chain.decimals, chain.symbol, granularity, miners, chartCtx)
     const total = isDaily ? (data.tableCount?.totalCount ?? 0) : allTableRows.length
     const tableRows = isDaily ? allTableRows : allTableRows.slice(pg.offset, pg.offset + pg.size)
     const query = chartWindowQuery(win, granularity)
@@ -163,9 +183,16 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                 {kpis.length > 0 && (
                     <div data-slot="chart-kpis" className="mt-3 @container">
                         <StatList items={kpis} className="@min-[480px]:hidden" />
-                        <div className="hidden gap-4 @min-[480px]:grid @min-[480px]:grid-cols-2 @min-[860px]:grid-cols-4">
-                            {kpis.map(item => (
-                                <StatTile key={item.label} {...item} className="sm:[--card-spacing:--spacing(4)]" />
+                        <div className={cn('hidden gap-4 @min-[480px]:grid @min-[480px]:grid-cols-2', fiveKpis ? '@min-[640px]:grid-cols-6' : '@min-[860px]:grid-cols-4')}>
+                            {kpis.map((item, i) => (
+                                <StatTile
+                                    key={item.label}
+                                    {...item}
+                                    className={cn(
+                                        'sm:[--card-spacing:--spacing(4)]',
+                                        fiveKpis && (i < 2 ? '@min-[640px]:col-span-3' : i === 4 ? 'col-span-2' : '@min-[640px]:col-span-2')
+                                    )}
+                                />
                             ))}
                         </div>
                     </div>
@@ -227,6 +254,18 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             decimals={chain.decimals}
                                             symbol={chain.symbol}
                                         />
+                                    ) : overlaySeries ? (
+                                        <OverlaySeriesChart
+                                            labels={labels}
+                                            sublabels={sublabels}
+                                            name={def.unit}
+                                            values={values.map(v => def.plot(v, input))}
+                                            planck={values.map(v => String(v[0]))}
+                                            overlay={overlaySeries}
+                                            decimals={chain.decimals}
+                                            symbol={chain.symbol}
+                                            signed={def.signed}
+                                        />
                                     ) : (
                                         <SeriesChart
                                             labels={labels}
@@ -264,7 +303,13 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                             </a>
                         </div>
                     )}
-                    <ChartDataTable rows={tableRows} valueHeader={chartValueHeader(def, chain.symbol)} valueTip={def.partsTip} parts={partMeta} />
+                    <ChartDataTable
+                        rows={tableRows}
+                        valueHeader={chartValueHeader(def, chain.symbol)}
+                        valueTip={def.valueTip ?? def.partsTip}
+                        parts={partMeta}
+                        overlayHeader={def.overlay ? `${def.overlay.label} (${chain.symbol})` : undefined}
+                    />
                 </Card>
                 {total > 0 && <Pager paging={pg} total={total} href={pagerHref} />}
             </div>

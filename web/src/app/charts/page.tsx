@@ -5,7 +5,7 @@ import {withHeads} from '@/components/withHeads'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {CHARTS, GROUPS, chartKpis, chartOverviewDays, groupBySlug, groupSlug, shiftDay, type ChartDef, type ChartInput} from '@/lib/charts'
 import {fmtPct, planckToNum} from '@/lib/format'
-import {chartOverview} from '@/lib/gql'
+import {chartOverview, genesisIssuance} from '@/lib/gql'
 
 export const dynamic = 'force-dynamic'
 export const metadata = {title: 'Charts'}
@@ -16,7 +16,7 @@ async function ChartsPage(props: PageProps<'/charts'>) {
     const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
     const headDay = head.timestamp?.slice(0, 10) ?? null
     const until = headDay ? shiftDay(headDay, -1) : ''
-    const data = await chartOverview(until)
+    const [data, genesis] = await Promise.all([chartOverview(until), genesisIssuance()])
     const {completed, window: windowDays} = chartOverviewDays(data.recent, headDay)
     const earliestDay = data.earliest[0]?.id ?? null
 
@@ -24,6 +24,9 @@ async function ChartsPage(props: PageProps<'/charts'>) {
         days: windowDays,
         decimals: chain.decimals,
         symbol: chain.symbol,
+        history: completed,
+        genesisIssuance: genesis,
+        earliestDay,
     }
     const dates = windowDays.map(d => d.id)
     const labels = dates.map(d => d.slice(5))
@@ -60,6 +63,22 @@ async function ChartsPage(props: PageProps<'/charts'>) {
                 }),
             }
         }
+        if (def.overlay) {
+            const ov = def.overlay
+            const raw = windowDays.map(d => ov.pick(d))
+            return {
+                dates,
+                labels,
+                values,
+                planck: ratios.map(r => String(r[0])),
+                overlay: {
+                    name: ov.label,
+                    color: ov.color,
+                    values: raw.map(v => planckToNum(v, chain.decimals)),
+                    planck: raw.map(String),
+                },
+            }
+        }
         if (def.kpiUnit === 'amount') {
             return {dates, labels, values, planck: ratios.map(r => String(r[0]))}
         }
@@ -87,7 +106,7 @@ async function ChartsPage(props: PageProps<'/charts'>) {
                                     <ChartCard
                                         key={def.slug}
                                         def={def}
-                                        latest={chartKpis(def, completed, headDay, earliestDay, chain.decimals, chain.symbol)[0]}
+                                        latest={chartKpis(def, completed, headDay, earliestDay, chain.decimals, chain.symbol, {history: completed, genesisIssuance: genesis, earliestDay})[0]}
                                         series={seriesOf(def)}
                                         decimals={chain.decimals}
                                         symbol={chain.symbol}
