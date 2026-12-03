@@ -16,11 +16,12 @@ import {Tip} from '@/components/Tip'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {Badge} from '@/components/ui/badge'
 import Upcoming from '@/components/Upcoming'
+import {ChartFrame, ChartMenu, ChartStage} from '@/components/ChartFrame'
 import {LinesChart} from '@/components/charts'
 import AccountLink from '@/components/AccountLink'
 import {EvmAddrLink, EvmTxLink, ExtrinsicLink, Jump, ReferendumLink} from '@/components/links'
 import {StatusDot} from '@/components/pills'
-import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
+import {Card, CardAction, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
 import {Progress} from '@/components/ui/progress'
 import {CallPill} from '@/components/calls'
 import {StatusBadge, ThresholdPair} from '@/components/referenda'
@@ -412,22 +413,29 @@ async function Home({searchParams}: PageProps<'/'>) {
             <Refresh ms={props.blockTime * 1000} />
 
             <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                <Card className="gap-2 py-4 [--card-spacing:--spacing(5)]">
-                    <CardHeader>
-                        <CardTitle className="text-[15px] leading-normal font-semibold">Daily transactions</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <LinesChart
-                            labels={txLabels}
-                            dualAxis
-                            height={208}
-                            series={[
-                                {name: `Volume (${props.symbol})`, values: volSeries, tips: volTips},
-                                {name: 'Count', values: cntSeries, tips: cntSeries.map(n => fmtInt(n))},
-                            ]}
-                        />
-                    </CardContent>
-                </Card>
+                <ChartFrame title="Daily transactions" filename="daily-transactions" enabled={chrono.length > 0}>
+                    <Card className="gap-2 py-4 [--card-spacing:--spacing(5)]">
+                        <CardHeader className="items-center">
+                            <CardTitle className="text-[15px] leading-normal font-semibold">Daily transactions</CardTitle>
+                            <CardAction className="self-center">
+                                <ChartMenu />
+                            </CardAction>
+                        </CardHeader>
+                        <CardContent>
+                            <ChartStage>
+                                <LinesChart
+                                    labels={txLabels}
+                                    dualAxis
+                                    height={208}
+                                    series={[
+                                        {name: `Volume (${props.symbol})`, values: volSeries, tips: volTips},
+                                        {name: 'Count', values: cntSeries, tips: cntSeries.map(n => fmtInt(n))},
+                                    ]}
+                                />
+                            </ChartStage>
+                        </CardContent>
+                    </Card>
+                </ChartFrame>
 
                 <Card size="flush" className="px-5 py-4">
                     <div className="flex items-center justify-between">

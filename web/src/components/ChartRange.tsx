@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react'
 import Form from 'next/form'
 import ApplyButton from '@/components/ApplyButton'
 import DateRange from '@/components/DateRange'
@@ -9,7 +10,21 @@ export {chartWindow, DEFAULT_RANGE, RANGES, type ChartWindow}
 
 // the date picker submits to action with keep riding along, a range pill is a
 // link from href, which leaves the key out for the default range
-export default function ChartRange({win, head, action, keep = {}, href}: {win: ChartWindow; head: DbHead; action: string; keep?: Record<string, string>; href: (range: string | null) => string}) {
+export default function ChartRange({
+    win,
+    head,
+    action,
+    keep = {},
+    href,
+    extra,
+}: {
+    win: ChartWindow
+    head: DbHead
+    action: string
+    keep?: Record<string, string>
+    href: (range: string | null) => string
+    extra?: ReactNode
+}) {
     return (
         <div className="flex flex-wrap items-center gap-2">
             <Form className="flex flex-wrap items-center gap-2 text-xs" action={action} scroll={false}>
@@ -20,6 +35,7 @@ export default function ChartRange({win, head, action, keep = {}, href}: {win: C
                 <ApplyButton />
             </Form>
             <SegmentedControl aria-label="Range" options={RANGES.map(([k, label]) => ({label, href: href(k === DEFAULT_RANGE ? null : k), active: k === win.range}))} />
+            {extra}
         </div>
     )
 }

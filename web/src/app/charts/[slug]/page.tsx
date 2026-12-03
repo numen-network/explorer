@@ -2,6 +2,7 @@ import {Download} from 'lucide-react'
 import {notFound} from 'next/navigation'
 import {cn} from 'cn'
 import ChartDataTable from '@/components/ChartDataTable'
+import {ChartFrame, ChartMenu, ChartStage} from '@/components/ChartFrame'
 import ChartList from '@/components/ChartList'
 import ChartMobileNav from '@/components/ChartMobileNav'
 import ChartRange, {chartWindow} from '@/components/ChartRange'
@@ -123,7 +124,8 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const query = chartWindowQuery(win, granularity)
     const pagerHref = `/charts/${slug}${query}`
     const csvHref = `/api/charts/${slug}/csv${query}`
-    const csvName = isDaily ? `${slug}.csv` : `${slug}-${granularity}.csv`
+    const baseName = isDaily ? slug : `${slug}-${granularity}`
+    const csvName = `${baseName}.csv`
     const rangeHref = (r: string | null) => {
         const q = new URLSearchParams()
         if (r) q.set('r', r)
@@ -172,55 +174,68 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         className={kpis.length > 0 || indicators.length > 0 ? 'mt-4' : 'mt-3'}
                     />
                 )}
-                <Card className={`${hasTop ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]`}>
-                    <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-                        <SegmentedControl
-                            aria-label="Granularity"
-                            options={GRANULARITIES.map(([k, label]) => ({
-                                label,
-                                href: `/charts/${slug}${chartWindowQuery(win, k)}`,
-                                active: k === granularity,
-                            }))}
-                        />
-                        <ChartRange win={win} head={head} action={`/charts/${slug}`} keep={isDaily ? {} : {g: granularity}} href={rangeHref} />
-                    </CardHeader>
-                    <CardContent>
-                        {buckets.length === 0 ? (
-                            <Empty className="h-[420px] p-0 text-wrap">
-                                <EmptyDescription className="text-sm text-dim">No data in this range.</EmptyDescription>
-                            </Empty>
-                        ) : stackedParts ? (
-                            <StackedSeriesChart
-                                labels={labels}
-                                sublabels={sublabels}
-                                totalName={def.title}
-                                totalPlanck={values.map(v => String(v[0]))}
-                                parts={stackedParts}
-                                decimals={chain.decimals}
-                                symbol={chain.symbol}
+                <ChartFrame title={def.title} filename={baseName} enabled={buckets.length > 0}>
+                    <Card className={`${hasTop ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]`}>
+                        <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+                            <SegmentedControl
+                                aria-label="Granularity"
+                                options={GRANULARITIES.map(([k, label]) => ({
+                                    label,
+                                    href: `/charts/${slug}${chartWindowQuery(win, k)}`,
+                                    active: k === granularity,
+                                }))}
                             />
-                        ) : (
-                            <SeriesChart
-                                labels={labels}
-                                sublabels={sublabels}
-                                values={values.map(v => def.plot(v, input))}
-                                tips={values.map(v => def.format(v, input))}
-                                planck={def.kpiUnit === 'amount' ? values.map(v => String(v[0])) : undefined}
-                                decimals={def.kpiUnit === 'amount' ? chain.decimals : undefined}
-                                symbol={def.kpiUnit === 'amount' ? chain.symbol : undefined}
-                                name={def.unit}
-                                kind={def.kind}
-                                integer={def.kpiUnit === 'count'}
+                            <ChartRange
+                                win={win}
+                                head={head}
+                                action={`/charts/${slug}`}
+                                keep={isDaily ? {} : {g: granularity}}
+                                href={rangeHref}
+                                extra={<ChartMenu />}
                             />
-                        )}
-                        <dl className="mt-4 border-t pt-4 text-sm">
-                            <div className="flex gap-4">
-                                <dt className="w-16 shrink-0 text-muted-foreground">About</dt>
-                                <dd>{def.about}</dd>
-                            </div>
-                        </dl>
-                    </CardContent>
-                </Card>
+                        </CardHeader>
+                        <CardContent>
+                            {buckets.length === 0 ? (
+                                <Empty className="h-[420px] p-0 text-wrap">
+                                    <EmptyDescription className="text-sm text-dim">No data in this range.</EmptyDescription>
+                                </Empty>
+                            ) : (
+                                <ChartStage>
+                                    {stackedParts ? (
+                                        <StackedSeriesChart
+                                            labels={labels}
+                                            sublabels={sublabels}
+                                            totalName={def.title}
+                                            totalPlanck={values.map(v => String(v[0]))}
+                                            parts={stackedParts}
+                                            decimals={chain.decimals}
+                                            symbol={chain.symbol}
+                                        />
+                                    ) : (
+                                        <SeriesChart
+                                            labels={labels}
+                                            sublabels={sublabels}
+                                            values={values.map(v => def.plot(v, input))}
+                                            tips={values.map(v => def.format(v, input))}
+                                            planck={def.kpiUnit === 'amount' ? values.map(v => String(v[0])) : undefined}
+                                            decimals={def.kpiUnit === 'amount' ? chain.decimals : undefined}
+                                            symbol={def.kpiUnit === 'amount' ? chain.symbol : undefined}
+                                            name={def.unit}
+                                            kind={def.kind}
+                                            integer={def.kpiUnit === 'count'}
+                                        />
+                                    )}
+                                </ChartStage>
+                            )}
+                            <dl className="mt-4 border-t pt-4 text-sm">
+                                <div className="flex gap-4">
+                                    <dt className="w-16 shrink-0 text-muted-foreground">About</dt>
+                                    <dd>{def.about}</dd>
+                                </div>
+                            </dl>
+                        </CardContent>
+                    </Card>
+                </ChartFrame>
                 <Card size="flush" className="mt-4">
                     {total > 0 && (
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5 max-sm:px-4">

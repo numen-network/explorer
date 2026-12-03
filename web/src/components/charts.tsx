@@ -1,4 +1,5 @@
 'use client'
+import logo from '@/app/icon.svg'
 import {Delta, VoteMove, VoteWeight} from '@/components/actionParts'
 import Approx from '@/components/Approx'
 import {useChartTip} from '@/components/ChartTip'
@@ -34,18 +35,24 @@ const GREEN_FILL = 'rgba(76,175,80,.11)'
 const SUB_FILL = 'rgba(124,130,142,.08)'
 const LABEL_FONT = '11px sans-serif'
 
-function useChart(option: echarts.EChartsOption, onClick?: (dataIndex: number) => void) {
+function useChart(option: echarts.EChartsOption, onClick?: (dataIndex: number) => void, watermark = false) {
     const ref = useRef<HTMLDivElement>(null)
     const chart = useRef<echarts.ECharts>(null)
     const click = useRef(onClick)
+    const mark = useRef(watermark)
     useEffect(() => {
         click.current = onClick
+        mark.current = watermark
     })
     useEffect(() => {
         const el = ref.current!
         chart.current = echarts.init(el)
         chart.current.on('click', p => click.current?.(p.dataIndex))
-        const ro = new ResizeObserver(() => chart.current?.resize())
+        const ro = new ResizeObserver(() => {
+            if (!chart.current) return
+            chart.current.resize()
+            if (mark.current) placeWatermark(chart.current)
+        })
         ro.observe(el)
         return () => {
             ro.disconnect()
@@ -54,7 +61,9 @@ function useChart(option: echarts.EChartsOption, onClick?: (dataIndex: number) =
         }
     }, [])
     useEffect(() => {
-        chart.current?.setOption(option)
+        if (!chart.current) return
+        chart.current.setOption(option)
+        if (watermark) placeWatermark(chart.current)
     })
     return ref
 }
@@ -101,6 +110,65 @@ const TOOLTIP = {
     borderColor: EDGE,
     textStyle: {color: '#1a1c22', fontSize: 12},
 } as const
+
+const CHART_BOX = 'h-(--h) [[data-fullscreen=true]_&]:min-h-0 [[data-fullscreen=true]_&]:flex-1'
+
+// icon.svg draws its outer ring at r=453 inside a 1024 viewBox (906/1024), so
+// dividing by that ratio makes the visible circle span 90% of the plot's short side
+const WATERMARK_SCALE = 0.9 / (906 / 1024)
+const PLOT_PROBES: readonly [number, number][] = [
+    [0.5, 0.4],
+    [0.5, 0.5],
+    [0.5, 0.3],
+    [0.35, 0.4],
+    [0.65, 0.4],
+    [0.5, 0.6],
+    [0.5, 0.2],
+]
+
+function plotEdge(out: number, inside: number, contains: (v: number) => boolean) {
+    let a = out
+    let b = inside
+    while (Math.abs(b - a) > 0.5) {
+        const m = (a + b) / 2
+        if (contains(m)) b = m
+        else a = m
+    }
+    return b
+}
+
+function plotRect(chart: echarts.ECharts) {
+    const w = chart.getWidth()
+    const h = chart.getHeight()
+    if (w <= 0 || h <= 0) return null
+    const hit = PLOT_PROBES.map(([fx, fy]): [number, number] => [w * fx, h * fy]).find(p => chart.containPixel({gridIndex: 0}, p))
+    if (!hit) return null
+    const [ix, iy] = hit
+    const left = plotEdge(0, ix, x => chart.containPixel({gridIndex: 0}, [x, iy]))
+    const right = plotEdge(w, ix, x => chart.containPixel({gridIndex: 0}, [x, iy]))
+    const top = plotEdge(0, iy, y => chart.containPixel({gridIndex: 0}, [ix, y]))
+    const bottom = plotEdge(h, iy, y => chart.containPixel({gridIndex: 0}, [ix, y]))
+    return {left, top, width: right - left, height: bottom - top}
+}
+
+function placeWatermark(chart: echarts.ECharts) {
+    const rect = plotRect(chart)
+    if (!rect) return
+    const size = Math.round(Math.min(rect.width, rect.height) * WATERMARK_SCALE)
+    chart.setOption({
+        graphic: [
+            {
+                id: 'watermark',
+                type: 'image',
+                left: Math.round(rect.left + (rect.width - size) / 2),
+                top: Math.round(rect.top + (rect.height - size) / 2),
+                z: 0,
+                silent: true,
+                style: {image: logo.src, width: size, height: size, opacity: 0.06},
+            },
+        ],
+    })
+}
 
 // a line needs two values for a segment, so a lone value shows as a dot
 function lineSymbol(values: number[]) {
@@ -767,8 +835,8 @@ export function SeriesChart({
                       data: values,
                   },
         ],
-    })
-    return <div ref={ref} style={{height}} />
+    }, undefined, true)
+    return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
 }
 
 export interface StackedPart {
@@ -852,8 +920,8 @@ export function StackedSeriesChart({
             itemStyle: {color: p.color},
             data: p.values,
         })),
-    })
-    return <div ref={ref} style={{height}} />
+    }, undefined, true)
+    return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
 }
 
 export function ThumbChart({
@@ -1059,7 +1127,7 @@ export function ComboChart({labels, series, total, note, height = 380}: {labels:
                       data: s.values,
                   }
         ),
-    })
+    }, undefined, true)
     // the note lines up with the plot, which moves with the widest value axis
     // label, so it reads the plot's place on every frame
     useEffect(() => {
@@ -1073,7 +1141,7 @@ export function ComboChart({labels, series, total, note, height = 380}: {labels:
     }, [ref])
     return (
         <>
-            <div ref={ref} style={{height}} />
+            <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
             <div className="mt-2 text-xs text-dim" style={{paddingLeft: indent ?? 0, visibility: indent == null ? 'hidden' : undefined}}>
                 {note}
             </div>
@@ -1110,8 +1178,8 @@ export function LinesChart({labels, series, height = 210, dualAxis = false}: {la
             tooltip: {valueFormatter: (_: unknown, dataIndex: number) => s.tips[dataIndex]},
             data: s.values,
         })),
-    })
-    return <div ref={ref} style={{height}} />
+    }, undefined, true)
+    return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
 }
 
 export interface StackSeries {

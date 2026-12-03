@@ -1,3 +1,4 @@
+import {ChartFrame, ChartMenu, ChartStage} from '@/components/ChartFrame'
 import ChartRange, {chartWindow, DEFAULT_RANGE} from '@/components/ChartRange'
 import SegmentedControl from '@/components/SegmentedControl'
 import {ComboChart} from '@/components/charts'
@@ -12,6 +13,7 @@ export default async function Charts({hex, addr, chain, sp}: TabCtx) {
     const head = await chainDbHead()
     const win = chartWindow(sp, head)
     const chart = accountChartOf(sp.chart)
+    const title = ACCOUNT_CHARTS.find(([k]) => k === chart)![1]
     const until = win.before || (head.timestamp?.slice(0, 10) ?? '')
     const {days, prior} = await accountDays(hex, win.since, until)
     const filled = accountDaysFilled(days, prior[0], win.since, until)
@@ -21,20 +23,31 @@ export default async function Charts({hex, addr, chain, sp}: TabCtx) {
     const range: Record<string, string> = win.custom ? {after: win.after, before: win.before} : {r: win.range === DEFAULT_RANGE ? '' : win.range}
 
     return (
-        <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
-            <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-                <SegmentedControl aria-label="Chart" options={ACCOUNT_CHARTS.map(([k, label]) => ({label, href: tabHref(addr, 'charts', {...range, chart: k === 'balance' ? '' : k}), active: k === chart}))} />
-                <ChartRange win={win} head={head} action={`/account/${addr}`} keep={{tab: 'charts', ...keep}} href={r => tabHref(addr, 'charts', {...keep, r: r ?? ''})} />
-            </CardHeader>
-            <CardContent>
-                {filled.length === 0 ? (
-                    <Empty className="h-[380px] p-0 text-wrap">
-                        <EmptyDescription className="text-sm text-dim">No data in this range.</EmptyDescription>
-                    </Empty>
-                ) : (
-                    <ComboChart key={chart} {...view} />
-                )}
-            </CardContent>
-        </Card>
+        <ChartFrame title={title} filename={`account-${chart}`} enabled={filled.length > 0}>
+            <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
+                <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+                    <SegmentedControl aria-label="Chart" options={ACCOUNT_CHARTS.map(([k, label]) => ({label, href: tabHref(addr, 'charts', {...range, chart: k === 'balance' ? '' : k}), active: k === chart}))} />
+                    <ChartRange
+                        win={win}
+                        head={head}
+                        action={`/account/${addr}`}
+                        keep={{tab: 'charts', ...keep}}
+                        href={r => tabHref(addr, 'charts', {...keep, r: r ?? ''})}
+                        extra={<ChartMenu />}
+                    />
+                </CardHeader>
+                <CardContent>
+                    {filled.length === 0 ? (
+                        <Empty className="h-[380px] p-0 text-wrap">
+                            <EmptyDescription className="text-sm text-dim">No data in this range.</EmptyDescription>
+                        </Empty>
+                    ) : (
+                        <ChartStage>
+                            <ComboChart key={chart} {...view} />
+                        </ChartStage>
+                    )}
+                </CardContent>
+            </Card>
+        </ChartFrame>
     )
 }
