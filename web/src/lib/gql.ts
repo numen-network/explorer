@@ -3993,6 +3993,17 @@ export function chartMinerDays(after: string, before: string): Promise<MinerBuck
     return gql<{minerDayStats: MinerBucketRow[]}>(`query { minerDayStats(${clause(where)}orderBy: id_ASC) { day account { id } } }`).then(r => r.minerDayStats)
 }
 
+export interface PalletDayRow {
+    day: string
+    pallet: string
+    calls: number
+}
+
+export function chartPalletDays(after: string, before: string): Promise<PalletDayRow[]> {
+    const where = ['pallet_not_eq: "Timestamp"', after && `day_gte: "${after}"`, before && `day_lte: "${before}"`].filter(Boolean)
+    return gql<{palletDayStats: PalletDayRow[]}>(`query { palletDayStats(${clause(where)}orderBy: id_ASC) { day pallet calls } }`).then(r => r.palletDayStats)
+}
+
 export function chartSeries(after: string, before: string, kpiSince: string, kpiUntil: string, page: Slice, priorAfter = '', skipTable = false) {
     const day = [after && `date_gte: "${after}T00:00:00.000Z"`, before && `date_lte: "${before}T00:00:00.000Z"`].filter(Boolean)
     const kpi = [kpiSince && `date_gte: "${kpiSince}T00:00:00.000Z"`, kpiUntil && `date_lte: "${kpiUntil}T00:00:00.000Z"`].filter(Boolean)

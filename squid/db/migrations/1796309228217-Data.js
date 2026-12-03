@@ -1,5 +1,5 @@
-module.exports = class Data1796305439405 {
-    name = 'Data1796305439405'
+module.exports = class Data1796309228217 {
+    name = 'Data1796309228217'
 
     async up(db) {
         await db.query(`CREATE TABLE "runtime_version" ("id" character varying NOT NULL, "spec_version" integer NOT NULL, "spec_name" text NOT NULL, "impl_name" text NOT NULL, "impl_version" integer NOT NULL, "transaction_version" integer NOT NULL, "first_block" integer NOT NULL, "metadata" bytea NOT NULL, CONSTRAINT "PK_22d250b0d7733ed68a3700308a5" PRIMARY KEY ("id"))`)
@@ -260,6 +260,9 @@ module.exports = class Data1796305439405 {
         await db.query(`CREATE TABLE "miner_day_stat" ("id" character varying NOT NULL, "day" text NOT NULL, "blocks" integer NOT NULL, "rewards" numeric NOT NULL, "fees" numeric NOT NULL, "account_id" character varying, CONSTRAINT "PK_eb80260e642234974ff50f65a7d" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_miner_day_stat_account_d8161b0b" ON "miner_day_stat" ("account_id") `)
         await db.query(`CREATE INDEX "idx_miner_day_stat_day_blocks_d35a091b" ON "miner_day_stat" ("day", "blocks") `)
+        await db.query(`CREATE TABLE "pallet_day_stat" ("id" character varying NOT NULL, "day" text NOT NULL, "pallet" text NOT NULL, "calls" integer NOT NULL, CONSTRAINT "PK_359a535198724d48c9009e589f4" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE INDEX "idx_pallet_day_stat_day_027d3fa0" ON "pallet_day_stat" ("day") `)
+        await db.query(`CREATE INDEX "idx_pallet_day_stat_pallet_day_437367fe" ON "pallet_day_stat" ("pallet", "day") `)
         await db.query(`CREATE TABLE "transfer_pair" ("id" character varying NOT NULL, "amount_in" numeric NOT NULL, "count_in" integer NOT NULL, "amount_out" numeric NOT NULL, "count_out" integer NOT NULL, "first_block" integer NOT NULL, "last_block" integer NOT NULL, "account_id" character varying, "counterparty_id" character varying, CONSTRAINT "PK_cc3f65b0637dff21baf235e75d7" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_transfer_pair_counterparty_b0f627b8" ON "transfer_pair" ("counterparty_id") `)
         await db.query(`CREATE INDEX "idx_transfer_pair_account_count_out_6e077e02" ON "transfer_pair" ("account_id", "count_out") `)
@@ -517,6 +520,9 @@ module.exports = class Data1796305439405 {
         await db.query(`DROP INDEX "public"."idx_transfer_pair_account_count_out_6e077e02"`)
         await db.query(`DROP INDEX "public"."idx_transfer_pair_counterparty_b0f627b8"`)
         await db.query(`DROP TABLE "transfer_pair"`)
+        await db.query(`DROP INDEX "public"."idx_pallet_day_stat_pallet_day_437367fe"`)
+        await db.query(`DROP INDEX "public"."idx_pallet_day_stat_day_027d3fa0"`)
+        await db.query(`DROP TABLE "pallet_day_stat"`)
         await db.query(`DROP INDEX "public"."idx_miner_day_stat_day_blocks_d35a091b"`)
         await db.query(`DROP INDEX "public"."idx_miner_day_stat_account_d8161b0b"`)
         await db.query(`DROP TABLE "miner_day_stat"`)

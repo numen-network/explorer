@@ -1,7 +1,7 @@
-import {ACCENT, SUPPORT, WARN} from './chartColors'
+import {ACCENT, DELEGATE, DELEGATED, DIM, GREEN, SUPPORT, WARN} from './chartColors'
 import {isDay} from './day'
 import {approxParts, fmtApprox, fmtBalance, fmtCompact, fmtDecimal, fmtInt, fmtPct, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
-import type {DailyRow, MinerBucketRow} from './gql'
+import type {DailyRow, MinerBucketRow, PalletDayRow} from './gql'
 
 const DAY_MS = 86_400_000
 const KPI_WINDOWS = [1, 30, 90, 365] as const
@@ -192,6 +192,78 @@ export function countBucketMiners(rows: MinerBucketRow[], granularity: ChartGran
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS)
 
+export type PalletGroupKey = 'balances' | 'evm' | 'governance' | 'identity' | 'utility' | 'treasury' | 'others'
+
+export interface PalletGroup {
+    key: PalletGroupKey
+    label: string
+    color: string
+    pallets: readonly string[]
+    tip?: string
+}
+
+export const PALLET_GROUPS: readonly PalletGroup[] = [
+    {key: 'balances', label: 'Balances', color: ACCENT, pallets: ['Balances']},
+    {
+        key: 'evm',
+        label: 'EVM',
+        color: SUPPORT,
+        pallets: ['Ethereum', 'EVM', 'BaseFee', 'Revive', 'EvmClaims'],
+        tip: 'Calls to Ethereum, EVM, BaseFee, Revive, and EvmClaims pallets.',
+    },
+    {
+        key: 'governance',
+        label: 'Governance',
+        color: GREEN,
+        pallets: ['Referenda', 'ConvictionVoting', 'Preimage', 'Scheduler', 'Prime'],
+        tip: 'Calls to Referenda, ConvictionVoting, Preimage, Scheduler, and Prime pallets.',
+    },
+    {key: 'identity', label: 'Identity', color: WARN, pallets: ['Identity']},
+    {
+        key: 'utility',
+        label: 'Utility/Proxy/Multisig',
+        color: DELEGATE,
+        pallets: ['Utility', 'Proxy', 'Multisig'],
+        tip: 'Calls to Utility, Proxy, and Multisig pallets.',
+    },
+    {
+        key: 'treasury',
+        label: 'Treasury & Bounties',
+        color: DELEGATED,
+        pallets: ['Treasury', 'Bounties', 'ChildBounties'],
+        tip: 'Calls to Treasury, Bounties, and ChildBounties pallets.',
+    },
+    {
+        key: 'others',
+        label: 'Others',
+        color: DIM,
+        pallets: [],
+        tip: 'All other non-inherent pallets, such as ImOnline, Validator, Vesting, Session, Grandpa, and System.',
+    },
+]
+
+const PALLET_GROUP_OF = new Map<string, PalletGroupKey>(PALLET_GROUPS.flatMap(g => g.pallets.map(p => [p, g.key] as const)))
+
+export type PalletDayCounts = Record<PalletGroupKey, bigint> & {total: bigint}
+export type PalletCallsByDay = Map<string, PalletDayCounts>
+
+export function groupPalletDays(rows: PalletDayRow[]): PalletCallsByDay {
+    const out: PalletCallsByDay = new Map()
+    for (const r of rows) {
+        if (r.pallet === 'Timestamp' || r.calls <= 0) continue
+        const group = PALLET_GROUP_OF.get(r.pallet) ?? 'others'
+        let day = out.get(r.day)
+        if (!day) {
+            day = {total: 0n, balances: 0n, evm: 0n, governance: 0n, identity: 0n, utility: 0n, treasury: 0n, others: 0n}
+            out.set(r.day, day)
+        }
+        const n = BigInt(r.calls)
+        day[group] += n
+        day.total += n
+    }
+    return out
+}
+
 export interface ChartInput {
     days: DailyRow[]
     decimals: number
@@ -199,12 +271,14 @@ export interface ChartInput {
     history?: DailyRow[]
     genesisIssuance?: bigint | null
     earliestDay?: string | null
+    palletCalls?: PalletCallsByDay
 }
 
 export interface ChartContext {
     history?: DailyRow[]
     genesisIssuance?: bigint | null
     earliestDay?: string | null
+    palletCalls?: PalletCallsByDay
 }
 
 // a day's value as the exact quotient num / den. the tooltip and KPI figures
@@ -235,7 +309,8 @@ export interface ChartPart {
     key: string
     label: string
     color: string
-    pick: (d: DailyRow) => bigint
+    tip?: string
+    pick: (d: DailyRow, ctx?: ChartContext) => bigint
 }
 
 export interface ChartOverlay {
@@ -288,6 +363,7 @@ export interface ChartDef {
     parts?: ChartPart[]
     partsTip?: string
     indicatorTip?: string
+    keyIndicators?: boolean
     // alternate ways to partition the same total, the first one is the default
     views?: ChartView[]
     // cumulative stock column whose period-over-period change is plotted
@@ -423,6 +499,7 @@ export const CHARTS: ChartDef[] = [
         kind: 'bar',
         unit: 'Income',
         kpiMode: 'flow',
+        keyIndicators: true,
         ...amount(d => BigInt(d.rewards) + BigInt(d.minerFees)),
         partsTip: 'Block production rewards + fees',
         indicatorTip: 'Miner Income includes block production rewards and the miner share of transaction fees and tips.',
@@ -462,6 +539,28 @@ export const CHARTS: ChartDef[] = [
         ...count(d => d.evmTxs),
     },
     {
+        slug: 'calls-by-pallet',
+        group: 'Transactions',
+        title: 'Calls by Pallet',
+        about: 'The Calls by Pallet chart shows the number of daily calls on Numen grouped by pallet, including subcalls and enacted proposal calls, excluding Timestamp inherents. This indicator reflects how busy each module of the chain is.',
+        kind: 'bar',
+        unit: 'Calls',
+        valueLabel: 'Total Calls',
+        valueTip: 'All recorded calls excluding Timestamp inherents, subcalls and enacted proposal calls included.',
+        kpiMode: 'flow',
+        kpiUnit: 'count',
+        values: ({days, palletCalls}) => days.map(d => [palletCalls?.get(d.id)?.total ?? 0n, 1n]),
+        plot: ratioToNum,
+        format: ([n]) => fmtInt(n),
+        parts: PALLET_GROUPS.map(g => ({
+            key: g.key,
+            label: g.label,
+            color: g.color,
+            ...(g.tip ? {tip: g.tip} : {}),
+            pick: (d, ctx) => ctx?.palletCalls?.get(d.id)?.[g.key] ?? 0n,
+        })),
+    },
+    {
         slug: 'fees',
         group: 'Transactions',
         title: 'Transaction Fees',
@@ -480,6 +579,7 @@ export const CHARTS: ChartDef[] = [
         unit: 'Fees',
         valueLabel: 'Total Fees',
         kpiMode: 'flow',
+        keyIndicators: true,
         ...amount(d => d.fees),
         views: [
             {
@@ -718,7 +818,7 @@ export function chartKpis(
     const endDay = completed[completed.length - 1].id
     const origin = firstDay && firstDay <= endDay ? firstDay : completed[0].id
     const sortedHist = def.diff ? sortedDays([...(ctx?.history ?? []), ...completed]) : undefined
-    const vals = def.values({days: completed, decimals, symbol, history: ctx?.history, genesisIssuance: ctx?.genesisIssuance, earliestDay: firstDay})
+    const vals = def.values({days: completed, decimals, symbol, history: ctx?.history, genesisIssuance: ctx?.genesisIssuance, earliestDay: firstDay, palletCalls: ctx?.palletCalls})
     const unit = vals[0][1]
 
     const sumIn = (from: string, to: string): Ratio | null => {
@@ -909,9 +1009,9 @@ export function chartValueHeader(def: ChartDef, symbol: string): string {
     }
 }
 
-function dayReading(def: ChartDef, day: DailyRow, decimals: number, symbol: string): Ratio | null {
+function dayReading(def: ChartDef, day: DailyRow, decimals: number, symbol: string, ctx?: ChartContext): Ratio | null {
     if (def.kpiMode === 'blockTime' && day.blocks <= 1) return null
-    return def.values({days: [day], decimals, symbol})[0]
+    return def.values({days: [day], decimals, symbol, ...(ctx ?? {})})[0]
 }
 
 function diffReading(
@@ -941,16 +1041,16 @@ export function bucketReading(
         const sorted = sortedDays([...(ctx?.history ?? []), ...bucket.days])
         return diffReading(def.diff, bucket, decimals, sorted, ctx?.genesisIssuance, ctx?.earliestDay)
     }
-    if (granularity === 'day') return dayReading(def, bucket.days[0], decimals, symbol)
+    if (granularity === 'day') return dayReading(def, bucket.days[0], decimals, symbol, ctx)
     switch (def.kpiMode) {
         case 'flow': {
-            const vals = def.values({days: bucket.days, decimals, symbol})
+            const vals = def.values({days: bucket.days, decimals, symbol, ...(ctx ?? {})})
             let sum = 0n
             for (const [n] of vals) sum += n
             return [sum, vals[0][1]]
         }
         case 'stock':
-            return def.values({days: [bucket.days[bucket.days.length - 1]], decimals, symbol})[0]
+            return def.values({days: [bucket.days[bucket.days.length - 1]], decimals, symbol, ...(ctx ?? {})})[0]
         case 'blockTime': {
             let num = 0n
             let den = 0n
@@ -966,9 +1066,9 @@ export function bucketReading(
     }
 }
 
-export function bucketParts(def: ChartDef, bucket: ChartBucket): bigint[] | undefined {
+export function bucketParts(def: ChartDef, bucket: ChartBucket, ctx?: ChartContext): bigint[] | undefined {
     if (!def.parts) return undefined
-    return def.parts.map(p => bucket.days.reduce((sum, d) => sum + p.pick(d), 0n))
+    return def.parts.map(p => bucket.days.reduce((sum, d) => sum + p.pick(d, ctx), 0n))
 }
 
 export function bucketOverlay(def: ChartDef, bucket: ChartBucket): bigint | undefined {
@@ -1017,8 +1117,9 @@ export function chartTableRows(
     const read = (bucket: ChartBucket) =>
         def.diff
             ? diffReading(def.diff, bucket, decimals, sortedHist!, ctx?.genesisIssuance, ctx?.earliestDay)
-            : bucketReading(def, bucket, decimals, symbol, granularity, miners)
+            : bucketReading(def, bucket, decimals, symbol, granularity, miners, ctx)
 
+    const isAmountParts = def.kpiUnit === 'amount'
     return rowBuckets.map(bucket => {
         const cur = read(bucket)
         const {value, csvValue} = formatTableValue(def, cur, decimals)
@@ -1027,14 +1128,14 @@ export function chartTableRows(
         const adjacent = prevBucket !== undefined && (def.kpiMode === 'stock' || prevBucket.key === prevBucketKey(bucket.key, granularity))
         const prev = adjacent ? read(prevBucket) : null
         const move = cur && prev ? pctChange(cur, prev) : IDLE
-        const rawParts = bucketParts(def, bucket)
+        const rawParts = bucketParts(def, bucket, ctx)
         const parts = def.parts?.map((p, i) => {
             const partVal = rawParts![i]
             const share = cur ? fmtPct(partVal, cur[0]) : '—'
             return {
                 key: p.key,
-                value: fmtBalance(partVal, decimals),
-                csvValue: fmtDecimal(partVal, decimals),
+                value: isAmountParts ? fmtBalance(partVal, decimals) : fmtInt(partVal),
+                csvValue: isAmountParts ? fmtDecimal(partVal, decimals) : String(partVal),
                 share,
                 csvShare: share === '—' ? '' : share,
             }
@@ -1066,7 +1167,8 @@ export function chartCsv(
     miners?: Map<string, number>,
     ctx?: ChartContext
 ): string {
-    const partHeaders = def.parts?.flatMap(p => [`${p.label} (${symbol})`, `${p.label} (%)`]) ?? []
+    const partHeaders =
+        def.parts?.flatMap(p => (def.kpiUnit === 'amount' ? [`${p.label} (${symbol})`, `${p.label} (%)`] : [p.label, `${p.label} (%)`])) ?? []
     const overlayHeaders = def.overlay ? [`${def.overlay.label} (${symbol})`] : []
     const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, ...overlayHeaders, 'Change'].map(csvCell).join(',')
     const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol, granularity, miners, ctx).map(r => {

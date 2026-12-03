@@ -1,9 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {shiftDay} from '@/lib/charts'
+import type {PalletDayRow} from '@/lib/gql'
 import {GENESIS_ISSUANCE, HEAD} from '../../../../mock/fixtures.js'
-import {DAILY} from '../../../../mock/fixtures/home.js'
+import {DAILY, palletDaysFor} from '../../../../mock/fixtures/home.js'
 import {pageStory} from '../../../.storybook/page'
-import {dailyMock, type Day} from './[slug]/page.stories.helpers'
+import {dailyMock, palletMock, type Day} from './[slug]/page.stories.helpers'
 
 export const HEAD_DAY = '2026-12-03'
 export const HEAD_AT = `${HEAD_DAY}T00:12:00.000Z`
@@ -31,13 +32,19 @@ export function buildDays(count: number, make: (back: number, id: string) => Par
     return out
 }
 
-export function overviewStory(days: Day[], searchParams: Record<string, string> = {}, play?: StoryObj['play']): StoryObj {
+export function overviewStory(
+    days: Day[],
+    searchParams: Record<string, string> = {},
+    play?: StoryObj['play'],
+    palletRows: PalletDayRow[] = palletDaysFor(days)
+): StoryObj {
     return {
         ...pageStory(
             {
                 blocks: ({where}: {where?: {height_eq?: number}}) =>
                     where?.height_eq === 0 ? [{height: 0, hash: '0x' + '0'.repeat(64), issuanceTotal: GENESIS_ISSUANCE}] : [{height: HEAD, timestamp: HEAD_AT, specVersion: 10000}],
                 ...dailyMock(days),
+                ...palletMock(palletRows),
             },
             {searchParams}
         ),

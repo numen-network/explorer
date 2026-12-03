@@ -844,7 +844,7 @@ export interface StackedPart {
     name: string
     color: string
     values: number[]
-    planck: string[]
+    planck?: string[]
     shares: string[]
 }
 
@@ -876,23 +876,28 @@ export function StackedSeriesChart({
     sublabels,
     totalName,
     totalPlanck,
+    totalValues,
     parts,
     decimals,
     symbol,
+    integer = false,
     height = 420,
 }: {
     labels: string[]
     sublabels?: string[]
     totalName: string
-    totalPlanck: string[]
+    totalPlanck?: string[]
+    totalValues?: number[]
     parts: StackedPart[]
-    decimals: number
-    symbol: string
+    decimals?: number
+    symbol?: string
+    integer?: boolean
     height?: number
 }) {
     const room = catRoom(labels)
     const chartTip = useChartTip()
-    const ref = useChart({
+    const isAmount = totalPlanck != null && decimals != null && symbol != null
+    const baseOption: echarts.EChartsOption = {
         tooltip: {
             ...TOOLTIP,
             axisPointer: {type: 'shadow', shadowStyle: {color: SUB_FILL}},
@@ -906,7 +911,7 @@ export function StackedSeriesChart({
                         <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
                             <span className="text-muted-foreground">{totalName}</span>
                             <span className="font-semibold">
-                                <Approx planck={totalPlanck[i]} decimals={decimals} symbol={symbol} />
+                                {isAmount ? <Approx planck={totalPlanck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(totalValues?.[i] ?? 0)}
                             </span>
                         </div>
                         {parts.map(p => (
@@ -916,7 +921,8 @@ export function StackedSeriesChart({
                                     {p.name}
                                 </span>
                                 <span className="ml-auto font-semibold whitespace-nowrap">
-                                    <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> <span className="font-normal text-muted-foreground">({p.shares[i]})</span>
+                                    {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(p.values[i])}{' '}
+                                    <span className="font-normal text-muted-foreground">({p.shares[i]})</span>
                                 </span>
                             </div>
                         ))}
@@ -929,13 +935,13 @@ export function StackedSeriesChart({
             icon: 'circle',
             itemWidth: 8,
             itemHeight: 8,
-            itemGap: 18,
+            itemGap: parts.length > 3 ? 14 : 18,
             textStyle: {color: SUB, fontSize: 11},
         },
         grid: plotGrid({left: room, right: room, top: 20, bottom: 86}),
         dataZoom: [{type: 'inside'}, zoomRail(labels.length > 1)],
         xAxis: catAxis(labels),
-        yAxis: valAxis(false) as never,
+        yAxis: {...(valAxis(false) as object), ...(integer ? {minInterval: 1} : {})} as never,
         series: parts.map(p => ({
             name: p.name,
             type: 'bar' as const,
@@ -944,7 +950,51 @@ export function StackedSeriesChart({
             itemStyle: {color: p.color},
             data: p.values,
         })),
-    }, undefined, true)
+    }
+    const option: echarts.EChartsOption =
+        parts.length > 3
+            ? {
+                  baseOption,
+                  media: [
+                      {
+                          query: {maxWidth: 630},
+                          option: {
+                              legend: {
+                                  type: 'scroll',
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 46,
+                                  icon: 'circle',
+                                  itemWidth: 8,
+                                  itemHeight: 8,
+                                  itemGap: 12,
+                                  textStyle: {color: SUB, fontSize: 11},
+                                  pageIconSize: 10,
+                                  pageTextStyle: {color: SUB, fontSize: 11},
+                              },
+                              grid: {bottom: 90, outerBounds: {bottom: 90}},
+                          },
+                      },
+                      {
+                          option: {
+                              legend: {
+                                  type: 'plain',
+                                  left: 'center',
+                                  right: 'auto',
+                                  bottom: 46,
+                                  icon: 'circle',
+                                  itemWidth: 8,
+                                  itemHeight: 8,
+                                  itemGap: 14,
+                                  textStyle: {color: SUB, fontSize: 11},
+                              },
+                              grid: {bottom: 86, outerBounds: {bottom: 86}},
+                          },
+                      },
+                  ],
+              }
+            : baseOption
+    const ref = useChart(option, undefined, true)
     return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
 }
 
@@ -1355,14 +1405,14 @@ export function ThumbChart({
             ...(parts || overlay || kind === 'bar' ? {axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}}} : {}),
             formatter: (params: unknown) => {
                 const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
-                if (parts && isAmount) {
+                if (parts) {
                     return chartTip(
                         <div className="max-w-[min(320px,calc(100vw-48px))] whitespace-normal">
                             <div className="mb-1">{dates[i]} (UTC)</div>
                             <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
                                 <span className="text-muted-foreground">{name}</span>
                                 <span className="font-semibold">
-                                    <Approx planck={planck[i]} decimals={decimals} symbol={symbol} />
+                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(values[i])}
                                 </span>
                             </div>
                             {parts.map(p => (
@@ -1372,7 +1422,8 @@ export function ThumbChart({
                                         {p.name}
                                     </span>
                                     <span className="ml-auto font-semibold whitespace-nowrap">
-                                        <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> <span className="font-normal text-muted-foreground">({p.shares[i]})</span>
+                                        {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(p.values[i])}{' '}
+                                        <span className="font-normal text-muted-foreground">({p.shares[i]})</span>
                                     </span>
                                 </div>
                             ))}

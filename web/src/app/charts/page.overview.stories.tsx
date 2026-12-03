@@ -1,6 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor, within} from 'storybook/test'
 import {CHARTS, GROUPS} from '@/lib/charts'
+import type {PalletDayRow} from '@/lib/gql'
 import {numn} from '../../../../mock/fixtures.js'
 import {categoriesIn, expectFits, expectLegibleAxes, lonePointsPainted} from '../../../.storybook/fit'
 import {pageMeta} from '../../../.storybook/page'
@@ -71,6 +72,44 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
     }
 })
 
+const FULL_PALLET_DAYS: PalletDayRow[] = FULL_HISTORY.flatMap((d, i) => {
+    const back = FULL_HISTORY.length - 1 - i
+    if (back === 0) {
+        return [
+            {day: d.id, pallet: 'Timestamp', calls: 42},
+            {day: d.id, pallet: 'Balances', calls: 999_999},
+        ]
+    }
+    if (back === 1) {
+        return [
+            {day: d.id, pallet: 'Timestamp', calls: 8_400},
+            {day: d.id, pallet: 'Balances', calls: 600},
+            {day: d.id, pallet: 'Revive', calls: 200},
+            {day: d.id, pallet: 'ConvictionVoting', calls: 100},
+            {day: d.id, pallet: 'Identity', calls: 50},
+            {day: d.id, pallet: 'Utility', calls: 150},
+            {day: d.id, pallet: 'Treasury', calls: 50},
+            {day: d.id, pallet: 'ImOnline', calls: 50},
+        ]
+    }
+    if (back === 2) {
+        return [
+            {day: d.id, pallet: 'Timestamp', calls: 8_000},
+            {day: d.id, pallet: 'Balances', calls: 500},
+            {day: d.id, pallet: 'Ethereum', calls: 100},
+            {day: d.id, pallet: 'Utility', calls: 200},
+            {day: d.id, pallet: 'ImOnline', calls: 200},
+        ]
+    }
+    return [
+        {day: d.id, pallet: 'Timestamp', calls: d.blocks},
+        {day: d.id, pallet: 'Balances', calls: 400 + (back % 5) * 40},
+        {day: d.id, pallet: 'Revive', calls: 30 + (back % 4) * 10},
+        {day: d.id, pallet: 'Utility', calls: 90 + (back % 3) * 20},
+        {day: d.id, pallet: 'ImOnline', calls: 100},
+    ]
+})
+
 const cardByTitle = (root: HTMLElement, title: string) =>
     within(root)
         .getAllByRole('link', {name: title})
@@ -85,37 +124,43 @@ const cardReading = (root: HTMLElement, title: string): [value: string, change: 
     ]
 }
 
-export const AllGroups: StoryObj = overviewStory(FULL_HISTORY, {}, async ({canvas, canvasElement}) => {
-    expect(canvas.getAllByRole('heading', {level: 2}).map(h => h.textContent)).toEqual(GROUPS)
-    const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
-    expect(cards).toHaveLength(CHARTS.length)
-    for (const def of CHARTS) {
-        expect(cardByTitle(canvasElement, def.title).querySelector('a')?.getAttribute('href')).toBe(`/charts/${def.slug}`)
-    }
+export const AllGroups: StoryObj = overviewStory(
+    FULL_HISTORY,
+    {},
+    async ({canvas, canvasElement}) => {
+        expect(canvas.getAllByRole('heading', {level: 2}).map(h => h.textContent)).toEqual(GROUPS)
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        expect(cards).toHaveLength(CHARTS.length)
+        for (const def of CHARTS) {
+            expect(cardByTitle(canvasElement, def.title).querySelector('a')?.getAttribute('href')).toBe(`/charts/${def.slug}`)
+        }
 
-    const sidebar = canvasElement.querySelector<HTMLElement>('nav[aria-label="Charts"]')!
-    expect(sidebar.checkVisibility()).toBe(matchMedia('(min-width: 1024px)').matches)
-    expect(within(sidebar).queryAllByRole('link', {current: 'page'})).toEqual([])
+        const sidebar = canvasElement.querySelector<HTMLElement>('nav[aria-label="Charts"]')!
+        expect(sidebar.checkVisibility()).toBe(matchMedia('(min-width: 1024px)').matches)
+        expect(within(sidebar).queryAllByRole('link', {current: 'page'})).toEqual([])
 
-    expect(cardReading(canvasElement, 'Blocks Produced')).toEqual(['8,400', '+5.00%'])
-    expect(cardReading(canvasElement, 'Average Block Time')).toEqual(['10.00s', '−20.00%'])
-    expect(cardReading(canvasElement, 'Difficulty')).toEqual(['5B', '+25.00%'])
-    expect(cardReading(canvasElement, 'Block Rewards')).toEqual(['134.4K NUMN', '+5.00%'])
-    expect(cardReading(canvasElement, 'Miner Income')).toEqual(['135K NUMN', '+5.14%'])
-    expect(cardReading(canvasElement, 'Fee Split')).toEqual(['25 NUMN', '+25.00%'])
-    expect(cardReading(canvasElement, 'Net Issuance')).toEqual(['+130K NUMN', '0.00%'])
-    expect(cardReading(canvasElement, 'Treasury Pot')).toEqual(['500M NUMN', '+25.00%'])
+        expect(cardReading(canvasElement, 'Blocks Produced')).toEqual(['8,400', '+5.00%'])
+        expect(cardReading(canvasElement, 'Average Block Time')).toEqual(['10.00s', '−20.00%'])
+        expect(cardReading(canvasElement, 'Difficulty')).toEqual(['5B', '+25.00%'])
+        expect(cardReading(canvasElement, 'Block Rewards')).toEqual(['134.4K NUMN', '+5.00%'])
+        expect(cardReading(canvasElement, 'Miner Income')).toEqual(['135K NUMN', '+5.14%'])
+        expect(cardReading(canvasElement, 'Calls by Pallet')).toEqual(['1,200', '+20.00%'])
+        expect(cardReading(canvasElement, 'Fee Split')).toEqual(['25 NUMN', '+25.00%'])
+        expect(cardReading(canvasElement, 'Net Issuance')).toEqual(['+130K NUMN', '0.00%'])
+        expect(cardReading(canvasElement, 'Treasury Pot')).toEqual(['500M NUMN', '+25.00%'])
 
-    await waitFor(() => expectLegibleAxes(canvasElement))
-    const cats = categoriesIn(canvasElement)
-    expect(cats).toHaveLength(CHARTS.length)
-    for (const c of cats) {
-        expect(c).toHaveLength(30)
-        expect(c[0]).toBe('11-03')
-        expect(c[c.length - 1]).toBe('12-02')
-    }
-    expectFits(...cards)
-})
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        const cats = categoriesIn(canvasElement)
+        expect(cats).toHaveLength(CHARTS.length)
+        for (const c of cats) {
+            expect(c).toHaveLength(30)
+            expect(c[0]).toBe('11-03')
+            expect(c[c.length - 1]).toBe('12-02')
+        }
+        expectFits(...cards)
+    },
+    FULL_PALLET_DAYS
+)
 
 export const SingleGroup: StoryObj = overviewStory(FULL_HISTORY, {tab: 'network'}, async ({canvas, canvasElement}) => {
     const networkCharts = CHARTS.filter(c => c.group === 'Network')

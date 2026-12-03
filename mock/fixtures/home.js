@@ -86,3 +86,27 @@ export function chainDays(head = HEAD) {
 
 // the mainnet fixture chain, genesis about 116 days before the head
 export const DAILY = chainDays()
+
+export function palletDaysFor(days) {
+    const out = []
+    days.forEach((day, d) => {
+        const push = (pallet, calls) => {
+            if (calls > 0) out.push({id: `${day.id}-${pallet}`, day: day.id, pallet, calls})
+        }
+        push('Timestamp', day.blocks)
+        push('Balances', Math.max(1, day.transfers + Math.round(day.extrinsicsSigned * 0.55)))
+        if (day.evmTxs > 0) push(d < Math.floor(days.length / 2) ? 'Ethereum' : 'Revive', day.evmTxs)
+        push('ConvictionVoting', d % 3 === 0 ? 4 + (d % 5) : 1 + (d % 3))
+        if (d % 4 === 0) push('Referenda', 1 + (d % 2))
+        push('Identity', d % 2 === 0 ? 3 + (d % 4) : 1)
+        push('Utility', Math.max(1, Math.round(day.extrinsicsSigned * 0.2)))
+        if (d % 5 === 0) push('Proxy', 2 + (d % 3))
+        if (d % 7 === 0) push('Treasury', 1 + (d % 2))
+        if (d % 11 === 0) push('Bounties', 1)
+        push('ImOnline', Math.max(1, Math.round(day.blocks * 0.06)))
+        if (d % 3 === 1) push('Vesting', 2 + (d % 4))
+    })
+    return out
+}
+
+export const PALLET_DAYS = palletDaysFor(DAILY)

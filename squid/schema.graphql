@@ -1281,6 +1281,15 @@ type MinerDayStat @entity @index(fields: ["day", "blocks"]) {
   fees: BigInt!
 }
 
+"calls recorded for one pallet on one UTC day, subcalls and enacted proposal calls included"
+type PalletDayStat @entity @index(fields: ["pallet", "day"]) {
+  "the UTC day and the pallet name joined by a dash"
+  id: ID!
+  day: String! @index
+  pallet: String!
+  calls: Int!
+}
+
 "an account's native transfers with one counterparty, summed since genesis"
 type TransferPair @entity @index(fields: ["account", "amountIn"]) @index(fields: ["account", "countIn"]) @index(fields: ["account", "amountOut"]) @index(fields: ["account", "countOut"]) {
   id: ID!

@@ -37,13 +37,14 @@ import {
     chartView,
     chartWindowQuery,
     countBucketMiners,
+    groupPalletDays,
     shiftDay,
     type ChartContext,
     type ChartInput,
     type Ratio,
 } from '@/lib/charts'
 import {fmtInt, fmtPct, planckToNum} from '@/lib/format'
-import {chartMinerDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
+import {chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
@@ -72,6 +73,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const isRewards = slug === 'block-rewards'
     const isIssuance = slug === 'issuance'
     const isMiners = slug === 'miners'
+    const isPallets = slug === 'calls-by-pallet'
     const granularity = chartGranularity(sp.g)
     const isDaily = granularity === 'day'
     const [chain, head] = await Promise.all([chainProps(), chainDbHead(), isRewards || isIssuance ? loadRuntimes() : Promise.resolve()])
@@ -80,9 +82,13 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const headDay = head.timestamp?.slice(0, 10) ?? null
     const kpiUntil = headDay ? shiftDay(headDay, -1) : ''
     const kpiSince = kpiUntil ? shiftDay(kpiUntil, -730) : ''
-    const [data, minerRows, mined, supplyHistory, genesis] = await Promise.all([
+    const tablePalletAfter = bounds.priorAfter || (bounds.after ? shiftDay(bounds.after, -1) : '')
+    const palletAfter = !tablePalletAfter || !kpiSince ? '' : tablePalletAfter < kpiSince ? tablePalletAfter : kpiSince
+    const palletBefore = !bounds.before || !kpiUntil ? '' : bounds.before > kpiUntil ? bounds.before : kpiUntil
+    const [data, minerRows, palletRows, mined, supplyHistory, genesis] = await Promise.all([
         chartSeries(bounds.after, bounds.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset}, bounds.priorAfter, !isDaily),
         isMiners && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
+        isPallets ? chartPalletDays(palletAfter, palletBefore) : Promise.resolve([]),
         isRewards ? minedRewardsTotal() : Promise.resolve(0n),
         isIssuance ? issuanceHistory() : Promise.resolve({days: [], height: null}),
         def.diff ? genesisIssuance() : Promise.resolve(null),
@@ -91,11 +97,24 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const halving = isRewards ? halvingAt(head.height, head.specVersion) : isIssuance ? halvingAt(supplyHeight, head.specVersion) : null
     const supplyProjection = isIssuance && halving ? buildSupplyProjection({history: supplyHistory.days, halving, headHeight: supplyHeight, blockTime: chain.blockTime, decimals: chain.decimals}) : null
     const miners = isMiners && !isDaily ? countBucketMiners(minerRows, granularity) : undefined
+    const palletCalls = isPallets ? groupPalletDays(palletRows) : undefined
 
     const earliestDay = data.earliest[0]?.id ?? null
     const history = [...(data.priorClose ?? []), ...(data.prior ?? []), ...data.series]
-    const chartCtx: ChartContext | undefined = def.diff ? {history, genesisIssuance: genesis, earliestDay} : undefined
-    const kpiCtx: ChartContext | undefined = def.diff ? {history: data.kpiPrior, genesisIssuance: genesis, earliestDay} : undefined
+    const chartCtx: ChartContext | undefined =
+        def.diff || palletCalls
+            ? {
+                  ...(def.diff ? {history, genesisIssuance: genesis, earliestDay} : {}),
+                  ...(palletCalls ? {palletCalls} : {}),
+              }
+            : undefined
+    const kpiCtx: ChartContext | undefined =
+        def.diff || palletCalls
+            ? {
+                  ...(def.diff ? {history: data.kpiPrior, genesisIssuance: genesis, earliestDay} : {}),
+                  ...(palletCalls ? {palletCalls} : {}),
+              }
+            : undefined
 
     const input: ChartInput = {
         days: data.series,
@@ -109,9 +128,10 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         : buckets.map(b => bucketReading(def, b, chain.decimals, chain.symbol, granularity, miners, chartCtx) ?? [0n, 1n])
     const labels = isDaily ? input.days.map(d => d.id) : buckets.map(b => b.label)
     const sublabels = granularity === 'week' ? buckets.map(b => b.sublabel!) : undefined
-    const partMeta = def.parts?.map(p => ({key: p.key, label: p.label}))
-    const indicators = def.parts ? chartIndicators(def, data.recent, headDay, earliestDay) : []
-    const kpis: StatItem[] = def.parts
+    const partMeta = def.parts?.map(p => ({key: p.key, label: p.label, ...(p.tip ? {tip: p.tip} : {})}))
+    const hasIndicators = Boolean(def.keyIndicators && def.parts)
+    const indicators = hasIndicators ? chartIndicators(def, data.recent, headDay, earliestDay) : []
+    const kpis: StatItem[] = hasIndicators
         ? []
         : chartKpis(def, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx).map(k => ({
               label: k.label,
@@ -120,15 +140,16 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
               foot: <span className={KPI_TONE[k.tone]}>{k.note ?? k.change}</span>,
           }))
     const fiveKpis = kpis.length === 5
-    const bucketedParts = !isDaily && def.parts ? buckets.map(b => bucketParts(def, b)!) : null
+    const isAmountParts = def.kpiUnit === 'amount'
+    const bucketedParts = !isDaily && def.parts ? buckets.map(b => bucketParts(def, b, chartCtx)!) : null
     const stackedParts: StackedPart[] | null = def.parts
         ? def.parts.map((p, partIndex) => {
-              const raw = isDaily ? input.days.map(d => p.pick(d)) : bucketedParts!.map(parts => parts[partIndex])
+              const raw = isDaily ? input.days.map(d => p.pick(d, chartCtx)) : bucketedParts!.map(parts => parts[partIndex])
               return {
                   name: p.label,
                   color: p.color,
-                  values: raw.map(v => planckToNum(v, chain.decimals)),
-                  planck: raw.map(String),
+                  values: raw.map(v => (isAmountParts ? planckToNum(v, chain.decimals) : Number(v))),
+                  ...(isAmountParts ? {planck: raw.map(String)} : {}),
                   shares: raw.map((v, i) => fmtPct(v, values[i][0])),
               }
           })
@@ -273,10 +294,12 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             labels={labels}
                                             sublabels={sublabels}
                                             totalName={totalLabel}
-                                            totalPlanck={values.map(v => String(v[0]))}
+                                            totalPlanck={isAmountParts ? values.map(v => String(v[0])) : undefined}
+                                            totalValues={isAmountParts ? undefined : values.map(v => Number(v[0]))}
                                             parts={stackedParts}
-                                            decimals={chain.decimals}
-                                            symbol={chain.symbol}
+                                            decimals={isAmountParts ? chain.decimals : undefined}
+                                            symbol={isAmountParts ? chain.symbol : undefined}
+                                            integer={def.kpiUnit === 'count'}
                                         />
                                     ) : overlaySeries ? (
                                         <OverlaySeriesChart

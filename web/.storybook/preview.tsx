@@ -82,6 +82,7 @@ const preview: Preview = {
                             'Signed Extrinsics',
                             'Total Signed Extrinsics',
                             'EVM Transactions',
+                            'Calls by Pallet',
                             'Transaction Fees',
                             'Fee Split',
                             'Transfers',

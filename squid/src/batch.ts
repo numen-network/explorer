@@ -23,6 +23,7 @@ import {
     MinedObject,
     MinerDayStat,
     MultisigOp,
+    PalletDayStat,
     Preimage,
     PrimeState,
     Judgement,
@@ -239,6 +240,7 @@ export class BatchData {
     hours: HourlyStat[] = []
     minerDayDeltas = new Map<string, {day: string; account: string; blocks: number; rewards: bigint; fees: bigint}>()
     minerDays: MinerDayStat[] = []
+    palletDays: PalletDayStat[] = []
     accountDayDeltas = new Map<string, AccountDayDelta>()
     accountDays: AccountDay[] = []
     // who paid each extrinsic's fee, the fee event names a substrate payer and

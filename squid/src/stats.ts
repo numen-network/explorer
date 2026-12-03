@@ -1,6 +1,6 @@
 import {In, LessThan} from 'typeorm'
 import {AccountDayDelta, BatchData, DayDelta, HourDelta} from './batch'
-import {Account, AccountDay, Block, DailyStat, HourlyStat, MinerDayStat} from './model'
+import {Account, AccountDay, Block, DailyStat, HourlyStat, MinerDayStat, PalletDayStat} from './model'
 import {constants, storage, v100} from './types'
 import type {RuntimeCtx} from './types/support'
 
@@ -274,6 +274,32 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
         a.minedBlocks += delta.blocks
         a.minedRewards += delta.rewards
         a.minedFees += delta.fees
+    }
+
+    const dayOfBlock = new Map<string, string>()
+    for (const b of batch.blocks) {
+        if (b.timestamp != null) dayOfBlock.set(b.id, b.timestamp.toISOString().slice(0, 10))
+    }
+    const palletDeltas = new Map<string, {day: string; pallet: string; calls: number}>()
+    for (const c of [...batch.calls, ...batch.enactedCalls]) {
+        const day = dayOfBlock.get(c.block.id)
+        if (day == null) throw new Error(`call ${c.id} belongs to undated block ${c.block.id}`)
+        const id = `${day}-${c.pallet}`
+        let p = palletDeltas.get(id)
+        if (p == null) {
+            p = {day, pallet: c.pallet, calls: 0}
+            palletDeltas.set(id, p)
+        }
+        p.calls += 1
+    }
+    const palletIds = [...palletDeltas.keys()]
+    const palletRows = new Map<string, PalletDayStat>(
+        palletIds.length > 0 ? (await ctx.store.find(PalletDayStat, {where: {id: In(palletIds)}})).map((r: PalletDayStat) => [r.id, r]) : []
+    )
+    for (const [id, delta] of palletDeltas) {
+        const row = palletRows.get(id) ?? new PalletDayStat({id, day: delta.day, pallet: delta.pallet, calls: 0})
+        row.calls += delta.calls
+        batch.palletDays.push(row)
     }
 }
 

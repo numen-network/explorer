@@ -1,7 +1,8 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor} from 'storybook/test'
 import {chartBySlug} from '@/lib/charts'
-import {DAILY} from '../../../../../mock/fixtures/home.js'
+import type {PalletDayRow} from '@/lib/gql'
+import {DAILY, palletDaysFor} from '../../../../../mock/fixtures/home.js'
 import {axesLegible, expectFits, expectLegibleAxes, lonePointsPainted} from '../../../../.storybook/fit'
 import {pageStory} from '../../../../.storybook/page'
 
@@ -37,8 +38,24 @@ export function dailyMock(days: Day[], applyWhere = true) {
     }
 }
 
+type PalletArgs = {where?: {day_gte?: string; day_lte?: string; pallet_not_eq?: string}}
+
+export function palletMock(rows: PalletDayRow[]) {
+    return {
+        palletDayStats: ({where}: PalletArgs = {}) => {
+            if (!where) return rows
+            return rows.filter(
+                r =>
+                    (!where.pallet_not_eq || r.pallet !== where.pallet_not_eq) &&
+                    (!where.day_gte || r.day >= where.day_gte) &&
+                    (!where.day_lte || r.day <= where.day_lte)
+            )
+        },
+    }
+}
+
 export const chart = (slug: string, days: Day[], searchParams = {}): StoryObj => ({
-    ...pageStory(dailyMock(days), {params: {slug}, searchParams}),
+    ...pageStory({...dailyMock(days), ...(slug === 'calls-by-pallet' ? palletMock(palletDaysFor(days)) : {})}, {params: {slug}, searchParams}),
     play: days.length ? (days.length === 1 && chartBySlug(slug)!.kind === 'line' ? oneDayLine : axesLegible) : undefined,
 })
 

@@ -700,6 +700,7 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.upsert(batch.days)
     await ctx.store.upsert(batch.hours)
     await ctx.store.upsert(batch.minerDays)
+    await ctx.store.upsert(batch.palletDays)
     await ctx.store.upsert(batch.accountDays)
     if (batch.prime != null) await ctx.store.upsert(batch.prime)
     const delegates = await movedDelegates(ctx, batch)

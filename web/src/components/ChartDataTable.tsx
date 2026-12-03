@@ -17,7 +17,7 @@ export default function ChartDataTable({
     rows: ChartTableRow[]
     valueHeader: string
     valueTip?: string
-    parts?: {key: string; label: string}[]
+    parts?: {key: string; label: string; tip?: string}[]
     overlayHeader?: string
 }) {
     const wide = Boolean(parts || overlayHeader)
@@ -48,7 +48,12 @@ export default function ChartDataTable({
                 ...(parts ?? []).map((part, i) =>
                     col.display({
                         id: part.key,
-                        header: `${part.label} (%)`,
+                        header: () => (
+                            <>
+                                {part.label} (%)
+                                {part.tip && <HelpTip text={part.tip} />}
+                            </>
+                        ),
                         meta: {align: 'right', className: pad},
                         cell: ({row}) => {
                             const item = row.original.parts?.[i]

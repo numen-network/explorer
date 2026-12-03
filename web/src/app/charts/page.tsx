@@ -3,9 +3,9 @@ import ChartList from '@/components/ChartList'
 import {TabNav, type TabItem} from '@/components/Tabs'
 import {withHeads} from '@/components/withHeads'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {CHARTS, GROUPS, chartKpis, chartOverviewDays, chartView, groupBySlug, groupSlug, shiftDay, type ChartDef, type ChartInput} from '@/lib/charts'
+import {CHARTS, GROUPS, chartKpis, chartOverviewDays, chartView, groupBySlug, groupPalletDays, groupSlug, shiftDay, type ChartDef, type ChartInput} from '@/lib/charts'
 import {fmtPct, planckToNum} from '@/lib/format'
-import {chartOverview, genesisIssuance} from '@/lib/gql'
+import {chartOverview, chartPalletDays, genesisIssuance} from '@/lib/gql'
 
 export const dynamic = 'force-dynamic'
 export const metadata = {title: 'Charts'}
@@ -19,6 +19,8 @@ async function ChartsPage(props: PageProps<'/charts'>) {
     const [data, genesis] = await Promise.all([chartOverview(until), genesisIssuance()])
     const {completed, window: windowDays} = chartOverviewDays(data.recent, headDay)
     const earliestDay = data.earliest[0]?.id ?? null
+    const needPallets = (!activeGroup || activeGroup === 'Transactions') && completed.length > 0
+    const palletCalls = needPallets ? groupPalletDays(await chartPalletDays(completed[0].id, completed[completed.length - 1].id)) : undefined
 
     const input: ChartInput = {
         days: windowDays,
@@ -27,6 +29,7 @@ async function ChartsPage(props: PageProps<'/charts'>) {
         history: completed,
         genesisIssuance: genesis,
         earliestDay,
+        ...(palletCalls ? {palletCalls} : {}),
     }
     const dates = windowDays.map(d => d.id)
     const labels = dates.map(d => d.slice(5))
@@ -46,18 +49,19 @@ async function ChartsPage(props: PageProps<'/charts'>) {
         const ratios = def.values(input)
         const values = ratios.map(r => def.plot(r, input))
         if (def.parts) {
+            const isAmount = def.kpiUnit === 'amount'
             return {
                 dates,
                 labels,
                 values,
-                planck: ratios.map(r => String(r[0])),
+                ...(isAmount ? {planck: ratios.map(r => String(r[0]))} : {}),
                 parts: def.parts.map(p => {
-                    const raw = windowDays.map(d => p.pick(d))
+                    const raw = windowDays.map(d => p.pick(d, input))
                     return {
                         name: p.label,
                         color: p.color,
-                        values: raw.map(v => planckToNum(v, chain.decimals)),
-                        planck: raw.map(String),
+                        values: raw.map(v => (isAmount ? planckToNum(v, chain.decimals) : Number(v))),
+                        ...(isAmount ? {planck: raw.map(String)} : {}),
                         shares: raw.map((v, i) => fmtPct(v, ratios[i][0])),
                     }
                 }),
@@ -108,7 +112,7 @@ async function ChartsPage(props: PageProps<'/charts'>) {
                                         <ChartCard
                                             key={def.slug}
                                             def={def}
-                                            latest={chartKpis(def, completed, headDay, earliestDay, chain.decimals, chain.symbol, {history: completed, genesisIssuance: genesis, earliestDay})[0]}
+                                            latest={chartKpis(def, completed, headDay, earliestDay, chain.decimals, chain.symbol, {history: completed, genesisIssuance: genesis, earliestDay, ...(palletCalls ? {palletCalls} : {})})[0]}
                                             series={seriesOf(def)}
                                             decimals={chain.decimals}
                                             symbol={chain.symbol}
