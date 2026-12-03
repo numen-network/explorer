@@ -5,6 +5,7 @@ import Approx from '@/components/Approx'
 import ChartDataTable from '@/components/ChartDataTable'
 import ChartList from '@/components/ChartList'
 import ChartRange, {chartWindow} from '@/components/ChartRange'
+import HalvingProgress from '@/components/HalvingProgress'
 import Pager from '@/components/Pager'
 import StatList, {type StatItem} from '@/components/StatList'
 import StatTile from '@/components/StatTile'
@@ -15,8 +16,10 @@ import {Empty, EmptyDescription} from '@/components/ui/empty'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {CHARTS, chartBySlug, chartKpis, chartTableRows, chartValueHeader, chartWindowQuery, shiftDay, type ChartInput, type KpiTone, type KpiValue} from '@/lib/charts'
 import {fmtInt} from '@/lib/format'
-import {chartSeries} from '@/lib/gql'
+import {chartSeries, minedRewardsTotal} from '@/lib/gql'
+import {halvingAt} from '@/lib/halving'
 import {paging} from '@/lib/paging'
+import {loadRuntimes} from '@/lib/runtime'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
@@ -49,12 +52,17 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     if (!def) notFound()
     const sp = await props.searchParams
     const pg = paging(sp)
-    const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
+    const isRewards = slug === 'block-rewards'
+    const [chain, head] = await Promise.all([chainProps(), chainDbHead(), isRewards ? loadRuntimes() : Promise.resolve()])
     const win = chartWindow(sp, head)
     const headDay = head.timestamp?.slice(0, 10) ?? null
     const kpiUntil = headDay ? shiftDay(headDay, -1) : ''
     const kpiSince = kpiUntil ? shiftDay(kpiUntil, -730) : ''
-    const data = await chartSeries(win.since, win.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset})
+    const [data, mined] = await Promise.all([
+        chartSeries(win.since, win.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset}),
+        isRewards ? minedRewardsTotal() : Promise.resolve(0n),
+    ])
+    const halving = isRewards ? halvingAt(head.height, head.specVersion) : null
 
     const input: ChartInput = {
         days: data.series,
@@ -95,7 +103,17 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         </div>
                     </div>
                 )}
-                <Card className={`${kpis.length > 0 ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]`}>
+                {halving && (
+                    <HalvingProgress
+                        halving={halving}
+                        mined={mined}
+                        blockTime={chain.blockTime}
+                        decimals={chain.decimals}
+                        symbol={chain.symbol}
+                        className={kpis.length > 0 ? 'mt-4' : 'mt-3'}
+                    />
+                )}
+                <Card className={`${kpis.length > 0 || halving ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]`}>
                     <CardHeader className="flex flex-wrap items-center justify-end gap-3">
                         <ChartRange win={win} head={head} action={`/charts/${slug}`} href={r => `/charts/${slug}${r ? `?r=${r}` : ''}`} />
                     </CardHeader>

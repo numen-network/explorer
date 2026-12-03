@@ -3892,6 +3892,11 @@ export function chartCsvDays(after: string, before: string) {
     )
 }
 
+export async function minedRewardsTotal(): Promise<bigint> {
+    const {dailyStats} = await gql<{dailyStats: {rewards: string}[]}>(`query { dailyStats(orderBy: date_ASC) { rewards } }`)
+    return dailyStats.reduce((sum, d) => sum + BigInt(d.rewards), 0n)
+}
+
 export function searchLookups(hex66: string) {
     return gql<{byHash: {height: number}[]; ext: {id: string}[]; evm: {id: string}[]; acc: {id: string} | null}>(
         `query ($h: String!) {
