@@ -377,6 +377,7 @@ export const referendaCount = rows => ({where}) => ({totalCount: rows.filter(r =
 export default {
     ...base,
     dailyStats: [issuance],
+    dailyStatsConnection: {totalCount: 1},
     tracks,
     tracksConnection: {totalCount: tracks.length},
     referendums: ({where}) => referenda.filter(r => (where?.index_eq == null || r.index === where.index_eq) && (!where?.status_eq || r.status === where.status_eq)),

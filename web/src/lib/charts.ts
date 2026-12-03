@@ -1,8 +1,51 @@
-import {fmtApprox, fmtCompact, fmtInt, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
+import {isDay} from './day'
+import {fmtApprox, fmtBalance, fmtCompact, fmtDecimal, fmtInt, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
 import type {DailyRow} from './gql'
 
 const DAY_MS = 86_400_000
 const KPI_WINDOWS = [1, 30, 90, 365] as const
+
+export const RANGES: [key: string, label: string, days: number][] = [
+    ['30', '30D', 30],
+    ['90', '90D', 90],
+    ['365', '365D', 365],
+    ['all', 'ALL', 0],
+]
+
+export const DEFAULT_RANGE = '365'
+
+export interface ChartWindow {
+    after: string
+    before: string
+    // a picked date range, which no range pill matches
+    custom: boolean
+    range: string
+    // the first day in view, empty for no lower bound
+    since: string
+}
+
+export function chartWindow(sp: Record<string, string | string[] | undefined>, head: {timestamp: string | null}): ChartWindow {
+    const str = (v: string | string[] | undefined) => (typeof v === 'string' ? v : '')
+    const after = isDay(str(sp.after)) ? str(sp.after) : ''
+    const before = isDay(str(sp.before)) ? str(sp.before) : ''
+    const custom = Boolean(after || before)
+    const range = custom ? '' : (RANGES.find(([k]) => k === str(sp.r))?.[0] ?? DEFAULT_RANGE)
+    const days = RANGES.find(([k]) => k === range)?.[2] ?? 0
+    const since = custom ? after : days && head.timestamp != null ? new Date(Date.parse(head.timestamp) - days * DAY_MS).toISOString().slice(0, 10) : ''
+    return {after, before, custom, range, since}
+}
+
+export function chartWindowQuery(win: ChartWindow): string {
+    const q = new URLSearchParams()
+    if (win.custom) {
+        if (win.after) q.set('after', win.after)
+        if (win.before) q.set('before', win.before)
+    } else if (win.range && win.range !== DEFAULT_RANGE) {
+        q.set('r', win.range)
+    }
+    const s = q.toString()
+    return s ? `?${s}` : ''
+}
 
 export const shiftDay = (day: string, delta: number) => new Date(Date.parse(`${day}T00:00:00Z`) + delta * DAY_MS).toISOString().slice(0, 10)
 
@@ -405,4 +448,77 @@ export function chartKpis(def: ChartDef, days: DailyRow[], headDay: string | nul
             }
         }
     })
+}
+
+export interface ChartTableRow {
+    date: string
+    value: string
+    csvValue: string
+    change: string
+    csvChange: string
+    tone: KpiTone
+}
+
+export function chartValueHeader(def: ChartDef, symbol: string): string {
+    switch (def.kpiUnit) {
+        case 'amount':
+            return `${def.title} (${symbol})`
+        case 'seconds':
+            return `${def.title} (s)`
+        default:
+            return def.title
+    }
+}
+
+function dayReading(def: ChartDef, day: DailyRow, decimals: number, symbol: string): Ratio | null {
+    if (def.kpiMode === 'blockTime' && day.blocks <= 1) return null
+    return def.values({days: [day], decimals, symbol})[0]
+}
+
+function formatTableValue(def: ChartDef, ratio: Ratio | null, decimals: number): {value: string; csvValue: string} {
+    if (!ratio) return {value: '—', csvValue: ''}
+    switch (def.kpiUnit) {
+        case 'amount':
+            return {value: fmtBalance(ratio[0], decimals), csvValue: fmtDecimal(ratio[0], decimals)}
+        case 'seconds': {
+            const s = truncFixed((ratio[0] * 100n) / ratio[1], 2, 2)
+            return {value: s, csvValue: s}
+        }
+        default:
+            return {value: fmtInt(ratio[0]), csvValue: String(ratio[0])}
+    }
+}
+
+export function chartTableRows(def: ChartDef, rows: DailyRow[], history: DailyRow[], decimals: number, symbol: string): ChartTableRow[] {
+    const byId = new Map<string, DailyRow>()
+    for (const d of history) byId.set(d.id, d)
+    for (const d of rows) byId.set(d.id, d)
+    const ids = [...byId.keys()].sort()
+    const indexOf = new Map(ids.map((id, i) => [id, i]))
+
+    return rows.map(day => {
+        const cur = dayReading(def, day, decimals, symbol)
+        const {value, csvValue} = formatTableValue(def, cur, decimals)
+        const idx = indexOf.get(day.id)!
+        const prevDay = idx > 0 ? byId.get(ids[idx - 1]) : undefined
+        const adjacent = prevDay !== undefined && (def.kpiMode === 'stock' || prevDay.id === shiftDay(day.id, -1))
+        const prev = adjacent ? dayReading(def, prevDay, decimals, symbol) : null
+        const move = cur && prev ? pctChange(cur, prev) : IDLE
+        return {
+            date: day.id,
+            value,
+            csvValue,
+            change: move.change,
+            csvChange: move.change === '—' ? '' : move.change.replace('−', '-'),
+            tone: move.tone,
+        }
+    })
+}
+
+const csvCell = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
+
+export function chartCsv(def: ChartDef, rows: DailyRow[], prior: DailyRow[], decimals: number, symbol: string): string {
+    const header = ['Date (UTC)', chartValueHeader(def, symbol), 'Change'].map(csvCell).join(',')
+    const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol).map(r => [r.date, r.csvValue, r.csvChange].map(csvCell).join(','))
+    return [header, ...lines].join('\r\n') + '\r\n'
 }

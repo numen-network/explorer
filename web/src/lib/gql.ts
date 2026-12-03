@@ -3864,14 +3864,30 @@ export function accountDays(idHex: string, since: string, until: string) {
     )
 }
 
-export function chartSeries(after: string, before: string, kpiSince: string, kpiUntil: string) {
+export function chartSeries(after: string, before: string, kpiSince: string, kpiUntil: string, page: Slice) {
     const day = [after && `date_gte: "${after}T00:00:00.000Z"`, before && `date_lte: "${before}T00:00:00.000Z"`].filter(Boolean)
     const kpi = [kpiSince && `date_gte: "${kpiSince}T00:00:00.000Z"`, kpiUntil && `date_lte: "${kpiUntil}T00:00:00.000Z"`].filter(Boolean)
-    return gql<{series: DailyRow[]; recent: DailyRow[]; earliest: {id: string}[]}>(
-        `query {
+    const prior = after ? `prior: dailyStats(where: {date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }` : ''
+    return gql<{series: DailyRow[]; recent: DailyRow[]; earliest: {id: string}[]; table: DailyRow[]; tableCount: {totalCount: number}; prior?: DailyRow[]}>(
+        `query ($limit: Int!, $offset: Int!) {
             series: dailyStats(${clause(day)}orderBy: date_ASC) { ${DAILY_FIELDS} }
             recent: dailyStats(${clause(kpi)}orderBy: date_ASC) { ${DAILY_FIELDS} }
             earliest: dailyStats(orderBy: date_ASC, limit: 1) { id }
+            table: dailyStats(${clause(day)}orderBy: date_DESC, limit: $limit, offset: $offset) { ${DAILY_FIELDS} }
+            tableCount: dailyStatsConnection(${clause(day)}orderBy: date_DESC) { totalCount }
+            ${prior}
+        }`,
+        {limit: page.limit, offset: page.offset}
+    )
+}
+
+export function chartCsvDays(after: string, before: string) {
+    const day = [after && `date_gte: "${after}T00:00:00.000Z"`, before && `date_lte: "${before}T00:00:00.000Z"`].filter(Boolean)
+    const prior = after ? `prior: dailyStats(where: {date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }` : ''
+    return gql<{days: DailyRow[]; prior?: DailyRow[]}>(
+        `query {
+            days: dailyStats(${clause(day)}orderBy: date_DESC) { ${DAILY_FIELDS} }
+            ${prior}
         }`
     )
 }

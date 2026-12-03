@@ -14,8 +14,31 @@ const oneDayLine: StoryObj['play'] = async context => {
     await lonePointsPainted(context)
 }
 
+type DailyArgs = {where?: {date_gte?: string; date_lte?: string; date_lt?: string}; orderBy?: string | string[]; limit?: number; offset?: number}
+
+function filterDays(days: Day[], where?: DailyArgs['where']) {
+    if (!where) return days
+    return days.filter(
+        d => (!where.date_gte || d.date >= where.date_gte) && (!where.date_lte || d.date <= where.date_lte) && (!where.date_lt || d.date < where.date_lt)
+    )
+}
+
+export function dailyMock(days: Day[], applyWhere = true) {
+    return {
+        dailyStats: ({where, orderBy, limit, offset = 0}: DailyArgs = {}) => {
+            let list = applyWhere ? filterDays(days, where) : [...days]
+            const order = Array.isArray(orderBy) ? orderBy[0] : orderBy
+            if (order === 'date_DESC') list = [...list].reverse()
+            return limit != null ? list.slice(offset, offset + limit) : list.slice(offset)
+        },
+        dailyStatsConnection: ({where}: DailyArgs = {}) => ({
+            totalCount: (applyWhere ? filterDays(days, where) : days).length,
+        }),
+    }
+}
+
 export const chart = (slug: string, days: Day[], searchParams = {}): StoryObj => ({
-    ...pageStory({dailyStats: days}, {params: {slug}, searchParams}),
+    ...pageStory(dailyMock(days), {params: {slug}, searchParams}),
     play: days.length ? (days.length === 1 && chartBySlug(slug)!.kind === 'line' ? oneDayLine : axesLegible) : undefined,
 })
 

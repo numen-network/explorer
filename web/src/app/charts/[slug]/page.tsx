@@ -1,15 +1,22 @@
+import {Download} from 'lucide-react'
 import {notFound} from 'next/navigation'
+import {cn} from 'cn'
 import Approx from '@/components/Approx'
+import ChartDataTable from '@/components/ChartDataTable'
 import ChartList from '@/components/ChartList'
 import ChartRange, {chartWindow} from '@/components/ChartRange'
+import Pager from '@/components/Pager'
 import StatList, {type StatItem} from '@/components/StatList'
 import StatTile from '@/components/StatTile'
 import {SeriesChart} from '@/components/charts'
+import {buttonVariants} from '@/components/ui/button'
 import {Card, CardContent, CardHeader} from '@/components/ui/card'
 import {Empty, EmptyDescription} from '@/components/ui/empty'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {CHARTS, chartBySlug, chartKpis, shiftDay, type ChartInput, type KpiTone, type KpiValue} from '@/lib/charts'
+import {CHARTS, chartBySlug, chartKpis, chartTableRows, chartValueHeader, chartWindowQuery, shiftDay, type ChartInput, type KpiTone, type KpiValue} from '@/lib/charts'
+import {fmtInt} from '@/lib/format'
 import {chartSeries} from '@/lib/gql'
+import {paging} from '@/lib/paging'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
@@ -40,12 +47,14 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const {slug} = await props.params
     const def = chartBySlug(slug)
     if (!def) notFound()
+    const sp = await props.searchParams
+    const pg = paging(sp)
     const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
-    const win = chartWindow(await props.searchParams, head)
+    const win = chartWindow(sp, head)
     const headDay = head.timestamp?.slice(0, 10) ?? null
     const kpiUntil = headDay ? shiftDay(headDay, -1) : ''
     const kpiSince = kpiUntil ? shiftDay(kpiUntil, -730) : ''
-    const data = await chartSeries(win.since, win.before, kpiSince, kpiUntil)
+    const data = await chartSeries(win.since, win.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset})
 
     const input: ChartInput = {
         days: data.series,
@@ -60,6 +69,11 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         value: kpiValueNode(k.value, chain.decimals, chain.symbol),
         foot: <span className={KPI_TONE[k.tone]}>{k.change}</span>,
     }))
+    const total = data.tableCount.totalCount
+    const rangeQuery = chartWindowQuery(win)
+    const pagerHref = `/charts/${slug}${rangeQuery}`
+    const csvHref = `/api/charts/${slug}/csv${rangeQuery}`
+    const tableRows = chartTableRows(def, data.table, [...(data.prior ?? []), ...data.series], chain.decimals, chain.symbol)
 
     return (
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
@@ -101,6 +115,21 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         </dl>
                     </CardContent>
                 </Card>
+                <Card size="flush" className="mt-4">
+                    {total > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5 max-sm:px-4">
+                            <span className="text-xs text-muted-foreground">
+                                <strong className="font-medium text-foreground">{fmtInt(total)}</strong> {total === 1 ? 'record' : 'records'} in total
+                            </span>
+                            <a href={csvHref} download={`${slug}.csv`} className={cn(buttonVariants({variant: 'outline', size: 'sm'}), 'gap-1.5 text-foreground')}>
+                                <Download className="size-3.5" />
+                                Download CSV File
+                            </a>
+                        </div>
+                    )}
+                    <ChartDataTable rows={tableRows} valueHeader={chartValueHeader(def, chain.symbol)} />
+                </Card>
+                {total > 0 && <Pager paging={pg} total={total} href={pagerHref} />}
             </div>
         </div>
     )

@@ -5,7 +5,7 @@ import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {categoriesIn} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import type {Day, Play} from './page.stories.helpers'
+import {dailyMock, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Range', ...pageMeta(ChartPage)}
 
@@ -15,7 +15,7 @@ const since = (days: number) => DAILY.filter(d => d.id >= after(days))
 const between = (from: string, to: string) => DAILY.filter(d => d.id >= from && d.id <= to)
 
 // a chart handed the days its range covers, opened on the url's range
-const ranged = (slug: string, days: Day[], searchParams: object, play: Play): StoryObj => ({...pageStory({dailyStats: days}, {params: {slug}, searchParams}), play})
+const ranged = (slug: string, days: Day[], searchParams: object, play: Play): StoryObj => ({...pageStory(dailyMock(days, false), {params: {slug}, searchParams}), play})
 
 // one control in the header holds the pick, a preset or the date range
 const preset =
@@ -44,7 +44,7 @@ export const Last30DaysIndexBehind: StoryObj = {
     ...pageStory(
         {
             blocks: () => [{height: HEAD - 60 * 8_640, timestamp: `${STALE.id}T23:59:50.000Z`}],
-            dailyStats: ({where}: {where?: {date_gte?: string}}) => DAILY.filter(d => d.id <= STALE.id && d.date >= (where?.date_gte ?? '')),
+            ...dailyMock(DAILY.filter(d => d.id <= STALE.id)),
         },
         {params: {slug: 'transfers'}, searchParams: {r: '30'}}
     ),
@@ -57,7 +57,7 @@ export const Last30DaysIndexBehind: StoryObj = {
 // the newest indexed block sits late on 2026-08-10, the calendar ends on that day
 const CALENDAR_HEAD = '2026-08-10T23:59:50.000Z'
 export const CustomIndexBehind: StoryObj = {
-    ...pageStory({dailyStats: DAILY, blocks: () => [{height: HEAD - 60 * 8_640, timestamp: CALENDAR_HEAD}]}, {params: {slug: 'transfers'}}),
+    ...pageStory({...dailyMock(DAILY, false), blocks: () => [{height: HEAD - 60 * 8_640, timestamp: CALENDAR_HEAD}]}, {params: {slug: 'transfers'}}),
     play: async ({canvas}) => {
         await userEvent.click(canvas.getByRole('button', {name: 'Any date'}))
         const day = (d: number) => document.querySelector(`[data-day="${new Date(2026, 7, d).toLocaleDateString()}"]`)

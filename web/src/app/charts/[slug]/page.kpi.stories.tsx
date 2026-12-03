@@ -5,7 +5,7 @@ import {HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {type Day, expectKpisFit, kpiRows} from './page.stories.helpers'
+import {dailyMock, type Day, expectKpisFit, kpiRows} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/KPI', ...pageMeta(ChartPage)}
 
@@ -41,10 +41,7 @@ function kpiStory(slug: string, days: Day[], searchParams: Record<string, string
         ...pageStory(
             {
                 blocks: ({where}: {where?: {height_eq?: number}}) => (where?.height_eq === 0 ? [{height: 0, hash: '0x' + '0'.repeat(64)}] : [{height: HEAD, timestamp: HEAD_AT, specVersion: 10000}]),
-                dailyStats: ({where, limit}: {where?: {date_gte?: string; date_lte?: string}; limit?: number}) => {
-                    const filtered = days.filter(d => (!where?.date_gte || d.date >= where.date_gte) && (!where?.date_lte || d.date <= where.date_lte))
-                    return limit != null ? filtered.slice(0, limit) : filtered
-                },
+                ...dailyMock(days),
             },
             {params: {slug}, searchParams}
         ),
