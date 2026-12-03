@@ -9,6 +9,7 @@ import HalvingProgress from '@/components/HalvingProgress'
 import KeyIndicators from '@/components/KeyIndicators'
 import KpiValueView from '@/components/KpiValueView'
 import Pager from '@/components/Pager'
+import SegmentedControl from '@/components/SegmentedControl'
 import StatList, {type StatItem} from '@/components/StatList'
 import StatTile from '@/components/StatTile'
 import {SeriesChart, StackedSeriesChart, type StackedPart} from '@/components/charts'
@@ -16,9 +17,28 @@ import {buttonVariants} from '@/components/ui/button'
 import {Card, CardContent, CardHeader} from '@/components/ui/card'
 import {Empty, EmptyDescription} from '@/components/ui/empty'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {CHARTS, KPI_TONE, chartBySlug, chartIndicators, chartKpis, chartTableRows, chartValueHeader, chartWindowQuery, shiftDay, type ChartInput} from '@/lib/charts'
+import {
+    CHARTS,
+    GRANULARITIES,
+    KPI_TONE,
+    bucketDays,
+    bucketParts,
+    bucketReading,
+    chartBySlug,
+    chartFetchBounds,
+    chartGranularity,
+    chartIndicators,
+    chartKpis,
+    chartTableRows,
+    chartValueHeader,
+    chartWindowQuery,
+    countBucketMiners,
+    shiftDay,
+    type ChartInput,
+    type Ratio,
+} from '@/lib/charts'
 import {fmtInt, fmtPct, planckToNum} from '@/lib/format'
-import {chartSeries, minedRewardsTotal} from '@/lib/gql'
+import {chartMinerDays, chartSeries, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
@@ -42,24 +62,34 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const sp = await props.searchParams
     const pg = paging(sp)
     const isRewards = slug === 'block-rewards'
+    const isMiners = slug === 'miners'
+    const granularity = chartGranularity(sp.g)
+    const isDaily = granularity === 'day'
     const [chain, head] = await Promise.all([chainProps(), chainDbHead(), isRewards ? loadRuntimes() : Promise.resolve()])
     const win = chartWindow(sp, head)
+    const bounds = chartFetchBounds(win, granularity)
     const headDay = head.timestamp?.slice(0, 10) ?? null
     const kpiUntil = headDay ? shiftDay(headDay, -1) : ''
     const kpiSince = kpiUntil ? shiftDay(kpiUntil, -730) : ''
-    const [data, mined] = await Promise.all([
-        chartSeries(win.since, win.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset}),
+    const [data, minerRows, mined] = await Promise.all([
+        chartSeries(bounds.after, bounds.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset}, bounds.priorAfter, !isDaily),
+        isMiners && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isRewards ? minedRewardsTotal() : Promise.resolve(0n),
     ])
     const halving = isRewards ? halvingAt(head.height, head.specVersion) : null
+    const miners = isMiners && !isDaily ? countBucketMiners(minerRows, granularity) : undefined
 
     const input: ChartInput = {
         days: data.series,
         decimals: chain.decimals,
         symbol: chain.symbol,
     }
-    const values = def.values(input)
-    const labels = input.days.map(d => d.id)
+    const buckets = bucketDays(data.series, granularity)
+    const values: Ratio[] = isDaily
+        ? def.values(input)
+        : buckets.map(b => bucketReading(def, b, chain.decimals, chain.symbol, granularity, miners) ?? [0n, 1n])
+    const labels = isDaily ? input.days.map(d => d.id) : buckets.map(b => b.label)
+    const sublabels = granularity === 'week' ? buckets.map(b => b.sublabel!) : undefined
     const earliestDay = data.earliest[0]?.id ?? null
     const partMeta = def.parts?.map(p => ({key: p.key, label: p.label}))
     const indicators = def.parts ? chartIndicators(def, data.recent, headDay, earliestDay) : []
@@ -71,9 +101,10 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
               value: <KpiValueView value={k.value} decimals={chain.decimals} symbol={chain.symbol} />,
               foot: <span className={KPI_TONE[k.tone]}>{k.change}</span>,
           }))
+    const bucketedParts = !isDaily && def.parts ? buckets.map(b => bucketParts(def, b)!) : null
     const stackedParts: StackedPart[] | null = def.parts
-        ? def.parts.map(p => {
-              const raw = input.days.map(d => p.pick(d))
+        ? def.parts.map((p, partIndex) => {
+              const raw = isDaily ? input.days.map(d => p.pick(d)) : bucketedParts!.map(parts => parts[partIndex])
               return {
                   name: p.label,
                   color: p.color,
@@ -83,11 +114,23 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
               }
           })
         : null
-    const total = data.tableCount.totalCount
-    const rangeQuery = chartWindowQuery(win)
-    const pagerHref = `/charts/${slug}${rangeQuery}`
-    const csvHref = `/api/charts/${slug}/csv${rangeQuery}`
-    const tableRows = chartTableRows(def, data.table, [...(data.prior ?? []), ...data.series], chain.decimals, chain.symbol)
+    const history = [...(data.priorClose ?? []), ...(data.prior ?? []), ...data.series]
+    const allTableRows = isDaily
+        ? chartTableRows(def, data.table ?? [], history, chain.decimals, chain.symbol)
+        : chartTableRows(def, data.series, history, chain.decimals, chain.symbol, granularity, miners)
+    const total = isDaily ? (data.tableCount?.totalCount ?? 0) : allTableRows.length
+    const tableRows = isDaily ? allTableRows : allTableRows.slice(pg.offset, pg.offset + pg.size)
+    const query = chartWindowQuery(win, granularity)
+    const pagerHref = `/charts/${slug}${query}`
+    const csvHref = `/api/charts/${slug}/csv${query}`
+    const csvName = isDaily ? `${slug}.csv` : `${slug}-${granularity}.csv`
+    const rangeHref = (r: string | null) => {
+        const q = new URLSearchParams()
+        if (r) q.set('r', r)
+        if (!isDaily) q.set('g', granularity)
+        const s = q.toString()
+        return `/charts/${slug}${s ? `?${s}` : ''}`
+    }
     const hasTop = kpis.length > 0 || indicators.length > 0 || halving != null
 
     return (
@@ -130,18 +173,45 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                     />
                 )}
                 <Card className={`${hasTop ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]`}>
-                    <CardHeader className="flex flex-wrap items-center justify-end gap-3">
-                        <ChartRange win={win} head={head} action={`/charts/${slug}`} href={r => `/charts/${slug}${r ? `?r=${r}` : ''}`} />
+                    <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+                        <SegmentedControl
+                            aria-label="Granularity"
+                            options={GRANULARITIES.map(([k, label]) => ({
+                                label,
+                                href: `/charts/${slug}${chartWindowQuery(win, k)}`,
+                                active: k === granularity,
+                            }))}
+                        />
+                        <ChartRange win={win} head={head} action={`/charts/${slug}`} keep={isDaily ? {} : {g: granularity}} href={rangeHref} />
                     </CardHeader>
                     <CardContent>
-                        {input.days.length === 0 ? (
+                        {buckets.length === 0 ? (
                             <Empty className="h-[420px] p-0 text-wrap">
                                 <EmptyDescription className="text-sm text-dim">No data in this range.</EmptyDescription>
                             </Empty>
                         ) : stackedParts ? (
-                            <StackedSeriesChart labels={labels} totalName={def.title} totalPlanck={values.map(v => String(v[0]))} parts={stackedParts} decimals={chain.decimals} symbol={chain.symbol} />
+                            <StackedSeriesChart
+                                labels={labels}
+                                sublabels={sublabels}
+                                totalName={def.title}
+                                totalPlanck={values.map(v => String(v[0]))}
+                                parts={stackedParts}
+                                decimals={chain.decimals}
+                                symbol={chain.symbol}
+                            />
                         ) : (
-                            <SeriesChart labels={labels} values={values.map(v => def.plot(v, input))} tips={values.map(v => def.format(v, input))} name={def.unit} kind={def.kind} />
+                            <SeriesChart
+                                labels={labels}
+                                sublabels={sublabels}
+                                values={values.map(v => def.plot(v, input))}
+                                tips={values.map(v => def.format(v, input))}
+                                planck={def.kpiUnit === 'amount' ? values.map(v => String(v[0])) : undefined}
+                                decimals={def.kpiUnit === 'amount' ? chain.decimals : undefined}
+                                symbol={def.kpiUnit === 'amount' ? chain.symbol : undefined}
+                                name={def.unit}
+                                kind={def.kind}
+                                integer={def.kpiUnit === 'count'}
+                            />
                         )}
                         <dl className="mt-4 border-t pt-4 text-sm">
                             <div className="flex gap-4">
@@ -157,7 +227,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                             <span className="text-xs text-muted-foreground">
                                 <strong className="font-medium text-foreground">{fmtInt(total)}</strong> {total === 1 ? 'record' : 'records'} in total
                             </span>
-                            <a href={csvHref} download={`${slug}.csv`} className={cn(buttonVariants({variant: 'outline', size: 'sm'}), 'gap-1.5 text-foreground')}>
+                            <a href={csvHref} download={csvName} className={cn(buttonVariants({variant: 'outline', size: 'sm'}), 'gap-1.5 text-foreground')}>
                                 <Download className="size-3.5" />
                                 Download CSV File
                             </a>

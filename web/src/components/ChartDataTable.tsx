@@ -28,7 +28,7 @@ export default function ChartDataTable({
                 col.display({
                     id: 'date',
                     header: 'Date (UTC)',
-                    meta: {className: firstPad},
+                    meta: {className: firstPad, cellClassName: 'whitespace-nowrap'},
                     cell: ({row}) => row.original.date,
                 }),
                 col.display({

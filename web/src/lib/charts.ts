@@ -1,7 +1,7 @@
 import {ACCENT, WARN} from './chartColors'
 import {isDay} from './day'
 import {fmtApprox, fmtBalance, fmtCompact, fmtDecimal, fmtInt, fmtPct, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
-import type {DailyRow} from './gql'
+import type {DailyRow, MinerBucketRow} from './gql'
 
 const DAY_MS = 86_400_000
 const KPI_WINDOWS = [1, 30, 90, 365] as const
@@ -14,6 +14,20 @@ export const RANGES: [key: string, label: string, days: number][] = [
 ]
 
 export const DEFAULT_RANGE = '365'
+
+export type ChartGranularity = 'day' | 'week' | 'month'
+
+export const DEFAULT_GRANULARITY: ChartGranularity = 'day'
+
+export const GRANULARITIES: [key: ChartGranularity, label: string][] = [
+    ['day', 'By Day'],
+    ['week', 'By Week'],
+    ['month', 'By Month'],
+]
+
+export function chartGranularity(v: string | string[] | undefined): ChartGranularity {
+    return v === 'week' || v === 'month' ? v : DEFAULT_GRANULARITY
+}
 
 export interface ChartWindow {
     after: string
@@ -36,7 +50,7 @@ export function chartWindow(sp: Record<string, string | string[] | undefined>, h
     return {after, before, custom, range, since}
 }
 
-export function chartWindowQuery(win: ChartWindow): string {
+export function chartWindowQuery(win: ChartWindow, granularity: ChartGranularity = DEFAULT_GRANULARITY): string {
     const q = new URLSearchParams()
     if (win.custom) {
         if (win.after) q.set('after', win.after)
@@ -44,11 +58,132 @@ export function chartWindowQuery(win: ChartWindow): string {
     } else if (win.range && win.range !== DEFAULT_RANGE) {
         q.set('r', win.range)
     }
+    if (granularity !== DEFAULT_GRANULARITY) q.set('g', granularity)
     const s = q.toString()
     return s ? `?${s}` : ''
 }
 
 export const shiftDay = (day: string, delta: number) => new Date(Date.parse(`${day}T00:00:00Z`) + delta * DAY_MS).toISOString().slice(0, 10)
+
+// Monday of the ISO-8601 UTC week containing day
+export function weekStart(day: string): string {
+    const offset = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7
+    return shiftDay(day, -offset)
+}
+
+export const weekEnd = (day: string) => shiftDay(weekStart(day), 6)
+
+// ISO week-year belongs to Thursday, avoiding year-end collisions on Dec 29-31 and Jan 1-3
+export function isoWeekLabel(monday: string): string {
+    const thu = new Date(`${shiftDay(monday, 3)}T00:00:00Z`)
+    const year = thu.getUTCFullYear()
+    const dayOfYear = Math.round((thu.getTime() - Date.UTC(year, 0, 1)) / DAY_MS) + 1
+    return `${year}-Week${Math.floor((dayOfYear - 1) / 7) + 1}`
+}
+
+export const monthStart = (day: string) => `${day.slice(0, 7)}-01`
+
+export function monthEnd(day: string): string {
+    return new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).toISOString().slice(0, 10)
+}
+
+export function prevMonthKey(ym: string): string {
+    const y = Number(ym.slice(0, 4))
+    const m = Number(ym.slice(5, 7))
+    return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`
+}
+
+export function bucketKey(day: string, granularity: ChartGranularity): string {
+    switch (granularity) {
+        case 'week':
+            return weekStart(day)
+        case 'month':
+            return day.slice(0, 7)
+        default:
+            return day
+    }
+}
+
+function prevBucketKey(key: string, granularity: ChartGranularity): string {
+    switch (granularity) {
+        case 'week':
+            return shiftDay(key, -7)
+        case 'month':
+            return prevMonthKey(key)
+        default:
+            return shiftDay(key, -1)
+    }
+}
+
+export interface ChartFetchBounds {
+    after: string
+    before: string
+    priorAfter: string
+}
+
+// snaps weekly and monthly fetches to complete UTC period boundaries so boundary buckets are never half-filled
+export function chartFetchBounds(win: ChartWindow, granularity: ChartGranularity): ChartFetchBounds {
+    if (granularity === 'day' || (win.since && win.before && win.since > win.before)) {
+        return {after: win.since, before: win.before, priorAfter: ''}
+    }
+    if (granularity === 'week') {
+        const after = win.since ? weekStart(win.since) : ''
+        const before = win.before ? weekEnd(win.before) : ''
+        return {after, before, priorAfter: after ? shiftDay(after, -7) : ''}
+    }
+    const after = win.since ? monthStart(win.since) : ''
+    const before = win.before ? monthEnd(win.before) : ''
+    return {after, before, priorAfter: after ? `${prevMonthKey(after.slice(0, 7))}-01` : ''}
+}
+
+export interface ChartBucket {
+    key: string
+    label: string
+    sublabel?: string
+    tableDate: string
+    days: DailyRow[]
+}
+
+function makeBucket(key: string, days: DailyRow[], granularity: ChartGranularity): ChartBucket {
+    switch (granularity) {
+        case 'week': {
+            const span = `${key}~${shiftDay(key, 6)}`
+            return {key, label: isoWeekLabel(key), sublabel: `(${span} UTC)`, tableDate: span, days}
+        }
+        case 'month':
+            return {key, label: key, tableDate: key, days}
+        default:
+            return {key, label: key, tableDate: key, days}
+    }
+}
+
+export function bucketDays(days: DailyRow[], granularity: ChartGranularity): ChartBucket[] {
+    const byId = new Map<string, DailyRow>()
+    for (const d of days) byId.set(d.id, d)
+    const sorted = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    const map = new Map<string, DailyRow[]>()
+    for (const d of sorted) {
+        const key = bucketKey(d.id, granularity)
+        const list = map.get(key)
+        if (list) list.push(d)
+        else map.set(key, [d])
+    }
+    return [...map.entries()].map(([key, group]) => makeBucket(key, group, granularity))
+}
+
+export function countBucketMiners(rows: MinerBucketRow[], granularity: ChartGranularity): Map<string, number> {
+    const sets = new Map<string, Set<string>>()
+    for (const r of rows) {
+        const key = bucketKey(r.day, granularity)
+        let set = sets.get(key)
+        if (!set) {
+            set = new Set()
+            sets.set(key, set)
+        }
+        set.add(r.account.id)
+    }
+    return new Map([...sets].map(([k, s]) => [k, s.size]))
+}
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS)
 
@@ -591,6 +726,44 @@ function dayReading(def: ChartDef, day: DailyRow, decimals: number, symbol: stri
     return def.values({days: [day], decimals, symbol})[0]
 }
 
+export function bucketReading(
+    def: ChartDef,
+    bucket: ChartBucket,
+    decimals: number,
+    symbol: string,
+    granularity: ChartGranularity = DEFAULT_GRANULARITY,
+    miners?: Map<string, number>
+): Ratio | null {
+    if (granularity === 'day') return dayReading(def, bucket.days[0], decimals, symbol)
+    switch (def.kpiMode) {
+        case 'flow': {
+            const vals = def.values({days: bucket.days, decimals, symbol})
+            let sum = 0n
+            for (const [n] of vals) sum += n
+            return [sum, vals[0][1]]
+        }
+        case 'stock':
+            return def.values({days: [bucket.days[bucket.days.length - 1]], decimals, symbol})[0]
+        case 'blockTime': {
+            let num = 0n
+            let den = 0n
+            for (const d of bucket.days) {
+                if (d.blocks <= 1) continue
+                num += BigInt(Date.parse(d.tsLast) - Date.parse(d.tsFirst))
+                den += BigInt((d.blocks - 1) * 1000)
+            }
+            return den > 0n ? [num, den] : null
+        }
+        case 'dailyAvg':
+            return [BigInt(miners?.get(bucket.key) ?? 0), 1n]
+    }
+}
+
+export function bucketParts(def: ChartDef, bucket: ChartBucket): bigint[] | undefined {
+    if (!def.parts) return undefined
+    return def.parts.map(p => bucket.days.reduce((sum, d) => sum + p.pick(d), 0n))
+}
+
 function formatTableValue(def: ChartDef, ratio: Ratio | null, decimals: number): {value: string; csvValue: string} {
     if (!ratio) return {value: '—', csvValue: ''}
     switch (def.kpiUnit) {
@@ -605,23 +778,30 @@ function formatTableValue(def: ChartDef, ratio: Ratio | null, decimals: number):
     }
 }
 
-export function chartTableRows(def: ChartDef, rows: DailyRow[], history: DailyRow[], decimals: number, symbol: string): ChartTableRow[] {
-    const byId = new Map<string, DailyRow>()
-    for (const d of history) byId.set(d.id, d)
-    for (const d of rows) byId.set(d.id, d)
-    const ids = [...byId.keys()].sort()
-    const indexOf = new Map(ids.map((id, i) => [id, i]))
+export function chartTableRows(
+    def: ChartDef,
+    rows: DailyRow[],
+    history: DailyRow[],
+    decimals: number,
+    symbol: string,
+    granularity: ChartGranularity = DEFAULT_GRANULARITY,
+    miners?: Map<string, number>
+): ChartTableRow[] {
+    const allBuckets = bucketDays([...history, ...rows], granularity)
+    const indexOf = new Map(allBuckets.map((b, i) => [b.key, i]))
+    const rowBuckets = granularity === 'day' ? rows.map(d => makeBucket(d.id, [d], 'day')) : bucketDays(rows, granularity).reverse()
 
-    return rows.map(day => {
-        const cur = dayReading(def, day, decimals, symbol)
+    return rowBuckets.map(bucket => {
+        const cur = bucketReading(def, bucket, decimals, symbol, granularity, miners)
         const {value, csvValue} = formatTableValue(def, cur, decimals)
-        const idx = indexOf.get(day.id)!
-        const prevDay = idx > 0 ? byId.get(ids[idx - 1]) : undefined
-        const adjacent = prevDay !== undefined && (def.kpiMode === 'stock' || prevDay.id === shiftDay(day.id, -1))
-        const prev = adjacent ? dayReading(def, prevDay, decimals, symbol) : null
+        const idx = indexOf.get(bucket.key)!
+        const prevBucket = idx > 0 ? allBuckets[idx - 1] : undefined
+        const adjacent = prevBucket !== undefined && (def.kpiMode === 'stock' || prevBucket.key === prevBucketKey(bucket.key, granularity))
+        const prev = adjacent ? bucketReading(def, prevBucket, decimals, symbol, granularity, miners) : null
         const move = cur && prev ? pctChange(cur, prev) : IDLE
-        const parts = def.parts?.map(p => {
-            const partVal = p.pick(day)
+        const rawParts = bucketParts(def, bucket)
+        const parts = def.parts?.map((p, i) => {
+            const partVal = rawParts![i]
             const share = cur ? fmtPct(partVal, cur[0]) : '—'
             return {
                 key: p.key,
@@ -632,7 +812,7 @@ export function chartTableRows(def: ChartDef, rows: DailyRow[], history: DailyRo
             }
         })
         return {
-            date: day.id,
+            date: bucket.tableDate,
             value,
             csvValue,
             change: move.change,
@@ -645,10 +825,18 @@ export function chartTableRows(def: ChartDef, rows: DailyRow[], history: DailyRo
 
 const csvCell = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
 
-export function chartCsv(def: ChartDef, rows: DailyRow[], prior: DailyRow[], decimals: number, symbol: string): string {
+export function chartCsv(
+    def: ChartDef,
+    rows: DailyRow[],
+    prior: DailyRow[],
+    decimals: number,
+    symbol: string,
+    granularity: ChartGranularity = DEFAULT_GRANULARITY,
+    miners?: Map<string, number>
+): string {
     const partHeaders = def.parts?.flatMap(p => [`${p.label} (${symbol})`, `${p.label} (%)`]) ?? []
     const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, 'Change'].map(csvCell).join(',')
-    const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol).map(r => {
+    const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol, granularity, miners).map(r => {
         const partCells = r.parts?.flatMap(p => [p.csvValue, p.csvShare]) ?? []
         return [r.date, r.csvValue, ...partCells, r.csvChange].map(csvCell).join(',')
     })

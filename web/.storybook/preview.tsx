@@ -71,6 +71,7 @@ const preview: Preview = {
                             'Mobile menu',
                             'KPI',
                             'Range',
+                            'Granularity',
                             'Data table',
                             'Blocks Produced',
                             'Average Block Time',

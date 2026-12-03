@@ -25,5 +25,5 @@ const pastQuintillion = [
 
 export const PastFloat = checked(chart('difficulty', pastQuintillion), async ({canvasElement}) => {
     expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '1E', '<+0.01%'])
-    expect(lastTooltipLines(canvasElement)[0]).toContain('1,000,000,000,000,000,001')
+    expect(lastTooltipLines(canvasElement)[0]).toContain('Difficulty 1,000,000,000,000,000,001')
 })

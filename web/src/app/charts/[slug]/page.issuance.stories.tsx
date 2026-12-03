@@ -23,7 +23,7 @@ const justUnderTenBillion = [
 
 export const PastFloat = checked(chart('issuance', justUnderTenBillion), async ({canvasElement}) => {
     expect(kpiRows(canvasElement)[0].slice(0, 2)).toEqual(['Yesterday', '≈9.99B NUMN'])
-    expect(lastTooltipLines(canvasElement)[0]).toContain('≈9.99B NUMN')
+    expect(lastTooltipLines(canvasElement)[0]).toContain('Issuance ≈9.99B NUMN')
 })
 
 // a nine digit NUMN reading makes the widest tooltip a chart shows

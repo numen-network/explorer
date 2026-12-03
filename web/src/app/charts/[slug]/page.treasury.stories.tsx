@@ -22,5 +22,5 @@ const potUp = [
 
 export const ShortForm = checked(chart('treasury', potUp), async ({canvasElement}) => {
     expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '≈52.51M NUMN', '+150.06%'])
-    expect(lastTooltipLines(canvasElement)[0]).toContain('≈52.51M NUMN')
+    expect(lastTooltipLines(canvasElement)[0]).toContain('Treasury ≈52.51M NUMN')
 })

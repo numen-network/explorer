@@ -1,6 +1,6 @@
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {chartBySlug, chartCsv, chartWindow} from '@/lib/charts'
-import {chartCsvDays} from '@/lib/gql'
+import {chartBySlug, chartCsv, chartFetchBounds, chartGranularity, chartWindow, countBucketMiners} from '@/lib/charts'
+import {chartCsvDays, chartMinerDays} from '@/lib/gql'
 
 export async function GET(request: Request, context: {params: Promise<{slug: string}>}) {
     const {slug} = await context.params
@@ -9,12 +9,20 @@ export async function GET(request: Request, context: {params: Promise<{slug: str
     const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
     const sp = Object.fromEntries(new URL(request.url).searchParams)
     const win = chartWindow(sp, head)
-    const {days, prior} = await chartCsvDays(win.since, win.before)
-    const csv = chartCsv(def, days, prior ?? [], chain.decimals, chain.symbol)
+    const granularity = chartGranularity(sp.g)
+    const isDaily = granularity === 'day'
+    const bounds = chartFetchBounds(win, granularity)
+    const [{days, prior, priorClose}, minerRows] = await Promise.all([
+        chartCsvDays(bounds.after, bounds.before, bounds.priorAfter),
+        slug === 'miners' && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
+    ])
+    const miners = slug === 'miners' && !isDaily ? countBucketMiners(minerRows, granularity) : undefined
+    const csv = chartCsv(def, days, [...(priorClose ?? []), ...(prior ?? [])], chain.decimals, chain.symbol, granularity, miners)
+    const filename = isDaily ? `${def.slug}.csv` : `${def.slug}-${granularity}.csv`
     return new Response(csv, {
         headers: {
             'content-type': 'text/csv; charset=utf-8',
-            'content-disposition': `attachment; filename="${def.slug}.csv"`,
+            'content-disposition': `attachment; filename="${filename}"`,
             'cache-control': 'no-store',
         },
     })

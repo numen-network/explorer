@@ -698,32 +698,61 @@ function zoomRail(shadow: boolean) {
 // knows about decimals and symbols
 export function SeriesChart({
     labels,
+    sublabels,
     values,
     tips,
+    planck,
+    decimals,
+    symbol,
     name,
     kind,
+    integer = false,
     height = 420,
 }: {
     labels: string[]
+    sublabels?: string[]
     values: number[]
     tips: string[]
+    planck?: string[]
+    decimals?: number
+    symbol?: string
     name: string
     kind: 'line' | 'bar'
+    integer?: boolean
     height?: number
 }) {
     const room = catRoom(labels)
+    const chartTip = useChartTip()
+    const isAmount = planck != null && decimals != null && symbol != null
+    const swatchColor = kind === 'bar' ? ACCENT_SOFT : ACCENT
     const ref = useChart({
         tooltip: {
             ...TOOLTIP,
-            formatter: (args: unknown) => {
-                const p = (Array.isArray(args) ? args[0] : args) as {axisValueLabel: string; marker: string; dataIndex: number; value: number}
-                return `${p.axisValueLabel}<br/>${p.marker} ${name} <b>${tips[p.dataIndex] ?? p.value}</b>`
+            ...(kind === 'bar' ? {axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}}} : {}),
+            formatter: (params: unknown) => {
+                const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
+                const sub = sublabels?.[i]
+                return chartTip(
+                    <>
+                        <div className={sub ? '' : 'mb-1'}>{sub ? labels[i] : `${labels[i]} (UTC)`}</div>
+                        {sub && <div className="mb-1 text-muted-foreground">{sub}</div>}
+                        <div className="flex items-center justify-between gap-4">
+                            <span className="inline-flex items-center gap-1.5">
+                                <Swatch color={swatchColor} />
+                                {name}
+                            </span>{' '}
+                            <span className="font-semibold">
+                                {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} /> : (tips[i] ?? values[i])}
+                            </span>
+                        </div>
+                    </>
+                )
             },
         },
         grid: plotGrid({left: room, right: room, top: 20, bottom: 58}),
         dataZoom: [{type: 'inside'}, zoomRail(values.length > 1)],
         xAxis: catAxis(labels),
-        yAxis: valAxis(kind === 'line') as never,
+        yAxis: {...(valAxis(kind === 'line') as object), ...(integer ? {minInterval: 1} : {})} as never,
         series: [
             kind === 'bar'
                 ? {name, type: 'bar' as const, barMaxWidth: 24, itemStyle: {color: ACCENT_SOFT, borderRadius: [3, 3, 0, 0]}, data: values}
@@ -752,6 +781,7 @@ export interface StackedPart {
 
 export function StackedSeriesChart({
     labels,
+    sublabels,
     totalName,
     totalPlanck,
     parts,
@@ -760,6 +790,7 @@ export function StackedSeriesChart({
     height = 420,
 }: {
     labels: string[]
+    sublabels?: string[]
     totalName: string
     totalPlanck: string[]
     parts: StackedPart[]
@@ -775,9 +806,11 @@ export function StackedSeriesChart({
             axisPointer: {type: 'shadow', shadowStyle: {color: SUB_FILL}},
             formatter: (params: unknown) => {
                 const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
+                const sub = sublabels?.[i]
                 return chartTip(
                     <div className="max-w-[min(360px,calc(100vw-48px))] whitespace-normal">
-                        <div className="mb-1">{labels[i]} (UTC)</div>
+                        <div className={sub ? '' : 'mb-1'}>{sub ? labels[i] : `${labels[i]} (UTC)`}</div>
+                        {sub && <div className="mb-1 text-muted-foreground">{sub}</div>}
                         <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
                             <span className="text-muted-foreground">{totalName}</span>
                             <span className="font-semibold">
