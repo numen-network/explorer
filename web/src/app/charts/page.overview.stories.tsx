@@ -1,0 +1,144 @@
+import type {StoryObj} from '@storybook/nextjs-vite'
+import {expect, waitFor, within} from 'storybook/test'
+import {CHARTS, GROUPS} from '@/lib/charts'
+import {numn} from '../../../../mock/fixtures.js'
+import {categoriesIn, expectFits, expectLegibleAxes, lonePointsPainted} from '../../../.storybook/fit'
+import {pageMeta} from '../../../.storybook/page'
+import ChartsPage from './page'
+import {buildDays, overviewStory} from './page.stories.helpers'
+
+export default {title: 'Pages/Charts/Overview', ...pageMeta(ChartsPage)}
+
+const pacedDay = (id: string, blocks: number, msPerBlock: number) => ({
+    blocks,
+    tsFirst: `${id}T00:00:00.000Z`,
+    tsLast: new Date(Date.parse(`${id}T00:00:00.000Z`) + Math.max(0, blocks - 1) * msPerBlock).toISOString(),
+})
+
+// 35 completed UTC days plus a partial in-progress head day (back = 0) with extreme values
+// that must be excluded from both the latest figure and the 30-day mini charts
+const FULL_HISTORY = buildDays(36, (back, id) => {
+    if (back === 0) {
+        return {
+            ...pacedDay(id, 42, 20_000),
+            difficultyClose: '99000000000',
+            rewards: numn(672),
+            minerFees: numn(1),
+            treasuryPot: numn(999_000_000),
+        }
+    }
+    const blocks = back === 1 ? 8_400 : back === 2 ? 8_000 : 8_100 + ((back * 37) % 300)
+    const msPerBlock = back === 1 ? 10_000 : back === 2 ? 12_500 : 9_800 + ((back * 53) % 600)
+    const rewards = numn(blocks * 16)
+    const minerFees = numn(back === 1 ? 600 : back === 2 ? 400 : 300 + (back % 7) * 50)
+    return {
+        ...pacedDay(id, blocks, msPerBlock),
+        difficultyClose: String(back === 1 ? 5_000_000_000 : back === 2 ? 4_000_000_000 : 4_200_000_000 + (35 - back) * 20_000_000),
+        minersActive: 18 + (back % 9),
+        rewards,
+        minerFees,
+        extrinsicsSigned: 300 + ((back * 19) % 120),
+        cumExtrinsicsSigned: String(80_000 + (35 - back) * 350),
+        evmTxs: 12 + (back % 10),
+        fees: numn(20 + (back % 15)),
+        transfers: 90 + ((back * 11) % 60),
+        cumTransfers: String(25_000 + (35 - back) * 110),
+        transferVolume: numn(120_000 + (back % 10) * 15_000),
+        cumTransferVolume: numn(40_000_000 + (35 - back) * 150_000),
+        accountsTotal: 1_200 + (35 - back) * 12,
+        referendaTotal: 8 + Math.floor((35 - back) / 10),
+        issuanceTotal: numn(590_000_000 + (35 - back) * 130_000),
+        issuanceInactive: numn(550_000_000),
+        issuanceTransferable: numn(581_000_000 + (35 - back) * 120_000),
+        treasuryPot: numn(back === 1 ? 500_000_000 : back === 2 ? 400_000_000 : 450_000_000 + (35 - back) * 100_000),
+    }
+})
+
+const cardByTitle = (root: HTMLElement, title: string) =>
+    within(root)
+        .getAllByRole('link', {name: title})
+        .map(a => a.closest<HTMLElement>('[data-slot=card]'))
+        .find((el): el is HTMLElement => el !== null)!
+
+const cardReading = (root: HTMLElement, title: string): [value: string, change: string | null] => {
+    const card = cardByTitle(root, title)
+    return [
+        card.querySelector('[data-slot=chart-card-value]')!.textContent!,
+        card.querySelector('[data-slot=chart-card-change]')?.textContent ?? null,
+    ]
+}
+
+export const AllGroups: StoryObj = overviewStory(FULL_HISTORY, {}, async ({canvas, canvasElement}) => {
+    expect(canvas.getAllByRole('heading', {level: 2}).map(h => h.textContent)).toEqual(GROUPS)
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+    expect(cards).toHaveLength(CHARTS.length)
+    for (const def of CHARTS) {
+        expect(cardByTitle(canvasElement, def.title).querySelector('a')?.getAttribute('href')).toBe(`/charts/${def.slug}`)
+    }
+
+    const sidebar = canvasElement.querySelector<HTMLElement>('nav[aria-label="Charts"]')!
+    expect(sidebar.checkVisibility()).toBe(matchMedia('(min-width: 1024px)').matches)
+    expect(within(sidebar).queryAllByRole('link', {current: 'page'})).toEqual([])
+
+    expect(cardReading(canvasElement, 'Blocks Produced')).toEqual(['8,400', '+5.00%'])
+    expect(cardReading(canvasElement, 'Average Block Time')).toEqual(['10.00s', '−20.00%'])
+    expect(cardReading(canvasElement, 'Difficulty')).toEqual(['5B', '+25.00%'])
+    expect(cardReading(canvasElement, 'Block Rewards')).toEqual(['134.4K NUMN', '+5.00%'])
+    expect(cardReading(canvasElement, 'Miner Income')).toEqual(['135K NUMN', '+5.14%'])
+    expect(cardReading(canvasElement, 'Treasury Pot')).toEqual(['500M NUMN', '+25.00%'])
+
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    const cats = categoriesIn(canvasElement)
+    expect(cats).toHaveLength(CHARTS.length)
+    for (const c of cats) {
+        expect(c).toHaveLength(30)
+        expect(c[0]).toBe('11-03')
+        expect(c[c.length - 1]).toBe('12-02')
+    }
+    expectFits(...cards)
+})
+
+export const SingleGroup: StoryObj = overviewStory(FULL_HISTORY, {tab: 'network'}, async ({canvas, canvasElement}) => {
+    const networkCharts = CHARTS.filter(c => c.group === 'Network')
+    expect(canvas.queryAllByRole('heading', {level: 2})).toEqual([])
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+    expect(cards).toHaveLength(networkCharts.length)
+    for (const def of networkCharts) {
+        expect(cardByTitle(canvasElement, def.title).querySelector('a')?.getAttribute('href')).toBe(`/charts/${def.slug}`)
+    }
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectFits(...cards)
+})
+
+const ONE_COMPLETED = buildDays(2, (back, id) => (back === 0 ? pacedDay(id, 15, 10_000) : pacedDay(id, 4_200, 10_000)))
+
+export const OneCompletedDay: StoryObj = overviewStory(ONE_COMPLETED, {tab: 'network'}, async context => {
+    expect(cardReading(context.canvasElement, 'Blocks Produced')).toEqual(['4,200', '—'])
+    expect(cardReading(context.canvasElement, 'Average Block Time')).toEqual(['10.00s', '—'])
+    await waitFor(() => expectLegibleAxes(context.canvasElement))
+    await lonePointsPainted(context)
+    expectFits(...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]'))
+})
+
+const ONLY_HEAD = buildDays(1, () => ({blocks: 42}))
+
+export const InProgressOnly: StoryObj = overviewStory(ONLY_HEAD, {tab: 'network'}, async ({canvas, canvasElement}) => {
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+    expect(cards).toHaveLength(CHARTS.filter(c => c.group === 'Network').length)
+    for (const card of cards) {
+        expect(card.querySelector('[data-slot=chart-card-value]')!.textContent).toBe('—')
+        expect(card.querySelector('[data-slot=chart-card-change]')).toBeNull()
+    }
+    expect(canvas.getAllByText('No Data')).toHaveLength(cards.length)
+    expectFits(...cards)
+})
+
+export const Empty: StoryObj = overviewStory([], {}, async ({canvas, canvasElement}) => {
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+    expect(cards).toHaveLength(CHARTS.length)
+    expect(canvas.getAllByText('No Data')).toHaveLength(CHARTS.length)
+    for (const card of cards) {
+        expect(card.querySelector('[data-slot=chart-card-value]')!.textContent).toBe('—')
+    }
+    expectFits(...cards)
+})

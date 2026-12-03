@@ -1,12 +1,12 @@
 import {Download} from 'lucide-react'
 import {notFound} from 'next/navigation'
 import {cn} from 'cn'
-import Approx from '@/components/Approx'
 import ChartDataTable from '@/components/ChartDataTable'
 import ChartList from '@/components/ChartList'
 import ChartRange, {chartWindow} from '@/components/ChartRange'
 import HalvingProgress from '@/components/HalvingProgress'
 import KeyIndicators from '@/components/KeyIndicators'
+import KpiValueView from '@/components/KpiValueView'
 import Pager from '@/components/Pager'
 import StatList, {type StatItem} from '@/components/StatList'
 import StatTile from '@/components/StatTile'
@@ -15,7 +15,7 @@ import {buttonVariants} from '@/components/ui/button'
 import {Card, CardContent, CardHeader} from '@/components/ui/card'
 import {Empty, EmptyDescription} from '@/components/ui/empty'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {CHARTS, KPI_TONE, chartBySlug, chartIndicators, chartKpis, chartTableRows, chartValueHeader, chartWindowQuery, shiftDay, type ChartInput, type KpiValue} from '@/lib/charts'
+import {CHARTS, KPI_TONE, chartBySlug, chartIndicators, chartKpis, chartTableRows, chartValueHeader, chartWindowQuery, shiftDay, type ChartInput} from '@/lib/charts'
 import {fmtInt, fmtPct, planckToNum} from '@/lib/format'
 import {chartSeries, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
@@ -24,17 +24,6 @@ import {loadRuntimes} from '@/lib/runtime'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
-
-function kpiValueNode(value: KpiValue, decimals: number, symbol: string) {
-    switch (value.kind) {
-        case 'none':
-            return '—'
-        case 'text':
-            return value.text
-        case 'amount':
-            return <Approx planck={value.planck} decimals={decimals} symbol={symbol} move={value.move} breakable />
-    }
-}
 
 export async function generateMetadata(props: PageProps<'/charts/[slug]'>) {
     const {slug} = await props.params
@@ -78,7 +67,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         : chartKpis(def, data.recent, headDay, earliestDay, chain.decimals, chain.symbol).map(k => ({
               label: k.label,
               tip: k.tip,
-              value: kpiValueNode(k.value, chain.decimals, chain.symbol),
+              value: <KpiValueView value={k.value} decimals={chain.decimals} symbol={chain.symbol} />,
               foot: <span className={KPI_TONE[k.tone]}>{k.change}</span>,
           }))
     const stackedParts: StackedPart[] | null = def.parts

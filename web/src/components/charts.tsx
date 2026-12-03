@@ -823,6 +823,130 @@ export function StackedSeriesChart({
     return <div ref={ref} style={{height}} />
 }
 
+export function ThumbChart({
+    dates,
+    labels,
+    values,
+    tips,
+    planck,
+    parts,
+    decimals,
+    symbol,
+    name,
+    kind,
+    integer = false,
+    height = 156,
+}: {
+    dates: string[]
+    labels: string[]
+    values: number[]
+    tips?: string[]
+    planck?: string[]
+    parts?: StackedPart[]
+    decimals?: number
+    symbol?: string
+    name: string
+    kind: 'line' | 'bar'
+    integer?: boolean
+    height?: number
+}) {
+    const room = catRoom(labels)
+    const chartTip = useChartTip()
+    const isAmount = planck != null && decimals != null && symbol != null
+    const swatchColor = kind === 'bar' ? ACCENT_SOFT : ACCENT
+    const ref = useChart({
+        animation: false,
+        tooltip: {
+            ...TOOLTIP,
+            ...(parts || kind === 'bar' ? {axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}}} : {}),
+            formatter: (params: unknown) => {
+                const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
+                if (parts && isAmount) {
+                    return chartTip(
+                        <div className="max-w-[min(320px,calc(100vw-48px))] whitespace-normal">
+                            <div className="mb-1">{dates[i]} (UTC)</div>
+                            <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
+                                <span className="text-muted-foreground">{name}</span>
+                                <span className="font-semibold">
+                                    <Approx planck={planck[i]} decimals={decimals} symbol={symbol} />
+                                </span>
+                            </div>
+                            {parts.map(p => (
+                                <div key={p.name} className="flex flex-wrap items-center justify-between gap-x-4">
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <Swatch color={p.color} />
+                                        {p.name}
+                                    </span>
+                                    <span className="ml-auto font-semibold whitespace-nowrap">
+                                        <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> <span className="font-normal text-muted-foreground">({p.shares[i]})</span>
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    )
+                }
+                return chartTip(
+                    <>
+                        <div className="mb-1">{dates[i]} (UTC)</div>
+                        <div className="flex items-center justify-between gap-4">
+                            <span className="inline-flex items-center gap-1.5">
+                                <Swatch color={swatchColor} />
+                                {name}
+                            </span>
+                            <span className="font-semibold">
+                                {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} /> : (tips?.[i] ?? values[i])}
+                            </span>
+                        </div>
+                    </>
+                )
+            },
+        },
+        grid: plotGrid({left: room, right: room, top: 8, bottom: 0}),
+        xAxis: catAxis(labels),
+        yAxis: {
+            ...(valAxis(kind === 'line' && !parts) as object),
+            splitNumber: 2,
+            ...(integer ? {minInterval: 1} : {}),
+        } as never,
+        series: parts
+            ? parts.map(p => ({
+                  name: p.name,
+                  type: 'bar' as const,
+                  stack: 'total',
+                  cursor: 'pointer',
+                  barMaxWidth: 14,
+                  itemStyle: {color: p.color},
+                  data: p.values,
+              }))
+            : kind === 'bar'
+              ? [
+                    {
+                        name,
+                        type: 'bar' as const,
+                        cursor: 'pointer',
+                        barMaxWidth: 14,
+                        itemStyle: {color: ACCENT_SOFT, borderRadius: [2, 2, 0, 0]},
+                        emphasis: {itemStyle: {color: ACCENT}},
+                        data: values,
+                    },
+                ]
+              : [
+                    {
+                        name,
+                        type: 'line' as const,
+                        cursor: 'pointer',
+                        smooth: 0.2,
+                        ...lineSymbol(values),
+                        lineStyle: {width: 2, color: ACCENT},
+                        itemStyle: {color: ACCENT},
+                        areaStyle: {opacity: 0.08, color: ACCENT},
+                        data: values,
+                    },
+                ],
+    })
+    return <div ref={ref} style={{height}} />
+}
+
 export interface ComboSeries {
     name: string
     type: 'line' | 'bar'

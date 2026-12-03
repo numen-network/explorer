@@ -4006,6 +4006,16 @@ export function chartCsvDays(after: string, before: string) {
     )
 }
 
+export function chartOverview(until: string) {
+    const bound = [until && `date_lte: "${until}T00:00:00.000Z"`].filter(Boolean)
+    return gql<{recent: DailyRow[]; earliest: {id: string}[]}>(
+        `query {
+            recent: dailyStats(${clause(bound)}orderBy: date_DESC, limit: 31) { ${DAILY_FIELDS} }
+            earliest: dailyStats(orderBy: date_ASC, limit: 1) { id }
+        }`
+    )
+}
+
 export async function minedRewardsTotal(): Promise<bigint> {
     const {dailyStats} = await gql<{dailyStats: {rewards: string}[]}>(`query { dailyStats(orderBy: date_ASC) { rewards } }`)
     return dailyStats.reduce((sum, d) => sum + BigInt(d.rewards), 0n)

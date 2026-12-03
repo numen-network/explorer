@@ -6,7 +6,7 @@ import {buttonVariants} from '@/components/ui/button'
 import {Input} from '@/components/ui/input'
 import {CHARTS, GROUPS} from '@/lib/charts'
 
-export default function ChartList({active, className = ''}: {active: string; className?: string}) {
+export default function ChartList({active, className = ''}: {active?: string; className?: string}) {
     const [q, setQ] = useState('')
     const needle = q.trim().toLowerCase()
     const hits = needle ? CHARTS.filter(c => c.title.toLowerCase().includes(needle) || c.group.toLowerCase().includes(needle)) : CHARTS

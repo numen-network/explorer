@@ -65,6 +65,8 @@ const preview: Preview = {
                         'Miners',
                         'Charts',
                         [
+                            'Tabs',
+                            'Overview',
                             'Chart list',
                             'KPI',
                             'Range',

@@ -1,6 +1,105 @@
-import {redirect} from 'next/navigation'
-import {CHARTS} from '@/lib/charts'
+import ChartCard, {type ChartCardSeries} from '@/components/ChartCard'
+import ChartList from '@/components/ChartList'
+import {TabNav, type TabItem} from '@/components/Tabs'
+import {withHeads} from '@/components/withHeads'
+import {chainDbHead, chainProps} from '@/lib/chain'
+import {CHARTS, GROUPS, chartKpis, chartOverviewDays, groupBySlug, groupSlug, shiftDay, type ChartDef, type ChartInput} from '@/lib/charts'
+import {fmtPct, planckToNum} from '@/lib/format'
+import {chartOverview} from '@/lib/gql'
 
-export default function ChartsIndex() {
-    redirect(`/charts/${CHARTS[0].slug}`)
+export const dynamic = 'force-dynamic'
+export const metadata = {title: 'Charts'}
+
+async function ChartsPage(props: PageProps<'/charts'>) {
+    const sp = await props.searchParams
+    const activeGroup = groupBySlug(typeof sp.tab === 'string' ? sp.tab : undefined)
+    const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
+    const headDay = head.timestamp?.slice(0, 10) ?? null
+    const until = headDay ? shiftDay(headDay, -1) : ''
+    const data = await chartOverview(until)
+    const {completed, window: windowDays} = chartOverviewDays(data.recent, headDay)
+    const earliestDay = data.earliest[0]?.id ?? null
+
+    const input: ChartInput = {
+        days: windowDays,
+        decimals: chain.decimals,
+        symbol: chain.symbol,
+    }
+    const dates = windowDays.map(d => d.id)
+    const labels = dates.map(d => d.slice(5))
+
+    const tabs: TabItem[] = [
+        {label: 'All', count: CHARTS.length, href: '/charts', active: activeGroup == null},
+        ...GROUPS.map(g => ({
+            label: g,
+            count: CHARTS.filter(c => c.group === g).length,
+            href: `/charts?tab=${groupSlug(g)}`,
+            active: activeGroup === g,
+        })),
+    ]
+    const visibleGroups = activeGroup ? [activeGroup] : GROUPS
+
+    const seriesOf = (def: ChartDef): ChartCardSeries => {
+        const ratios = def.values(input)
+        const values = ratios.map(r => def.plot(r, input))
+        if (def.parts) {
+            return {
+                dates,
+                labels,
+                values,
+                planck: ratios.map(r => String(r[0])),
+                parts: def.parts.map(p => {
+                    const raw = windowDays.map(d => p.pick(d))
+                    return {
+                        name: p.label,
+                        color: p.color,
+                        values: raw.map(v => planckToNum(v, chain.decimals)),
+                        planck: raw.map(String),
+                        shares: raw.map((v, i) => fmtPct(v, ratios[i][0])),
+                    }
+                }),
+            }
+        }
+        if (def.kpiUnit === 'amount') {
+            return {dates, labels, values, planck: ratios.map(r => String(r[0]))}
+        }
+        return {
+            dates,
+            labels,
+            values,
+            tips: ratios.map(r => (def.kpiUnit === 'seconds' ? `${def.format(r, input)}s` : def.format(r, input))),
+        }
+    }
+
+    return (
+        <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+            <ChartList className="hidden lg:block" />
+            <div className="min-w-0">
+                <h1 className="text-lg font-semibold">Charts</h1>
+                <TabNav aria-label="Chart groups" items={tabs} className="mt-4" />
+                {visibleGroups.map(group => {
+                    const items = CHARTS.filter(c => c.group === group)
+                    return (
+                        <section key={group} className={activeGroup ? 'mt-4' : 'mt-6 first-of-type:mt-4'}>
+                            {!activeGroup && <h2 className="mb-3 text-[15px] font-semibold">{group}</h2>}
+                            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
+                                {items.map(def => (
+                                    <ChartCard
+                                        key={def.slug}
+                                        def={def}
+                                        latest={chartKpis(def, completed, headDay, earliestDay, chain.decimals, chain.symbol)[0]}
+                                        series={seriesOf(def)}
+                                        decimals={chain.decimals}
+                                        symbol={chain.symbol}
+                                    />
+                                ))}
+                            </div>
+                        </section>
+                    )
+                })}
+            </div>
+        </div>
+    )
 }
+
+export default withHeads(ChartsPage)
