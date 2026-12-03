@@ -71,8 +71,8 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
     accruePayouts(batch)
     await totalAccountVotes(ctx, batch)
     await finalizeTransferPairs(ctx, batch)
-    await finalizeStats(ctx, batch)
-    await finalizeAccountDays(ctx, batch)
+    const newlyActive = await finalizeAccountDays(ctx, batch)
+    await finalizeStats(ctx, batch, newlyActive)
     await finalizeAnnotations(batch, lastHeader, ctx.store)
     await persist(ctx, batch)
     await markFinalized(ctx, finalizedHeight)
@@ -342,7 +342,7 @@ function mapExtrinsic(batch: BatchData, block: Block, ext: ExtrinsicData<Fields>
         length,
         pallet,
         method,
-        signer: signer ? batch.act(signer, block.height) : undefined,
+        signer: signer ? batch.act(signer, block.height, block.timestamp!) : undefined,
         success: ext.success,
         error: ext.error != null ? toJSON(ext.error) : undefined,
         refTime: 0n,
@@ -398,7 +398,7 @@ function mapCalls(batch: BatchData, block: Block, calls: CallData<Fields>[], eve
         const extrinsic = call.extrinsic != null ? batch.extrinsicById.get(call.extrinsic.id) : undefined
         if (extrinsic == null) throw new Error(`call ${call.id} belongs to no extrinsic`)
         const origin = originOf(call)
-        addCall(batch, block, extrinsic, nodes.get(call.id)!, origin ? batch.act(origin, block.height) : undefined)
+        addCall(batch, block, extrinsic, nodes.get(call.id)!, origin ? batch.act(origin, block.height, block.timestamp!) : undefined)
         if (call.address.length > 0) continue
         for (const node of missingCalls(nodes.get(call.id)!, nodes, id => raised.get(id) ?? [], runtime)) addCall(batch, block, extrinsic, node, undefined)
     }
@@ -702,6 +702,7 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.upsert(batch.minerDays)
     await ctx.store.upsert(batch.palletDays)
     await ctx.store.upsert(batch.accountDays)
+    await ctx.store.upsert(batch.activeAccountPeriods)
     if (batch.prime != null) await ctx.store.upsert(batch.prime)
     const delegates = await movedDelegates(ctx, batch)
     await ctx.store.upsert(batch.delegations)

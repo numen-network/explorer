@@ -80,15 +80,15 @@ export const SwitchGroupInOneClick: Story = {
 }
 
 export const SingleChartGroup: Story = {
-    args: {active: 'accounts'},
+    args: {active: 'referenda'},
     play: async ({canvas, userEvent}) => {
         const nav = canvas.getByRole('navigation', {name: 'Chart groups'})
-        const trigger = within(nav).getByRole('button', {name: 'Accounts'})
+        const trigger = within(nav).getByRole('button', {name: 'Governance'})
         expect(trigger).toHaveAttribute('data-active', 'true')
         await userEvent.click(trigger)
         const menu = await screen.findByRole('menu')
         const items = within(menu).getAllByRole('menuitem')
-        expect(items.map(el => [el.textContent, el.getAttribute('href'), el.getAttribute('aria-current')])).toEqual([['Total Accounts', '/charts/accounts', 'page']])
+        expect(items.map(el => [el.textContent, el.getAttribute('href'), el.getAttribute('aria-current')])).toEqual([['Total Referenda', '/charts/referenda', 'page']])
     },
 }
 

@@ -164,7 +164,7 @@ async function mapTransactions(batch: BatchData, b: BlockData<Fields>, block: Bl
         batch.feePayers.set(extrinsic.id, evmMappedAccount(decoded.from))
         // canonical home of the tx payload is EvmTransaction, keep the call row lean
         batch.callById.get(ext.call!.id)!.args = null
-        batch.act(evmMappedAccount(decoded.from), h.height).evmAddress = decoded.from
+        batch.act(evmMappedAccount(decoded.from), h.height, at).evmAddress = decoded.from
         // a transaction counts once for each address that sent, received or created it
         for (const addr of new Set([decoded.from, decoded.to ?? decoded.contractAddress!])) batch.touchEvm(addr, h.height, 1)
         batch.actEvm(decoded.from, h.height)

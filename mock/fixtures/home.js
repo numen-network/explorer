@@ -71,6 +71,7 @@ export function chainDays(head = HEAD) {
             cumFees: String(cumFees),
             difficultyClose: String(Math.round(3.6e9 * (1 + 0.004 * d) * (1 + 0.04 * swing(d, 1)))),
             accountsTotal: accounts,
+            accountsActive: Math.max(1, Math.min(accounts, Math.round((45 + 1.2 * d) * (1 + 0.3 * swing(d, 8)) * Math.min(1, share * 4)))),
             referendaTotal: Math.min(12, Math.floor(d / 9)),
             minersActive: Math.max(1, Math.round((22 + 6 * swing(d, 6)) * Math.min(1, share * 4))),
             rewards: numn(REWARD * blocks),
@@ -110,3 +111,31 @@ export function palletDaysFor(days) {
 }
 
 export const PALLET_DAYS = palletDaysFor(DAILY)
+
+const weekStart = day => {
+    const offset = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7
+    return new Date(Date.parse(`${day}T00:00:00Z`) - offset * DAY).toISOString().slice(0, 10)
+}
+
+export function activeAccountPeriodsFor(days) {
+    const groups = new Map()
+    const add = (granularity, period, count) => {
+        const id = `${granularity}-${period}`
+        let g = groups.get(id)
+        if (!g) groups.set(id, (g = {id, granularity, period, max: 0, sum: 0}))
+        if (count > g.max) g.max = count
+        g.sum += count
+    }
+    for (const day of days) {
+        add('week', weekStart(day.id), day.accountsActive)
+        add('month', day.id.slice(0, 7), day.accountsActive)
+    }
+    return [...groups.values()].map(({id, granularity, period, max, sum}) => ({
+        id,
+        granularity,
+        period,
+        accountsActive: max + Math.round((sum - max) * (granularity === 'week' ? 0.35 : 0.2)),
+    }))
+}
+
+export const ACTIVE_ACCOUNT_PERIODS = activeAccountPeriodsFor(DAILY)

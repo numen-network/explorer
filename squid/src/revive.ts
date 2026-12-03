@@ -123,7 +123,7 @@ function mapTransaction(batch: BatchData, b: BlockData<Fields>, ext: ExtrinsicDa
     settleGasRoundUp(extrinsic, gasRoundUp(fees.deposits.get(ext.index) ?? [], payer, fees.author, fees.treasury), receipt.effectiveGasPrice)
     // canonical home of the tx payload is EvmTransaction, keep the call row lean
     batch.callById.get(ext.call!.id)!.args = null
-    batch.act(payer, h.height)
+    batch.act(payer, h.height, at)
     // a transaction counts once for each address that sent, received or created it
     for (const addr of new Set([from, to ?? contractAddress])) if (addr != null) batch.touchEvm(addr, h.height, 1)
     batch.actEvm(from, h.height)

@@ -1,6 +1,7 @@
 import {
     Account,
     AccountDay,
+    ActiveAccountPeriod,
     Block,
     Call,
     CallKind,
@@ -95,6 +96,7 @@ export interface DayDelta {
 export interface AccountDayDelta {
     day: string
     account: string
+    active: boolean
     extrinsics: number
     transfersIn: number
     transfersOut: number
@@ -243,6 +245,7 @@ export class BatchData {
     palletDays: PalletDayStat[] = []
     accountDayDeltas = new Map<string, AccountDayDelta>()
     accountDays: AccountDay[] = []
+    activeAccountPeriods: ActiveAccountPeriod[] = []
     // who paid each extrinsic's fee, the fee event names a substrate payer and
     // an EVM call is paid by its sender's mapped account
     feePayers = new Map<string, string>()
@@ -264,11 +267,23 @@ export class BatchData {
         return a
     }
 
+    accountDay(at: Date, account: string): AccountDayDelta {
+        const day = at.toISOString().slice(0, 10)
+        const id = `${day}-${account}`
+        let d = this.accountDayDeltas.get(id)
+        if (d == null) {
+            d = {day, account, active: false, extrinsics: 0, transfersIn: 0, transfersOut: 0, transferInVolume: 0n, transferOutVolume: 0n, feeTreasury: 0n, feeMiner: 0n, tip: 0n}
+            this.accountDayDeltas.set(id, d)
+        }
+        return d
+    }
+
     // signing or dispatching a call as its origin, nothing that happens to
     // an account
-    act(id: string, height: number): Account {
+    act(id: string, height: number, at: Date): Account {
         const a = this.touch(id, height)
         a.lastActiveBlock = Math.max(a.lastActiveBlock ?? height, height)
+        this.accountDay(at, id).active = true
         return a
     }
 

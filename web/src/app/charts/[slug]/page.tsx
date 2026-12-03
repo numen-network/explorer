@@ -44,7 +44,7 @@ import {
     type Ratio,
 } from '@/lib/charts'
 import {fmtInt, fmtPct, planckToNum} from '@/lib/format'
-import {chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
+import {chartActiveAccountPeriods, chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
@@ -73,6 +73,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const isRewards = slug === 'block-rewards'
     const isIssuance = slug === 'issuance'
     const isMiners = slug === 'miners'
+    const isActiveAccounts = slug === 'active-accounts'
     const isPallets = slug === 'calls-by-pallet'
     const granularity = chartGranularity(sp.g)
     const isDaily = granularity === 'day'
@@ -85,9 +86,10 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const tablePalletAfter = bounds.priorAfter || (bounds.after ? shiftDay(bounds.after, -1) : '')
     const palletAfter = !tablePalletAfter || !kpiSince ? '' : tablePalletAfter < kpiSince ? tablePalletAfter : kpiSince
     const palletBefore = !bounds.before || !kpiUntil ? '' : bounds.before > kpiUntil ? bounds.before : kpiUntil
-    const [data, minerRows, palletRows, mined, supplyHistory, genesis] = await Promise.all([
+    const [data, minerRows, activePeriodRows, palletRows, mined, supplyHistory, genesis] = await Promise.all([
         chartSeries(bounds.after, bounds.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset}, bounds.priorAfter, !isDaily),
         isMiners && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
+        isActiveAccounts && granularity !== 'day' ? chartActiveAccountPeriods(granularity, bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isPallets ? chartPalletDays(palletAfter, palletBefore) : Promise.resolve([]),
         isRewards ? minedRewardsTotal() : Promise.resolve(0n),
         isIssuance ? issuanceHistory() : Promise.resolve({days: [], height: null}),
@@ -96,7 +98,12 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const supplyHeight = supplyHistory.height ?? head.height
     const halving = isRewards ? halvingAt(head.height, head.specVersion) : isIssuance ? halvingAt(supplyHeight, head.specVersion) : null
     const supplyProjection = isIssuance && halving ? buildSupplyProjection({history: supplyHistory.days, halving, headHeight: supplyHeight, blockTime: chain.blockTime, decimals: chain.decimals}) : null
-    const miners = isMiners && !isDaily ? countBucketMiners(minerRows, granularity) : undefined
+    const distinct =
+        isMiners && !isDaily
+            ? countBucketMiners(minerRows, granularity)
+            : isActiveAccounts && !isDaily
+              ? new Map(activePeriodRows.map(r => [r.period, r.accountsActive]))
+              : undefined
     const palletCalls = isPallets ? groupPalletDays(palletRows) : undefined
 
     const earliestDay = data.earliest[0]?.id ?? null
@@ -125,7 +132,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const buckets = bucketDays(data.series, granularity)
     const values: Ratio[] = isDaily
         ? def.values(input)
-        : buckets.map(b => bucketReading(def, b, chain.decimals, chain.symbol, granularity, miners, chartCtx) ?? [0n, 1n])
+        : buckets.map(b => bucketReading(def, b, chain.decimals, chain.symbol, granularity, distinct, chartCtx) ?? [0n, 1n])
     const labels = isDaily ? input.days.map(d => d.id) : buckets.map(b => b.label)
     const sublabels = granularity === 'week' ? buckets.map(b => b.sublabel!) : undefined
     const partMeta = def.parts?.map(p => ({key: p.key, label: p.label, ...(p.tip ? {tip: p.tip} : {})}))
@@ -168,7 +175,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         : null
     const allTableRows = isDaily
         ? chartTableRows(def, data.table ?? [], history, chain.decimals, chain.symbol, 'day', undefined, chartCtx)
-        : chartTableRows(def, data.series, history, chain.decimals, chain.symbol, granularity, miners, chartCtx)
+        : chartTableRows(def, data.series, history, chain.decimals, chain.symbol, granularity, distinct, chartCtx)
     const total = isDaily ? (data.tableCount?.totalCount ?? 0) : allTableRows.length
     const tableRows = isDaily ? allTableRows : allTableRows.slice(pg.offset, pg.offset + pg.size)
     const query = chartWindowQuery(win, granularity, byParam)
@@ -267,7 +274,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                             <SegmentedControl
                                 aria-label="Granularity"
                                 options={GRANULARITIES.map(([k, label]) => ({
-                                    label,
+                                    label: def.granularityLabels?.[k] ?? label,
                                     href: `/charts/${slug}${chartWindowQuery(win, k, byParam)}`,
                                     active: k === granularity,
                                 }))}

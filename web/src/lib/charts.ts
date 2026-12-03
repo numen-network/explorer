@@ -374,6 +374,7 @@ export interface ChartDef {
     // secondary flow series drawn over the primary bars and shown beside it in the table
     overlay?: ChartOverlay
     annualized?: boolean
+    granularityLabels?: Record<ChartGranularity, string>
 }
 
 export function chartView(def: ChartDef, raw?: string | string[]): {def: ChartDef; view: ChartView | null} {
@@ -654,6 +655,17 @@ export const CHARTS: ChartDef[] = [
         unit: 'Accounts',
         kpiMode: 'stock',
         ...count(d => d.accountsTotal),
+    },
+    {
+        slug: 'active-accounts',
+        group: 'Accounts',
+        title: 'Active Accounts',
+        about: 'The Active Accounts chart shows the number of unique accounts that signed an extrinsic, dispatched a call via proxy or multisig, or sent an EVM transaction during the specified period.',
+        kind: 'bar',
+        unit: 'Active Accounts',
+        kpiMode: 'dailyAvg',
+        granularityLabels: {day: 'DAU', week: 'WAU', month: 'MAU'},
+        ...count(d => d.accountsActive),
     },
     {
         slug: 'referenda',

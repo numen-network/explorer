@@ -1,10 +1,11 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, Index as Index_, StringColumn as StringColumn_, ManyToOne as ManyToOne_, Relation as Relation_, BigIntColumn as BigIntColumn_, IntColumn as IntColumn_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, Index as Index_, StringColumn as StringColumn_, ManyToOne as ManyToOne_, Relation as Relation_, BooleanColumn as BooleanColumn_, BigIntColumn as BigIntColumn_, IntColumn as IntColumn_} from "@subsquid/typeorm-store"
 import {Account} from "./account.model"
 
 /**
  * one account's day, written only for a day a block touched it
  */
 @Index_("idx_account_day_account_day_ad028897", ["account", "day"], {unique: false})
+@Index_("idx_account_day_active_day_0a8221e1", ["active", "day"], {unique: false})
 @Entity_()
 export class AccountDay {
     constructor(props?: Partial<AccountDay>) {
@@ -20,6 +21,12 @@ export class AccountDay {
 
     @ManyToOne_(() => Account, {nullable: true})
     account!: Relation_<Account>
+
+    /**
+     * true when the account signed an extrinsic, dispatched a call as origin, or sent an EVM transaction that day
+     */
+    @BooleanColumn_({nullable: false})
+    active!: boolean
 
     /**
      * balance data at the day's last block

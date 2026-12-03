@@ -1,6 +1,6 @@
-import {In, LessThan} from 'typeorm'
+import {Between, In, LessThan} from 'typeorm'
 import {AccountDayDelta, BatchData, DayDelta, HourDelta} from './batch'
-import {Account, AccountDay, Block, DailyStat, HourlyStat, MinerDayStat, PalletDayStat} from './model'
+import {Account, AccountDay, ActiveAccountPeriod, Block, DailyStat, HourlyStat, MinerDayStat, PalletDayStat} from './model'
 import {constants, storage, v100} from './types'
 import type {RuntimeCtx} from './types/support'
 
@@ -41,15 +41,15 @@ export function treasurySubAccount(block: RuntimeCtx, sub: Buffer): string {
     return (treasuryAccount(block).slice(0, 26) + sub.toString('hex')).padEnd(66, '0').slice(0, 66)
 }
 
+const DAY_MS = 86_400_000
+const shiftDay = (day: string, delta: number) => new Date(Date.parse(`${day}T00:00:00Z`) + delta * DAY_MS).toISOString().slice(0, 10)
+const weekStart = (day: string) => shiftDay(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7))
+const weekEnd = (day: string) => shiftDay(weekStart(day), 6)
+const monthStart = (day: string) => `${day.slice(0, 7)}-01`
+const monthEnd = (day: string) => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).toISOString().slice(0, 10)
+
 export function accountDay(batch: BatchData, at: Date, account: string): AccountDayDelta {
-    const day = at.toISOString().slice(0, 10)
-    const id = `${day}-${account}`
-    let d = batch.accountDayDeltas.get(id)
-    if (d == null) {
-        d = {day, account, extrinsics: 0, transfersIn: 0, transfersOut: 0, transferInVolume: 0n, transferOutVolume: 0n, feeTreasury: 0n, feeMiner: 0n, tip: 0n}
-        batch.accountDayDeltas.set(id, d)
-    }
-    return d
+    return batch.accountDay(at, account)
 }
 
 export function accumulateDay(batch: BatchData, block: Block, at: Date, header: RuntimeCtx, delta: Omit<DayDelta, 'tsFirst' | 'tsLast' | 'difficultyClose' | 'blocks' | 'rewards' | 'minerFees' | 'header'>): void {
@@ -110,9 +110,11 @@ export function accumulateDay(batch: BatchData, block: Block, at: Date, header: 
     }
 }
 
-export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promise<void> {
+export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyActive: {day: string; account: string}[] = []): Promise<void> {
     if (batch.dayDeltas.size === 0) return
     const dayIds = [...batch.dayDeltas.keys()].sort()
+    const newActiveByDay = new Map<string, number>()
+    for (const {day} of newlyActive) newActiveByDay.set(day, (newActiveByDay.get(day) ?? 0) + 1)
     const existing = new Map<string, DailyStat>(
         (await ctx.store.find(DailyStat, {where: {id: In(dayIds)}})).map((r: DailyStat) => [r.id, r])
     )
@@ -216,6 +218,7 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
                 cumTransferVolume: cumTransferVolume,
                 cumFees: cumFees,
                 accountsTotal: accountsTotal,
+                accountsActive: 0,
                 referendaTotal: referendaTotal,
                 minersActive: 0,
                 rewards: 0n,
@@ -242,6 +245,7 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
         // a new row starts at the previous day's total, an existing one already
         // carries what earlier batches counted for the same day
         row.accountsTotal += bornOn.get(day) ?? 0
+        row.accountsActive += newActiveByDay.get(day) ?? 0
         row.referendaTotal += delta.referendaNew
         row.minersActive += newMiners.get(day) ?? 0
         row.rewards += delta.rewards
@@ -301,19 +305,90 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
         row.calls += delta.calls
         batch.palletDays.push(row)
     }
+
+    await finalizeActiveAccountPeriods(ctx, batch, dayIds, newlyActive)
+}
+
+async function finalizeActiveAccountPeriods(
+    ctx: {store: any},
+    batch: BatchData,
+    dayIds: string[],
+    newlyActive: {day: string; account: string}[]
+): Promise<void> {
+    const touched = new Map<string, {granularity: 'week' | 'month'; period: string}>()
+    for (const day of dayIds) {
+        const w = weekStart(day)
+        const m = day.slice(0, 7)
+        touched.set(`week-${w}`, {granularity: 'week', period: w})
+        touched.set(`month-${m}`, {granularity: 'month', period: m})
+    }
+    const periodDeltas = new Map<string, number>()
+    if (newlyActive.length > 0) {
+        const accounts = [...new Set(newlyActive.map(x => x.account))]
+        let minStart = ''
+        let maxEnd = ''
+        for (const {day} of newlyActive) {
+            const ws = weekStart(day)
+            const we = weekEnd(day)
+            const ms = monthStart(day)
+            const me = monthEnd(day)
+            const lo = ws < ms ? ws : ms
+            const hi = we > me ? we : me
+            if (!minStart || lo < minStart) minStart = lo
+            if (!maxEnd || hi > maxEnd) maxEnd = hi
+        }
+        const prior: AccountDay[] = await ctx.store.find(AccountDay, {
+            where: {active: true, account: {id: In(accounts)}, day: Between(minStart, maxEnd)},
+        })
+        const seen = new Map<string, Set<string>>()
+        const mark = (key: string, account: string): boolean => {
+            let set = seen.get(key)
+            if (set == null) {
+                set = new Set()
+                seen.set(key, set)
+            }
+            if (set.has(account)) return false
+            set.add(account)
+            return true
+        }
+        for (const r of prior) {
+            const account = r.id.slice(r.day.length + 1)
+            mark(`week-${weekStart(r.day)}`, account)
+            mark(`month-${r.day.slice(0, 7)}`, account)
+        }
+        for (const {day, account} of newlyActive) {
+            const wk = `week-${weekStart(day)}`
+            if (mark(wk, account)) periodDeltas.set(wk, (periodDeltas.get(wk) ?? 0) + 1)
+            const mk = `month-${day.slice(0, 7)}`
+            if (mark(mk, account)) periodDeltas.set(mk, (periodDeltas.get(mk) ?? 0) + 1)
+        }
+    }
+    const periodIds = [...touched.keys()]
+    const existing = new Map<string, ActiveAccountPeriod>(
+        (await ctx.store.find(ActiveAccountPeriod, {where: {id: In(periodIds)}})).map((r: ActiveAccountPeriod) => [r.id, r])
+    )
+    for (const [id, {granularity, period}] of touched) {
+        const prev = existing.get(id)
+        const delta = periodDeltas.get(id) ?? 0
+        if (prev != null && delta === 0) continue
+        const row = prev ?? new ActiveAccountPeriod({id, granularity, period, accountsActive: 0})
+        row.accountsActive += delta
+        batch.activeAccountPeriods.push(row)
+    }
 }
 
 // a day row closes on the balance at the last block of that day this batch
 // holds, which a later batch reaching further into the day overwrites
-export async function finalizeAccountDays(ctx: {store: any}, batch: BatchData): Promise<void> {
+export async function finalizeAccountDays(ctx: {store: any}, batch: BatchData): Promise<{day: string; account: string}[]> {
     bookGenesisAccounts(batch)
-    if (batch.accountDayDeltas.size === 0) return
+    if (batch.accountDayDeltas.size === 0) return []
     const ids = [...batch.accountDayDeltas.keys()]
     const existing = new Map<string, AccountDay>((await ctx.store.find(AccountDay, {where: {id: In(ids)}})).map((r: AccountDay) => [r.id, r]))
     const byDay = new Map<string, string[]>()
     for (const [id, d] of batch.accountDayDeltas) byDay.set(d.day, [...(byDay.get(d.day) ?? []), id])
     const accountStore = storage.system.account.v100
     const edConst = constants.balances.existentialDeposit.v100
+    const newlyActive: {day: string; account: string}[] = []
     for (const [day, dayIds] of byDay) {
         const at = batch.dayDeltas.get(day)!.header
         if (!accountStore.is(at) || !edConst.is(at)) throw new Error(`unhandled spec version for system accounts at block ${at.height}`)
@@ -322,12 +397,15 @@ export async function finalizeAccountDays(ctx: {store: any}, batch: BatchData): 
             const d = batch.accountDayDeltas.get(id)!
             const info = infos[i] ?? accountStore.getDefault(at)
             const {free, reserved, frozen} = info.data
+            const prev = existing.get(id)
+            const wasActive = prev?.active ?? false
             const row =
-                existing.get(id) ??
+                prev ??
                 new AccountDay({
                     id,
                     day,
                     account: new Account({id: d.account}),
+                    active: false,
                     extrinsics: 0,
                     transfersIn: 0,
                     transfersOut: 0,
@@ -338,6 +416,8 @@ export async function finalizeAccountDays(ctx: {store: any}, batch: BatchData): 
                     feeMiner: 0n,
                     tip: 0n,
                 })
+            row.active = wasActive || d.active
+            if (!wasActive && d.active) newlyActive.push({day, account: d.account})
             row.free = free
             row.reserved = reserved
             row.frozen = frozen
@@ -362,6 +442,7 @@ export async function finalizeAccountDays(ctx: {store: any}, batch: BatchData): 
             }
         })
     }
+    return newlyActive
 }
 
 // genesis endows accounts without a single event, so each one opens on the

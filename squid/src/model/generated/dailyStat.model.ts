@@ -74,6 +74,12 @@ export class DailyStat {
     accountsTotal!: number
 
     /**
+     * accounts that signed an extrinsic, dispatched a call as origin, or sent an EVM transaction that day
+     */
+    @IntColumn_({nullable: false})
+    accountsActive!: number
+
+    /**
      * referenda submitted by the end of the day
      */
     @IntColumn_({nullable: false})

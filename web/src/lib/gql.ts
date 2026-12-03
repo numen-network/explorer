@@ -115,6 +115,7 @@ export interface DailyRow {
     cumTransferVolume: string
     difficultyClose: string
     accountsTotal: number
+    accountsActive: number
     referendaTotal: number
     minersActive: number
     rewards: string
@@ -133,7 +134,7 @@ const ACCOUNT_REF = `${IDENTITY_REF} username`
 const BLOCK_FIELDS = `id height hash parentHash timestamp extrinsicCount eventCount difficulty reward minerFees treasuryFees nonce workHash specVersion author { ${ACCOUNT_REF} }`
 const TRANSFER_FIELDS = `id amount timestamp call { pallet method } from { ${ACCOUNT_REF} } to { ${ACCOUNT_REF} } block { height } extrinsic { id }`
 const BASELINE_FIELDS = `difficulty issuanceTotal issuanceInactive treasuryPot`
-const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose accountsTotal referendaTotal minersActive rewards minerFees feeTreasury feeMiner tip evmFees substrateFees`
+const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose accountsTotal accountsActive referendaTotal minersActive rewards minerFees feeTreasury feeMiner tip evmFees substrateFees`
 
 // a transfer is keyed by the event that raised it, so id order is event order
 const TRANSFER_ORDER = '[timestamp_DESC, id_DESC]'
@@ -3991,6 +3992,20 @@ export interface MinerBucketRow {
 export function chartMinerDays(after: string, before: string): Promise<MinerBucketRow[]> {
     const where = [after && `day_gte: "${after}"`, before && `day_lte: "${before}"`].filter(Boolean)
     return gql<{minerDayStats: MinerBucketRow[]}>(`query { minerDayStats(${clause(where)}orderBy: id_ASC) { day account { id } } }`).then(r => r.minerDayStats)
+}
+
+export interface ActiveAccountPeriodRow {
+    period: string
+    accountsActive: number
+}
+
+export function chartActiveAccountPeriods(granularity: 'week' | 'month', after: string, before: string): Promise<ActiveAccountPeriodRow[]> {
+    const start = granularity === 'month' ? after.slice(0, 7) : after
+    const end = granularity === 'month' ? before.slice(0, 7) : before
+    const where = [`granularity_eq: "${granularity}"`, start && `period_gte: "${start}"`, end && `period_lte: "${end}"`].filter(Boolean)
+    return gql<{activeAccountPeriods: ActiveAccountPeriodRow[]}>(
+        `query { activeAccountPeriods(${clause(where)}orderBy: period_ASC) { period accountsActive } }`
+    ).then(r => r.activeAccountPeriods)
 }
 
 export interface PalletDayRow {

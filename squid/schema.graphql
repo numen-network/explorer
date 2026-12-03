@@ -1241,6 +1241,8 @@ type DailyStat @entity {
   cumFees: BigInt!
   "accounts the chain had seen by the end of the day"
   accountsTotal: Int!
+  "accounts that signed an extrinsic, dispatched a call as origin, or sent an EVM transaction that day"
+  accountsActive: Int!
   "referenda submitted by the end of the day"
   referendaTotal: Int!
   "accounts that sealed at least one block that day"
@@ -1318,10 +1320,12 @@ type TokenTransferPair @entity @index(fields: ["address", "token", "amountIn"]) 
 }
 
 "one account's day, written only for a day a block touched it"
-type AccountDay @entity @index(fields: ["account", "day"]) {
+type AccountDay @entity @index(fields: ["account", "day"]) @index(fields: ["active", "day"]) {
   id: ID!
   day: String! @index
   account: Account!
+  "true when the account signed an extrinsic, dispatched a call as origin, or sent an EVM transaction that day"
+  active: Boolean!
   "balance data at the day's last block"
   free: BigInt!
   reserved: BigInt!
@@ -1339,6 +1343,17 @@ type AccountDay @entity @index(fields: ["account", "day"]) {
   feeTreasury: BigInt!
   feeMiner: BigInt!
   tip: BigInt!
+}
+
+"distinct active accounts in one ISO week or UTC month"
+type ActiveAccountPeriod @entity @index(fields: ["granularity", "period"]) {
+  "granularity and period key joined by a dash, week-YYYY-MM-DD or month-YYYY-MM"
+  id: ID!
+  "week or month"
+  granularity: String!
+  "ISO week Monday YYYY-MM-DD or UTC month YYYY-MM"
+  period: String!
+  accountsActive: Int!
 }
 
 type Transfer @entity @index(fields: ["from", "timestamp"]) @index(fields: ["to", "timestamp"]) {
