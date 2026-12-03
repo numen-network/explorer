@@ -4053,6 +4053,19 @@ export async function minedRewardsTotal(): Promise<bigint> {
     return dailyStats.reduce((sum, d) => sum + BigInt(d.rewards), 0n)
 }
 
+export async function issuanceHistory(): Promise<{days: {id: string; tsFirst: string; tsLast: string; blocks: number; issuanceTotal: string}[]; height: number | null}> {
+    const {dailyStats} = await gql<{dailyStats: {id: string; tsFirst: string; tsLast: string; blocks: number; issuanceTotal: string}[]}>(
+        `query { dailyStats(orderBy: date_ASC) { id tsFirst tsLast blocks issuanceTotal } }`
+    )
+    const lastTs = dailyStats.at(-1)?.tsLast
+    if (!lastTs) return {days: dailyStats, height: null}
+    const {blocks} = await gql<{blocks: {height: number}[]}>(
+        `query ($ts: [DateTime!]) { blocks(where: {timestamp_in: $ts}, orderBy: height_DESC, limit: 1) { height } }`,
+        {ts: [lastTs]}
+    )
+    return {days: dailyStats, height: blocks[0]?.height ?? null}
+}
+
 export function searchLookups(hex66: string) {
     return gql<{byHash: {height: number}[]; ext: {id: string}[]; evm: {id: string}[]; acc: {id: string} | null}>(
         `query ($h: String!) {

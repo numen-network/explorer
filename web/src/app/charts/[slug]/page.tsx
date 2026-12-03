@@ -13,6 +13,7 @@ import Pager from '@/components/Pager'
 import SegmentedControl from '@/components/SegmentedControl'
 import StatList, {type StatItem} from '@/components/StatList'
 import StatTile from '@/components/StatTile'
+import SupplyProjection from '@/components/SupplyProjection'
 import {SeriesChart, StackedSeriesChart, type StackedPart} from '@/components/charts'
 import {buttonVariants} from '@/components/ui/button'
 import {Card, CardContent, CardHeader} from '@/components/ui/card'
@@ -39,10 +40,11 @@ import {
     type Ratio,
 } from '@/lib/charts'
 import {fmtInt, fmtPct, planckToNum} from '@/lib/format'
-import {chartMinerDays, chartSeries, minedRewardsTotal} from '@/lib/gql'
+import {chartMinerDays, chartSeries, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
+import {buildSupplyProjection} from '@/lib/supplyProjection'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
@@ -63,21 +65,25 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const sp = await props.searchParams
     const pg = paging(sp)
     const isRewards = slug === 'block-rewards'
+    const isIssuance = slug === 'issuance'
     const isMiners = slug === 'miners'
     const granularity = chartGranularity(sp.g)
     const isDaily = granularity === 'day'
-    const [chain, head] = await Promise.all([chainProps(), chainDbHead(), isRewards ? loadRuntimes() : Promise.resolve()])
+    const [chain, head] = await Promise.all([chainProps(), chainDbHead(), isRewards || isIssuance ? loadRuntimes() : Promise.resolve()])
     const win = chartWindow(sp, head)
     const bounds = chartFetchBounds(win, granularity)
     const headDay = head.timestamp?.slice(0, 10) ?? null
     const kpiUntil = headDay ? shiftDay(headDay, -1) : ''
     const kpiSince = kpiUntil ? shiftDay(kpiUntil, -730) : ''
-    const [data, minerRows, mined] = await Promise.all([
+    const [data, minerRows, mined, supplyHistory] = await Promise.all([
         chartSeries(bounds.after, bounds.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset}, bounds.priorAfter, !isDaily),
         isMiners && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isRewards ? minedRewardsTotal() : Promise.resolve(0n),
+        isIssuance ? issuanceHistory() : Promise.resolve({days: [], height: null}),
     ])
-    const halving = isRewards ? halvingAt(head.height, head.specVersion) : null
+    const supplyHeight = supplyHistory.height ?? head.height
+    const halving = isRewards ? halvingAt(head.height, head.specVersion) : isIssuance ? halvingAt(supplyHeight, head.specVersion) : null
+    const supplyProjection = isIssuance && halving ? buildSupplyProjection({history: supplyHistory.days, halving, headHeight: supplyHeight, blockTime: chain.blockTime, decimals: chain.decimals}) : null
     const miners = isMiners && !isDaily ? countBucketMiners(minerRows, granularity) : undefined
 
     const input: ChartInput = {
@@ -164,10 +170,20 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         </div>
                     </div>
                 )}
-                {halving && (
+                {isRewards && halving && (
                     <HalvingProgress
                         halving={halving}
                         mined={mined}
+                        blockTime={chain.blockTime}
+                        decimals={chain.decimals}
+                        symbol={chain.symbol}
+                        className={kpis.length > 0 || indicators.length > 0 ? 'mt-4' : 'mt-3'}
+                    />
+                )}
+                {isIssuance && halving && (
+                    <SupplyProjection
+                        data={supplyProjection}
+                        halving={halving}
                         blockTime={chain.blockTime}
                         decimals={chain.decimals}
                         symbol={chain.symbol}

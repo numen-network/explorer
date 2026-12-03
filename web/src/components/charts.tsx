@@ -20,6 +20,7 @@ import {curveAt, curveSamples, type Curve} from '@/lib/curves'
 import type {GovernanceStatsView, ReferendumStatPoint} from '@/lib/governanceStats'
 import type {IdentityRef} from '@/lib/identity'
 import {fmtApprox, fmtInt, fmtPct, fmtSpan, fmtTick, pctToNum, planckToNum, trackLabel, type Share} from '@/lib/format'
+import {fmtUtcDay, formatSupplyTick, supplyAxisTicks, type SupplyProjectionData} from '@/lib/supplyProjection'
 import type {GridCell, GridVote} from '@/lib/voteGrid'
 import * as echarts from 'echarts'
 import {toSvg} from 'jdenticon'
@@ -922,6 +923,268 @@ export function StackedSeriesChart({
         })),
     }, undefined, true)
     return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+}
+
+const SOLID_LEGEND = 'path://M0,0h18v2h-18z'
+const DASHED_LEGEND = 'path://M0,0h5v2h-5zM7,0h4v2h-4zM13,0h5v2h-5z'
+
+export function SupplyProjectionChart({
+    data,
+    decimals,
+    symbol,
+    height = 360,
+}: {
+    data: SupplyProjectionData
+    decimals: number
+    symbol: string
+    height?: number
+}) {
+    const chartTip = useChartTip()
+    const hasFuture = data.plannedIssuance.length > 0 && data.projectedSupply.length > 0
+    const actualSupplyMap = new Map(data.actualSupply.map(p => [p.ts, p.planck]))
+    const projectedSupplyMap = new Map(data.projectedSupply.map(p => [p.ts, p.planck]))
+    const allIssuance = hasFuture ? [...data.actualIssuance, ...data.plannedIssuance.slice(1)] : data.actualIssuance
+
+    const rateAt = (ts: number) => {
+        let rate = allIssuance[0].planck
+        for (const p of allIssuance) {
+            if (p.ts <= ts) rate = p.planck
+            else break
+        }
+        return rate
+    }
+
+    const supplyYs = [...data.actualSupply, ...data.projectedSupply].map(p => p.y)
+    const supplyMin = Math.min(...supplyYs)
+    const supplyMax = Math.max(...supplyYs)
+    // a flat supply line with scale:true forces sub-unit tick decimals that widen or collide
+    const flatSupply = supplyMax - supplyMin < Math.max(1, supplyMax * 0.001)
+
+    const legendPairs = [
+        [
+            {name: 'Actual issuance', icon: SOLID_LEGEND},
+            {name: 'Actual supply', icon: SOLID_LEGEND},
+        ],
+        ...(hasFuture
+            ? [
+                  [
+                      {name: 'Planned issuance', icon: DASHED_LEGEND},
+                      {name: 'Projected supply', icon: DASHED_LEGEND},
+                  ],
+              ]
+            : []),
+    ]
+    const initialTicks = supplyAxisTicks(data.startTs, data.endTs, 640)
+    const baseBottom = 84
+    const foldedBottom = hasFuture ? 112 : 84
+
+    const baseOption: echarts.EChartsOption = {
+        animation: false,
+        tooltip: {
+            ...TOOLTIP,
+            formatter: (params: unknown) => {
+                const list = (Array.isArray(params) ? params : [params]) as {value: [number, number]}[]
+                if (list.length === 0) return ''
+                const ts = list[0].value[0]
+                const isHistorical = ts <= data.nowTs
+                const ratePlanck = rateAt(ts)
+                const supplyPlanck = isHistorical ? actualSupplyMap.get(ts) : projectedSupplyMap.get(ts)
+                return chartTip(
+                    <>
+                        <div className="mb-1">{fmtUtcDay(ts)} (UTC)</div>
+                        <div className="flex flex-wrap items-center justify-between gap-x-4">
+                            <span className="inline-flex items-center gap-1.5">
+                                <Swatch color={SUPPORT} />
+                                {isHistorical ? 'Actual issuance' : 'Planned issuance'}
+                            </span>{' '}
+                            <span className="ml-auto font-semibold whitespace-nowrap">
+                                <Approx planck={ratePlanck} decimals={decimals} symbol={`${symbol} / year`} />
+                            </span>
+                        </div>
+                        {supplyPlanck != null && (
+                            <div className="flex flex-wrap items-center justify-between gap-x-4">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={GREEN} />
+                                    {isHistorical ? 'Actual supply' : 'Projected supply'}
+                                </span>{' '}
+                                <span className="ml-auto font-semibold whitespace-nowrap">
+                                    <Approx planck={supplyPlanck} decimals={decimals} symbol={symbol} />
+                                </span>
+                            </div>
+                        )}
+                    </>
+                )
+            },
+        },
+        legend: {
+            bottom: 46,
+            itemWidth: 16,
+            itemHeight: 2,
+            itemGap: 18,
+            textStyle: {color: SUB, fontSize: 11},
+            data: legendPairs.flat(),
+        },
+        grid: plotGrid({left: 0, right: 0, top: 14, bottom: baseBottom}),
+        dataZoom: [
+            {type: 'inside', filterMode: 'none'},
+            {...zoomRail(data.actualSupply.length + data.projectedSupply.length > 2), filterMode: 'none'},
+        ],
+        xAxis: {
+            type: 'time',
+            min: data.startTs,
+            max: data.endTs,
+            axisLine: {lineStyle: {color: EDGE}},
+            axisTick: {show: false},
+            splitLine: {show: false},
+            axisLabel: {
+                color: SUB,
+                fontSize: 11,
+                customValues: initialTicks.ticks,
+                formatter: (v: number) => formatSupplyTick(v, initialTicks.unit),
+            },
+        },
+        yAxis: [
+            {
+                type: 'value',
+                min: 0,
+                splitNumber: 4,
+                splitLine: {lineStyle: {color: EDGE}},
+                axisLabel: {color: SUB, fontSize: 11, textMargin: [0, 8], formatter: fmtTick},
+            },
+            {
+                type: 'value',
+                scale: !flatSupply,
+                splitNumber: 4,
+                splitLine: {show: false},
+                axisLabel: {color: SUB, fontSize: 11, textMargin: [0, 8], formatter: fmtTick},
+            },
+        ],
+        series: [
+            {
+                name: 'Actual issuance',
+                type: 'line',
+                yAxisIndex: 0,
+                z: 3,
+                step: 'end',
+                symbol: data.actualIssuance.length === 1 ? 'circle' : 'none',
+                symbolSize: 8,
+                lineStyle: {width: 2, color: SUPPORT},
+                itemStyle: {color: SUPPORT},
+                data: data.actualIssuance.map(p => [p.ts, p.y]),
+                markLine: hasFuture
+                    ? {z: 1, silent: true, symbol: 'none', label: {show: false}, lineStyle: {color: GRAY, type: 'dashed', width: 1}, data: [{xAxis: data.nowTs}]}
+                    : undefined,
+            },
+            {
+                name: 'Actual supply',
+                type: 'line',
+                yAxisIndex: 1,
+                z: 3,
+                symbol: data.actualSupply.length === 1 ? 'circle' : 'none',
+                symbolSize: 8,
+                lineStyle: {width: 2, color: GREEN},
+                itemStyle: {color: GREEN},
+                data: data.actualSupply.map(p => [p.ts, p.y]),
+            },
+            ...(hasFuture
+                ? [
+                      {
+                          name: 'Planned issuance',
+                          type: 'line' as const,
+                          yAxisIndex: 0,
+                          z: 2,
+                          step: 'end' as const,
+                          symbol: 'none',
+                          lineStyle: {width: 2, color: SUPPORT, type: [6, 4] as number[]},
+                          itemStyle: {color: SUPPORT},
+                          data: data.plannedIssuance.map(p => [p.ts, p.y]),
+                      },
+                      {
+                          name: 'Projected supply',
+                          type: 'line' as const,
+                          yAxisIndex: 1,
+                          z: 2,
+                          symbol: 'none',
+                          lineStyle: {width: 2, color: GREEN, type: [6, 4] as number[]},
+                          itemStyle: {color: GREEN},
+                          data: data.projectedSupply.map(p => [p.ts, p.y]),
+                      },
+                  ]
+                : []),
+        ],
+    }
+
+    const ref = useChart(
+        {
+            baseOption,
+            media: [
+                {
+                    query: {maxWidth: FOLD},
+                    option: {
+                        legend: {data: legendPairs.flatMap((pair, i) => (i > 0 ? ['\n', ...pair] : pair))},
+                        grid: {bottom: foldedBottom, outerBounds: {bottom: foldedBottom}},
+                    },
+                },
+                {
+                    option: {
+                        legend: {data: legendPairs.flat()},
+                        grid: {bottom: baseBottom, outerBounds: {bottom: baseBottom}},
+                    },
+                },
+            ],
+        },
+        undefined,
+        true
+    )
+
+    useEffect(() => {
+        const el = ref.current!
+        const chart = echarts.getInstanceByDom(el)!
+        const updateTicks = () => {
+            if (chart.isDisposed()) return
+            const [zoom] = (chart.getOption().dataZoom as {startValue?: number; endValue?: number}[] | undefined) ?? []
+            const from = typeof zoom?.startValue === 'number' ? zoom.startValue : data.startTs
+            const to = typeof zoom?.endValue === 'number' ? zoom.endValue : data.endTs
+            const next = supplyAxisTicks(from, to, chart.getWidth())
+            chart.setOption({
+                xAxis: {
+                    axisLabel: {
+                        customValues: next.ticks,
+                        formatter: (v: number) => formatSupplyTick(v, next.unit),
+                    },
+                },
+            })
+            placeWatermark(chart)
+        }
+        const onZoom = () => {
+            requestAnimationFrame(updateTicks)
+        }
+        const ro = new ResizeObserver(updateTicks)
+        ro.observe(el)
+        chart.on('datazoom', onZoom)
+        updateTicks()
+        return () => {
+            ro.disconnect()
+            if (!chart.isDisposed()) chart.off('datazoom', onZoom)
+        }
+    }, [ref, data.startTs, data.endTs])
+
+    const endYear = new Date(data.endTs).getUTCFullYear()
+    return (
+        <div className="@container [[data-fullscreen=true]_&]:flex [[data-fullscreen=true]_&]:min-h-0 [[data-fullscreen=true]_&]:flex-1 [[data-fullscreen=true]_&]:flex-col">
+            <div
+                ref={ref}
+                role="img"
+                aria-label={
+                    hasFuture
+                        ? `Actual annual ${symbol} issuance, planned annual issuance, actual supply and projected supply through ${endYear}`
+                        : `Actual annual ${symbol} issuance and actual supply`
+                }
+                style={{'--h': `${height}px`} as CSSProperties}
+                className={cn(CHART_BOX, hasFuture && '@max-[470px]:h-[calc(var(--h)+28px)]')}
+            />
+        </div>
+    )
 }
 
 export function ThumbChart({

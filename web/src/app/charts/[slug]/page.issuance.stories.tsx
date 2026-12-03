@@ -1,16 +1,80 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, waitFor} from 'storybook/test'
+import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
-import {pageMeta} from '../../../../.storybook/page'
+import {expectFits, expectLegibleAxes, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
+import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, NONE, FIRST, checked, kpiRows} from './page.stories.helpers'
+import {chart, checked, dailyMock, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+
+const HALVING = 12_500_000
+const HEAD_AT = '2026-12-03T10:54:46.000Z'
+// exact pallet_reward cap for InitialReward = 16e18 and HalvingInterval = 12_500_000 plus 600M genesis
+const FULL_SUPPLY = '999999983999999999700000000'
+const TEMPLATE = DAILY[0]
 
 export default {title: 'Pages/Charts/Total Issuance', ...pageMeta(ChartPage)}
 
-export const Empty = chart('issuance', NONE)
+function makeDay(id: string, overrides: Partial<Day> = {}): Day {
+    return {
+        ...TEMPLATE,
+        id,
+        date: `${id}T00:00:00.000Z`,
+        tsFirst: `${id}T00:00:05.000Z`,
+        tsLast: `${id}T23:59:55.000Z`,
+        ...overrides,
+    }
+}
+
+function supplySummaryValues(root: HTMLElement): string[] {
+    const box = root.querySelector<HTMLElement>('[data-slot=supply-next-period]')
+    if (!box) return []
+    return [...box.querySelectorAll<HTMLElement>('[data-slot=supply-summary-value]')].map(el => el.textContent!)
+}
+
+const supplyCard = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-slot=supply-projection]')!
+
+function expectSupplyFits(root: HTMLElement) {
+    const card = supplyCard(root)
+    const box = card.querySelector<HTMLElement>('[data-slot=supply-next-period]')
+    if (!box) {
+        expectFits(card)
+        return
+    }
+    const cells = [...box.querySelectorAll<HTMLElement>('[data-slot=supply-summary-cell]')]
+    expect(cells).toHaveLength(3)
+    expectFits(card, ...cells)
+    const tops = new Set(cells.map(c => Math.round(c.getBoundingClientRect().top)))
+    expect(tops.size).toBe(box.parentElement!.clientWidth >= 680 ? 1 : 3)
+}
+
+function supplyStory(height: number, days: Day[], play: Play, searchParams: Record<string, string> = {}): StoryObj {
+    return {
+        ...pageStory(
+            {
+                blocks: ({where}: {where?: {height_eq?: number}}) =>
+                    where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height, timestamp: HEAD_AT, specVersion: 10000}],
+                ...dailyMock(days),
+            },
+            {params: {slug: 'issuance'}, searchParams}
+        ),
+        play,
+    }
+}
+
+export const Empty = checked(chart('issuance', NONE), ({canvas}) => {
+    expect(canvas.getByText('No supply data available.')).toBeVisible()
+    expect(canvas.getByText('No data in this range.')).toBeVisible()
+    expect(canvas.queryByRole('button', {name: 'Chart menu'})).toBeNull()
+})
+
 export const OneDay = chart('issuance', FIRST)
-export const ManyDays = chart('issuance', DAILY)
+
+export const ManyDays = checked(chart('issuance', DAILY), async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply', 'Planned issuance', 'Projected supply'])
+    expectSupplyFits(canvasElement)
+})
 
 // issuance near ten billion coins, more millionths of a coin than a float
 // holds exactly, the latest days one planck short of ten billion
@@ -23,9 +87,77 @@ const justUnderTenBillion = [
 
 export const PastFloat = checked(chart('issuance', justUnderTenBillion), async ({canvasElement}) => {
     expect(kpiRows(canvasElement)[0].slice(0, 2)).toEqual(['Yesterday', '≈9.99B NUMN'])
-    expect(lastTooltipLines(canvasElement)[0]).toContain('Issuance ≈9.99B NUMN')
+    const tips = lastTooltipLines(canvasElement)
+    expect(tips[0]).toContain('Actual supply ≈9.99B NUMN')
+    expect(tips[1]).toContain('Issuance ≈9.99B NUMN')
 })
 
 // a nine digit NUMN reading makes the widest tooltip a chart shows
 export const ManyDaysTooltip: StoryObj = {...ManyDays, play: tooltipsInView}
 export const OneDayTooltip: StoryObj = {...OneDay, play: tooltipsInView}
+
+const pinnedFirstEra = [
+    makeDay('2026-12-01', {blocks: 8_640, issuanceTotal: numn(610_860_000)}),
+    makeDay('2026-12-02', {blocks: 8_640, issuanceTotal: numn(611_000_000)}),
+    makeDay('2026-12-03', {blocks: 4_029, tsLast: HEAD_AT, issuanceTotal: numn(611_144_560)}),
+]
+
+export const FirstEraSchedule = supplyStory(696_535, pinnedFirstEra, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(supplySummaryValues(canvasElement)).toEqual(['≈25.24M NUMN / year', '2030-08-30 - 2034-08-16', '50%'])
+    expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply', 'Planned issuance', 'Projected supply'])
+    expectSupplyFits(canvasElement)
+})
+
+// history crossing the first halving steps Actual issuance down from 50.49M to 25.24M
+const crossingFirstHalving = [
+    makeDay('2026-12-01', {blocks: 8_640, issuanceTotal: numn(799_861_760)}),
+    makeDay('2026-12-02', {blocks: 8_640, issuanceTotal: numn(799_999_984)}),
+    makeDay('2026-12-03', {blocks: 8_640, tsLast: HEAD_AT, issuanceTotal: numn(800_069_104)}),
+]
+
+export const SecondEra = supplyStory(HALVING + 8_640, crossingFirstHalving, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(supplySummaryValues(canvasElement)).toEqual(['≈12.62M NUMN / year', '2030-11-18 - 2034-11-03', '50%'])
+    expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply', 'Planned issuance', 'Projected supply'])
+    expectSupplyFits(canvasElement)
+})
+
+// 63rd halving pays 1 planck per block, next halving drops issuance rate to zero permanently
+const lastPayingDays = [
+    makeDay('2026-12-02', {blocks: 8_640, issuanceTotal: String(BigInt(FULL_SUPPLY) - BigInt(HALVING))}),
+    makeDay('2026-12-03', {blocks: 8_640, tsLast: HEAD_AT, issuanceTotal: String(BigInt(FULL_SUPPLY) - BigInt(HALVING - 8_640))}),
+]
+
+export const LastPayingEra = supplyStory(63 * HALVING, lastPayingDays, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(supplySummaryValues(canvasElement)).toEqual(['0 NUMN / year', 'From 2030-11-19', '100%'])
+    expectSupplyFits(canvasElement)
+})
+
+// 64th halving ends emission completely, hiding NextPeriodSummary and future projected series
+const runOutDays = [
+    makeDay('2026-12-02', {blocks: 8_640, issuanceTotal: FULL_SUPPLY}),
+    makeDay('2026-12-03', {blocks: 8_640, tsLast: HEAD_AT, issuanceTotal: FULL_SUPPLY}),
+]
+
+export const RewardRunOut = supplyStory(64 * HALVING, runOutDays, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(supplySummaryValues(canvasElement)).toEqual([])
+    expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply'])
+    expectSupplyFits(canvasElement)
+})
+
+// a custom range outside history empties only the historical chart, keeping the Supply schedule intact
+export const RangeIndependent = supplyStory(
+    HEAD,
+    pinnedFirstEra,
+    async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No data in this range.')).toBeInTheDocument()
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(supplySummaryValues(canvasElement)).toEqual(['≈25.24M NUMN / year', '2030-07-26 - 2034-07-12', '50%'])
+        expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply', 'Planned issuance', 'Projected supply'])
+        expectSupplyFits(canvasElement)
+    },
+    {after: '2025-01-01', before: '2025-01-05'}
+)

@@ -158,7 +158,7 @@ export const barWidthsIn = (root: Element) => [
     ...new Set(chartsIn(root).flatMap(chart => chart.getZr().storage.getDisplayList(true).flatMap(el => (el instanceof echarts.graphic.Rect ? [Math.round(el.shape.width * 100) / 100] : [])))),
 ]
 
-type Series = {type: string; name?: string; stack?: string; data: number[]; itemStyle: {color: string}}
+type Series = {type: string; name?: string; stack?: string; data: (number | [number, number])[]; itemStyle: {color: string}}
 
 // the hex colour the canvas paints at a point on a series' axes. a line two
 // pixels wide around the point covers the whole pixel the point falls in
@@ -168,18 +168,22 @@ export function pixelAt(chart: echarts.ECharts, seriesIndex: number, point: [num
     return echarts.color.toHex(`rgb(${r},${g},${b})`)
 }
 
+const yOf = (item: number | [number, number]) => (Array.isArray(item) ? item[1] : item)
+
 // a line needs two values for a segment, so each line under root that holds
 // a single value paints a dot of its colour on that value, raised by the
 // lines stacked under it
 export function expectLonePointsPainted(root: Element) {
     const series = chartsIn(root).flatMap(chart => {
         const all = chart.getOption().series as Series[]
-        return all.map((series, seriesIndex) => ({chart, series, seriesIndex, base: all.slice(0, seriesIndex).filter(s => s.stack != null && s.stack === series.stack).reduce((sum, s) => sum + s.data[0], 0)}))
+        return all.map((series, seriesIndex) => ({chart, series, seriesIndex, base: all.slice(0, seriesIndex).filter(s => s.stack != null && s.stack === series.stack).reduce((sum, s) => sum + yOf(s.data[0]), 0)}))
     })
     const lines = series.filter(({series}) => series.type === 'line' && series.data.length === 1)
     expect(lines.length).toBeGreaterThan(0)
     for (const {chart, series, seriesIndex, base} of lines) {
-        expect(pixelAt(chart, seriesIndex, [0, base + series.data[0]])).toBe(echarts.color.toHex(series.itemStyle.color))
+        const item = series.data[0]
+        const point: [number, number] = Array.isArray(item) ? [item[0], base + item[1]] : [0, base + item]
+        expect(pixelAt(chart, seriesIndex, point)).toBe(echarts.color.toHex(series.itemStyle.color))
     }
 }
 
