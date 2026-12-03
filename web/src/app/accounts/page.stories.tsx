@@ -18,12 +18,11 @@ export default {title: 'Pages/Accounts/List', ...pageMeta(AccountsPage), decorat
 
 const row = (who: object, balance: string, i: number) => ({...who, balance, nonce: (i * 37) % 900, firstSeenBlock: 1_000 + i * 41_000, lastActiveBlock: HEAD - i * 1_300})
 
-const list = (rows: object[], {total = rows.length, since = 412_345} = {}) =>
+const list = (rows: object[], {total = rows.length} = {}) =>
     pageStory({
         accounts: rows,
         accountsConnection: {totalCount: total},
         dailyStats: [{issuanceTotal: issuance.issuanceTotal}],
-        primeStates: [{since, account: PRIME_KEY}],
     })
 
 export const Empty = pageStory({})
@@ -67,14 +66,11 @@ export const EveryTier: StoryObj = {
 // holders without an identity read as their address
 const HOLDERS = Array.from({length: 20}, (_, i) => row(i % 2 ? acct(30 + i) : PEOPLE[i / 2], numn(900_000 / (i + 1)), i))
 
-// the treasury and prime cards wrap their full addresses, the table keeps
-// 7…4 on a phone
 export const Many: StoryObj = {
-    ...list(HOLDERS, {total: 1_284, since: 0}),
+    ...list(HOLDERS, {total: 1_284}),
     play: async ({canvasElement}) => {
-        const [cards, table] = canvasElement.querySelectorAll('[data-slot=card]')
-        expectFits(cards, table)
-        expectAddressForm(cards)
+        const [table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(table)
         expectAddressForm(table)
     },
 }
