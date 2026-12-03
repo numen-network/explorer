@@ -96,4 +96,34 @@ export class DailyStat {
      */
     @BigIntColumn_({nullable: false})
     minerFees!: bigint
+
+    /**
+     * part of that day's fees that funded the treasury
+     */
+    @BigIntColumn_({nullable: false})
+    feeTreasury!: bigint
+
+    /**
+     * share of that day's fees the miners kept, tips left out
+     */
+    @BigIntColumn_({nullable: false})
+    feeMiner!: bigint
+
+    /**
+     * tips senders added that day, EVM priority fees included
+     */
+    @BigIntColumn_({nullable: false})
+    tip!: bigint
+
+    /**
+     * fees paid by Ethereum transactions that day, tips included
+     */
+    @BigIntColumn_({nullable: false})
+    evmFees!: bigint
+
+    /**
+     * fees paid by Substrate extrinsics that day, tips included
+     */
+    @BigIntColumn_({nullable: false})
+    substrateFees!: bigint
 }

@@ -148,9 +148,16 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
     const deposits = depositsByExtrinsic(b.events)
     if (era === 'frontier') await mapFrontierEvm(batch, b, block, timestamp)
     else await mapReviveEvm(batch, b, block, timestamp, {author, treasury, deposits})
+    const evmExtrinsics = new Set<string>()
+    for (let i = evmBefore; i < batch.evmTxs.length; i++) evmExtrinsics.add(batch.evmTxs[i].extrinsic.id)
     let transferVolume = 0n
     for (let i = transfersBefore; i < batch.transfers.length; i++) transferVolume += batch.transfers[i].amount
     let fees = 0n
+    let feeTreasury = 0n
+    let feeMiner = 0n
+    let tipTotal = 0n
+    let evmFees = 0n
+    let substrateFees = 0n
     let signed = 0
     for (const ext of b.extrinsics) {
         const x = batch.extrinsicById.get(ext.id)!
@@ -168,9 +175,15 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
             d.feeMiner += x.minerFee
             d.tip += tip
         }
+        const total = x.minerFee + x.treasuryFee + tip
         block.minerFees += x.minerFee + tip
         block.treasuryFees += x.treasuryFee
-        fees += x.minerFee + x.treasuryFee + tip
+        fees += total
+        feeTreasury += x.treasuryFee
+        feeMiner += x.minerFee
+        tipTotal += tip
+        if (evmExtrinsics.has(x.id)) evmFees += total
+        else substrateFees += total
         if (ext.signature != null) signed += 1
     }
     accumulateDay(batch, block, timestamp, h, {
@@ -179,6 +192,11 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         transferVolume,
         evmTxs: batch.evmTxs.length - evmBefore,
         fees,
+        feeTreasury,
+        feeMiner,
+        tip: tipTotal,
+        evmFees,
+        substrateFees,
         referendaNew: b.events.reduce((n, ev) => n + (ev.name === 'Referenda.Submitted' ? 1 : 0), 0),
     })
 }

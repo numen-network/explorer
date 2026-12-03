@@ -119,6 +119,11 @@ export interface DailyRow {
     minersActive: number
     rewards: string
     minerFees: string
+    feeTreasury: string
+    feeMiner: string
+    tip: string
+    evmFees: string
+    substrateFees: string
 }
 
 // every list that shows an account shows the same identity trimmings
@@ -128,7 +133,7 @@ const ACCOUNT_REF = `${IDENTITY_REF} username`
 const BLOCK_FIELDS = `id height hash parentHash timestamp extrinsicCount eventCount difficulty reward minerFees treasuryFees nonce workHash specVersion author { ${ACCOUNT_REF} }`
 const TRANSFER_FIELDS = `id amount timestamp call { pallet method } from { ${ACCOUNT_REF} } to { ${ACCOUNT_REF} } block { height } extrinsic { id }`
 const BASELINE_FIELDS = `difficulty issuanceTotal issuanceInactive treasuryPot`
-const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose accountsTotal referendaTotal minersActive rewards minerFees`
+const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose accountsTotal referendaTotal minersActive rewards minerFees feeTreasury feeMiner tip evmFees substrateFees`
 
 // a transfer is keyed by the event that raised it, so id order is event order
 const TRANSFER_ORDER = '[timestamp_DESC, id_DESC]'

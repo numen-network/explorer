@@ -34,7 +34,14 @@ export function chainDays(head = HEAD) {
         const evmTxs = Math.max(0, Math.round((8 + 0.4 * d) * (1 + 0.5 * swing(d, 5)) * share))
         const spent = SPENDS.filter(([back]) => count - 1 - d <= back).reduce((sum, [, amount]) => sum + BigInt(amount), 0n)
         const treasury = String(BigInt(numn(549_600_000 + 6_000 * d)) - spent)
-        const fees = numn(extrinsicsSigned * 0.0105 + evmTxs * 0.021)
+        const substrateFeesBig = BigInt(numn(extrinsicsSigned * 0.0105))
+        const evmFeesBig = BigInt(numn(evmTxs * 0.021))
+        const totalFeesBig = substrateFeesBig + evmFeesBig
+        const tipBig = d % 5 === 0 && totalFeesBig > 10n ** 17n ? 5n * 10n ** 16n : 0n
+        const baseFeeBig = totalFeesBig - tipBig
+        const feeMinerBig = baseFeeBig / 5n
+        const feeTreasuryBig = baseFeeBig - feeMinerBig
+        const fees = String(totalFeesBig)
         cumBlocks += blocks
         cumExtrinsics += BigInt(extrinsicsSigned)
         cumTransfers += BigInt(transfers)
@@ -67,7 +74,12 @@ export function chainDays(head = HEAD) {
             referendaTotal: Math.min(12, Math.floor(d / 9)),
             minersActive: Math.max(1, Math.round((22 + 6 * swing(d, 6)) * Math.min(1, share * 4))),
             rewards: numn(REWARD * blocks),
-            minerFees: numn(extrinsicsSigned * 0.0021 + evmTxs * 0.0042),
+            minerFees: String(feeMinerBig + tipBig),
+            feeTreasury: String(feeTreasuryBig),
+            feeMiner: String(feeMinerBig),
+            tip: String(tipBig),
+            evmFees: String(evmFeesBig),
+            substrateFees: String(substrateFeesBig),
         }
     })
 }

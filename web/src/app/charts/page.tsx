@@ -3,7 +3,7 @@ import ChartList from '@/components/ChartList'
 import {TabNav, type TabItem} from '@/components/Tabs'
 import {withHeads} from '@/components/withHeads'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {CHARTS, GROUPS, chartKpis, chartOverviewDays, groupBySlug, groupSlug, shiftDay, type ChartDef, type ChartInput} from '@/lib/charts'
+import {CHARTS, GROUPS, chartKpis, chartOverviewDays, chartView, groupBySlug, groupSlug, shiftDay, type ChartDef, type ChartInput} from '@/lib/charts'
 import {fmtPct, planckToNum} from '@/lib/format'
 import {chartOverview, genesisIssuance} from '@/lib/gql'
 
@@ -102,16 +102,19 @@ async function ChartsPage(props: PageProps<'/charts'>) {
                         <section key={group} className={activeGroup ? 'mt-4' : 'mt-6 first-of-type:mt-4'}>
                             {!activeGroup && <h2 className="mb-3 text-[15px] font-semibold">{group}</h2>}
                             <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
-                                {items.map(def => (
-                                    <ChartCard
-                                        key={def.slug}
-                                        def={def}
-                                        latest={chartKpis(def, completed, headDay, earliestDay, chain.decimals, chain.symbol, {history: completed, genesisIssuance: genesis, earliestDay})[0]}
-                                        series={seriesOf(def)}
-                                        decimals={chain.decimals}
-                                        symbol={chain.symbol}
-                                    />
-                                ))}
+                                {items.map(raw => {
+                                    const def = chartView(raw).def
+                                    return (
+                                        <ChartCard
+                                            key={def.slug}
+                                            def={def}
+                                            latest={chartKpis(def, completed, headDay, earliestDay, chain.decimals, chain.symbol, {history: completed, genesisIssuance: genesis, earliestDay})[0]}
+                                            series={seriesOf(def)}
+                                            decimals={chain.decimals}
+                                            symbol={chain.symbol}
+                                        />
+                                    )
+                                })}
                             </div>
                         </section>
                     )

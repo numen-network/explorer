@@ -1,4 +1,4 @@
-import {ACCENT, WARN} from './chartColors'
+import {ACCENT, SUPPORT, WARN} from './chartColors'
 import {isDay} from './day'
 import {approxParts, fmtApprox, fmtBalance, fmtCompact, fmtDecimal, fmtInt, fmtPct, fmtPctMove, planckToNum, signOf, truncFixed} from './format'
 import type {DailyRow, MinerBucketRow} from './gql'
@@ -50,7 +50,7 @@ export function chartWindow(sp: Record<string, string | string[] | undefined>, h
     return {after, before, custom, range, since}
 }
 
-export function chartWindowQuery(win: ChartWindow, granularity: ChartGranularity = DEFAULT_GRANULARITY): string {
+export function chartWindowQuery(win: ChartWindow, granularity: ChartGranularity = DEFAULT_GRANULARITY, by = ''): string {
     const q = new URLSearchParams()
     if (win.custom) {
         if (win.after) q.set('after', win.after)
@@ -59,6 +59,7 @@ export function chartWindowQuery(win: ChartWindow, granularity: ChartGranularity
         q.set('r', win.range)
     }
     if (granularity !== DEFAULT_GRANULARITY) q.set('g', granularity)
+    if (by) q.set('by', by)
     const s = q.toString()
     return s ? `?${s}` : ''
 }
@@ -262,6 +263,14 @@ export interface ChartIndicatorRow {
     parts: IndicatorPartCell[]
 }
 
+export interface ChartView {
+    key: string
+    label: string
+    parts: ChartPart[]
+    partsTip: string
+    indicatorTip: string
+}
+
 export interface ChartDef {
     slug: string
     group: string
@@ -279,6 +288,8 @@ export interface ChartDef {
     parts?: ChartPart[]
     partsTip?: string
     indicatorTip?: string
+    // alternate ways to partition the same total, the first one is the default
+    views?: ChartView[]
     // cumulative stock column whose period-over-period change is plotted
     diff?: (d: DailyRow) => bigint
     signed?: boolean
@@ -287,6 +298,13 @@ export interface ChartDef {
     // secondary flow series drawn over the primary bars and shown beside it in the table
     overlay?: ChartOverlay
     annualized?: boolean
+}
+
+export function chartView(def: ChartDef, raw?: string | string[]): {def: ChartDef; view: ChartView | null} {
+    if (!def.views?.length) return {def, view: null}
+    const key = typeof raw === 'string' ? raw : ''
+    const view = def.views.find(v => v.key === key) ?? def.views[0]
+    return {def: {...def, parts: view.parts, partsTip: view.partsTip, indicatorTip: view.indicatorTip}, view}
 }
 
 type Reading = Pick<ChartDef, 'kpiUnit' | 'values' | 'plot' | 'format'>
@@ -452,6 +470,40 @@ export const CHARTS: ChartDef[] = [
         unit: 'Fees',
         kpiMode: 'flow',
         ...amount(d => d.fees),
+    },
+    {
+        slug: 'fee-split',
+        group: 'Transactions',
+        title: 'Fee Split',
+        about: 'Transaction fees paid each day, split into treasury share, miner share, and tips, or by Substrate and EVM origin. Tips include EVM priority fees.',
+        kind: 'bar',
+        unit: 'Fees',
+        valueLabel: 'Total Fees',
+        kpiMode: 'flow',
+        ...amount(d => d.fees),
+        views: [
+            {
+                key: 'recipient',
+                label: 'By Recipient',
+                partsTip: 'To Treasury + To Miner + Tips',
+                indicatorTip: 'Total Fees includes the treasury share, the miner fee share, and tips.',
+                parts: [
+                    {key: 'treasury', label: 'To Treasury', color: ACCENT, pick: d => BigInt(d.feeTreasury)},
+                    {key: 'miner', label: 'To Miner', color: WARN, pick: d => BigInt(d.feeMiner)},
+                    {key: 'tips', label: 'Tips', color: SUPPORT, pick: d => BigInt(d.tip)},
+                ],
+            },
+            {
+                key: 'source',
+                label: 'By Source',
+                partsTip: 'Substrate + EVM',
+                indicatorTip: 'Total Fees includes fees and tips paid by Substrate extrinsics and EVM transactions.',
+                parts: [
+                    {key: 'substrate', label: 'Substrate', color: ACCENT, pick: d => BigInt(d.substrateFees)},
+                    {key: 'evm', label: 'EVM', color: SUPPORT, pick: d => BigInt(d.evmFees)},
+                ],
+            },
+        ],
     },
     {
         slug: 'transfers',

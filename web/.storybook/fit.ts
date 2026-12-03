@@ -70,7 +70,13 @@ export const categoriesIn = (root: Element) => chartsIn(root).map(chart => (char
 
 // the legend entries of each chart under root, in legend order, skipping
 // line breaks
-export const legendsIn = (root: Element) => chartsIn(root).map(chart => (chart.getOption().legend as {data: ({name: string} | string)[]}[])[0].data.flatMap(d => (typeof d === 'string' ? [] : [d.name])))
+export const legendsIn = (root: Element) =>
+    chartsIn(root).map(chart => {
+        const legend = (chart.getOption().legend as {data?: ({name: string} | string)[]}[] | undefined)?.[0]
+        if (!legend) return []
+        if (legend.data) return legend.data.flatMap(d => (typeof d === 'string' ? [] : [d.name]))
+        return (chart.getOption().series as {name?: string}[]).flatMap(s => (s.name ? [s.name] : []))
+    })
 
 // the top and bottom pixel of each shape a chart under root paints in fill
 export const filledSpans = (root: Element, fill: string) =>

@@ -34,6 +34,7 @@ import {
     chartKpis,
     chartTableRows,
     chartValueHeader,
+    chartView,
     chartWindowQuery,
     countBucketMiners,
     shiftDay,
@@ -62,9 +63,11 @@ export function generateStaticParams() {
 
 async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const {slug} = await props.params
-    const def = chartBySlug(slug)
-    if (!def) notFound()
+    const rawDef = chartBySlug(slug)
+    if (!rawDef) notFound()
     const sp = await props.searchParams
+    const {def, view} = chartView(rawDef, sp.by)
+    const byParam = view && view.key !== rawDef.views?.[0].key ? view.key : ''
     const pg = paging(sp)
     const isRewards = slug === 'block-rewards'
     const isIssuance = slug === 'issuance'
@@ -147,15 +150,23 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         : chartTableRows(def, data.series, history, chain.decimals, chain.symbol, granularity, miners, chartCtx)
     const total = isDaily ? (data.tableCount?.totalCount ?? 0) : allTableRows.length
     const tableRows = isDaily ? allTableRows : allTableRows.slice(pg.offset, pg.offset + pg.size)
-    const query = chartWindowQuery(win, granularity)
+    const query = chartWindowQuery(win, granularity, byParam)
     const pagerHref = `/charts/${slug}${query}`
     const csvHref = `/api/charts/${slug}/csv${query}`
-    const baseName = isDaily ? slug : `${slug}-${granularity}`
+    const viewBase = byParam ? `${slug}-${byParam}` : slug
+    const baseName = isDaily ? viewBase : `${viewBase}-${granularity}`
     const csvName = `${baseName}.csv`
+    const totalLabel = def.valueLabel ?? def.title
+    const frameTitle = byParam && view ? `${def.title} (${view.label})` : def.title
+    const rangeKeep: Record<string, string> = {
+        ...(isDaily ? {} : {g: granularity}),
+        ...(byParam ? {by: byParam} : {}),
+    }
     const rangeHref = (r: string | null) => {
         const q = new URLSearchParams()
         if (r) q.set('r', r)
         if (!isDaily) q.set('g', granularity)
+        if (byParam) q.set('by', byParam)
         const s = q.toString()
         return `/charts/${slug}${s ? `?${s}` : ''}`
     }
@@ -169,10 +180,22 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                 the chart with it */}
             <div className="min-w-0">
                 <ChartMobileNav active={slug} className="mb-4 lg:hidden" />
-                <h1 className="text-lg font-semibold">{def.title}</h1>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h1 className="text-lg font-semibold">{def.title}</h1>
+                    {rawDef.views && view && (
+                        <SegmentedControl
+                            aria-label="Breakdown"
+                            options={rawDef.views.map(v => ({
+                                label: v.label,
+                                href: `/charts/${slug}${chartWindowQuery(win, granularity, v.key === rawDef.views![0].key ? '' : v.key)}`,
+                                active: v.key === view.key,
+                            }))}
+                        />
+                    )}
+                </div>
                 {indicators.length > 0 && partMeta && (
                     <KeyIndicators
-                        totalLabel={def.title}
+                        totalLabel={totalLabel}
                         totalTip={def.indicatorTip}
                         parts={partMeta}
                         rows={indicators}
@@ -217,14 +240,14 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         className={kpis.length > 0 || indicators.length > 0 ? 'mt-4' : 'mt-3'}
                     />
                 )}
-                <ChartFrame title={def.title} filename={baseName} enabled={buckets.length > 0}>
+                <ChartFrame title={frameTitle} filename={baseName} enabled={buckets.length > 0}>
                     <Card className={`${hasTop ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]`}>
                         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
                             <SegmentedControl
                                 aria-label="Granularity"
                                 options={GRANULARITIES.map(([k, label]) => ({
                                     label,
-                                    href: `/charts/${slug}${chartWindowQuery(win, k)}`,
+                                    href: `/charts/${slug}${chartWindowQuery(win, k, byParam)}`,
                                     active: k === granularity,
                                 }))}
                             />
@@ -232,7 +255,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                 win={win}
                                 head={head}
                                 action={`/charts/${slug}`}
-                                keep={isDaily ? {} : {g: granularity}}
+                                keep={rangeKeep}
                                 href={rangeHref}
                                 extra={<ChartMenu />}
                             />
@@ -246,9 +269,10 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                 <ChartStage>
                                     {stackedParts ? (
                                         <StackedSeriesChart
+                                            key={view?.key}
                                             labels={labels}
                                             sublabels={sublabels}
-                                            totalName={def.title}
+                                            totalName={totalLabel}
                                             totalPlanck={values.map(v => String(v[0]))}
                                             parts={stackedParts}
                                             decimals={chain.decimals}

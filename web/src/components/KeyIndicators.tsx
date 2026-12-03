@@ -45,13 +45,17 @@ export default function KeyIndicators({
     decimals: number
     symbol: string
 }) {
+    const dense = parts.length > 2
+    const pad = dense ? 'px-3 max-lg:px-2.5' : 'max-lg:px-2.5'
+    const firstPad = dense ? 'px-3 first:pl-5 max-lg:px-2.5 max-lg:first:pl-4' : 'max-lg:px-2.5 max-lg:first:pl-4'
+    const lastPad = dense ? 'px-3 last:pr-5 max-lg:px-2.5 max-lg:last:pr-4' : 'max-lg:px-2.5 max-lg:last:pr-4'
     const columns = useMemo(
         () =>
             col.columns([
                 col.display({
                     id: 'time',
                     header: 'Time',
-                    meta: {className: 'max-lg:px-2.5 max-lg:first:pl-4', cellClassName: 'font-medium text-foreground'},
+                    meta: {className: firstPad, cellClassName: 'font-medium text-foreground'},
                     cell: ({row}) => (
                         <Tip text={row.original.tip}>
                             <span>{row.original.label}</span>
@@ -66,7 +70,7 @@ export default function KeyIndicators({
                             {totalTip && <HelpTip text={totalTip} />}
                         </>
                     ),
-                    meta: {align: 'right', className: 'max-lg:px-2.5'},
+                    meta: {align: 'right', className: pad},
                     cell: ({row}) => <FigureCell cell={row.original.total} decimals={decimals} symbol={symbol} />,
                 }),
                 ...parts.flatMap((part, i) => {
@@ -75,19 +79,19 @@ export default function KeyIndicators({
                         col.display({
                             id: part.key,
                             header: `${part.label}/Change`,
-                            meta: {align: 'right', className: 'max-lg:px-2.5'},
+                            meta: {align: 'right', className: pad},
                             cell: ({row}) => <FigureCell cell={row.original.parts[i]} decimals={decimals} symbol={symbol} />,
                         }),
                         col.display({
                             id: `${part.key}-share`,
                             header: 'Percentage',
-                            meta: {className: last ? 'max-lg:px-2.5 max-lg:last:pr-4' : 'max-lg:px-2.5', cellClassName: 'text-muted-foreground'},
+                            meta: {className: last ? lastPad : pad, cellClassName: 'text-muted-foreground'},
                             cell: ({row}) => row.original.parts[i].share,
                         }),
                     ]
                 }),
             ]),
-        [decimals, parts, symbol, totalLabel, totalTip]
+        [decimals, firstPad, lastPad, pad, parts, symbol, totalLabel, totalTip]
     )
 
     return (

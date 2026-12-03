@@ -24,6 +24,11 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
             difficultyClose: '99000000000',
             rewards: numn(672),
             minerFees: numn(1),
+            feeTreasury: numn(4),
+            feeMiner: numn(1),
+            tip: '0',
+            evmFees: numn(2),
+            substrateFees: numn(3),
             treasuryPot: numn(999_000_000),
         }
     }
@@ -31,6 +36,13 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
     const msPerBlock = back === 1 ? 10_000 : back === 2 ? 12_500 : 9_800 + ((back * 53) % 600)
     const rewards = numn(blocks * 16)
     const minerFees = numn(back === 1 ? 600 : back === 2 ? 400 : 300 + (back % 7) * 50)
+    const totalFees = back === 1 ? 25 : back === 2 ? 20 : 20 + (back % 15)
+    const tipN = back % 4 === 0 ? 1 : 0
+    const baseN = totalFees - tipN
+    const feeMinerN = baseN / 5
+    const feeTreasuryN = baseN - feeMinerN
+    const evmN = Math.floor(totalFees * 0.3)
+    const subN = totalFees - evmN
     return {
         ...pacedDay(id, blocks, msPerBlock),
         difficultyClose: String(back === 1 ? 5_000_000_000 : back === 2 ? 4_000_000_000 : 4_200_000_000 + (35 - back) * 20_000_000),
@@ -40,7 +52,12 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
         extrinsicsSigned: 300 + ((back * 19) % 120),
         cumExtrinsicsSigned: String(80_000 + (35 - back) * 350),
         evmTxs: 12 + (back % 10),
-        fees: numn(20 + (back % 15)),
+        fees: numn(totalFees),
+        feeTreasury: numn(feeTreasuryN),
+        feeMiner: numn(feeMinerN),
+        tip: numn(tipN),
+        evmFees: numn(evmN),
+        substrateFees: numn(subN),
         transfers: 90 + ((back * 11) % 60),
         cumTransfers: String(25_000 + (35 - back) * 110),
         transferVolume: numn(120_000 + (back % 10) * 15_000),
@@ -85,6 +102,7 @@ export const AllGroups: StoryObj = overviewStory(FULL_HISTORY, {}, async ({canva
     expect(cardReading(canvasElement, 'Difficulty')).toEqual(['5B', '+25.00%'])
     expect(cardReading(canvasElement, 'Block Rewards')).toEqual(['134.4K NUMN', '+5.00%'])
     expect(cardReading(canvasElement, 'Miner Income')).toEqual(['135K NUMN', '+5.14%'])
+    expect(cardReading(canvasElement, 'Fee Split')).toEqual(['25 NUMN', '+25.00%'])
     expect(cardReading(canvasElement, 'Net Issuance')).toEqual(['+130K NUMN', '0.00%'])
     expect(cardReading(canvasElement, 'Treasury Pot')).toEqual(['500M NUMN', '+25.00%'])
 

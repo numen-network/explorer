@@ -63,6 +63,11 @@ export function accumulateDay(batch: BatchData, block: Block, at: Date, header: 
             transferVolume: 0n,
             evmTxs: 0,
             fees: 0n,
+            feeTreasury: 0n,
+            feeMiner: 0n,
+            tip: 0n,
+            evmFees: 0n,
+            substrateFees: 0n,
             referendaNew: 0,
             rewards: 0n,
             minerFees: 0n,
@@ -79,6 +84,11 @@ export function accumulateDay(batch: BatchData, block: Block, at: Date, header: 
     d.transferVolume += delta.transferVolume
     d.evmTxs += delta.evmTxs
     d.fees += delta.fees
+    d.feeTreasury += delta.feeTreasury
+    d.feeMiner += delta.feeMiner
+    d.tip += delta.tip
+    d.evmFees += delta.evmFees
+    d.substrateFees += delta.substrateFees
     d.referendaNew += delta.referendaNew
     d.rewards += block.reward
     d.minerFees += block.minerFees
@@ -210,6 +220,11 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
                 minersActive: 0,
                 rewards: 0n,
                 minerFees: 0n,
+                feeTreasury: 0n,
+                feeMiner: 0n,
+                tip: 0n,
+                evmFees: 0n,
+                substrateFees: 0n,
             })
         }
         row.blocks += delta.blocks
@@ -231,6 +246,11 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData): Promis
         row.minersActive += newMiners.get(day) ?? 0
         row.rewards += delta.rewards
         row.minerFees += delta.minerFees
+        row.feeTreasury += delta.feeTreasury
+        row.feeMiner += delta.feeMiner
+        row.tip += delta.tip
+        row.evmFees += delta.evmFees
+        row.substrateFees += delta.substrateFees
         cumExtrinsicsSigned = row.cumExtrinsicsSigned
         cumTransfers = row.cumTransfers
         cumTransferVolume = row.cumTransferVolume

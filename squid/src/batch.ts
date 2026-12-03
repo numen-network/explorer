@@ -76,6 +76,11 @@ export interface DayDelta {
     transferVolume: bigint
     evmTxs: number
     fees: bigint
+    feeTreasury: bigint
+    feeMiner: bigint
+    tip: bigint
+    evmFees: bigint
+    substrateFees: bigint
     referendaNew: number
     rewards: bigint
     minerFees: bigint

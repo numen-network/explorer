@@ -15,9 +15,9 @@ const tabStates = (root: HTMLElement) =>
 
 export const EveryTab: StoryObj = overviewStory(SAMPLE, {}, async ({canvasElement}) => {
     expect(tabStates(canvasElement)).toEqual([
-        ['/charts', '21', 'page'],
+        ['/charts', '22', 'page'],
         ['/charts?tab=network', '6', null],
-        ['/charts?tab=transactions', '4', null],
+        ['/charts?tab=transactions', '5', null],
         ['/charts?tab=transfers', '4', null],
         ['/charts?tab=accounts', '1', null],
         ['/charts?tab=governance', '1', null],
@@ -27,9 +27,9 @@ export const EveryTab: StoryObj = overviewStory(SAMPLE, {}, async ({canvasElemen
 
 export const GroupSelected: StoryObj = overviewStory(SAMPLE, {tab: 'network'}, async ({canvasElement}) => {
     expect(tabStates(canvasElement)).toEqual([
-        ['/charts', '21', null],
+        ['/charts', '22', null],
         ['/charts?tab=network', '6', 'page'],
-        ['/charts?tab=transactions', '4', null],
+        ['/charts?tab=transactions', '5', null],
         ['/charts?tab=transfers', '4', null],
         ['/charts?tab=accounts', '1', null],
         ['/charts?tab=governance', '1', null],

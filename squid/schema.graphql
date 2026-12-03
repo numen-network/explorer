@@ -1249,6 +1249,16 @@ type DailyStat @entity {
   rewards: BigInt!
   "fee share and tips the miners collected from that day's blocks"
   minerFees: BigInt!
+  "part of that day's fees that funded the treasury"
+  feeTreasury: BigInt!
+  "share of that day's fees the miners kept, tips left out"
+  feeMiner: BigInt!
+  "tips senders added that day, EVM priority fees included"
+  tip: BigInt!
+  "fees paid by Ethereum transactions that day, tips included"
+  evmFees: BigInt!
+  "fees paid by Substrate extrinsics that day, tips included"
+  substrateFees: BigInt!
 }
 
 type HourlyStat @entity {
