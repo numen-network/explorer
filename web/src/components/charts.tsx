@@ -823,6 +823,7 @@ export function SeriesChart({
     const room = catRoom(labels)
     const chartTip = useChartTip()
     const isAmount = planck != null && decimals != null && symbol != null
+    const flat = values.length > 0 && Math.min(...values) === Math.max(...values)
     const swatchColor = kind === 'bar' ? ACCENT_SOFT : ACCENT
     const ref = useChart({
         tooltip: {
@@ -867,7 +868,7 @@ export function SeriesChart({
         grid: plotGrid({left: room, right: room, top: 20, bottom: 58}),
         dataZoom: [{type: 'inside'}, zoomRail(values.length > 1)],
         xAxis: catAxis(labels),
-        yAxis: (percent ? percentAxis(values) : {...(valAxis(kind === 'line') as object), ...(integer ? {minInterval: 1} : {})}) as never,
+        yAxis: (percent ? percentAxis(values) : {...(valAxis(kind === 'line' && !flat) as object), ...(integer ? {minInterval: 1} : {})}) as never,
         series: [
             kind === 'bar'
                 ? {name, type: 'bar' as const, barMaxWidth: 24, itemStyle: {color: ACCENT_SOFT, borderRadius: [3, 3, 0, 0]}, data: values}
@@ -1507,6 +1508,7 @@ export function ThumbChart({
     const room = catRoom(labels)
     const chartTip = useChartTip()
     const isAmount = planck != null && decimals != null && symbol != null
+    const flat = values.length > 0 && Math.min(...values) === Math.max(...values)
     const swatchColor = kind === 'bar' ? ACCENT_SOFT : ACCENT
     const shadowPointer = Boolean((parts && partsKind === 'bar') || overlay || (!parts && kind === 'bar'))
     const ref = useChart({
@@ -1590,7 +1592,7 @@ export function ThumbChart({
         yAxis: (percent
             ? percentAxis(values, 2)
             : {
-                  ...(valAxis(kind === 'line' && !parts && !overlay) as object),
+                  ...(valAxis(kind === 'line' && !parts && !overlay && !flat) as object),
                   splitNumber: 2,
                   ...(integer ? {minInterval: 1} : {}),
               }) as never,
