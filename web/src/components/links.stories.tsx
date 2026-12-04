@@ -1,9 +1,14 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import type {ReactNode} from 'react'
-import {expect, screen} from 'storybook/test'
+import {expect, screen, within} from 'storybook/test'
+import {collectDecodedCallAddresses, collectDecodedLogAddresses, plainEvmLabel, RECEIPT_TOKEN_TIP, resolveEvmLabel, tokenMapOf, uniqueEvmAddresses, ZERO_ADDRESS} from '@/lib/evmLabels'
+import {shortHash} from '@/lib/format'
 import {HEAD, chainInfo, hashOf, squidId} from '../../../mock/fixtures.js'
 import {evmTxHash} from '../../../mock/fixtures/blocks.js'
+import {evmAddress, NUMN, pair, token, WTMR} from '../../../mock/fixtures/evm.js'
+import {expectFits} from '../../.storybook/fit'
 import {BlockLink, EventLink, EvmAddrLink, EvmTxLink, ExtrinsicLink, Jump} from './links'
+import {EvmLabelsProvider, WellKnownProvider} from './wellKnown'
 
 const meta = {title: 'Components/Links'} satisfies Meta
 export default meta
@@ -141,6 +146,151 @@ export const EvmAddressWellKnown: Story = {
         await expect(full).toHaveTextContent('Hyperlane Bridge')
         await userEvent.hover(full)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent(BRIDGE_EVM)
+    },
+}
+
+const DISPATCH_PRECOMPILE = '0x0000000000000000000000000000000008030000'
+const NDEX_TOKEN = token(0, {name: 'NumenDEX Token', symbol: 'NDEX'})
+const LP_PAIR = pair(10, NUMN, {address: WTMR.id, symbol: WTMR.symbol, decimals: WTMR.decimals})
+const LONG_TOKEN = token(2, {name: 'Very Long Spam Token Name', symbol: 'SUPERLONGSPAMTOKENSYMBOL2026EDITION'})
+const BARE_TOKEN = token(3, {name: null, symbol: null})
+const LABEL_TOKENS = [WTMR, NDEX_TOKEN, LP_PAIR, LONG_TOKEN, BARE_TOKEN]
+const PRECOMPILES = {[DISPATCH_PRECOMPILE]: 'Dispatch'}
+
+const LABEL_CASES: [label: string, addr: string][] = [
+    ['zero address', ZERO_ADDRESS],
+    ['native ERC20', chainInfo.nativeErc20],
+    ['runtime precompile', DISPATCH_PRECOMPILE],
+    ['token with logo', WTMR.id],
+    ['token without logo', NDEX_TOKEN.id],
+    ['LP pair', LP_PAIR.id],
+    ['long token symbol', LONG_TOKEN.id],
+    ['token without metadata', BARE_TOKEN.id],
+    ['unlabeled address', ADDRESS],
+]
+
+export const EvmAddressLabels: Story = {
+    render: () => (
+        <WellKnownProvider
+            treasury=""
+            prime=""
+            evmChainId={chainInfo.evmChainId}
+            nativeErc20={chainInfo.nativeErc20}
+            symbol={chainInfo.symbol}
+            precompiles={PRECOMPILES}
+        >
+            <EvmLabelsProvider tokens={LABEL_TOKENS}>
+                <div className="space-y-4">
+                    <div className="overflow-x-auto rounded-lg border bg-card px-4 py-2">
+                        <div className="grid w-max grid-cols-[170px_180px_auto_130px] items-center gap-x-6 gap-y-2.5 text-sm">
+                            <span className="text-xs font-medium text-muted-foreground">Case</span>
+                            <span className="text-xs font-medium text-muted-foreground">Compact</span>
+                            <span className="text-xs font-medium text-muted-foreground">Full</span>
+                            <span className="text-xs font-medium text-muted-foreground">Plain</span>
+                            {LABEL_CASES.flatMap(([name, addr]) => [
+                                <span key={`${name}-k`} className="text-xs text-muted-foreground">
+                                    {name}
+                                </span>,
+                                <div key={`${name}-c`} data-testid={`compact-${name}`} className="min-w-0">
+                                    <EvmAddrLink addr={addr} />
+                                </div>,
+                                <div key={`${name}-f`} data-testid={`full-${name}`} className="min-w-0">
+                                    <EvmAddrLink addr={addr} full />
+                                </div>,
+                                <div key={`${name}-p`} data-testid={`plain-${name}`} className="min-w-0">
+                                    <EvmAddrLink addr={addr} plain />
+                                </div>,
+                            ])}
+                        </div>
+                    </div>
+                    <div data-testid="muted-surface" className="max-w-full space-y-2 rounded-lg border bg-background p-3 font-code text-xs">
+                        <div>
+                            <EvmAddrLink addr={ZERO_ADDRESS} full />
+                        </div>
+                        <div>
+                            <EvmAddrLink addr={WTMR.id} />
+                        </div>
+                    </div>
+                </div>
+            </EvmLabelsProvider>
+        </WellKnownProvider>
+    ),
+    play: async ({canvas, userEvent}) => {
+        const zeroCompact = within(canvas.getByTestId('compact-zero address')).getByRole('link')
+        await expect(zeroCompact).toHaveTextContent('Zero Address')
+        await expect(zeroCompact).toHaveAttribute('href', `/address/${ZERO_ADDRESS}`)
+
+        const nativeCompact = within(canvas.getByTestId('compact-native ERC20')).getByRole('link')
+        await expect(nativeCompact).toHaveTextContent('NUMN (native)')
+
+        const precompileCompact = within(canvas.getByTestId('compact-runtime precompile')).getByRole('link')
+        await expect(precompileCompact).toHaveTextContent('Dispatch precompile')
+
+        const wtmrCompact = within(canvas.getByTestId('compact-token with logo')).getByRole('link')
+        await expect(wtmrCompact).toHaveTextContent('wWTMR')
+        expect(wtmrCompact.querySelector('img')).not.toBeNull()
+
+        const lpCompact = within(canvas.getByTestId('compact-LP pair')).getByRole('link')
+        await expect(lpCompact).toHaveTextContent('LP NUMN/wWTMR')
+
+        const bareCompact = within(canvas.getByTestId('compact-token without metadata')).getByRole('link')
+        await expect(bareCompact).toHaveTextContent(shortHash(BARE_TOKEN.id))
+
+        const plainWtmr = within(canvas.getByTestId('plain-token with logo')).getByRole('link')
+        await expect(plainWtmr).toHaveTextContent(shortHash(WTMR.id))
+
+        const fullNative = canvas.getByTestId('full-native ERC20')
+        await expect(within(fullNative).getByRole('link')).toHaveTextContent(chainInfo.nativeErc20)
+        await expect(fullNative).toHaveTextContent('NUMN (native)')
+
+        await userEvent.hover(wtmrCompact)
+        const wtmrTip = await screen.findByRole('tooltip')
+        await expect(wtmrTip).toHaveTextContent('Wrapped WTMR')
+        await expect(wtmrTip).toHaveTextContent(WTMR.id)
+
+        await userEvent.hover(lpCompact)
+        const lpTip = await screen.findByRole('tooltip')
+        await expect(lpTip).toHaveTextContent(RECEIPT_TOKEN_TIP)
+        await expect(lpTip).toHaveTextContent(LP_PAIR.id)
+        await userEvent.unhover(lpCompact)
+
+        expectFits(canvas.getByTestId('muted-surface'))
+
+        const ctx = {
+            evmChainId: chainInfo.evmChainId,
+            nativeErc20: chainInfo.nativeErc20,
+            symbol: chainInfo.symbol,
+            precompiles: PRECOMPILES,
+            tokens: tokenMapOf(LABEL_TOKENS),
+        }
+        expect(resolveEvmLabel(ZERO_ADDRESS, ctx)).toEqual({kind: 'zero', text: 'Zero Address'})
+        expect(plainEvmLabel(ZERO_ADDRESS, ctx)).toBe('Zero Address')
+        expect(resolveEvmLabel(BRIDGE_EVM, ctx)?.kind).toBe('wellKnown')
+        expect(plainEvmLabel(LP_PAIR.id, ctx)).toBe('LP NUMN/wWTMR')
+        expect(plainEvmLabel(ADDRESS, ctx)).toBe(shortHash(ADDRESS))
+        expect(uniqueEvmAddresses([ZERO_ADDRESS, WTMR.id.toUpperCase(), WTMR.id, 'not-hex', null])).toEqual([WTMR.id])
+        const nested = evmAddress(44)
+        expect(
+            collectDecodedCallAddresses({
+                name: 'f',
+                signature: 'f()',
+                selector: '0x00000000',
+                source: 'builtin',
+                params: [{index: 0, name: 'x', type: 'tuple', value: {kind: 'tuple', fields: [['a', {kind: 'list', items: [{kind: 'address', address: nested}]}]]}}],
+            })
+        ).toEqual([nested])
+        expect(
+            collectDecodedLogAddresses([
+                {
+                    id: '1',
+                    logIndex: 0,
+                    address: WTMR.id,
+                    topics: [{raw: '0x0', decoded: {kind: 'address', address: ZERO_ADDRESS}, hashed: false}],
+                    rawData: '0x',
+                    event: {name: 'T', source: 'builtin', params: [], dataParams: [{name: 'to', type: 'address', value: {kind: 'address', address: nested}}]},
+                },
+            ])
+        ).toEqual([WTMR.id, ZERO_ADDRESS, nested])
     },
 }
 

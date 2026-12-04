@@ -1,6 +1,7 @@
 import Pager from '@/components/Pager'
 import {FilterSelect} from '@/components/pills'
 import {Card} from '@/components/ui/card'
+import {EvmLabelsProvider} from '@/components/wellKnown'
 import {contractEventsFiltersUrl, loadContractEventsFilters, parseBlockFilter} from '@/lib/actionFilters'
 import type {ChainProps} from '@/lib/chain'
 import {datedOrGenesis} from '@/lib/config'
@@ -8,8 +9,9 @@ import {isH256} from '@/lib/evm'
 import {extractAbiEvents} from '@/lib/evmAbi'
 import type {EvmTxMethod} from '@/lib/evmCallData'
 import {decodeContractLogs, decodeEvmTxMethods, resolveContractEventTypes} from '@/lib/evmDecode'
+import {collectDecodedLogAddresses, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {shortHash} from '@/lib/format'
-import {contractEventsPage, contractEventTopics} from '@/lib/gql'
+import {contractEventsPage, contractEventTopics, contractTokens} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {sourcifyAbi} from '@/lib/sourcify'
 import {ContractEventsBlockInput, ContractEventsTable, type ContractEventRow} from './events'
@@ -85,6 +87,7 @@ export default async function ContractEventsPanel({
         ),
         uniqueTxs.length > 0 ? decodeEvmTxMethods(chain.evmChainId, address, true, uniqueTxs) : Promise.resolve<Record<string, EvmTxMethod>>({}),
     ])
+    const labelTokens = await contractTokens(uniqueEvmAddresses(collectDecodedLogAddresses(decodedLogs), [chain.nativeErc20]))
 
     const rows: ContractEventRow[] = page.rows.map((r, i) => ({
         id: r.id,
@@ -150,7 +153,9 @@ export default async function ContractEventsPanel({
                 </div>
             )}
             <Card size="flush">
-                <ContractEventsTable rows={rows} address={address} chain={chain} filtered={filtered} />
+                <EvmLabelsProvider tokens={labelTokens}>
+                    <ContractEventsTable rows={rows} address={address} chain={chain} filtered={filtered} />
+                </EvmLabelsProvider>
             </Card>
             <Pager paging={pg} total={page.total} href={href({})} />
         </>

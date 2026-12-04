@@ -2,9 +2,9 @@
 
 import {useMemo} from 'react'
 import {AmountCell} from '@/components/AmountCell'
-import ContractLabel from '@/components/ContractLabel'
 import {columnsFor, DataTable} from '@/components/DataTable'
 import HelpTip from '@/components/HelpTip'
+import {EvmAddrLink} from '@/components/links'
 import ShareBar from '@/components/ShareBar'
 import type {ChainProps} from '@/lib/chain'
 import type {ContractRankRow, ContractTab} from '@/lib/contractRankings'
@@ -119,7 +119,7 @@ export function ContractRankTable({
                 id: 'contract',
                 header: 'Contract',
                 meta: {className: 'w-full'},
-                cell: ({row}) => <ContractLabel address={row.original.id} token={row.original.token} chain={chain} full />,
+                cell: ({row}) => <EvmAddrLink addr={row.original.id} full />,
             }),
             ...metrics,
         ])

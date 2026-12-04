@@ -8,7 +8,7 @@ import {HeadsProvider} from '../src/components/blockStatus'
 import {useCurveToggles} from '../src/components/charts'
 import {TooltipProvider} from '../src/components/ui/tooltip'
 import {WellKnownProvider} from '../src/components/wellKnown'
-import {addRuntimes} from '../src/lib/runtime'
+import {addRuntimes, runtimePrecompiles} from '../src/lib/runtime'
 import {clearFourByteCache} from '../src/lib/fourbyte'
 import {clearSourcifyAbiCache} from '../src/lib/sourcify'
 import {ss58Encode} from '../src/lib/ss58'
@@ -191,7 +191,14 @@ const preview: Preview = {
         ),
         siteGutters,
         Story => (
-            <WellKnownProvider treasury={ss58Encode(chainInfo.treasuryAccount, chainInfo.ss58)} prime="" evmChainId={chainInfo.evmChainId}>
+            <WellKnownProvider
+                treasury={ss58Encode(chainInfo.treasuryAccount, chainInfo.ss58)}
+                prime=""
+                evmChainId={chainInfo.evmChainId}
+                nativeErc20={chainInfo.nativeErc20}
+                symbol={chainInfo.symbol}
+                precompiles={runtimePrecompiles()}
+            >
                 <HeadsProvider heads={{best: chainInfo.head, finalized: chainInfo.finalizedHead, indexed: HEAD, indexedAt: null}}>
                     <TooltipProvider>
                         <Story />

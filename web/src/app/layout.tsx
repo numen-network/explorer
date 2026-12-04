@@ -10,6 +10,7 @@ import {TooltipProvider} from '@/components/ui/tooltip'
 import {WellKnownProvider} from '@/components/wellKnown'
 import {chainHeads, chainProps} from '@/lib/chain'
 import {primeState} from '@/lib/gql'
+import {loadRuntimes, runtimePrecompiles} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import './globals.css'
 
@@ -34,12 +35,20 @@ export default async function RootLayout({children}: {children: ReactNode}) {
             r => r.primeStates[0]?.account.id,
             () => undefined
         ),
+        loadRuntimes().catch(() => undefined),
     ])
     const addr = (hex: string | undefined) => (chain && hex ? ss58Encode(hex, chain.ss58) : '')
     return (
         <html lang="en" className={inter.variable}>
             <body className="flex min-h-dvh flex-col">
-                <WellKnownProvider treasury={addr(chain?.treasuryAccount)} prime={addr(prime)} evmChainId={chain?.evmChainId ?? 0}>
+                <WellKnownProvider
+                    treasury={addr(chain?.treasuryAccount)}
+                    prime={addr(prime)}
+                    evmChainId={chain?.evmChainId ?? 0}
+                    nativeErc20={chain?.nativeErc20 ?? ''}
+                    symbol={chain?.symbol ?? ''}
+                    precompiles={runtimePrecompiles()}
+                >
                     <TooltipProvider>
                         <Nav chain={chain?.chain ?? ''} api={process.env.PUBLIC_GQL_URL} />
                         <div className="mx-auto w-full max-w-[1400px] grow px-6 pb-16">

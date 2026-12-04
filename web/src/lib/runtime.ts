@@ -1,5 +1,6 @@
 import {TypeKind} from '@subsquid/scale-codec'
 import {Runtime} from '@subsquid/substrate-runtime'
+import {isH160} from '@/lib/evm'
 import {runtimeSpecVersions, runtimeVersions, type RuntimeVersionRow} from '@/lib/gql'
 
 const runtimes = new Map<number, Runtime>()
@@ -83,4 +84,19 @@ export function callPallets(): string[] {
         if (all.kind === TypeKind.Variant) for (const v of all.variants) out.add(v.name)
     }
     return [...out].sort()
+}
+
+// H160 constants exposed by Precompiles in the newest loaded runtime, excluding BalancesErc20
+export function runtimePrecompiles(): Record<string, string> {
+    if (runtimes.size === 0) return {}
+    const rt = runtimes.get(Math.max(...runtimes.keys()))
+    const pallet = rt?.description.constants.Precompiles
+    if (!rt || !pallet) return {}
+    const out: Record<string, string> = {}
+    for (const name of Object.keys(pallet)) {
+        if (name === 'BalancesErc20') continue
+        const value = rt.getConstant(`Precompiles.${name}`)
+        if (typeof value === 'string' && isH160(value)) out[value.toLowerCase()] = name
+    }
+    return out
 }

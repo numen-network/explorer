@@ -5,12 +5,15 @@ import Pager from '@/components/Pager'
 import Swatch from '@/components/Swatch'
 import TokenSelect from '@/components/TokenSelect'
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
+import {EvmLabelsProvider} from '@/components/wellKnown'
 import {COUNTERPARTY_SORTS, loadCounterparty, type CounterpartySort} from '@/lib/actionFilters'
 import {ACCENT, GRAY, tint} from '@/lib/chartColors'
+import {plainEvmLabel, tokenMapOf, uniqueEvmAddresses, type EvmLabelContext} from '@/lib/evmLabels'
 import {fmtApprox, fmtInt, fmtPct, shortHash} from '@/lib/format'
-import {counterpartyTokens, RING_TOP, tokenTransferPairsFor, transferPairsFor, type AccountRef, type Counterparties as Pairs, type CounterpartyRow} from '@/lib/gql'
+import {contractTokens, counterpartyTokens, RING_TOP, tokenTransferPairsFor, transferPairsFor, type AccountRef, type Counterparties as Pairs, type CounterpartyRow} from '@/lib/gql'
 import {identityLabel} from '@/lib/identity'
 import {paging} from '@/lib/paging'
+import {runtimePrecompiles} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import {CounterpartiesTable, Party, type CounterpartyAsset} from './CounterpartiesTable'
 import {tabHref, type TabCtx} from './shared'
@@ -40,9 +43,34 @@ function slicesOf(top: CounterpartyRow[], count: number, total: bigint, amountOf
     return slices
 }
 
-function RingCard({title, slices, count, total, self, ss58, asset}: {title: string; slices: Slice[]; count: number; total: bigint; self: string; ss58: number; asset: CounterpartyAsset}) {
+function RingCard({
+    title,
+    slices,
+    count,
+    total,
+    self,
+    ss58,
+    asset,
+    evmLabels,
+}: {
+    title: string
+    slices: Slice[]
+    count: number
+    total: bigint
+    self: string
+    ss58: number
+    asset: CounterpartyAsset
+    evmLabels?: EvmLabelContext
+}) {
     const others = count - slices.filter(s => s.party != null).length
-    const label = (s: Slice) => (s.party == null ? `Others (${fmtInt(others)})` : typeof s.party === 'string' ? shortHash(s.party) : (identityLabel(s.party) ?? shortAddr(ss58Encode(s.party.id, ss58))))
+    const label = (s: Slice) =>
+        s.party == null
+            ? `Others (${fmtInt(others)})`
+            : typeof s.party === 'string'
+              ? evmLabels
+                  ? plainEvmLabel(s.party, evmLabels)
+                  : shortHash(s.party)
+              : (identityLabel(s.party) ?? shortAddr(ss58Encode(s.party.id, ss58)))
     const share = (s: Slice) => fmtPct(s.share, total > 0n ? 10000n : 0n)
     return (
         <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
@@ -81,6 +109,23 @@ export default async function Counterparties({hex, addr, chain, sp, evm, native}
     const token = tokens.find(t => t.id === wanted) ?? (native ? null : tokens[0])
     const pg = paging(sp)
     const pairs: Pairs = token ? await tokenTransferPairsFor(evm!, token.id, sort, pg.size, pg.offset) : await transferPairsFor(hex, sort, pg.size, pg.offset)
+    const labelTokens = token
+        ? await contractTokens(
+              uniqueEvmAddresses(
+                  [...pairs.rows, ...pairs.ins, ...pairs.outs].map(r => (typeof r.counterparty === 'string' ? r.counterparty : null)),
+                  [chain.nativeErc20]
+              )
+          )
+        : []
+    const evmLabels: EvmLabelContext | undefined = token
+        ? {
+              evmChainId: chain.evmChainId,
+              nativeErc20: chain.nativeErc20,
+              symbol: chain.symbol,
+              precompiles: runtimePrecompiles(),
+              tokens: tokenMapOf(labelTokens),
+          }
+        : undefined
     const asset: CounterpartyAsset = token ? {decimals: token.decimals ?? 0, symbol: token.symbol ?? shortHash(token.id)} : {decimals: chain.decimals, symbol: chain.symbol}
     const self = token ? evm! : hex
     // the default sort and the native token stay out of the url
@@ -90,20 +135,22 @@ export default async function Counterparties({hex, addr, chain, sp, evm, native}
     const volumeIn = BigInt(pairs.volumeIn)
     const volumeOut = BigInt(pairs.volumeOut)
     return (
-        <div className="flex flex-col gap-4">
-            {tokens.length > 0 && (
-                <TokenSelect tokens={tokens} native={native ? chain.symbol : undefined} value={picked} href={t => href(t, sort)} />
-            )}
-            <div className="grid gap-4 lg:grid-cols-2">
-                <RingCard title={`${asset.symbol} Transfer-in Accounts`} slices={slicesOf(pairs.ins, pairs.nIn, volumeIn, r => BigInt(r.amountIn))} count={pairs.nIn} total={volumeIn} self={self} ss58={chain.ss58} asset={asset} />
-                <RingCard title={`${asset.symbol} Transfer-out Accounts`} slices={slicesOf(pairs.outs, pairs.nOut, volumeOut, r => BigInt(r.amountOut))} count={pairs.nOut} total={volumeOut} self={self} ss58={chain.ss58} asset={asset} />
+        <EvmLabelsProvider tokens={labelTokens}>
+            <div className="flex flex-col gap-4">
+                {tokens.length > 0 && (
+                    <TokenSelect tokens={tokens} native={native ? chain.symbol : undefined} value={picked} href={t => href(t, sort)} />
+                )}
+                <div className="grid gap-4 lg:grid-cols-2">
+                    <RingCard title={`${asset.symbol} Transfer-in Accounts`} slices={slicesOf(pairs.ins, pairs.nIn, volumeIn, r => BigInt(r.amountIn))} count={pairs.nIn} total={volumeIn} self={self} ss58={chain.ss58} asset={asset} evmLabels={evmLabels} />
+                    <RingCard title={`${asset.symbol} Transfer-out Accounts`} slices={slicesOf(pairs.outs, pairs.nOut, volumeOut, r => BigInt(r.amountOut))} count={pairs.nOut} total={volumeOut} self={self} ss58={chain.ss58} asset={asset} evmLabels={evmLabels} />
+                </div>
+                <div>
+                    <Card size="flush">
+                        <CounterpartiesTable rows={pairs.rows} first={pg.offset + 1} self={self} ss58={chain.ss58} asset={asset} sort={sort} hrefs={hrefs} />
+                    </Card>
+                    <Pager paging={pg} total={pairs.total} href={href(picked, sort)} />
+                </div>
             </div>
-            <div>
-                <Card size="flush">
-                    <CounterpartiesTable rows={pairs.rows} first={pg.offset + 1} self={self} ss58={chain.ss58} asset={asset} sort={sort} hrefs={hrefs} />
-                </Card>
-                <Pager paging={pg} total={pairs.total} href={href(picked, sort)} />
-            </div>
-        </div>
+        </EvmLabelsProvider>
     )
 }

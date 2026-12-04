@@ -16,12 +16,14 @@ import TokenIcon from '@/components/TokenIcon'
 import {BlockLink, EvmAddrLink, ExtrinsicLink} from '@/components/links'
 import {ResultBadge} from '@/components/calls'
 import {PoisoningMark, poisoningRow} from '@/components/Poisoning'
+import {EvmLabelsProvider} from '@/components/wellKnown'
 import {chainProps} from '@/lib/chain'
 import {dispatchErrorName} from '@/lib/args'
 import {evmFailure, evmRevertReason, evmTxTypeLabel, exitDetail} from '@/lib/evm'
 import {decodeEvmTx} from '@/lib/evmDecode'
+import {collectDecodedCallAddresses, collectDecodedLogAddresses, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtInt, shortHash} from '@/lib/format'
-import {evmTxDetail, evmTxNeighbors} from '@/lib/gql'
+import {contractTokens, evmTxDetail, evmTxNeighbors} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
@@ -50,6 +52,19 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
         evmTxNeighbors(tx.from, tx.timestamp, tx.extrinsic.id),
         decodeEvmTx(chain.evmChainId, tx, activeTab === 'logs' ? data.evmLogs : []),
     ])
+    const labelTokens = await contractTokens(
+        uniqueEvmAddresses(
+            [
+                tx.from,
+                tx.to,
+                tx.contractAddress,
+                ...data.tokenTransfers.flatMap(t => [t.from, t.to]),
+                ...collectDecodedCallAddresses(decoded.call),
+                ...collectDecodedLogAddresses(decoded.logs),
+            ],
+            [chain.nativeErc20]
+        )
+    )
     const detail = tx.exitReason != null ? exitDetail(tx.exitReason) : dispatchErrorName(tx.dispatchError, tx.block.specVersion)
     const error = tx.success ? null : (evmRevertReason(tx.extrinsic.calls?.[0]?.events[0]?.args?.extraData) ?? `${evmFailure(tx)}${detail ? ` · ${detail}` : ''}`)
     // the fee the chain charged, which under revive leaves out the storage deposit its gas also covers
@@ -117,8 +132,9 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
     const tabs = panelTabs(panels, tab, s => `/tx/${hash}?tab=${s}`)
 
     return (
-        <div>
-            <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <EvmLabelsProvider tokens={labelTokens}>
+            <div>
+                <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h1 className="text-lg font-semibold">EVM Transaction</h1>
                 <ResultBadge success={tx.success} />
                 <PrevNextNav
@@ -178,6 +194,7 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
                 <div className="mt-4">{tabs.active.body()}</div>
             </div>
         </div>
+        </EvmLabelsProvider>
     )
 }
 

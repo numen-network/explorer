@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import {account, chainInfo, rows} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, holding, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, holding, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectDotsBetweenFacts, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import {evmMappedAccount} from '@/lib/evm'
@@ -210,11 +210,27 @@ export const ContractPrecompile: StoryObj = {
         evmAddress: {id: NUMN.address, txCount: 37, firstSeenBlock: 109_455, lastActiveBlock: null},
         blockTimes: {109_455: FIXED_FIRST_TS},
     }),
-    play: all(cardsFit, async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('NUMN (native)')).toBeVisible()
+        await expect(header.getByText('Contract')).toBeVisible()
         const card = overviewCard(canvasElement)
         expect(within(card).queryByText('Deployment Information')).toBeNull()
         expect(overviewValue(canvasElement, 'First Seen').textContent).toContain('#109,455')
         expect(overviewValue(canvasElement, 'Latest Activity').textContent).toContain('#681,330')
+    }),
+}
+
+// the zero address carries the Zero Address label in its header
+export const ZeroAddress: StoryObj = {
+    ...addressPage(ZERO_ADDRESS, {
+        evmAddress: {id: ZERO_ADDRESS, txCount: 0, firstSeenBlock: 109_455, lastActiveBlock: null},
+        blockTimes: {109_455: FIXED_FIRST_TS},
+    }),
+    play: all(cardsFit, async ({canvas}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('Zero Address')).toBeVisible()
+        expect(header.queryByText('Contract')).toBeNull()
     }),
 }
 

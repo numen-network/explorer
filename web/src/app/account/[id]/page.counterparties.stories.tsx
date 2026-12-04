@@ -118,8 +118,8 @@ const TOKEN_PAIRS = counterpartyPage([
 export const Token: StoryObj = {
     ...counterparties({account: mapped(), holdings: holdingRows(4), counterparties: TOKEN_PAIRS}, {token: WTMR_ID}),
     play: async ({canvasElement}) => {
-        expect(ring(canvasElement, 'WTMR Transfer-in Accounts')).toEqual([['0x0000…0000', '≈255.01K WTMR', '100.00%']])
-        expect(columnTexts(canvasElement, 'Account')).toEqual(['0x0000…0000', '0xacc9…adad'])
+        expect(ring(canvasElement, 'WTMR Transfer-in Accounts')).toEqual([['Zero Address', '≈255.01K WTMR', '100.00%']])
+        expect(columnTexts(canvasElement, 'Account')).toEqual(['Zero Address', '0xacc9…adad'])
         expect(columnTexts(canvasElement, 'Transfer-in Volume')).toEqual(['≈255.01K WTMR', '0 WTMR'])
     },
 }

@@ -79,6 +79,8 @@ export const Many: StoryObj = {
         expect(columnTexts(table, 'Calling Accounts')[0]).toBe('5')
         expect(columnTexts(table, 'Gas Used')[4]).toBe('0')
         await expect(canvas.getAllByText('NUMN (native)').length).toBeGreaterThan(0)
+        await expect(canvas.getAllByText('wWTMR').length).toBeGreaterThan(0)
+        await expect(canvas.getAllByText('LP NUMN/wWTMR').length).toBeGreaterThan(0)
         expectPagersFit(canvasElement)
     },
 }

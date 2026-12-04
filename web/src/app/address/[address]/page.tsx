@@ -18,15 +18,17 @@ import {BlockLink, EvmAddrLink, Jump} from '@/components/links'
 import NumenOnlyBadge from '@/components/NumenOnlyBadge'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
+import {EvmLabelsProvider} from '@/components/wellKnown'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {datedOrGenesis, wellKnownAccount} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {evmMappedAccount, isH160, isRevivePaddedAccount} from '@/lib/evm'
 import {decodeEvmTxMethods} from '@/lib/evmDecode'
-import {blockTimes, evmAddressData} from '@/lib/gql'
+import {resolveEvmLabel, uniqueEvmAddresses} from '@/lib/evmLabels'
+import {blockTimes, contractTokens, evmAddressData} from '@/lib/gql'
 import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
 import {paging} from '@/lib/paging'
-import {loadRuntimes, runsRevive} from '@/lib/runtime'
+import {loadRuntimes, runsRevive, runtimePrecompiles} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import {EvmTxsTable} from './tables'
 import ContractEventsPanel from './ContractEventsPanel'
@@ -77,6 +79,10 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     const contractInfo = data.contract
     const isContract = contractInfo != null || data.asToken != null || data.logCount.totalCount > 0
     const known = wellKnownAccount(address, chain.evmChainId)
+    const headerLabel =
+        !known && !data.asToken
+            ? resolveEvmLabel(address, {evmChainId: chain.evmChainId, nativeErc20: chain.nativeErc20, symbol: chain.symbol, precompiles: runtimePrecompiles()})
+            : null
 
     const deployBlock = contractInfo?.deployBlock ?? data.asToken?.deployTx?.block.height ?? null
     const deployer = contractInfo?.deployer ?? data.asToken?.deployTx?.from ?? null
@@ -95,11 +101,25 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     if (lastActiveBlock != null && !(isContract && contractInfo?.lastCallTimestamp != null)) missingHeights.push(lastActiveBlock)
 
     const showTxs = tab !== 'transfers' && !(tab === 'holdings' && data.holdingCount.totalCount > 0) && !(tab === 'contract' && isContract) && !(tab === 'events' && isContract)
-    const [contract, methods, times] = await Promise.all([
+    const baseLabelIds = uniqueEvmAddresses(
+        [deployer, ...(showTxs ? data.txs.flatMap(t => [t.from, t.to, t.contractAddress]) : [])],
+        [chain.nativeErc20, data.asToken?.id]
+    )
+    const [contract, methods, times, baseTokens] = await Promise.all([
         isContract && tab === 'contract' ? contractData(address) : Promise.resolve(null),
         showTxs ? decodeEvmTxMethods(chain.evmChainId, address, isContract, data.txs) : Promise.resolve({}),
         blockTimes(missingHeights),
+        contractTokens(baseLabelIds),
     ])
+    const implIds =
+        contract?.lookup.status === 'verified' && contract.lookup.contract.proxyResolution?.isProxy
+            ? uniqueEvmAddresses(
+                  contract.lookup.contract.proxyResolution.implementations.map(i => i.address),
+                  [chain.nativeErc20, data.asToken?.id, ...baseTokens.map(t => t.id)]
+              )
+            : []
+    const implTokens = await contractTokens(implIds)
+    const labelTokens = [...(data.asToken ? [data.asToken] : []), ...baseTokens, ...implTokens]
 
     const timeAt = (height: number, knownTs?: string | null) => datedOrGenesis(knownTs ?? times.get(height) ?? null, height, chain.evmChainId)
     const deployTime = deployBlock != null ? timeAt(deployBlock, contractInfo?.deployTimestamp) : null
@@ -173,13 +193,19 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     const tabs = panelTabs(panels, tab, s => `/address/${address}?tab=${s}`)
 
     return (
-        <div>
-            <div className="mt-6">
-                <div className="flex flex-wrap items-center gap-2.5">
-                    <h1 className="text-lg font-semibold">{numenOnly ? '0x address' : 'EVM address'}</h1>
-                    {numenOnly && <NumenOnlyBadge />}
-                    {known && <Badge variant="primary">{known.label}</Badge>}
-                    {isContract && <Badge variant="primary">Contract</Badge>}
+        <EvmLabelsProvider tokens={labelTokens}>
+            <div>
+                <div className="mt-6">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <h1 className="text-lg font-semibold">{numenOnly ? '0x address' : 'EVM address'}</h1>
+                        {numenOnly && <NumenOnlyBadge />}
+                        {known && <Badge variant="primary">{known.label}</Badge>}
+                        {headerLabel && headerLabel.kind !== 'wellKnown' && (
+                            <Badge variant="idle" className="bg-card font-normal">
+                                {headerLabel.text}
+                            </Badge>
+                        )}
+                        {isContract && <Badge variant="primary">Contract</Badge>}
                     {data.asToken && (
                         <Link href={`/token/${address}`} className="text-sm text-primary hover:underline">
                             <TokenIcon addr={address} />
@@ -235,6 +261,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                 <div className="mt-4">{tabs.active.body()}</div>
             </div>
         </div>
+        </EvmLabelsProvider>
     )
 }
 

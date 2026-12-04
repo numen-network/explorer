@@ -16,6 +16,7 @@ import {TransfersTable} from '@/components/TransfersTable'
 import {Badge} from '@/components/ui/badge'
 import {Button} from '@/components/ui/button'
 import {Card} from '@/components/ui/card'
+import {EvmLabelsProvider} from '@/components/wellKnown'
 import type {ChainProps} from '@/lib/chain'
 import type {ExtrinsicPreviewData} from '@/lib/extrinsicPreview'
 import {extrinsicPath, fmtBalance, fmtCount, fmtInt} from '@/lib/format'
@@ -79,7 +80,8 @@ export function ExtrinsicPreview({row, chain, cache}: {row: ExtrinsicRow; chain:
     const showCalls = data != null && !data.evm && data.calls.length > 0
 
     return (
-        <div className="divide-y bg-[#fafaf9] px-5 py-4">
+        <EvmLabelsProvider tokens={data?.evmTokens ?? []}>
+            <div className="divide-y bg-[#fafaf9] px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
                 <h3 className="text-[13px] font-semibold">Additional Information</h3>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
@@ -279,6 +281,7 @@ export function ExtrinsicPreview({row, chain, cache}: {row: ExtrinsicRow; chain:
                     )}
                 </div>
             )}
-        </div>
+            </div>
+        </EvmLabelsProvider>
     )
 }

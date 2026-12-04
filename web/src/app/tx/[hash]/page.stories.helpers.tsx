@@ -8,7 +8,7 @@ type Tx = ReturnType<typeof evmTx>
 
 export const txPage = (
     tx: {id: string},
-    {logs = [], transfers = [], prev = null, next = null, msw = []}: {logs?: object[]; transfers?: object[]; prev?: string | null; next?: string | null; msw?: RequestHandler[]} = {},
+    {logs = [], transfers = [], tokens = [], prev = null, next = null, msw = []}: {logs?: object[]; transfers?: object[]; tokens?: {id: string}[]; prev?: string | null; next?: string | null; msw?: RequestHandler[]} = {},
     searchParams = {}
 ) =>
     pageStory(
@@ -20,6 +20,7 @@ export const txPage = (
             evmLogsConnection: {totalCount: logs.length},
             tokenTransfers: paged(transfers),
             tokenTransfersConnection: {totalCount: transfers.length},
+            tokens: ({where}: {where?: {id_in?: string[]}} = {}) => (where?.id_in == null ? tokens : tokens.filter(t => where.id_in!.includes(t.id))),
         },
         {params: {hash: tx.id}, searchParams, msw}
     )

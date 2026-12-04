@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {encodeAbiParameters, keccak256, parseAbi, toEventSelector, toHex} from 'viem'
 import {HEAD} from '../../../../../mock/fixtures.js'
-import {calldata, evmAddress, evmLog, evmTx, exit, EXIT, TOPIC, topicOf, units, word} from '../../../../../mock/fixtures/evm.js'
+import {calldata, evmAddress, evmLog, evmTx, exit, EXIT, NUMN, pair, SELECTOR, TOPIC, topicOf, units, word, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {NST} from '../../../../../mock/fixtures/sourcify.js'
 import {expectAddressForm, expectFits, tabPanel} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
@@ -166,4 +166,44 @@ export const AirdropLastPage = airdropPage('logs', lastPage(drops.length))
 export const CrowdedBlock: StoryObj = {
     ...crowdedPage('logs'),
     play: async ({canvas}) => expect(canvas.getAllByText(/^#\d+$/).map(n => n.textContent)).toEqual(['#9997', '#9998', '#9999', '#10000', '#10001', '#10002']),
+}
+
+const lpPool = pair(10, NUMN, {address: WTMR.id, symbol: WTMR.symbol, decimals: WTMR.decimals})
+const labeledTx = evmTx(HEAD - 28, 0, {
+    from: alice,
+    to: WTMR.id,
+    input: calldata(SELECTOR.transfer, lpPool.id, units(10, WTMR.decimals)),
+    gasLimit: '80000',
+    gasUsed: '51234',
+    ...exit(EXIT.returned),
+})
+const labeledLogs = [
+    evmLog(labeledTx, 0, {
+        address: WTMR.id,
+        topics: [TOPIC.transfer, topicOf(ZERO_ADDRESS), topicOf(lpPool.id)],
+        data: `0x${word(units(10, WTMR.decimals))}`,
+    }),
+    evmLog(labeledTx, 1, {
+        address: NUMN.address,
+        topics: [TOPIC.transfer, topicOf(alice), topicOf(lpPool.id)],
+        data: `0x${word(units(5, 18))}`,
+    }),
+]
+
+export const LabeledAddresses: StoryObj = {
+    ...txPage(labeledTx, {logs: labeledLogs, tokens: [WTMR, lpPool]}, LOGS_TAB),
+    play: async ({canvasElement}) => {
+        const card = canvasElement.querySelector('[data-slot=card]')!
+        expectAddressForm(card)
+        await expect(card).toHaveTextContent('wWTMR')
+        await expect(card).toHaveTextContent('LP NUMN/wWTMR')
+
+        const logs = tabPanel(canvasElement, 'Transaction')
+        expectAddressForm(logs)
+        await expect(logs).toHaveTextContent('Zero Address')
+        await expect(logs).toHaveTextContent('NUMN (native)')
+        await expect(logs).toHaveTextContent('wWTMR')
+        await expect(logs).toHaveTextContent('LP NUMN/wWTMR')
+        expectFits(...[...logs.querySelectorAll('a[href^="/address/"]')].map(link => link.closest('[data-slot=card] > *')!))
+    },
 }

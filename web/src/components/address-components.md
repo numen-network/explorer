@@ -6,8 +6,9 @@ flowchart TD
     AccountLink --> AddressText
     AccountLink --> AddrMark
     PageLinks["Page address links"] --> AddrMark
-    EvmAddrLink --> AddrMark
-    EvmAddrLink --> HashText
+    EvmAddrLink --> WellKnownEvmAddr
+    WellKnownEvmAddr --> AddrMark
+    WellKnownEvmAddr --> HashText
     EvmTxLink --> HashText
     AddressText --> FullText
     HashText --> FullText

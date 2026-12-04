@@ -1,5 +1,5 @@
 import type {ArgNode, RemarkNote} from './args'
-import type {AccountRef, CallRow, TokenTransferRow, TransferRow} from './gql'
+import type {AccountRef, CallRow, TokenHit, TokenTransferRow, TransferRow} from './gql'
 
 export type PreviewCall = CallRow & {view: ArgNode | null}
 
@@ -41,4 +41,5 @@ export interface ExtrinsicPreviewData {
     callCount: number
     notes: RemarkNote[]
     evm: PreviewEvm | null
+    evmTokens?: TokenHit[]
 }

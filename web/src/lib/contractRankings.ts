@@ -1,7 +1,4 @@
-import type {TokenHit} from './gql'
 import {RANK_SHADES, type RankWindow} from './rankings'
-
-export type {TokenHit as ContractTokenRef}
 
 export const CONTRACT_TABS = ['calls', 'callers', 'fees', 'gas'] as const
 export type ContractTab = (typeof CONTRACT_TABS)[number]
@@ -38,7 +35,6 @@ export interface ContractRankRow {
     callers: number
     fees: string
     gasUsed: string
-    token?: TokenHit | null
 }
 
 export interface ContractWindowResult {

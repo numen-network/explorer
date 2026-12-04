@@ -19,13 +19,15 @@ import {UsageBar} from '@/components/UsageBar'
 import AccountLink from '@/components/AccountLink'
 import {FinalityBadge} from '@/components/blockStatus'
 import {Card} from '@/components/ui/card'
+import {EvmLabelsProvider} from '@/components/wellKnown'
 import {withEventViews, withExtrinsicErrors} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
 import {datedOrGenesis} from '@/lib/config'
 import {parseDigest} from '@/lib/digest'
 import {isH256} from '@/lib/evm'
+import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtCount, fmtInt, fmtPct, shortHash} from '@/lib/format'
-import {blockCallMix, blockDetail, callKinds} from '@/lib/gql'
+import {blockCallMix, blockDetail, callKinds, contractTokens} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
 import {blockMaxLength, blockMaxRefTime, loadRuntimes} from '@/lib/runtime'
@@ -52,7 +54,11 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
     if (!block) notFound()
     const eventRows = withEventViews(data.events)
     const pallets = [...new Set(kinds.map(k => k.pallet))].sort()
-    const [, callMix] = await Promise.all([markArgs(eventRows.map(r => r.view)), blockCallMix(block.id, pallets)])
+    const [, callMix, tokenLabels] = await Promise.all([
+        markArgs(eventRows.map(r => r.view)),
+        blockCallMix(block.id, pallets),
+        contractTokens(uniqueEvmAddresses(data.tokenTransfers.flatMap(t => [t.from, t.to]), [chain.nativeErc20])),
+    ])
     const callItems = callMix.pallets.map(({pallet, count}) => ({label: pallet, count}))
     const totalCalls = callMix.pallets.reduce((sum, p) => sum + p.count, 0)
     const object = data.minedObjects[0]
@@ -94,7 +100,9 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
     const tokens = (
         <>
             <Card size="flush">
-                <TokenTransfersTable rows={data.tokenTransfers} view="block" />
+                <EvmLabelsProvider tokens={tokenLabels}>
+                    <TokenTransfersTable rows={data.tokenTransfers} view="block" />
+                </EvmLabelsProvider>
             </Card>
             <Pager paging={pg} total={data.tokenTransferCount.totalCount} href={`/block/${id}?tab=tokens`} />
         </>

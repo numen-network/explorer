@@ -1,8 +1,9 @@
 import {describeRemarks, dispatchErrorDoc, dispatchErrorName, withCallViews} from '@/lib/args'
 import {markArgs} from '@/lib/argMarks'
 import {evmFailure, evmRevertReason, exitDetail} from '@/lib/evm'
+import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import type {ExtrinsicPreviewData, PreviewEvm} from '@/lib/extrinsicPreview'
-import {extrinsicPreview} from '@/lib/gql'
+import {contractTokens, extrinsicPreview} from '@/lib/gql'
 import {loadRuntimes} from '@/lib/runtime'
 
 const CANONICAL = /^(\d+)-(\d+)$/
@@ -18,10 +19,16 @@ export async function GET(_request: Request, context: {params: Promise<{id: stri
     if (!x) return Response.json({error: 'not_found'}, {status: 404})
 
     const calls = withCallViews(data.calls)
-    await markArgs(calls.map(c => c.view))
+    const rawEvm = data.evm[0]
+    const evmLabelIds = uniqueEvmAddresses([
+        rawEvm?.from,
+        rawEvm?.to,
+        rawEvm?.contractAddress,
+        ...data.tokenTransfers.flatMap(t => [t.from, t.to]),
+    ])
+    const [, evmTokens] = await Promise.all([markArgs(calls.map(c => c.view)), contractTokens(evmLabelIds)])
     const notes = describeRemarks(data.remarks)
 
-    const rawEvm = data.evm[0]
     let evm: PreviewEvm | null = null
     if (rawEvm) {
         const detail = rawEvm.exitReason != null ? exitDetail(rawEvm.exitReason) : dispatchErrorName(rawEvm.dispatchError, rawEvm.block.specVersion)
@@ -65,6 +72,7 @@ export async function GET(_request: Request, context: {params: Promise<{id: stri
         callCount: data.callCount.totalCount,
         notes,
         evm,
+        evmTokens,
     }
 
     return Response.json(body, {headers: {'cache-control': 'no-store'}})

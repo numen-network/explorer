@@ -1,5 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
+import {shortHash} from '@/lib/format'
 import {token, UINT256_MAX, units, WTMR} from '../../../../mock/fixtures/evm.js'
 import {columnTexts} from '../../../.storybook/fit'
 import {pageMeta} from '../../../.storybook/page'
@@ -14,7 +15,13 @@ const linked = (root: HTMLElement) => [...root.querySelectorAll('tbody a[href^="
 
 export const Empty = list([])
 
-export const One: StoryObj = {...list([WTMR]), play: async ({canvasElement}) => expect(linked(canvasElement)).toEqual([`/token/${WTMR.id}`])}
+export const One: StoryObj = {
+    ...list([WTMR]),
+    play: async ({canvasElement}) => {
+        expect(linked(canvasElement)).toEqual([`/token/${WTMR.id}`])
+        expect(columnTexts(canvasElement, 'Contract')).toEqual([shortHash(WTMR.id)])
+    },
+}
 
 export const Many: StoryObj = {...list([WTMR, ...Array.from({length: 19}, (_, n) => token(n))], 87, 4), play: async ({canvasElement}) => expect(linked(canvasElement)).toHaveLength(20)}
 

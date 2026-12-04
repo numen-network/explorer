@@ -1,13 +1,13 @@
-import ContractLabel from '@/components/ContractLabel'
+import {EvmAddrLink} from '@/components/links'
 import Pager from '@/components/Pager'
 import RankingBarCard from '@/components/RankingBarCard'
 import RankingRingCard from '@/components/RankingRingCard'
 import SegmentedControl from '@/components/SegmentedControl'
 import {TabNav, panelTabs} from '@/components/Tabs'
 import {Card} from '@/components/ui/card'
+import {EvmLabelsProvider} from '@/components/wellKnown'
 import {withHeads} from '@/components/withHeads'
 import {chainDbHead, chainProps, windowStart, type ChainProps, type DbHead} from '@/lib/chain'
-import {wellKnownAccount} from '@/lib/config'
 import {
     contractBarColor,
     contractsHref,
@@ -15,9 +15,8 @@ import {
     rankContractWindow,
     type ContractRankRow,
     type ContractTab,
-    type ContractTokenRef,
 } from '@/lib/contractRankings'
-import {shortHash} from '@/lib/format'
+import {plainEvmLabel, tokenMapOf, uniqueEvmAddresses, type EvmLabelContext} from '@/lib/evmLabels'
 import {contractsAllPage, contractTokens, contractWindowDays} from '@/lib/gql'
 import {paging, type Paging} from '@/lib/paging'
 import {
@@ -29,6 +28,7 @@ import {
     rankWindowOf,
     type RankWindow,
 } from '@/lib/rankings'
+import {loadRuntimes, runtimePrecompiles} from '@/lib/runtime'
 import {ContractRankTable} from './table'
 
 export const dynamic = 'force-dynamic'
@@ -65,17 +65,6 @@ function metricValue(row: ContractRankRow, tab: ContractTab): bigint {
     }
 }
 
-function plainContractLabel(address: string, chain: ChainProps): string {
-    const known = wellKnownAccount(address, chain.evmChainId)
-    if (known) return known.label
-    if (address === chain.nativeErc20) return `${chain.symbol} (native)`
-    return shortHash(address)
-}
-
-function attachTokens(rows: ContractRankRow[], tokens: Map<string, ContractTokenRef>): ContractRankRow[] {
-    return rows.map(r => ({...r, token: tokens.get(r.id) ?? null}))
-}
-
 async function ContractPanel({tab, w, pg, chain, head}: {tab: ContractTab; w: RankWindow; pg: Paging; chain: ChainProps; head: DbHead}) {
     const days = RANK_WINDOW_DAYS[w]
     let rows: ContractRankRow[] = []
@@ -110,10 +99,15 @@ async function ContractPanel({tab, w, pg, chain, head}: {tab: ContractTab; w: Ra
         }
     }
 
-    const tokenIds = [...new Set([...rows.map(r => r.id), ...top.map(r => r.id)])]
-    const tokenMap = new Map((await contractTokens(tokenIds)).map(t => [t.id, t]))
-    rows = attachTokens(rows, tokenMap)
-    top = attachTokens(top, tokenMap)
+    const tokenIds = uniqueEvmAddresses([...rows.map(r => r.id), ...top.map(r => r.id)], [chain.nativeErc20])
+    const fetchedTokens = await contractTokens(tokenIds)
+    const labelCtx: EvmLabelContext = {
+        evmChainId: chain.evmChainId,
+        nativeErc20: chain.nativeErc20,
+        symbol: chain.symbol,
+        precompiles: runtimePrecompiles(),
+        tokens: tokenMapOf(fetchedTokens),
+    }
 
     let totalValue: bigint
     let cardTitle: string
@@ -139,68 +133,65 @@ async function ContractPanel({tab, w, pg, chain, head}: {tab: ContractTab; w: Ra
     const href = contractsHref(tab, {w})
 
     return (
-        <div>
-            <WindowBar tab={tab} w={w} />
-            <div className="flex flex-col gap-3">
-                {tab === 'callers' ? (
-                    <RankingBarCard
-                        title={cardTitle}
-                        totalLabel="Total Calling Accounts"
-                        totalTip={TOTAL_CALLERS_TIP}
-                        totalValue={totalValue}
-                        rows={top.map((r, i) => ({
-                            key: r.id,
-                            rank: i + 1,
-                            node: <ContractLabel address={r.id} token={r.token} chain={chain} />,
-                            value: BigInt(r.callers),
-                            color: contractBarColor(i),
-                        }))}
-                    />
-                ) : (
-                    <RankingRingCard
-                        title={cardTitle}
-                        count={totalContracts}
-                        unit="Contracts"
-                        totalValue={totalValue}
-                        kind={tab === 'fees' ? 'amount' : 'count'}
-                        chain={chain}
-                        rows={buildRankSlices(
-                            top.map(r => ({item: r, value: metricValue(r, tab)})),
-                            totalContracts,
-                            totalValue
-                        ).map((s, i) => ({
-                            key: s.item?.id ?? `other-${i}`,
-                            label: s.item == null ? OTHER_LABEL : plainContractLabel(s.item.id, chain),
-                            node:
-                                s.item == null ? (
-                                    <span className="text-muted-foreground">{OTHER_LABEL}</span>
-                                ) : (
-                                    <ContractLabel address={s.item.id} token={s.item.token} chain={chain} />
-                                ),
-                            value: s.value,
-                            color: s.color,
-                        }))}
-                    />
-                )}
-                <div>
-                    <Card size="flush">
-                        <ContractRankTable
-                            rows={rows}
-                            first={pg.offset + 1}
-                            tab={tab}
-                            totalCalls={totalCalls}
-                            totalCallers={totalCallers}
-                            totalFees={totalFees}
-                            totalGasUsed={totalGasUsed}
-                            windowed={days != null}
-                            chain={chain}
+        <EvmLabelsProvider tokens={fetchedTokens}>
+            <div>
+                <WindowBar tab={tab} w={w} />
+                <div className="flex flex-col gap-3">
+                    {tab === 'callers' ? (
+                        <RankingBarCard
+                            title={cardTitle}
+                            totalLabel="Total Calling Accounts"
+                            totalTip={TOTAL_CALLERS_TIP}
+                            totalValue={totalValue}
+                            rows={top.map((r, i) => ({
+                                key: r.id,
+                                rank: i + 1,
+                                node: <EvmAddrLink addr={r.id} />,
+                                value: BigInt(r.callers),
+                                color: contractBarColor(i),
+                            }))}
                         />
-                    </Card>
-                    <Pager paging={pg} total={totalContracts} href={href} />
-                    {days != null && <p className="mt-2 text-xs text-dim">window boundaries are UTC days</p>}
+                    ) : (
+                        <RankingRingCard
+                            title={cardTitle}
+                            count={totalContracts}
+                            unit="Contracts"
+                            totalValue={totalValue}
+                            kind={tab === 'fees' ? 'amount' : 'count'}
+                            chain={chain}
+                            rows={buildRankSlices(
+                                top.map(r => ({item: r, value: metricValue(r, tab)})),
+                                totalContracts,
+                                totalValue
+                            ).map((s, i) => ({
+                                key: s.item?.id ?? `other-${i}`,
+                                label: s.item == null ? OTHER_LABEL : plainEvmLabel(s.item.id, labelCtx),
+                                node: s.item == null ? <span className="text-muted-foreground">{OTHER_LABEL}</span> : <EvmAddrLink addr={s.item.id} />,
+                                value: s.value,
+                                color: s.color,
+                            }))}
+                        />
+                    )}
+                    <div>
+                        <Card size="flush">
+                            <ContractRankTable
+                                rows={rows}
+                                first={pg.offset + 1}
+                                tab={tab}
+                                totalCalls={totalCalls}
+                                totalCallers={totalCallers}
+                                totalFees={totalFees}
+                                totalGasUsed={totalGasUsed}
+                                windowed={days != null}
+                                chain={chain}
+                            />
+                        </Card>
+                        <Pager paging={pg} total={totalContracts} href={href} />
+                        {days != null && <p className="mt-2 text-xs text-dim">window boundaries are UTC days</p>}
+                    </div>
                 </div>
             </div>
-        </div>
+        </EvmLabelsProvider>
     )
 }
 
@@ -209,7 +200,7 @@ async function ContractsPage(props: PageProps<'/contracts'>) {
     const tab = contractTabOf(sp.tab)
     const w = rankWindowOf(sp.w)
     const pg = paging(sp)
-    const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
+    const [chain, head] = await Promise.all([chainProps(), chainDbHead(), loadRuntimes()])
 
     const tabs = panelTabs(
         [

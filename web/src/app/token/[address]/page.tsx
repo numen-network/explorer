@@ -15,10 +15,12 @@ import TokenIcon from '@/components/TokenIcon'
 import {TokenTransfersTable} from '@/components/TokenTransfersTable'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
+import {EvmLabelsProvider} from '@/components/wellKnown'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
+import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtInt, shortHash} from '@/lib/format'
-import {evmActivity, tokenDetail} from '@/lib/gql'
+import {contractTokens, evmActivity, tokenDetail} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {HoldersTable} from './tables'
 import {withHeads} from '@/components/withHeads'
@@ -56,12 +58,29 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     if (!token) notFound()
     const dec = token.decimals ?? 0
     const symbol = token.symbol ?? undefined
-    // every holder took part in a transfer, so the index tallied each one's activity
-    const [{evmAddresses}, contract] = await Promise.all([evmActivity(data.tokenHolders.map(h => h.address)), tab === 'contract' ? contractData(address) : null])
-    const activity = new Map(evmAddresses.map(a => [a.id, a]))
     const deploy = token.deployTx
     const kind = token.proxyType
     const impls = token.implementations ?? []
+    const labelIds = uniqueEvmAddresses(
+        [deploy?.from, ...impls, ...data.tokenHolders.map(h => h.address), ...data.tokenTransfers.flatMap(t => [t.from, t.to])],
+        [token.id]
+    )
+    // every holder took part in a transfer, so the index tallied each one's activity
+    const [{evmAddresses}, contract, fetchedTokens] = await Promise.all([
+        evmActivity(data.tokenHolders.map(h => h.address)),
+        tab === 'contract' ? contractData(address) : null,
+        contractTokens(labelIds),
+    ])
+    const extraImplIds =
+        contract?.lookup.status === 'verified' && contract.lookup.contract.proxyResolution?.isProxy
+            ? uniqueEvmAddresses(
+                  contract.lookup.contract.proxyResolution.implementations.map(i => i.address),
+                  [token.id, ...fetchedTokens.map(t => t.id)]
+              )
+            : []
+    const extraImplTokens = await contractTokens(extraImplIds)
+    const labelTokens = [token, ...fetchedTokens, ...extraImplTokens]
+    const activity = new Map(evmAddresses.map(a => [a.id, a]))
     // a fifth tile turns two rows of two into three over two
     const third = kind ? 'sm:col-span-2 lg:col-span-1' : undefined
     const half = kind ? 'sm:col-span-3 lg:col-span-1' : undefined
@@ -95,8 +114,9 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     ], tab, s => `/token/${address}?tab=${s}`)
 
     return (
-        <div>
-            <div className="mt-6">
+        <EvmLabelsProvider tokens={labelTokens}>
+            <div>
+                <div className="mt-6">
                 <h1 className="text-lg font-semibold">
                     <TokenIcon addr={token.id} />
                     {token.name ?? 'Token'} {token.symbol && <span className="text-sm font-normal text-muted-foreground">{token.symbol}</span>}
@@ -147,6 +167,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
                 <div className="mt-4">{tabs.active.body()}</div>
             </div>
         </div>
+        </EvmLabelsProvider>
     )
 }
 
