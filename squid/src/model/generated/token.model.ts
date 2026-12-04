@@ -51,12 +51,14 @@ export class Token {
     /**
      * the first of the two tokens a Uniswap V2 style pair pools, as its token0() answered, absent for any other token
      */
+    @Index_("idx_token_token0_e2507a0f")
     @StringColumn_({nullable: true})
     token0!: string | undefined | null
 
     /**
      * the second, as its token1() answered
      */
+    @Index_("idx_token_token1_8cc43b47")
     @StringColumn_({nullable: true})
     token1!: string | undefined | null
 

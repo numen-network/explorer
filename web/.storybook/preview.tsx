@@ -117,7 +117,7 @@ const preview: Preview = {
                         ['Overview', 'Tabs', 'Transfers', 'Multisig', 'Calls', 'Events', 'Ambiguous hash'],
                         'Event',
                         'Token',
-                        ['Overview', 'Tabs', 'Holders', 'Transfers', 'Contract'],
+                        ['Overview', 'Tabs', 'Holders', 'Transfers', 'Pools', 'Contract'],
                         'Account',
                         [
                             'Header',

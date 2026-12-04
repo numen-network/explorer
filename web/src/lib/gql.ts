@@ -2,6 +2,7 @@ import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, VALIDATOR_STATES, t
 import {decisionOf, weigh, type Decision, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
+import {SWAP_TOPIC} from './poolRatio'
 import {HOLDER_DIST_LIMIT} from './holderDistribution'
 import {BAD_JUDGEMENTS, GOOD_JUDGEMENTS} from './identity'
 import {ss58TryDecode} from './ss58'
@@ -2789,6 +2790,8 @@ const TOKEN_TRANSFER_FIELDS = `id from to amount thirdParty timestamp token { id
 const TOKEN_TRANSFER_ORDER = '[timestamp_DESC, logIndex_DESC, id_DESC]'
 const LOG_ORDER = '[logIndex_ASC, id_ASC]'
 
+const POOL_OF_TOKEN = '{OR: [{token0_eq: $id}, {token1_eq: $id}]}'
+
 export function tokenDetail(address: string, page: Slice, hideRisky = false) {
     const ofToken = '{token: {id_eq: $id}}'
     const where = hideRisky ? `{AND: [${ofToken}, ${NOT_POISONING}]}` : ofToken
@@ -2797,15 +2800,41 @@ export function tokenDetail(address: string, page: Slice, hideRisky = false) {
         tokenHolders: {id: string; address: string; balance: string}[]
         tokenTransfers: TokenTransferRow[]
         tokenTransferCount?: {totalCount: number}
+        poolCount: {totalCount: number}
     }>(
         `query ($id: String!, $limit: Int!, $offset: Int!) {
             tokenById(id: $id) { ${TOKEN_FIELDS} }
             tokenHolders(where: {token: {id_eq: $id}, ${HELD}}, orderBy: ${HOLDER_ORDER}, limit: $limit, offset: $offset) { id address balance }
             tokenTransfers(where: ${where}, orderBy: ${TOKEN_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }
             ${hideRisky ? `tokenTransferCount: tokenTransfersConnection(where: ${where}, orderBy: id_ASC) { totalCount }` : ''}
+            poolCount: tokensConnection(where: ${POOL_OF_TOKEN}, orderBy: id_ASC) { totalCount }
         }`,
         {id: address, limit: page.limit, offset: page.offset}
     )
+}
+
+export function tokenPools(address: string, page: Slice) {
+    return gql<{tokens: TokenRow[]}>(
+        `query ($id: String!, $limit: Int!, $offset: Int!) {
+            tokens(where: ${POOL_OF_TOKEN}, orderBy: ${TOKEN_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_FIELDS} }
+        }`,
+        {id: address, limit: page.limit, offset: page.offset}
+    )
+}
+
+export async function pairSwapCounts(addresses: string[]): Promise<Record<string, number>> {
+    const unique = [...new Set(addresses.map(a => a.toLowerCase()))]
+    if (unique.length === 0) return {}
+    const vars: Record<string, string> = {topic0: SWAP_TOPIC}
+    const decls = ['$topic0: String!']
+    const fields = unique.map((addr, i) => {
+        const key = `a${i}`
+        vars[key] = addr
+        decls.push(`$${key}: String!`)
+        return `s${i}: evmLogsConnection(where: {address_eq: $${key}, topic0_eq: $topic0}, orderBy: id_ASC) { totalCount }`
+    })
+    const res = await gql<Record<string, {totalCount: number}>>(`query (${decls.join(', ')}) { ${fields.join(' ')} }`, vars)
+    return Object.fromEntries(unique.map((addr, i) => [addr, res[`s${i}`]?.totalCount ?? 0]))
 }
 
 export function tokenHolderBalances(address: string) {

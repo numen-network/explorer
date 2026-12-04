@@ -5,11 +5,13 @@ import Approx from '@/components/Approx'
 import {AddrMark} from '@/components/addrHot'
 import ContractPanel from '@/components/ContractPanel'
 import CopyBtn from '@/components/CopyBtn'
+import {NONE} from '@/components/Detail'
 import HolderDistribution from '@/components/HolderDistribution'
 import Pager from '@/components/Pager'
 import {FilterChip} from '@/components/pills'
+import {PoolRateText, RATE_TIP, ReserveAmount} from '@/components/PoolRate'
 import StatTile from '@/components/StatTile'
-import {TabNav, panelTabs} from '@/components/Tabs'
+import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {BlockLink, EvmAddrLink, EvmTxLink} from '@/components/links'
 import PairBadge from '@/components/PairBadge'
 import TokenIcon from '@/components/TokenIcon'
@@ -21,9 +23,10 @@ import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtInt, shortHash} from '@/lib/format'
-import {contractTokens, evmActivity, tokenDetail, tokenHolderBalances} from '@/lib/gql'
+import {contractTokens, evmActivity, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenPools, type TokenRow} from '@/lib/gql'
 import {paging} from '@/lib/paging'
-import {HoldersTable} from './tables'
+import {isPairToken, pairSides, poolRate} from '@/lib/poolRatio'
+import {HoldersTable, PoolsTable, type PoolRow} from './tables'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
@@ -40,6 +43,58 @@ const PROXY_KIND: Record<string, string> = {
 
 // an EIP-1167 clone has its target baked into its code
 const upgradeable = (kind: string) => (kind === 'Eip1167' ? 'fixed' : 'upgradeable')
+
+function PairReservesTile({
+    pair,
+    swaps,
+    tokenHref,
+}: {
+    pair: TokenRow & {token0: string; token1: string}
+    swaps: number
+    tokenHref: (addr: string) => string
+}) {
+    const {base, quote} = pairSides(pair)
+    const fwd = poolRate(base.reserve, base.decimals, quote.reserve, quote.decimals)
+    const inv = poolRate(quote.reserve, quote.decimals, base.reserve, base.decimals)
+    return (
+        <StatTile
+            className="mt-4"
+            even
+            label={`${base.label} reserve`}
+            href={tokenHref(base.address)}
+            value={base.reserve != null ? <ReserveAmount planck={base.reserve} decimals={base.decimals ?? 0} symbol={base.symbol ?? undefined} breakable /> : NONE}
+            beside={[
+                {
+                    label: `${quote.label} reserve`,
+                    href: tokenHref(quote.address),
+                    value: quote.reserve != null ? <ReserveAmount planck={quote.reserve} decimals={quote.decimals ?? 0} symbol={quote.symbol ?? undefined} breakable /> : NONE,
+                },
+                {
+                    label: 'Exchange Rate',
+                    tip: RATE_TIP,
+                    value: fwd ? (
+                        <>
+                            <div>
+                                <PoolRateText baseLabel={base.label} quoteLabel={quote.label} rate={fwd} inverse={inv} />
+                            </div>
+                            {inv && (
+                                <div className="mt-0.5 text-xs font-normal tracking-normal text-muted-foreground">
+                                    <PoolRateText baseLabel={quote.label} quoteLabel={base.label} rate={inv} />
+                                </div>
+                            )}
+                        </>
+                    ) : (
+                        NONE
+                    ),
+                },
+                {
+                    label: 'Swaps',
+                    value: fmtInt(swaps),
+                },
+            ]}
+        />
+    )
+}
 
 export async function generateMetadata(props: PageProps<'/token/[address]'>) {
     const {address} = await props.params
@@ -62,29 +117,42 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const deploy = token.deployTx
     const kind = token.proxyType
     const impls = token.implementations ?? []
-    const labelIds = uniqueEvmAddresses(
-        [deploy?.from, ...impls, ...data.tokenHolders.map(h => h.address), ...data.tokenTransfers.flatMap(t => [t.from, t.to])],
-        [token.id]
-    )
-    const activeTab = tab === 'transfers' || tab === 'contract' ? tab : 'holders'
+    const pair = isPairToken(token) ? token : null
+    const poolCount = data.poolCount.totalCount
+    const showPools = pair == null || poolCount > 0
+    const activeTab = tab === 'transfers' || tab === 'contract' || (tab === 'pools' && showPools) ? tab : 'holders'
     // every holder took part in a transfer, so the index tallied each one's activity
-    const [{evmAddresses}, contract, fetchedTokens, topHolders] = await Promise.all([
+    const [{evmAddresses}, contract, topHolders, poolData] = await Promise.all([
         evmActivity(data.tokenHolders.map(h => h.address)),
-        tab === 'contract' ? contractData(address) : null,
-        contractTokens(labelIds),
+        activeTab === 'contract' ? contractData(address) : null,
         activeTab === 'holders' && token.holderCount > 0 && token.totalSupply != null && BigInt(token.totalSupply) > 0n
             ? tokenHolderBalances(address)
             : null,
+        activeTab === 'pools' && poolCount > 0 ? tokenPools(address, {limit: pg.size, offset: pg.offset}) : null,
     ])
-    const extraImplIds =
+    const poolRows = poolData?.tokens ?? []
+    const verifiedImpls =
         contract?.lookup.status === 'verified' && contract.lookup.contract.proxyResolution?.isProxy
-            ? uniqueEvmAddresses(
-                  contract.lookup.contract.proxyResolution.implementations.map(i => i.address),
-                  [token.id, ...fetchedTokens.map(t => t.id)]
-              )
+            ? contract.lookup.contract.proxyResolution.implementations.map(i => i.address)
             : []
-    const extraImplTokens = await contractTokens(extraImplIds)
-    const labelTokens = [token, ...fetchedTokens, ...extraImplTokens]
+    const labelIds = uniqueEvmAddresses(
+        [
+            deploy?.from,
+            ...impls,
+            ...verifiedImpls,
+            pair?.token0,
+            pair?.token1,
+            ...data.tokenHolders.map(h => h.address),
+            ...data.tokenTransfers.flatMap(t => [t.from, t.to]),
+            ...poolRows.flatMap(p => [p.token0, p.token1]),
+        ],
+        [token.id]
+    )
+    const swapIds = [...(pair ? [token.id] : []), ...poolRows.map(p => p.id)]
+    const [fetchedTokens, swapCounts] = await Promise.all([contractTokens(labelIds), pairSwapCounts(swapIds)])
+    const labelTokens = [token, ...poolRows, ...fetchedTokens]
+    const knownTokenIds = new Set(labelTokens.map(t => t.id.toLowerCase()))
+    const tokenHref = (addr: string) => (knownTokenIds.has(addr.toLowerCase()) ? `/token/${addr}` : `/address/${addr}`)
     const activity = new Map(evmAddresses.map(a => [a.id, a]))
     // a fifth tile turns two rows of two into three over two
     const third = kind ? 'sm:col-span-2 lg:col-span-1' : undefined
@@ -123,11 +191,26 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
         </>
     )
 
-    const tabs = panelTabs([
+    const poolEntries: PoolRow[] = poolRows.filter(isPairToken).map(p => {
+        const {quote} = pairSides(p, address)
+        return {pair: p, swaps: swapCounts[p.id.toLowerCase()] ?? 0, quoteHref: tokenHref(quote.address)}
+    })
+    const pools = (
+        <>
+            <Card size="flush">
+                <PoolsTable rows={poolEntries} tokenAddress={address} />
+            </Card>
+            <Pager paging={pg} total={poolCount} href={`/token/${address}?tab=pools`} />
+        </>
+    )
+
+    const panels: Panel[] = [
         {slug: 'holders', label: 'Holders', count: token.holderCount, body: () => holders},
         {slug: 'transfers', label: 'Transfers', count: token.transferCount, body: () => transfers},
-        {slug: 'contract', label: 'Contract', body: () => contract && <ContractPanel address={address} data={contract} />},
-    ], tab, s => `/token/${address}?tab=${s}`)
+    ]
+    if (showPools) panels.push({slug: 'pools', label: 'Pools', count: poolCount, body: () => pools})
+    panels.push({slug: 'contract', label: 'Contract', body: () => contract && <ContractPanel address={address} data={contract} />})
+    const tabs = panelTabs(panels, tab, s => `/token/${address}?tab=${s}`)
 
     return (
         <EvmLabelsProvider tokens={labelTokens}>
@@ -177,6 +260,8 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
                     />
                 )}
             </div>
+
+            {pair && <PairReservesTile pair={pair} swaps={swapCounts[pair.id.toLowerCase()] ?? 0} tokenHref={tokenHref} />}
 
             <div className="mt-7">
                 <TabNav aria-label="Token" items={tabs.items} />
