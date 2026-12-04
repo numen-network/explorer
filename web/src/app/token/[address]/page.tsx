@@ -1,35 +1,69 @@
-import {cn} from 'cn'
 import Link from 'next/link'
 import {notFound} from 'next/navigation'
-import Approx from '@/components/Approx'
 import {AddrMark} from '@/components/addrHot'
 import ContractPanel from '@/components/ContractPanel'
 import CopyBtn from '@/components/CopyBtn'
-import {NONE} from '@/components/Detail'
+import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import HolderDistribution from '@/components/HolderDistribution'
 import Pager from '@/components/Pager'
 import {FilterChip} from '@/components/pills'
 import {PoolRateText, RATE_TIP, ReserveAmount} from '@/components/PoolRate'
 import StatTile from '@/components/StatTile'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
-import {BlockLink, EvmAddrLink, EvmTxLink} from '@/components/links'
+import {TimeCell} from '@/components/TimeCell'
+import {BlockLink, EvmAddrLink, EvmTxLink, Jump} from '@/components/links'
 import PairBadge from '@/components/PairBadge'
 import TokenIcon from '@/components/TokenIcon'
 import {TokenTransfersTable} from '@/components/TokenTransfersTable'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {EvmLabelsProvider} from '@/components/wellKnown'
+import {chainDbHead, chainProps} from '@/lib/chain'
+import {datedOrGenesis} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
-import {fmtInt, shortHash} from '@/lib/format'
-import {contractTokens, evmActivity, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenPools, type TokenRow} from '@/lib/gql'
+import {fmtBalance, fmtCount, fmtInt, fmtPctMove, shortHash} from '@/lib/format'
+import {blockTime, contractTokens, evmActivity, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenPools, type TokenRow, type TokenYesterdayWindow} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {isPairToken, pairSides, poolRate} from '@/lib/poolRatio'
 import {HoldersTable, PoolsTable, type PoolRow} from './tables'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
+
+const DAY_MS = 86_400_000
+const TOTAL_SUPPLY_TIP = "Returned by the contract's totalSupply method"
+const HOLDERS_TIP = 'Accounts holding the token'
+const TRANSFERS_TOTAL_TIP = 'The number of times this token was transferred'
+const TRANSFERS_YESTERDAY_TIP = "Number of the token's transfers for the last day (00:00:00 to 23:59:59 UTC), updated at 00:00:00 each day."
+const ISSUER_TIP = 'The account which issued the token'
+const ISSUING_TIME_TIP = "Date of token's issuance"
+const DECIMALS_TIP = 'The maximum decimals supported by the token'
+
+function utcYesterdayWindows(headIso: string | null): TokenYesterdayWindow | null {
+    if (headIso == null) return null
+    const ms = Date.parse(headIso)
+    if (!Number.isFinite(ms)) return null
+    const todayMs = Math.floor(ms / DAY_MS) * DAY_MS
+    return {
+        prevDayStart: new Date(todayMs - 2 * DAY_MS).toISOString(),
+        yesterdayStart: new Date(todayMs - DAY_MS).toISOString(),
+        todayStart: new Date(todayMs).toISOString(),
+    }
+}
+
+function YesterdayTransfers({count, prev}: {count: number | null; prev: number | null}) {
+    if (count == null) return NONE
+    if (prev == null || prev <= 0) return fmtInt(count)
+    const diff = count - prev
+    const tone = diff > 0 ? 'text-good' : diff < 0 ? 'text-destructive' : 'text-muted-foreground'
+    return (
+        <span>
+            {fmtInt(count)} <span className={tone}>({fmtPctMove(diff, prev)})</span>
+        </span>
+    )
+}
 
 // evm-proxy-detection's names for the kinds it tells apart, any other shows as stored
 const PROXY_KIND: Record<string, string> = {
@@ -109,12 +143,21 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const pg = paging(sp)
     if (!isH160(raw)) notFound()
     const address = raw.toLowerCase()
-    const data = await tokenDetail(address, {limit: pg.size, offset: pg.offset}, !!hide)
+    const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
+    const dayWindow = utcYesterdayWindows(head.timestamp)
+    const data = await tokenDetail(address, {limit: pg.size, offset: pg.offset}, !!hide, dayWindow)
     const token = data.tokenById
     if (!token) notFound()
     const dec = token.decimals ?? 0
     const symbol = token.symbol ?? undefined
     const deploy = token.deployTx
+    const contractDeploy = data.contract
+    const deployBlock = deploy?.block.height ?? contractDeploy?.deployBlock ?? null
+    const deployer = deploy?.from ?? contractDeploy?.deployer ?? null
+    const deployTxId = deploy?.id ?? contractDeploy?.deployTx?.id ?? null
+    const deployed = deployBlock != null
+    const shownBlock = deployBlock ?? token.firstBlock
+    const knownTime = deploy?.timestamp ?? (deployBlock != null ? (contractDeploy?.deployTimestamp ?? null) : null)
     const kind = token.proxyType
     const impls = token.implementations ?? []
     const pair = isPairToken(token) ? token : null
@@ -122,14 +165,16 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const showPools = pair == null || poolCount > 0
     const activeTab = tab === 'transfers' || tab === 'contract' || (tab === 'pools' && showPools) ? tab : 'holders'
     // every holder took part in a transfer, so the index tallied each one's activity
-    const [{evmAddresses}, contract, topHolders, poolData] = await Promise.all([
+    const [{evmAddresses}, contract, topHolders, poolData, fetchedBlockTime] = await Promise.all([
         evmActivity(data.tokenHolders.map(h => h.address)),
         activeTab === 'contract' ? contractData(address, impls) : null,
         activeTab === 'holders' && token.holderCount > 0 && token.totalSupply != null && BigInt(token.totalSupply) > 0n
             ? tokenHolderBalances(address)
             : null,
         activeTab === 'pools' && poolCount > 0 ? tokenPools(address, {limit: pg.size, offset: pg.offset}) : null,
+        knownTime == null ? blockTime(shownBlock) : null,
     ])
+    const shownTime = datedOrGenesis(knownTime ?? fetchedBlockTime, shownBlock, chain.evmChainId)
     const poolRows = poolData?.tokens ?? []
     const verifiedImpls =
         contract?.lookup.status === 'verified' && contract.lookup.contract.proxyResolution?.isProxy
@@ -137,7 +182,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
             : []
     const labelIds = uniqueEvmAddresses(
         [
-            deploy?.from,
+            deployer,
             ...impls,
             ...verifiedImpls,
             pair?.token0,
@@ -154,9 +199,8 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const knownTokenIds = new Set(labelTokens.map(t => t.id.toLowerCase()))
     const tokenHref = (addr: string) => (knownTokenIds.has(addr.toLowerCase()) ? `/token/${addr}` : `/address/${addr}`)
     const activity = new Map(evmAddresses.map(a => [a.id, a]))
-    // a fifth tile turns two rows of two into three over two
-    const third = kind ? 'sm:col-span-2 lg:col-span-1' : undefined
-    const half = kind ? 'sm:col-span-3 lg:col-span-1' : undefined
+    const yesterdayTransfers = data.yesterdayTransfers?.totalCount ?? null
+    const dayBeforeTransfers = data.dayBeforeTransfers?.totalCount ?? null
 
     const holders = (
         <div className="flex flex-col gap-3">
@@ -234,31 +278,67 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
                 </div>
             </div>
 
-            <div className={cn('mt-4 grid grid-cols-[minmax(0,1fr)] gap-4', kind ? 'sm:grid-cols-6 lg:grid-cols-5' : 'sm:grid-cols-2 lg:grid-cols-4')}>
-                <StatTile className={third} label="Total supply" value={token.totalSupply != null ? <Approx planck={token.totalSupply} decimals={dec} symbol={symbol} breakable /> : '—'} />
-                <StatTile className={third} label="Holders" value={fmtInt(token.holderCount)} />
-                <StatTile className={third} label="Transfers" value={fmtInt(token.transferCount)} />
-                <StatTile
-                    className={half}
-                    label={deploy ? 'Deployed at' : 'First seen'}
-                    value={<BlockLink height={deploy?.block.height ?? token.firstBlock} />}
-                    chips={
-                        deploy
-                            ? [
-                                  {text: <EvmAddrLink addr={deploy.from} />, note: 'creator', tone: 'idle'},
-                                  {text: <EvmTxLink hash={deploy.id} />, note: 'tx', tone: 'idle'},
-                              ]
-                            : undefined
-                    }
-                />
-                {kind && (
-                    <StatTile
-                        className={half}
-                        label="Implementation"
-                        value={impls.length === 1 ? <EvmAddrLink addr={impls[0]} /> : `${fmtInt(impls.length)} facets`}
-                        chips={[{text: PROXY_KIND[kind] ?? kind, note: upgradeable(kind), tone: 'idle'}]}
-                    />
-                )}
+            <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+                <DetailCard title="Overview" className="sm:[--detail-label:11.5rem]">
+                    <DetailRow label="Total Supply" tip={TOTAL_SUPPLY_TIP}>
+                        {token.totalSupply != null ? fmtBalance(token.totalSupply, dec, symbol) : NONE}
+                    </DetailRow>
+                    <DetailRow label="Holders" tip={HOLDERS_TIP}>
+                        {fmtInt(token.holderCount)}
+                    </DetailRow>
+                    <DetailRow label="Transfers (Total)" tip={TRANSFERS_TOTAL_TIP}>
+                        {fmtInt(token.transferCount)}
+                    </DetailRow>
+                    <DetailRow label="Transfers (Yesterday)" tip={TRANSFERS_YESTERDAY_TIP}>
+                        <YesterdayTransfers count={yesterdayTransfers} prev={dayBeforeTransfers} />
+                    </DetailRow>
+                    {showPools && (
+                        <DetailRow label="Pools">
+                            {poolCount > 0 ? (
+                                <Link href={`/token/${address}?tab=pools`} className="text-primary hover:underline">
+                                    {fmtCount(poolCount, 'pool')} <Jump />
+                                </Link>
+                            ) : (
+                                '0'
+                            )}
+                        </DetailRow>
+                    )}
+                </DetailCard>
+                <DetailCard title="Basic Info" className="sm:[--detail-label:9rem]">
+                    {deployer != null && (
+                        <DetailRow label="Issuer" tip={ISSUER_TIP}>
+                            <EvmAddrLink addr={deployer} />
+                        </DetailRow>
+                    )}
+                    <DetailRow label={deployed ? 'Issuing Time' : 'First Seen'} tip={deployed ? ISSUING_TIME_TIP : undefined}>
+                        <span className="inline-flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                            <BlockLink height={shownBlock} />
+                            {shownTime != null && (
+                                <span className="min-w-0 text-muted-foreground">
+                                    <TimeCell iso={shownTime} cycle />
+                                </span>
+                            )}
+                        </span>
+                    </DetailRow>
+                    {deployTxId != null && (
+                        <DetailRow label="Creation Tx">
+                            <EvmTxLink hash={deployTxId} />
+                        </DetailRow>
+                    )}
+                    <DetailRow label="Decimals" tip={DECIMALS_TIP}>
+                        {token.decimals != null ? fmtInt(token.decimals) : NONE}
+                    </DetailRow>
+                    {kind && (
+                        <DetailRow label="Implementation">
+                            <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                {impls.length === 1 ? <EvmAddrLink addr={impls[0]} /> : <span>{`${fmtInt(impls.length)} facets`}</span>}
+                                <span className="text-xs text-muted-foreground">
+                                    {PROXY_KIND[kind] ?? kind} · {upgradeable(kind)}
+                                </span>
+                            </span>
+                        </DetailRow>
+                    )}
+                </DetailCard>
             </div>
 
             {pair && <PairReservesTile pair={pair} swaps={swapCounts[pair.id.toLowerCase()] ?? 0} tokenHref={tokenHref} />}

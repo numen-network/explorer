@@ -2733,7 +2733,7 @@ export interface TokenRow extends TokenPair {
     totalSupply: string | null
     holderCount: number
     transferCount: number
-    deployTx: {id: string; from: string; block: {height: number}} | null
+    deployTx: {id: string; from: string; timestamp: string; block: {height: number}} | null
     firstBlock: number
     proxyType: string | null
     implementations: string[] | null
@@ -2751,7 +2751,7 @@ export interface HoldingRow {
 }
 
 const PAIR_FIELDS = 'token0 token1 token0Symbol token1Symbol token0Decimals token1Decimals reserve0 reserve1'
-const TOKEN_FIELDS = `id name symbol decimals totalSupply holderCount transferCount deployTx { id from block { height } } firstBlock proxyType implementations ${PAIR_FIELDS}`
+const TOKEN_FIELDS = `id name symbol decimals totalSupply holderCount transferCount deployTx { id from timestamp block { height } } firstBlock proxyType implementations ${PAIR_FIELDS}`
 const HOLDING_FIELDS = `id balance transferInVolume transferOutVolume transferInCount transferOutCount firstInBlock token { ${TOKEN_FIELDS} }`
 const TOKEN_ORDER = '[transferCount_DESC, id_ASC]'
 // holders are the addresses whose last balanceOf answer was above zero, as Token.holderCount counts them
@@ -2792,24 +2792,47 @@ const LOG_ORDER = '[logIndex_ASC, id_ASC]'
 
 const POOL_OF_TOKEN = '{OR: [{token0_eq: $id}, {token1_eq: $id}]}'
 
-export function tokenDetail(address: string, page: Slice, hideRisky = false) {
+export interface TokenYesterdayWindow {
+    prevDayStart: string
+    yesterdayStart: string
+    todayStart: string
+}
+
+export interface TokenContractDeploy {
+    deployer: string | null
+    deployBlock: number | null
+    deployTimestamp: string | null
+    deployTx: {id: string} | null
+}
+
+export function tokenDetail(address: string, page: Slice, hideRisky = false, dayWindow: TokenYesterdayWindow | null = null) {
     const ofToken = '{token: {id_eq: $id}}'
     const where = hideRisky ? `{AND: [${ofToken}, ${NOT_POISONING}]}` : ofToken
+    const dayDecls = dayWindow ? ', $prevDayStart: DateTime!, $yesterdayStart: DateTime!, $todayStart: DateTime!' : ''
+    const dayFields = dayWindow
+        ? `yesterdayTransfers: tokenTransfersConnection(where: {token: {id_eq: $id}, timestamp_gte: $yesterdayStart, timestamp_lt: $todayStart}, orderBy: id_ASC) { totalCount }
+            dayBeforeTransfers: tokenTransfersConnection(where: {token: {id_eq: $id}, timestamp_gte: $prevDayStart, timestamp_lt: $yesterdayStart}, orderBy: id_ASC) { totalCount }`
+        : ''
     return gql<{
         tokenById: TokenRow | null
+        contract: TokenContractDeploy | null
         tokenHolders: {id: string; address: string; balance: string}[]
         tokenTransfers: TokenTransferRow[]
         tokenTransferCount?: {totalCount: number}
         poolCount: {totalCount: number}
+        yesterdayTransfers?: {totalCount: number}
+        dayBeforeTransfers?: {totalCount: number}
     }>(
-        `query ($id: String!, $limit: Int!, $offset: Int!) {
+        `query ($id: String!, $limit: Int!, $offset: Int!${dayDecls}) {
             tokenById(id: $id) { ${TOKEN_FIELDS} }
+            contract: contractById(id: $id) { deployer deployBlock deployTimestamp deployTx { id } }
             tokenHolders(where: {token: {id_eq: $id}, ${HELD}}, orderBy: ${HOLDER_ORDER}, limit: $limit, offset: $offset) { id address balance }
             tokenTransfers(where: ${where}, orderBy: ${TOKEN_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }
             ${hideRisky ? `tokenTransferCount: tokenTransfersConnection(where: ${where}, orderBy: id_ASC) { totalCount }` : ''}
             poolCount: tokensConnection(where: ${POOL_OF_TOKEN}, orderBy: id_ASC) { totalCount }
+            ${dayFields}
         }`,
-        {id: address, limit: page.limit, offset: page.offset}
+        {id: address, limit: page.limit, offset: page.offset, ...(dayWindow ?? {})}
     )
 }
 

@@ -1,9 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
+import {expect, screen, within} from 'storybook/test'
 import {shortHash} from '@/lib/format'
 import type {TokenRow} from '@/lib/gql'
 import {evmAddress, holder, holders, NUMN, pair, proxy, token, units, WTMR} from '../../../../../mock/fixtures/evm.js'
-import {expectFits} from '../../../../.storybook/fit'
+import {all, cardsFit, expectFits, expectTimesFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import TokenPage from './page'
 import {tokenPage, orbit, bare, huge} from './page.stories.helpers'
@@ -11,32 +11,139 @@ import {tokenPage, orbit, bare, huge} from './page.stories.helpers'
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
 export default {title: 'Pages/Token/Overview', ...pageMeta(TokenPage)}
 
-const tile = (canvas: HTMLElement, label: string) => within(canvas).getByText(label, {selector: '[data-slot=card-description]'}).closest('[data-slot=card]')!
+const FIXED_DEPLOY_TS = '2026-09-20T08:35:06.000Z'
+const FIXED_FIRST_TS = '2026-09-29T20:55:45.000Z'
+const BRIDGE_DEPLOYER = '0xc72c05f9a8605f69a05c4f88c386454fc9522778'
 
-// what a tile reads under its figure, chip by chip
-const chips = (canvas: HTMLElement, label: string) => [...tile(canvas, label).querySelectorAll('[data-slot=card-content] > span')].map(c => c.textContent)
+const card = (root: HTMLElement, title: 'Overview' | 'Basic Info') => within(root).getByText(title, {selector: 'div'}).closest<HTMLElement>('[data-slot=card]')!
 
-// every tile in the row under the heading
-const tiles = (canvas: HTMLElement) => [...tile(canvas, 'Total supply').parentElement!.children]
+const rowValue = (root: HTMLElement, title: 'Overview' | 'Basic Info', label: string) =>
+    within(card(root, title)).getByText(label, {selector: 'div'}).nextElementSibling as HTMLElement
 
-// the reserves strip directly beneath the KPI grid on an LP token page
-const reservesTile = (canvas: HTMLElement) => tile(canvas, 'Total supply').parentElement!.nextElementSibling as HTMLElement
+const summaryCards = (root: HTMLElement) => [card(root, 'Overview'), card(root, 'Basic Info')]
 
-const heading = (canvas: HTMLElement) => within(canvas).getByRole('heading', {level: 1})
+// the reserves strip directly beneath the Overview / Basic Info grid on an LP token page
+const reservesTile = (root: HTMLElement) => card(root, 'Overview').parentElement!.nextElementSibling as HTMLElement
 
-// the create tx names who deployed the token and where
+const heading = (root: HTMLElement) => within(root).getByRole('heading', {level: 1})
+
+const deployedOrbit: TokenRow = {...orbit, deployTx: {...orbit.deployTx!, timestamp: FIXED_DEPLOY_TS}}
+
+// top-level deployed token shows Overview metrics, yesterday rise, pools link, and Basic Info deployment metadata
 export const Deployed: StoryObj = {
-    ...tokenPage(orbit, {holders: holders(orbit, 5)}),
-    play: async ({canvasElement}) => expect(chips(canvasElement, 'Deployed at')).toEqual([`${shortHash(orbit.deployTx!.from)} · creator`, `${shortHash(orbit.deployTx!.id)} · tx`]),
+    ...tokenPage(deployedOrbit, {holders: holders(orbit, 5), yesterdayTransfers: 12, dayBeforeTransfers: 10, poolCount: 2}),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        expect(rowValue(canvasElement, 'Overview', 'Total Supply').textContent).toBe('21,000,000 oUSD')
+        expect(rowValue(canvasElement, 'Overview', 'Holders').textContent).toBe('4,286')
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Total)').textContent).toBe('30,000')
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('12 (+20.00%)')
+        const poolsLink = within(rowValue(canvasElement, 'Overview', 'Pools')).getByRole('link', {name: /2 pools/})
+        expect(poolsLink).toHaveAttribute('href', `/token/${orbit.id}?tab=pools`)
+
+        const issuer = rowValue(canvasElement, 'Basic Info', 'Issuer')
+        expect(within(issuer).getByRole('link', {name: shortHash(orbit.deployTx!.from)})).toHaveAttribute('href', `/address/${orbit.deployTx!.from}`)
+        const issuingTime = rowValue(canvasElement, 'Basic Info', 'Issuing Time')
+        expect(within(issuingTime).getByRole('link', {name: '#420,000'})).toHaveAttribute('href', '/block/420000')
+        expect(issuingTime.textContent).toContain('2026-09-20 08:35:06 (UTC)')
+        const creationTx = rowValue(canvasElement, 'Basic Info', 'Creation Tx')
+        expect(within(creationTx).getByRole('link', {name: shortHash(orbit.deployTx!.id)})).toHaveAttribute('href', `/tx/${orbit.deployTx!.id}`)
+        expect(rowValue(canvasElement, 'Basic Info', 'Decimals').textContent).toBe('6')
+        expectTimesFit(card(canvasElement, 'Basic Info'))
+
+        const decimalsTip = canvas.getByLabelText('The maximum decimals supported by the token')
+        await userEvent.hover(decimalsTip)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('The maximum decimals supported by the token')
+        await userEvent.unhover(decimalsTip)
+    }),
 }
 
-// a factory built token or one older than the index has no create tx, only the block it first moved in
+// falling yesterday activity shows a signed negative move, zero prior day omits percentage, and zero pools stays plain text
+export const YesterdayDrop: StoryObj = {
+    ...tokenPage(deployedOrbit, {holders: holders(orbit, 5), yesterdayTransfers: 8, dayBeforeTransfers: 10, poolCount: 0}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('8 (−20.00%)')
+        expect(rowValue(canvasElement, 'Overview', 'Pools').textContent).toBe('0')
+        expect(within(rowValue(canvasElement, 'Overview', 'Pools')).queryByRole('link')).toBeNull()
+    }),
+}
+
+export const YesterdayNoPrior: StoryObj = {
+    ...tokenPage(deployedOrbit, {holders: holders(orbit, 5), yesterdayTransfers: 5, dayBeforeTransfers: 0}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('5')
+    }),
+}
+
+// genesis-only head carries no timestamp, so yesterday transfers renders a dash
+export const GenesisHead: StoryObj = {
+    ...tokenPage(deployedOrbit, {holders: holders(orbit, 5), headTimestamp: null}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('—')
+    }),
+}
+
+// Frontier factory-deployed token has deployBlock and deployTimestamp in Contract without deployer or top-level deployTx
+export const FactoryDeployed: StoryObj = {
+    ...tokenPage(
+        {...orbit, deployTx: null},
+        {
+            holders: holders(orbit, 5),
+            contractInfo: {deployer: null, deployBlock: 420_000, deployTimestamp: FIXED_DEPLOY_TS, deployTx: null},
+        }
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const basic = card(canvasElement, 'Basic Info')
+        expect(within(basic).queryByText('Issuer')).toBeNull()
+        expect(within(basic).queryByText('Creation Tx')).toBeNull()
+        expect(within(basic).queryByText('First Seen')).toBeNull()
+        const issuingTime = rowValue(canvasElement, 'Basic Info', 'Issuing Time')
+        expect(within(issuingTime).getByRole('link', {name: '#420,000'})).toHaveAttribute('href', '/block/420000')
+        expect(issuingTime.textContent).toContain('2026-09-20 08:35:06 (UTC)')
+        expectTimesFit(basic)
+    }),
+}
+
+// Revive factory-deployed token carries deployer in Contract and resolves well-known labels
+export const FactoryDeployedWithIssuer: StoryObj = {
+    ...tokenPage(
+        {...orbit, deployTx: null},
+        {
+            holders: holders(orbit, 5),
+            contractInfo: {deployer: BRIDGE_DEPLOYER, deployBlock: 420_000, deployTimestamp: FIXED_DEPLOY_TS, deployTx: null},
+        }
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const basic = card(canvasElement, 'Basic Info')
+        expect(rowValue(canvasElement, 'Basic Info', 'Issuer').textContent).toContain('Hyperlane Deployer')
+        expect(within(basic).queryByText('Creation Tx')).toBeNull()
+        expectTimesFit(basic)
+    }),
+}
+
+// a token with neither deployTx nor Contract deployment record falls back to First Seen with its block timestamp
 export const NoDeployTx: StoryObj = {
-    ...tokenPage({...orbit, deployTx: null}, {holders: holders(orbit, 5)}),
-    play: async ({canvas, canvasElement}) => {
-        expect(canvas.queryByText('Deployed at')).toBeNull()
-        expect(chips(canvasElement, 'First seen')).toEqual([])
-    },
+    ...tokenPage({...orbit, deployTx: null}, {holders: holders(orbit, 5), blockTimes: {[orbit.firstBlock]: FIXED_FIRST_TS}}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const basic = card(canvasElement, 'Basic Info')
+        expect(within(basic).queryByText('Issuer')).toBeNull()
+        expect(within(basic).queryByText('Issuing Time')).toBeNull()
+        expect(within(basic).queryByText('Creation Tx')).toBeNull()
+        const firstSeen = rowValue(canvasElement, 'Basic Info', 'First Seen')
+        expect(within(firstSeen).getByRole('link', {name: '#420,004'})).toHaveAttribute('href', '/block/420004')
+        expect(firstSeen.textContent).toContain('2026-09-29 20:55:45 (UTC)')
+        expectTimesFit(basic)
+    }),
+}
+
+// zero decimals renders 0 rather than a missing dash
+const zeroDec = token(4)
+
+export const DecimalsZero: StoryObj = {
+    ...tokenPage({...zeroDec, deployTx: {...zeroDec.deployTx!, timestamp: FIXED_DEPLOY_TS}}, {holders: holders(zeroDec, 5)}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(rowValue(canvasElement, 'Overview', 'Total Supply').textContent).toBe('21,000,000 CMT')
+        expect(rowValue(canvasElement, 'Basic Info', 'Decimals').textContent).toBe('0')
+    }),
 }
 
 // a token that is neither a proxy nor a pair carries no badge beside its name
@@ -45,45 +152,48 @@ export const NoBadges: StoryObj = {
     play: async ({canvasElement}) => expect(heading(canvasElement).querySelector('[data-slot=badge]')).toBeNull(),
 }
 
-const proxied = (kind: string, ...implementations: string[]) => tokenPage({...orbit, ...proxy(kind, ...implementations)}, {holders: holders(orbit, 5)})
+const proxied = (kind: string, ...implementations: string[]) => tokenPage({...deployedOrbit, ...proxy(kind, ...implementations)}, {holders: holders(orbit, 5)})
 
 export const ProxyUpgradeable: StoryObj = {
     ...proxied('Eip1967Direct', evmAddress(40)),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(heading(canvasElement).querySelector('[data-slot=badge]')).toHaveTextContent('Proxy')
-        expect(canvas.getByText(shortHash(evmAddress(40)))).toBeVisible()
-        expect(chips(canvasElement, 'Implementation')).toEqual(['EIP-1967 · upgradeable'])
-        expectFits(...tiles(canvasElement))
-    },
+        const impl = rowValue(canvasElement, 'Basic Info', 'Implementation')
+        expect(within(impl).getByRole('link', {name: shortHash(evmAddress(40))})).toHaveAttribute('href', `/address/${evmAddress(40)}`)
+        expect(impl.textContent).toContain('EIP-1967 · upgradeable')
+        expectFits(...summaryCards(canvasElement))
+    }),
 }
 
 export const ProxyFixed: StoryObj = {
     ...proxied('Eip1167', evmAddress(41)),
-    play: async ({canvasElement}) => expect(chips(canvasElement, 'Implementation')).toEqual(['EIP-1167 · fixed']),
+    play: async ({canvasElement}) => expect(rowValue(canvasElement, 'Basic Info', 'Implementation').textContent).toContain('EIP-1167 · fixed'),
 }
 
 // a diamond delegates to one facet per group of functions
 export const ProxyDiamond: StoryObj = {
     ...proxied('Eip2535Diamond', evmAddress(42), evmAddress(43), evmAddress(44)),
-    play: async ({canvas, canvasElement}) => {
-        expect(canvas.getByText('3 facets')).toBeVisible()
-        expect(chips(canvasElement, 'Implementation')).toEqual(['EIP-2535 · upgradeable'])
+    play: async ({canvasElement}) => {
+        const impl = rowValue(canvasElement, 'Basic Info', 'Implementation')
+        expect(impl.textContent).toContain('3 facets')
+        expect(impl.textContent).toContain('EIP-2535 · upgradeable')
     },
 }
 
 // a kind with no EIP number shows under the name the detector gives it
 export const ProxyNamedKind: StoryObj = {
     ...proxied('OpenZeppelin', evmAddress(45)),
-    play: async ({canvasElement}) => expect(chips(canvasElement, 'Implementation')).toEqual(['OpenZeppelin · upgradeable']),
+    play: async ({canvasElement}) => expect(rowValue(canvasElement, 'Basic Info', 'Implementation').textContent).toContain('OpenZeppelin · upgradeable'),
 }
 
-// a pair's share token names the two tokens it pools beside its own name and shows its reserves strip
+// a pair's share token names the two tokens it pools beside its own name, hides empty Pools row, and shows its reserves strip
 const pooled = pair(10, NUMN, {address: WTMR.id, symbol: 'wWTMR', decimals: 1})
 
 export const LpPair: StoryObj = {
     ...tokenPage(pooled, {holders: holders(pooled, 5), swaps: {[pooled.id]: 14}, knownTokens: [WTMR]}),
     play: async ({canvasElement}) => {
         expect(within(heading(canvasElement)).getByText('LP NUMN/wWTMR')).toBeVisible()
+        expect(within(card(canvasElement, 'Overview')).queryByText('Pools')).toBeNull()
         const strip = reservesTile(canvasElement)
         expect(within(strip).getByRole('link', {name: /NUMN reserve/})).toHaveAttribute('href', `/address/${NUMN.address}`)
         expect(within(strip).getByRole('link', {name: /wWTMR reserve/})).toHaveAttribute('href', `/token/${WTMR.id}`)
@@ -92,7 +202,7 @@ export const LpPair: StoryObj = {
         expect(within(strip).getByText('1 NUMN = 2,500 wWTMR')).toBeVisible()
         expect(within(strip).getByText('1 wWTMR = 0.0004 NUMN')).toBeVisible()
         expect(within(strip).getByText('14')).toBeVisible()
-        expectFits(...tiles(canvasElement), strip)
+        expectFits(...summaryCards(canvasElement), strip)
     },
 }
 
@@ -181,14 +291,14 @@ export const LpSameSymbol: StoryObj = {
     },
 }
 
-// a proxied LP pair keeps five KPI tiles above the full-width reserves strip
+// a proxied LP pair shows Implementation inside Basic Info above the full-width reserves strip
 const proxiedPair = {...pooled, ...proxy('Eip1167', evmAddress(46))}
 
 export const LpProxy: StoryObj = {
     ...tokenPage(proxiedPair, {holders: holders(proxiedPair, 3), swaps: {[proxiedPair.id]: 9}, knownTokens: [WTMR]}),
     play: async ({canvasElement}) => {
-        expect(tiles(canvasElement)).toHaveLength(5)
-        expectFits(...tiles(canvasElement), reservesTile(canvasElement))
+        expect(rowValue(canvasElement, 'Basic Info', 'Implementation').textContent).toContain('EIP-1167 · fixed')
+        expectFits(...summaryCards(canvasElement), reservesTile(canvasElement))
     },
 }
 
@@ -206,20 +316,21 @@ export const LpExtremeReserves: StoryObj = {
     play: async ({canvasElement}) => {
         const strip = reservesTile(canvasElement)
         expect(strip.querySelector('sub')).not.toBeNull()
-        expectFits(...tiles(canvasElement), strip)
+        expectFits(...summaryCards(canvasElement), strip)
     },
 }
 
-// a token that answers no name, symbol or decimals reads as Token, its supply counted in base units with no symbol
+// a token that answers no name, symbol or decimals reads as Token, with base-unit supply and a dash for Decimals
 export const NoMetadata: StoryObj = {
     ...tokenPage(bare, {holders: holders(bare, 5)}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(heading(canvasElement)).toHaveTextContent(/^Token$/)
-        expect(tile(canvasElement, 'Total supply').querySelector('[data-slot=card-title]')).toHaveTextContent(/^21Y$/)
-    },
+        expect(rowValue(canvasElement, 'Overview', 'Total Supply').textContent).toBe('21,000,000,000,000,000,000,000,000')
+        expect(rowValue(canvasElement, 'Basic Info', 'Decimals').textContent).toBe('—')
+    }),
 }
 
-// the mainnet DEX LP token, its whole supply a few billion of its smallest unit
+// the mainnet DEX LP token, its whole supply a few billion of its smallest unit, shown without truncation
 const nlp: TokenRow = {
     id: '0xacc96782e7336a38d066687f2bb6247fe854adad',
     name: 'Numen DEX LP',
@@ -248,12 +359,15 @@ export const DustSupply: StoryObj = {
         knownTokens: [WTMR],
     }),
     play: async ({canvasElement}) => {
-        expect(tile(canvasElement, 'Total supply').querySelector('[data-slot=card-title]')).toHaveTextContent('≈0 NLP')
+        expect(rowValue(canvasElement, 'Overview', 'Total Supply').textContent).toBe('0.00000000316227766 NLP')
         expect(within(reservesTile(canvasElement)).getByText('1 NUMN = 1 wWTMR')).toBeVisible()
     },
 }
 
 export const ExtremeNumbers: StoryObj = {
-    ...tokenPage(huge, {holders: holders(huge, 5)}),
-    play: async ({canvasElement}) => expectFits(heading(canvasElement), ...tiles(canvasElement)),
+    ...tokenPage({...huge, deployTx: {...huge.deployTx!, timestamp: FIXED_DEPLOY_TS}}, {holders: holders(huge, 5), yesterdayTransfers: 1_234_567, dayBeforeTransfers: 1_408_358}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(heading(canvasElement), ...summaryCards(canvasElement))
+        expectTimesFit(card(canvasElement, 'Basic Info'))
+    }),
 }

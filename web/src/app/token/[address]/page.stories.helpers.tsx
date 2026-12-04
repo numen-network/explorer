@@ -1,8 +1,11 @@
 import type {RequestHandler} from 'msw'
-import type {EvmActivity, TokenRow} from '@/lib/gql'
+import type {EvmActivity, TokenContractDeploy, TokenRow} from '@/lib/gql'
 import {HOLDER_DIST_LIMIT} from '@/lib/holderDistribution'
+import {at, block, HEAD, headUnder} from '../../../../../mock/fixtures.js'
 import {activity, token, UINT256_MAX} from '../../../../../mock/fixtures/evm.js'
 import {pageStory} from '../../../../.storybook/page'
+
+const DAY_MS = 86_400_000
 
 // the index answers the activity lookup in an order of its own, so the tallies
 // go in reversed and the page has to match them up by address
@@ -13,6 +16,11 @@ export const tokenPage = (
         topHolders = holders,
         transfers = [],
         transferCount = transfers.length,
+        yesterdayTransfers = 0,
+        dayBeforeTransfers = 0,
+        contractInfo = null,
+        blockTimes,
+        headTimestamp,
         pools = [],
         poolCount = pools.length,
         swaps = {},
@@ -25,6 +33,11 @@ export const tokenPage = (
         topHolders?: {balance?: string}[]
         transfers?: object[]
         transferCount?: number
+        yesterdayTransfers?: number
+        dayBeforeTransfers?: number
+        contractInfo?: TokenContractDeploy | null
+        blockTimes?: Record<number, string | null>
+        headTimestamp?: string | null
         pools?: TokenRow[]
         poolCount?: number
         swaps?: Record<string, number>
@@ -37,13 +50,33 @@ export const tokenPage = (
 ) => {
     const swapMap = Object.fromEntries(Object.entries(swaps).map(([k, v]) => [k.toLowerCase(), v]))
     const tokenLookup = new Map([tok, ...pools, ...knownTokens].map(t => [t.id.toLowerCase(), t]))
+    const headBlocks = headUnder().blocks
+    let servedTodayStart: string | null = null
     return pageStory(
         {
+            blocks: (args?: {where?: {height_eq?: number; timestamp_in?: unknown}}) => {
+                if (args?.where?.height_eq != null && args.where.height_eq !== 0) {
+                    const h = args.where.height_eq
+                    return [{height: h, timestamp: blockTimes && h in blockTimes ? blockTimes[h] : at(h)}]
+                }
+                if (args?.where?.height_eq !== 0 && args?.where?.timestamp_in == null) {
+                    const ts = headTimestamp !== undefined ? headTimestamp : new Date().toISOString()
+                    servedTodayStart = ts != null ? new Date(Math.floor(Date.parse(ts) / DAY_MS) * DAY_MS).toISOString() : null
+                    return [{height: HEAD, timestamp: ts, specVersion: block(HEAD).specVersion}]
+                }
+                return headBlocks(args)
+            },
             tokenById: tok,
+            contractById: contractInfo,
             tokenHolders: ({limit}: {limit?: number} = {}) => (limit === HOLDER_DIST_LIMIT ? topHolders : holders),
             evmAddresses: [...tallies].reverse(),
             tokenTransfers: transfers,
-            tokenTransfersConnection: {totalCount: transferCount},
+            tokenTransfersConnection: ({where}: {where?: {timestamp_gte?: string; timestamp_lt?: string}} = {}) => {
+                if (where?.timestamp_lt != null) {
+                    return {totalCount: where.timestamp_lt === servedTodayStart ? yesterdayTransfers : dayBeforeTransfers}
+                }
+                return {totalCount: transferCount}
+            },
             tokens: ({where}: {where?: {OR?: unknown[]; id_in?: string[]}} = {}) => {
                 if (where?.OR) return pools
                 if (where?.id_in) return where.id_in.map(id => tokenLookup.get(id.toLowerCase())).filter((t): t is TokenRow => t != null)

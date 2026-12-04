@@ -716,7 +716,7 @@ const tokenRow = (address, traits = {}) => ({
     totalSupply: numn(21_000_000),
     holderCount: 1_204,
     transferCount: 48_211,
-    deployTx: {id: hashOf('evm-tx', 300_000, 0), from: contract(0), block: {height: 300_000}},
+    deployTx: {id: hashOf('evm-tx', 300_000, 0), from: contract(0), timestamp: at(300_000), block: {height: 300_000}},
     firstBlock: 300_010,
     token0: null,
     token1: null,

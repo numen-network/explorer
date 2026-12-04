@@ -38,7 +38,7 @@ const NO_PAIR = {token0: null, token1: null, token0Symbol: null, token1Symbol: n
 const NO_PROXY = {proxyType: null, implementations: null}
 
 // the create tx as a token links it, the first tx of the block it landed in
-export const deployTx = (height, from = evmAddress(0)) => ({id: evmTxHash(height, 0), from, block: {height}})
+export const deployTx = (height, from = evmAddress(0)) => ({id: evmTxHash(height, 0), from, timestamp: at(height), block: {height}})
 
 // a token behind a proxy, as evm-proxy-detection names the kind and what it delegates to
 export const proxy = (proxyType, ...implementations) => ({proxyType, implementations})
