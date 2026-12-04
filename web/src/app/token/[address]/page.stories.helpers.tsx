@@ -10,12 +10,24 @@ export const tokenPage = (
     {
         holders = [],
         transfers = [],
+        transferCount = transfers.length,
         tallies = holders.map((h, i) => activity(h.address, i)),
         created = [],
         msw = [],
-    }: {holders?: {address: string}[]; transfers?: object[]; tallies?: EvmActivity[]; created?: object[]; msw?: RequestHandler[]} = {},
+    }: {holders?: {address: string}[]; transfers?: object[]; transferCount?: number; tallies?: EvmActivity[]; created?: object[]; msw?: RequestHandler[]} = {},
     searchParams = {}
-) => pageStory({tokenById: tok, tokenHolders: holders, evmAddresses: [...tallies].reverse(), tokenTransfers: transfers, evmTransactions: created}, {params: {address: tok.id}, searchParams, msw})
+) =>
+    pageStory(
+        {
+            tokenById: tok,
+            tokenHolders: holders,
+            evmAddresses: [...tallies].reverse(),
+            tokenTransfers: transfers,
+            tokenTransfersConnection: {totalCount: transferCount},
+            evmTransactions: created,
+        },
+        {params: {address: tok.id}, searchParams, msw}
+    )
 
 export const orbit = token(0)
 export const solo = token(2, {holderCount: 1, transferCount: 1})

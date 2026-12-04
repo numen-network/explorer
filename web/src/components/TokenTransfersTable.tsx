@@ -5,7 +5,7 @@ import {useMemo} from 'react'
 import {columnsFor, DataTable} from '@/components/DataTable'
 import {NONE, SELF} from '@/components/Detail'
 import HashText from '@/components/HashText'
-import {EvmAddrLink} from '@/components/links'
+import {BlockLink, EvmAddrLink} from '@/components/links'
 import {PoisoningMark, poisoningRow, TransferTxLink} from '@/components/Poisoning'
 import {TimeCell, TimeModeButton} from '@/components/TimeCell'
 import TokenIcon from '@/components/TokenIcon'
@@ -14,14 +14,15 @@ import type {TokenTransferRow} from '@/lib/gql'
 
 const col = columnsFor<TokenTransferRow>()
 
-export type TokenTransfersView = 'account' | 'block'
+export type TokenTransfersView = 'account' | 'block' | 'token'
 
 const VIEW: Record<TokenTransfersView, string[]> = {
     account: ['tx', 'time', 'from', 'to', 'token', 'amount'],
     block: ['tx', 'from', 'to', 'token', 'amount'],
+    token: ['tx', 'block', 'time', 'from', 'to', 'amount'],
 }
 
-export function TokenTransfersTable({rows, evm, view = 'account'}: {rows: TokenTransferRow[]; evm?: string; view?: TokenTransfersView}) {
+export function TokenTransfersTable({rows, evm, view = 'account', symbol}: {rows: TokenTransferRow[]; evm?: string; view?: TokenTransfersView; symbol?: string}) {
     const columns = useMemo(() => {
         const side = (a: string) => (evm && a === evm ? SELF : <EvmAddrLink addr={a} />)
         const all = {
@@ -30,9 +31,10 @@ export function TokenTransfersTable({rows, evm, view = 'account'}: {rows: TokenT
                 header: 'Transaction',
                 cell: ({row}) => {
                     const t = row.original
-                    return view === 'block' && !t.transaction && !t.extrinsic ? <PoisoningMark t={t}>{NONE}</PoisoningMark> : <TransferTxLink t={t} />
+                    return view !== 'account' && !t.transaction && !t.extrinsic ? <PoisoningMark t={t}>{NONE}</PoisoningMark> : <TransferTxLink t={t} />
                 },
             }),
+            block: col.display({id: 'block', header: 'Block', cell: ({row}) => <BlockLink height={row.original.block.height} />}),
             time: col.display({id: 'time', header: () => <TimeModeButton />, meta: {cellClassName: 'text-muted-foreground'}, cell: ({row}) => <TimeCell iso={row.original.timestamp} />}),
             from: col.display({id: 'from', header: 'From', meta: {className: 'w-1/2'}, cell: ({row}) => side(row.original.from)}),
             to: col.display({id: 'to', header: 'To', meta: {className: 'w-1/2'}, cell: ({row}) => side(row.original.to)}),
@@ -46,9 +48,14 @@ export function TokenTransfersTable({rows, evm, view = 'account'}: {rows: TokenT
                     </Link>
                 ),
             }),
-            amount: col.display({id: 'amount', header: 'Amount', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => <span>{fmtBalance(row.original.amount, row.original.token.decimals ?? 0)}</span>}),
+            amount: col.display({
+                id: 'amount',
+                header: view === 'token' && symbol ? `Amount (${symbol})` : 'Amount',
+                meta: {align: 'right', cellClassName: 'font-mono'},
+                cell: ({row}) => <span>{fmtBalance(row.original.amount, row.original.token.decimals ?? 0)}</span>,
+            }),
         }
         return col.columns(VIEW[view].map(k => all[k as keyof typeof all]))
-    }, [evm, view])
+    }, [evm, view, symbol])
     return <DataTable emptyClassName="py-5" columns={columns} rows={rows} getRowId={t => t.id} rowClassName={poisoningRow} />
 }

@@ -2331,9 +2331,11 @@ export function transfersFor(idHex: string, dir: 'in' | 'out' | '', limit: numbe
 }
 
 // a zero transfer sent by neither side is address poisoning
+const NOT_POISONING = '{OR: [{amount_gt: "0"}, {thirdParty_eq: false}]}'
+
 export function tokenTransfersFor(address: string, hideRisky: boolean, limit: number, offset: number) {
     const side = '{OR: [{from_eq: $a}, {to_eq: $a}]}'
-    const where = hideRisky ? `{AND: [${side}, {OR: [{amount_gt: "0"}, {thirdParty_eq: false}]}]}` : side
+    const where = hideRisky ? `{AND: [${side}, ${NOT_POISONING}]}` : side
     return gql<{tokenTransfers: TokenTransferRow[]; conn: {totalCount: number}}>(
         `query ($a: String!, $limit: Int!, $offset: Int!) {
             tokenTransfers(where: ${where}, orderBy: ${TOKEN_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }
@@ -2776,16 +2778,20 @@ const TOKEN_TRANSFER_FIELDS = `id from to amount thirdParty timestamp token { id
 const TOKEN_TRANSFER_ORDER = '[timestamp_DESC, logIndex_DESC, id_DESC]'
 const LOG_ORDER = '[logIndex_ASC, id_ASC]'
 
-export function tokenDetail(address: string, page: Slice) {
+export function tokenDetail(address: string, page: Slice, hideRisky = false) {
+    const ofToken = '{token: {id_eq: $id}}'
+    const where = hideRisky ? `{AND: [${ofToken}, ${NOT_POISONING}]}` : ofToken
     return gql<{
         tokenById: TokenRow | null
         tokenHolders: {id: string; address: string; balance: string}[]
         tokenTransfers: TokenTransferRow[]
+        tokenTransferCount?: {totalCount: number}
     }>(
         `query ($id: String!, $limit: Int!, $offset: Int!) {
             tokenById(id: $id) { ${TOKEN_FIELDS} }
             tokenHolders(where: {token: {id_eq: $id}, ${HELD}}, orderBy: ${HOLDER_ORDER}, limit: $limit, offset: $offset) { id address balance }
-            tokenTransfers(where: {token: {id_eq: $id}}, orderBy: ${TOKEN_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }
+            tokenTransfers(where: ${where}, orderBy: ${TOKEN_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }
+            ${hideRisky ? `tokenTransferCount: tokenTransfersConnection(where: ${where}, orderBy: id_ASC) { totalCount }` : ''}
         }`,
         {id: address, limit: page.limit, offset: page.offset}
     )

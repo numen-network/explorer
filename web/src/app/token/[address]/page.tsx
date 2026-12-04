@@ -6,20 +6,18 @@ import {AddrMark} from '@/components/addrHot'
 import ContractPanel from '@/components/ContractPanel'
 import CopyBtn from '@/components/CopyBtn'
 import Pager from '@/components/Pager'
-import {SplitRow, SplitRows} from '@/components/SplitRows'
+import {FilterChip} from '@/components/pills'
 import StatTile from '@/components/StatTile'
 import {TabNav, panelTabs} from '@/components/Tabs'
 import {BlockLink, EvmAddrLink, EvmTxLink} from '@/components/links'
-import {TimeCell} from '@/components/TimeCell'
 import PairBadge from '@/components/PairBadge'
-import {poisoningRow, TransferTxLink} from '@/components/Poisoning'
 import TokenIcon from '@/components/TokenIcon'
+import {TokenTransfersTable} from '@/components/TokenTransfersTable'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
-import HashText from '@/components/HashText'
-import {fmtBalance, fmtInt, shortHash} from '@/lib/format'
+import {fmtInt, shortHash} from '@/lib/format'
 import {evmActivity, tokenDetail} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {HoldersTable} from './tables'
@@ -49,10 +47,11 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const {address: raw} = await props.params
     const sp = await props.searchParams
     const tab = String(sp.tab ?? '')
+    const hide = tab === 'transfers' && sp.hide === 'risky' ? 'risky' : ''
     const pg = paging(sp)
     if (!isH160(raw)) notFound()
     const address = raw.toLowerCase()
-    const data = await tokenDetail(address, {limit: pg.size, offset: pg.offset})
+    const data = await tokenDetail(address, {limit: pg.size, offset: pg.offset}, !!hide)
     const token = data.tokenById
     if (!token) notFound()
     const dec = token.decimals ?? 0
@@ -76,32 +75,16 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
         </>
     )
 
+    const transfersHref = `/token/${address}?tab=transfers${hide ? '&hide=risky' : ''}`
     const transfers = (
         <>
-            <SplitRows>
-                {data.tokenTransfers.length === 0 && <div className="px-5 py-5 text-sm text-muted-foreground">None</div>}
-                {data.tokenTransfers.map(t => (
-                    <SplitRow
-                        key={t.id}
-                        className={poisoningRow(t)}
-                        lead={
-                            <>
-                                <BlockLink height={t.block.height} />
-                                <TransferTxLink t={t} />
-                                <span className="font-mono text-xs text-muted-foreground">
-                                    <HashText hash={t.from} /> → <HashText hash={t.to} />
-                                </span>
-                            </>
-                        }
-                    >
-                        <span className="font-mono">{fmtBalance(t.amount, dec, symbol)}</span>
-                        <span className="shrink-0 text-right text-xs text-muted-foreground">
-                            <TimeCell iso={t.timestamp} cycle />
-                        </span>
-                    </SplitRow>
-                ))}
-            </SplitRows>
-            <Pager paging={pg} total={token.transferCount} href={`/token/${address}?tab=transfers`} />
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+                <FilterChip label="Hide risky txns" href={`/token/${address}?tab=transfers${hide ? '' : '&hide=risky'}`} active={!!hide} />
+            </div>
+            <Card size="flush">
+                <TokenTransfersTable rows={data.tokenTransfers} view="token" symbol={symbol} />
+            </Card>
+            <Pager paging={pg} total={data.tokenTransferCount?.totalCount ?? token.transferCount} href={transfersHref} />
         </>
     )
 
