@@ -5,6 +5,7 @@ import Approx from '@/components/Approx'
 import {AddrMark} from '@/components/addrHot'
 import ContractPanel from '@/components/ContractPanel'
 import CopyBtn from '@/components/CopyBtn'
+import HolderDistribution from '@/components/HolderDistribution'
 import Pager from '@/components/Pager'
 import {FilterChip} from '@/components/pills'
 import StatTile from '@/components/StatTile'
@@ -20,7 +21,7 @@ import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtInt, shortHash} from '@/lib/format'
-import {contractTokens, evmActivity, tokenDetail} from '@/lib/gql'
+import {contractTokens, evmActivity, tokenDetail, tokenHolderBalances} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {HoldersTable} from './tables'
 import {withHeads} from '@/components/withHeads'
@@ -65,11 +66,15 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
         [deploy?.from, ...impls, ...data.tokenHolders.map(h => h.address), ...data.tokenTransfers.flatMap(t => [t.from, t.to])],
         [token.id]
     )
+    const activeTab = tab === 'transfers' || tab === 'contract' ? tab : 'holders'
     // every holder took part in a transfer, so the index tallied each one's activity
-    const [{evmAddresses}, contract, fetchedTokens] = await Promise.all([
+    const [{evmAddresses}, contract, fetchedTokens, topHolders] = await Promise.all([
         evmActivity(data.tokenHolders.map(h => h.address)),
         tab === 'contract' ? contractData(address) : null,
         contractTokens(labelIds),
+        activeTab === 'holders' && token.holderCount > 0 && token.totalSupply != null && BigInt(token.totalSupply) > 0n
+            ? tokenHolderBalances(address)
+            : null,
     ])
     const extraImplIds =
         contract?.lookup.status === 'verified' && contract.lookup.contract.proxyResolution?.isProxy
@@ -86,12 +91,23 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const half = kind ? 'sm:col-span-3 lg:col-span-1' : undefined
 
     const holders = (
-        <>
-            <Card size="flush">
-                <HoldersTable rows={data.tokenHolders.map(h => ({...h, activity: activity.get(h.address)!}))} offset={pg.offset} supply={token.totalSupply} decimals={dec} symbol={symbol} />
-            </Card>
-            <Pager paging={pg} total={token.holderCount} href={`/token/${address}?tab=holders`} />
-        </>
+        <div className="flex flex-col gap-3">
+            {topHolders && (
+                <HolderDistribution
+                    balances={topHolders.tokenHolders}
+                    holderCount={token.holderCount}
+                    totalSupply={token.totalSupply}
+                    decimals={dec}
+                    symbol={symbol}
+                />
+            )}
+            <div>
+                <Card size="flush">
+                    <HoldersTable rows={data.tokenHolders.map(h => ({...h, activity: activity.get(h.address)!}))} offset={pg.offset} supply={token.totalSupply} decimals={dec} symbol={symbol} />
+                </Card>
+                <Pager paging={pg} total={token.holderCount} href={`/token/${address}?tab=holders`} />
+            </div>
+        </div>
     )
 
     const transfersHref = `/token/${address}?tab=transfers${hide ? '&hide=risky' : ''}`

@@ -14,7 +14,7 @@ import {Label} from '@/components/ui/label'
 import {Switch} from '@/components/ui/switch'
 import {cn} from 'cn'
 import {governanceFiltersUrl} from '@/lib/actionFilters'
-import {ACCENT, ACCENT_SOFT, GRAY, GREEN, RED, SUPPORT, tint} from '@/lib/chartColors'
+import {ACCENT, ACCENT_SOFT, EDGE, GRAY, GREEN, RED, SUPPORT, tint} from '@/lib/chartColors'
 import type {CurveVoter} from '@/lib/curveVoters'
 import {curveAt, curveSamples, type Curve} from '@/lib/curves'
 import type {GovernanceStatsView, ReferendumStatPoint} from '@/lib/governanceStats'
@@ -26,12 +26,11 @@ import * as echarts from 'echarts'
 import {toSvg} from 'jdenticon'
 import Link from 'next/link'
 import {useRouter} from 'next/navigation'
-import {useEffect, useId, useRef, useState, type CSSProperties} from 'react'
+import {useEffect, useId, useRef, useState, type CSSProperties, type ReactNode} from 'react'
 import {create} from 'zustand'
 import {persist} from 'zustand/middleware'
 
 const SUB = '#7c828e'
-const EDGE = '#e8eaef'
 const GREEN_FILL = 'rgba(76,175,80,.11)'
 const SUB_FILL = 'rgba(124,130,142,.08)'
 const LABEL_FONT = '11px sans-serif'
@@ -1921,21 +1920,45 @@ export interface RingSlice {
     label: string
     value: number
     color: string
-    tip: string
+    tip: ReactNode
+    silent?: boolean
 }
 
 // a ring of shares with the whole written in its hole
 export function RingChart({slices, total, unit}: {slices: RingSlice[]; total: string; unit: string}) {
+    const chartTip = useChartTip()
     const ref = useChart({
         tooltip: {
             ...TOOLTIP,
             trigger: 'item',
             formatter: (params: unknown) => {
                 const s = slices[(params as {dataIndex: number}).dataIndex]
-                return tipRow(s.color, s.label, s.tip)
+                if (!s || s.silent) return ''
+                return chartTip(
+                    <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 gap-y-0.5 whitespace-normal">
+                        <span className="inline-flex items-center gap-1.5">
+                            <Swatch color={s.color} />
+                            {s.label}
+                        </span>
+                        <span className="font-semibold">{s.tip}</span>
+                    </div>
+                )
             },
         },
-        series: [{type: 'pie', radius: ['78%', '100%'], label: {show: false}, emphasis: {scale: false}, data: slices.map(s => ({name: s.label, value: s.value, itemStyle: {color: s.color}}))}],
+        series: [
+            {
+                type: 'pie',
+                radius: ['78%', '100%'],
+                label: {show: false},
+                emphasis: {scale: false},
+                data: slices.map(s => ({
+                    name: s.label,
+                    value: s.value,
+                    itemStyle: {color: s.color},
+                    ...(s.silent ? {silent: true, tooltip: {show: false}, emphasis: {disabled: true}} : {}),
+                })),
+            },
+        ],
     })
     return (
         <div className="relative size-42 shrink-0">

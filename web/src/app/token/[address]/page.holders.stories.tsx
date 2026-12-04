@@ -1,9 +1,12 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import * as echarts from 'echarts'
+import {expect, waitFor, within} from 'storybook/test'
+import {EDGE} from '@/lib/chartColors'
 import {fmtInt} from '@/lib/format'
+import {HOLDER_DIST_LIMIT} from '@/lib/holderDistribution'
 import {HEAD} from '../../../../../mock/fixtures.js'
-import {activity, evmAddress, holder, holders, token, UINT256_MAX, WTMR} from '../../../../../mock/fixtures/evm.js'
-import {columnTexts, expectAddressForm} from '../../../../.storybook/fit'
+import {activity, evmAddress, holder, holders, token, UINT256_MAX, units, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {columnTexts, expectAddressForm, expectFits, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import TokenPage from './page'
 import {tokenPage, orbit, solo, huge} from './page.stories.helpers'
@@ -11,32 +14,78 @@ import {tokenPage, orbit, solo, huge} from './page.stories.helpers'
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
 export default {title: 'Pages/Token/Holders', ...pageMeta(TokenPage)}
 
+const TITLE = 'Asset Breakdown by Holders'
 const burnt = token(5, {totalSupply: '0', holderCount: 0, transferCount: 2})
+const WTMR_TOP = holders(WTMR, HOLDER_DIST_LIMIT)
+
+// each row of the breakdown legend as [tier, amount, share]
+const breakdownRows = (root: HTMLElement) =>
+    within(within(root).getByRole('list', {name: TITLE}))
+        .getAllByRole('listitem')
+        .map(li => [...li.children].slice(1).map(el => el.textContent))
+
+const distributionCard = (root: HTMLElement) => within(root).getByRole('list', {name: TITLE}).closest('[data-slot=card]')!
+
+const ringSlices = (root: HTMLElement) => {
+    const el = distributionCard(root).querySelector<HTMLElement>('[_echarts_instance_]')!
+    const chart = echarts.getInstanceByDom(el)!
+    const series = chart.getOption().series as {data: {name: string; value: number; itemStyle: {color: string}; silent?: boolean}[]}[]
+    return series[0].data
+}
 
 export const Many: StoryObj = {
-    ...tokenPage(WTMR, {holders: holders(WTMR, 20)}),
-    play: async ({canvasElement}) => {
+    ...tokenPage(WTMR, {holders: WTMR_TOP.slice(0, 20), topHolders: WTMR_TOP}),
+    play: async context => {
+        const {canvasElement} = context
         expectAddressForm(canvasElement.querySelector('[data-slot=table-container]')!)
-        const tallies = holders(WTMR, 20).map((h, i) => activity(h.address, i))
+        const tallies = WTMR_TOP.slice(0, 20).map((h, i) => activity(h.address, i))
         expect(columnTexts(canvasElement, 'Transactions')).toEqual(tallies.map(a => fmtInt(a.txCount)))
         expect(columnTexts(canvasElement, 'First seen')).toEqual(tallies.map(a => `#${fmtInt(a.firstSeenBlock)}`))
         expect(columnTexts(canvasElement, 'Last active')).toEqual(tallies.map(a => `#${fmtInt(a.lastActiveBlock)}`))
+        expectFits(distributionCard(canvasElement))
+        expect(breakdownRows(canvasElement)).toEqual([
+            ['Top 10', '≈439.34K wWTMR', '35.14%'],
+            ['11-50', '≈235.53K wWTMR', '18.84%'],
+            ['51-100', '≈103.22K wWTMR', '8.25%'],
+            ['101-500', '≈240.79K wWTMR', '19.26%'],
+            ['Others', '≈231.09K wWTMR', '18.48%'],
+        ])
+        await tooltipsInView(context)
     },
 }
 
-export const PageThree = tokenPage(WTMR, {holders: holders(WTMR, 20, 40)}, {page: '3'})
+// paging down the table still summarizes the global top 500 holders
+export const PageThree: StoryObj = {
+    ...tokenPage(WTMR, {holders: WTMR_TOP.slice(40, 60), topHolders: WTMR_TOP}, {page: '3'}),
+    play: async ({canvasElement}) => {
+        expect(breakdownRows(canvasElement).map(([label]) => label)).toEqual(['Top 10', '11-50', '51-100', '101-500', 'Others'])
+    },
+}
 
-export const One = tokenPage(solo, {holders: [holder(solo, evmAddress(0), solo.totalSupply)]})
+export const One: StoryObj = {
+    ...tokenPage(solo, {holders: [holder(solo, evmAddress(0), solo.totalSupply)]}),
+    play: async ({canvasElement}) => {
+        expect(breakdownRows(canvasElement)).toEqual([['Top 10', '21M RSC', '100.00%']])
+    },
+}
 
-export const Empty = tokenPage(burnt)
+export const Empty: StoryObj = {
+    ...tokenPage(burnt),
+    play: async ({canvas}) => {
+        expect(canvas.queryByText(TITLE)).toBeNull()
+    },
+}
 
 // what each holder reads in the Share column, in table order
 const shares = (root: HTMLElement) => columnTexts(root, 'Share')
 
-// a share of a supply nobody read has no figure
+// a share of a supply nobody read has no figure and hides the breakdown card
 export const SupplyUnknown: StoryObj = {
     ...tokenPage({...orbit, totalSupply: null, holderCount: 5}, {holders: holders(orbit, 5)}),
-    play: async ({canvasElement}) => expect(shares(canvasElement)).toEqual(Array(5).fill('—')),
+    play: async ({canvas, canvasElement}) => {
+        expect(shares(canvasElement)).toEqual(Array(5).fill('—'))
+        expect(canvas.queryByText(TITLE)).toBeNull()
+    },
 }
 
 // a holder just short of half the largest supply with as many transactions as
@@ -46,9 +95,73 @@ export const ExtremeNumbers: StoryObj = {
         holders: [holder(huge, evmAddress(0), (BigInt(UINT256_MAX) / 2n).toString()), holder(huge, evmAddress(1), '1')],
         tallies: [{id: evmAddress(0), txCount: 2_147_483_647, firstSeenBlock: 0, lastActiveBlock: HEAD}, {...activity(evmAddress(1), 1), lastActiveBlock: null}],
     }),
-    play: async ({canvasElement}) => {
+    play: async context => {
+        const {canvasElement} = context
         await expect(shares(canvasElement)).toEqual(['49.99%', '<0.01%'])
         await expect(columnTexts(canvasElement, 'Transactions')).toEqual(['2,147,483,647', '37'])
         expect(columnTexts(canvasElement, 'Last active')).toEqual([`#${fmtInt(HEAD)}`, ''])
+        expectFits(distributionCard(canvasElement))
+        expect(breakdownRows(canvasElement).map(([label, , share]) => [label, share])).toEqual([
+            ['Top 10', '50.00%'],
+            ['Others', '49.99%'],
+        ])
+        await tooltipsInView(context)
+    },
+}
+
+// at exactly 500 holders every holder falls inside the four ranked tiers, leaving no Others row
+const atLimitToken = token(6, {totalSupply: units(500, 9), holderCount: HOLDER_DIST_LIMIT})
+const atLimitHolders = Array.from({length: HOLDER_DIST_LIMIT}, (_, i) => holder(atLimitToken, evmAddress(i), units(1, 9)))
+
+export const DistributionAtLimit: StoryObj = {
+    ...tokenPage(atLimitToken, {holders: atLimitHolders.slice(0, 20), topHolders: atLimitHolders}),
+    play: async ({canvasElement}) => {
+        expect(breakdownRows(canvasElement)).toEqual([
+            ['Top 10', '10 SHRD', '2.00%'],
+            ['11-50', '40 SHRD', '8.00%'],
+            ['51-100', '50 SHRD', '10.00%'],
+            ['101-500', '400 SHRD', '80.00%'],
+        ])
+        await waitFor(() => expect(ringSlices(canvasElement)).toHaveLength(4))
+    },
+}
+
+// supply held outside indexed holders draws as a silent track arc instead of fabricating an Others tier
+const gappedToken = token(7, {totalSupply: units(1_000, 18), holderCount: 5})
+const gappedHolders = Array.from({length: 5}, (_, i) => holder(gappedToken, evmAddress(i), units(160, 18)))
+
+export const DistributionUntracked: StoryObj = {
+    ...tokenPage(gappedToken, {holders: gappedHolders}),
+    play: async ({canvasElement}) => {
+        expect(breakdownRows(canvasElement)).toEqual([['Top 10', '800 LBND', '80.00%']])
+        await waitFor(() => {
+            const slices = ringSlices(canvasElement)
+            expect(slices).toHaveLength(2)
+            expect(slices[0].value).toBeCloseTo(80, 2)
+            expect(slices[1]).toMatchObject({value: 20, silent: true, itemStyle: {color: EDGE}})
+        })
+    },
+}
+
+// when indexed balances exceed reported supply, Others is omitted as zero and ring values stay normalized
+const overSupplyToken = token(8, {totalSupply: units(1_000, 18), holderCount: 600})
+const overSupplyHolders = [
+    ...Array.from({length: 10}, (_, i) => holder(overSupplyToken, evmAddress(i), units(90, 18))),
+    ...Array.from({length: 20}, (_, i) => holder(overSupplyToken, evmAddress(10 + i), units(15, 18))),
+]
+
+export const DistributionOverSupply: StoryObj = {
+    ...tokenPage(overSupplyToken, {holders: overSupplyHolders.slice(0, 20), topHolders: overSupplyHolders}),
+    play: async ({canvasElement}) => {
+        expect(breakdownRows(canvasElement)).toEqual([
+            ['Top 10', '900 MUD', '90.00%'],
+            ['11-50', '300 MUD', '30.00%'],
+        ])
+        await waitFor(() => {
+            const slices = ringSlices(canvasElement)
+            expect(slices).toHaveLength(2)
+            expect(slices[0].value).toBeCloseTo(75, 2)
+            expect(slices[1].value).toBeCloseTo(25, 2)
+        })
     },
 }

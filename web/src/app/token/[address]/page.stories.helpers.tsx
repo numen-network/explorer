@@ -1,5 +1,6 @@
 import type {RequestHandler} from 'msw'
 import type {EvmActivity, TokenRow} from '@/lib/gql'
+import {HOLDER_DIST_LIMIT} from '@/lib/holderDistribution'
 import {activity, token, UINT256_MAX} from '../../../../../mock/fixtures/evm.js'
 import {pageStory} from '../../../../.storybook/page'
 
@@ -9,18 +10,27 @@ export const tokenPage = (
     tok: TokenRow,
     {
         holders = [],
+        topHolders = holders,
         transfers = [],
         transferCount = transfers.length,
         tallies = holders.map((h, i) => activity(h.address, i)),
         created = [],
         msw = [],
-    }: {holders?: {address: string}[]; transfers?: object[]; transferCount?: number; tallies?: EvmActivity[]; created?: object[]; msw?: RequestHandler[]} = {},
+    }: {
+        holders?: {address: string; balance?: string}[]
+        topHolders?: {balance?: string}[]
+        transfers?: object[]
+        transferCount?: number
+        tallies?: EvmActivity[]
+        created?: object[]
+        msw?: RequestHandler[]
+    } = {},
     searchParams = {}
 ) =>
     pageStory(
         {
             tokenById: tok,
-            tokenHolders: holders,
+            tokenHolders: ({limit}: {limit?: number} = {}) => (limit === HOLDER_DIST_LIMIT ? topHolders : holders),
             evmAddresses: [...tallies].reverse(),
             tokenTransfers: transfers,
             tokenTransfersConnection: {totalCount: transferCount},

@@ -2,6 +2,7 @@ import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, VALIDATOR_STATES, t
 import {decisionOf, weigh, type Decision, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
+import {HOLDER_DIST_LIMIT} from './holderDistribution'
 import {BAD_JUDGEMENTS, GOOD_JUDGEMENTS} from './identity'
 import {ss58TryDecode} from './ss58'
 import {spendStateWhere, type SpendState, type SpendTimes} from './spends'
@@ -2804,6 +2805,15 @@ export function tokenDetail(address: string, page: Slice, hideRisky = false) {
             ${hideRisky ? `tokenTransferCount: tokenTransfersConnection(where: ${where}, orderBy: id_ASC) { totalCount }` : ''}
         }`,
         {id: address, limit: page.limit, offset: page.offset}
+    )
+}
+
+export function tokenHolderBalances(address: string) {
+    return gql<{tokenHolders: {balance: string}[]}>(
+        `query ($id: String!) {
+            tokenHolders(where: {token: {id_eq: $id}, ${HELD}}, orderBy: ${HOLDER_ORDER}, limit: ${HOLDER_DIST_LIMIT}) { balance }
+        }`,
+        {id: address}
     )
 }
 
