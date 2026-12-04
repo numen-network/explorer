@@ -6,6 +6,8 @@ const GWEI = 10n ** 9n
 
 export const TOPIC = {
     transfer: '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
+    transferSingle: '0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62',
+    transferBatch: '0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb',
     deposit: '0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c',
     ownershipTransferred: '0x8be0079c531659141344cd1fd0a4f28419497f9722a3daafe3b4186f6b6457e0',
     swap: '0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822',
@@ -275,4 +277,103 @@ export function matchTokenTransfer(row, where) {
     if (where.amount_gt != null && BigInt(row.amount) <= BigInt(where.amount_gt)) return false
     if (where.thirdParty_eq != null && Boolean(row.thirdParty) !== where.thirdParty_eq) return false
     return true
+}
+
+export const NFT_LONG_ID = '9968810016570851321563000000'
+
+const NFT_KINDS = [
+    {name: 'Numen Genesis Stones', symbol: 'NGS'},
+    {name: 'PoScan Artifacts', symbol: 'PSA'},
+    {name: 'Numen Domains', symbol: 'NNS'},
+    {name: 'Numen Badges', symbol: 'NBADGE'},
+    {name: 'Founding Validators', symbol: 'FVAL'},
+]
+
+export function nftCollection(n, standard = 'ERC721', traits = {}) {
+    const kind = NFT_KINDS[n % NFT_KINDS.length]
+    const is721 = standard === 'ERC721'
+    const tokenCount = is721 ? Math.max(1, Math.round(10_000 / (n + 1))) : Math.max(1, 40 - n * 5)
+    const holderCount = is721 ? Math.max(1, Math.round(1_842 / (n + 1))) : Math.max(1, 204 - n * 25)
+    const transferCount = is721 ? Math.max(1, Math.round(24_619 / (n + 1))) : Math.max(1, 1_271 - n * 150)
+    const deployHeight = 512_000 + n * 4_000
+    return {
+        id: evmAddress(2000 + n),
+        standard,
+        ...kind,
+        totalSupply: is721 ? String(tokenCount) : null,
+        tokenCount,
+        holderCount,
+        transferCount,
+        deployTx: deployTx(deployHeight, evmAddress(n % 5)),
+        firstBlock: deployHeight + 4,
+        ...NO_PROXY,
+        ...traits,
+    }
+}
+
+export function nftToken(col, tokenId, traits = {}) {
+    const idStr = String(tokenId)
+    const is721 = col.standard === 'ERC721'
+    const lastBlock = HEAD - 12
+    return {
+        id: `${col.id}-${idStr}`,
+        tokenId: idStr,
+        owner: is721 ? evmAddress(Number(BigInt(tokenId) % 20n) + 1) : null,
+        totalSupply: is721 ? null : '1000',
+        holderCount: is721 ? 1 : 15,
+        transferCount: is721 ? 2 : 11,
+        firstBlock: col.firstBlock,
+        lastTransferBlock: lastBlock,
+        lastTransferTimestamp: at(lastBlock),
+        ...traits,
+    }
+}
+
+export function nftHolder(col, address, n = 0, traits = {}) {
+    const is721 = col.standard === 'ERC721'
+    const count = Math.max(1, is721 ? Math.round(612 / (n + 1)) : 24 - n * 2)
+    const lastBlock = HEAD - (n + 1) * 15
+    return {
+        id: `${col.id}-${address}`,
+        address,
+        balance: is721 ? String(count) : null,
+        tokenTypeCount: count,
+        lastTransferBlock: lastBlock,
+        lastTransferTimestamp: at(lastBlock),
+        ...traits,
+    }
+}
+
+export function nftBalance(col, tokenId, owner, amount = '1', n = 0, traits = {}) {
+    const idStr = String(tokenId)
+    const lastBlock = HEAD - (n + 1) * 10
+    return {
+        id: `${col.id}-${idStr}-${owner}`,
+        tokenId: idStr,
+        owner,
+        balance: String(amount),
+        lastTransferBlock: lastBlock,
+        lastTransferTimestamp: at(lastBlock),
+        ...traits,
+    }
+}
+
+export function nftTransfer(col, tokenId, height, index, traits = {}) {
+    const is721 = col.standard === 'ERC721'
+    return {
+        id: `${evmTxHash(height, index)}-${index}`,
+        standard: col.standard,
+        operator: is721 ? null : evmAddress(index % 5),
+        from: evmAddress(index % 7),
+        to: evmAddress((index % 7) + 7),
+        tokenId: String(tokenId),
+        amount: is721 ? '1' : String((index + 1) * 10),
+        batchIndex: null,
+        timestamp: at(height),
+        collection: {id: col.id, standard: col.standard, name: col.name, symbol: col.symbol},
+        transaction: {id: evmTxHash(height, index)},
+        extrinsic: {id: squidId(height, index + 1)},
+        block: {height},
+        ...traits,
+    }
 }

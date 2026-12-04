@@ -17,6 +17,7 @@ import {evmStateAt, type EvmState} from './evmState'
 import {mapFrontierEvm, parseEvmBlockHash} from './frontier'
 import {mapReviveEvm, reviveBlockHash, reviveEvmAddresses} from './revive'
 import {collectBlockContracts, finalizeContracts} from './contracts'
+import {finalizeNfts} from './nfts'
 import {Ctx, Fields, originOf, processor, rpc} from './processor'
 import {collectGovEvent, finalizeGovernance, movedDelegates, refreshDelegates, syncReferendumVotes, syncVoterStats, totalAccountVotes} from './governance'
 import {collectValidatorEvent, finalizeValidators, seedGenesisValidators} from './validators'
@@ -60,6 +61,7 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
     const getEvmState = () => (evmState ??= evmStateAt(rpc, lastHeader))
     await fetchObjects(ctx, batch)
     await finalizeTokens(ctx, batch, getEvmState)
+    await finalizeNfts(ctx, batch, getEvmState, createTxs)
     await finalizeReserves(ctx, batch)
     await finalizeTokenTransferPairs(ctx, batch)
     await finalizeEvmAddresses(ctx, batch, getEvmState)
@@ -714,6 +716,11 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.insert(batch.tokenTransfers)
     await ctx.store.upsert(batch.holders)
     await ctx.store.upsert(batch.tokenTransferPairs)
+    await ctx.store.upsert(batch.nftCollections)
+    await ctx.store.upsert(batch.nftTokens)
+    await ctx.store.upsert(batch.nftBalances)
+    await ctx.store.upsert(batch.nftHolders)
+    await ctx.store.insert(batch.nftTransfers)
     await ctx.store.upsert([...batch.evmAddresses.values()])
     await ctx.store.upsert(batch.contracts)
     await ctx.store.upsert(batch.contractDays)

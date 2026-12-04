@@ -2,6 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
 import {ss58Encode} from '@/lib/ss58'
 import {PEOPLE, base, chainInfo} from '../../../../mock/fixtures.js'
+import {nftCollection} from '../../../../mock/fixtures/evm.js'
 import {expectFits} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import SearchPage from './page'
@@ -17,6 +18,15 @@ export const NothingFound = results('zzz', [], [])
 export const OneAccountRedirects = pageStory(hits([PEOPLE[5]], []), {searchParams: {q: 'nova fund'}, redirect: `/account/${ss58Encode(PEOPLE[5].id, chainInfo.ss58)}`})
 
 export const OneTokenRedirects = pageStory(hits([], [NOVA]), {searchParams: {q: 'nova points'}, redirect: `/token/${NOVA.id}`})
+
+const STONES_NFT = nftCollection(0, 'ERC721')
+
+export const OneNftRedirects = pageStory(hits([], [], [STONES_NFT]), {searchParams: {q: 'genesis stones'}, redirect: `/nft/${STONES_NFT.id}`})
+
+export const H160NftRedirects = pageStory(
+    {tokens: [], nftCollections: [{id: STONES_NFT.id}]},
+    {searchParams: {q: STONES_NFT.id}, redirect: `/nft/${STONES_NFT.id}`}
+)
 
 const HASH = '0x' + 'ab'.repeat(32)
 const lookups = (account: object | null) => ({blocks: ({where}: {where?: {OR?: object}}) => (where?.OR ? [] : base.blocks({where})), extrinsics: [], evmTransactions: [], accountById: account, ...hits([], [])})

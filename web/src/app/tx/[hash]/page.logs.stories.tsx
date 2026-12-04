@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {encodeAbiParameters, keccak256, parseAbi, toEventSelector, toHex} from 'viem'
 import {HEAD} from '../../../../../mock/fixtures.js'
-import {calldata, evmAddress, evmLog, evmTx, exit, EXIT, NUMN, pair, SELECTOR, TOPIC, topicOf, units, word, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {calldata, evmAddress, evmLog, evmTx, exit, EXIT, nftCollection, NUMN, pair, SELECTOR, TOPIC, topicOf, units, word, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {NST} from '../../../../../mock/fixtures/sourcify.js'
 import {expectAddressForm, expectFits, tabPanel} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
@@ -209,5 +209,37 @@ export const LabeledAddresses: StoryObj = {
         await expect(logs).toHaveTextContent('wWTMR')
         await expect(logs).toHaveTextContent('LP NUMN/wWTMR')
         expectFits(...[...logs.querySelectorAll('a[href^="/address/"]')].map(link => link.closest('[data-slot=card] > *')!))
+    },
+}
+
+const nftCol721 = nftCollection(0, 'ERC721')
+const nftCol1155 = nftCollection(3, 'ERC1155')
+const nftLogsTx = evmTx(HEAD - 29, 0, {from: alice, to: nftCol721.id, input: '0x42842e0e', gasLimit: '150000', gasUsed: '95000', ...exit(EXIT.returned)})
+const nftEventLogs = [
+    evmLog(nftLogsTx, 0, {
+        address: nftCol721.id,
+        topics: [TOPIC.transfer, topicOf(alice), topicOf(bob), `0x${word(42)}`],
+        data: '0x',
+    }),
+    evmLog(nftLogsTx, 1, {
+        address: nftCol1155.id,
+        topics: [TOPIC.transferSingle, topicOf(alice), topicOf(alice), topicOf(bob)],
+        data: `0x${word(7)}${word(25)}`,
+    }),
+]
+
+// ERC721 4-topic Transfer and ERC1155 TransferSingle decode via builtin ABI without colliding with ERC20 Transfer
+export const NftBuiltinEvents: StoryObj = {
+    ...txPage(nftLogsTx, {logs: nftEventLogs, nftCollections: [nftCol721, nftCol1155]}, LOGS_TAB),
+    play: async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const cards = [...panel.querySelectorAll('[data-slot=card] > *')] as HTMLElement[]
+        await expect(cards[0]).toHaveTextContent('Transfer')
+        await expect(cards[0]).toHaveTextContent('tokenId')
+        await expect(cards[0]).toHaveTextContent('42')
+        await expect(cards[1]).toHaveTextContent('TransferSingle')
+        await expect(cards[1]).toHaveTextContent('operator')
+        await expect(cards[1]).toHaveTextContent('25')
+        expectFits(...cards)
     },
 }

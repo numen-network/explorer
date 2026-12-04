@@ -32,6 +32,7 @@ interface AddressData {
     // explicit Contract row; when omitted and created has an entry, inferred from created[0]
     contractInfo?: object | null
     asToken?: object | null
+    asNft?: object | null
     // the account an index row says the H160 maps to
     mapped?: object[]
     // account row read by fallback id when mapped is absent or under Frontier
@@ -56,7 +57,7 @@ type BlockArgs = {where?: {height_eq?: number; height_in?: number[]; timestamp_i
 // the index keeps rows for tokens the address doesn't hold, only a query asking for a balance above zero leaves them out
 export const addressPage = (
     address: string,
-    {txs = [], transfers = [], transferCount, holdings = [], notHeld = [], logs = [], created = [], published = [], contractInfo, asToken = null, mapped = [], fallback = null, evmAddress: evm = null, contracts = [], blockTimes, specVersion}: AddressData = {},
+    {txs = [], transfers = [], transferCount, holdings = [], notHeld = [], logs = [], created = [], published = [], contractInfo, asToken = null, asNft = null, mapped = [], fallback = null, evmAddress: evm = null, contracts = [], blockTimes, specVersion}: AddressData = {},
     searchParams = {},
     msw: RequestHandler[] = []
 ) => {
@@ -120,6 +121,7 @@ export const addressPage = (
             contractsConnection: {totalCount: published.length},
             contractById: contractInfo !== undefined ? contractInfo : inferredContract,
             tokenById: asToken,
+            nftCollectionById: asNft,
             tokens: ({where}: {where?: {id_in?: string[]}} = {}) =>
                 (where?.id_in ?? []).map(id => publishedTokenById.get(id.toLowerCase())).filter((t): t is NonNullable<typeof t> => t != null),
             accounts: ({where}: AccountArgs = {}) => {

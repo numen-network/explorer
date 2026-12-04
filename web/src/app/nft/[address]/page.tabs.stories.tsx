@@ -1,0 +1,34 @@
+import type {StoryObj} from '@storybook/nextjs-vite'
+import {expect, within} from 'storybook/test'
+import {tabCount} from '../../../../.storybook/fit'
+import {pageMeta} from '../../../../.storybook/page'
+import NftCollectionPage from './page'
+import {nftCollectionPage, stones} from './page.stories.helpers'
+
+export default {title: 'Pages/NFT Collection/Tabs', ...pageMeta(NftCollectionPage)}
+
+const nav = (root: HTMLElement) => within(within(root).getByRole('navigation', {name: 'NFT Collection'}))
+
+export const EveryTab: StoryObj = {
+    ...nftCollectionPage(stones),
+    play: async ({canvasElement}) => {
+        const strip = nav(canvasElement)
+        expect(strip.getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transfers/)
+        expect(['transfers', 'holders', 'inventory'].map(slug => tabCount(canvasElement, slug))).toEqual(['24,619', '1,842', '10,000'])
+        expect(strip.getByRole('link', {name: 'Contract'})).toBeVisible()
+    },
+}
+
+export const HoldersOpen: StoryObj = {
+    ...nftCollectionPage(stones, {}, {tab: 'holders'}),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Holders/)
+    },
+}
+
+export const InventoryOpen: StoryObj = {
+    ...nftCollectionPage(stones, {}, {tab: 'inventory'}),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Inventory/)
+    },
+}

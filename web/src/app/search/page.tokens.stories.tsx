@@ -1,6 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
 import {PEOPLE, chainInfo} from '../../../../mock/fixtures.js'
+import {nftCollection} from '../../../../mock/fixtures/evm.js'
 import {all, expectFits} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import SearchPage from './page'
@@ -44,3 +45,17 @@ export const LastPage: StoryObj = {
 export const WithMissingMetadata = results('token', [], [tokenAt(0xbeef, null, null), tokenAt(0xcafe, 'Token Without Symbol', null), tokenAt(0xf00d, null, 'NOSYM')])
 
 export const LongName: StoryObj = {...long({tab: 'tokens'}), play: async ({canvasElement}) => expectFits(...tokenRows(canvasElement))}
+
+const stonesNft = nftCollection(0, 'ERC721')
+const badgesNft = nftCollection(3, 'ERC1155')
+
+export const WithNftCollections: StoryObj = {
+    ...results('numen', [], [NOVA], {tab: 'tokens'}, [stonesNft, badgesNft]),
+    play: async ({canvas, canvasElement}) => {
+        expect(tokenRows(canvasElement).map(r => r.getAttribute('href'))).toEqual([`/token/${NOVA.id}`])
+        const nftLinks = [...canvasElement.querySelectorAll<HTMLElement>('a[href^="/nft/"]')]
+        expect(nftLinks.map(r => r.getAttribute('href'))).toEqual([`/nft/${stonesNft.id}`, `/nft/${badgesNft.id}`])
+        await expect(canvas.getByText('ERC721')).toBeVisible()
+        await expect(canvas.getByText('ERC1155')).toBeVisible()
+    },
+}

@@ -1,0 +1,97 @@
+import type {StoryObj} from '@storybook/nextjs-vite'
+import {expect, screen, within} from 'storybook/test'
+import {shortHash} from '@/lib/format'
+import type {NftCollectionRow} from '@/lib/gql'
+import {evmAddress, proxy} from '../../../../../mock/fixtures/evm.js'
+import {all, cardsFit, expectFits, expectTimesFit} from '../../../../.storybook/fit'
+import {pageMeta} from '../../../../.storybook/page'
+import NftCollectionPage from './page'
+import {badges, bare721, nftCollectionPage, stones} from './page.stories.helpers'
+
+export default {title: 'Pages/NFT Collection/Overview', ...pageMeta(NftCollectionPage)}
+
+const FIXED_DEPLOY_TS = '2026-09-20T08:35:06.000Z'
+const FIXED_FIRST_TS = '2026-09-29T20:55:45.000Z'
+
+const card = (root: HTMLElement, title: 'Overview' | 'Basic Info') => within(root).getByText(title, {selector: 'div'}).closest<HTMLElement>('[data-slot=card]')!
+const rowValue = (root: HTMLElement, title: 'Overview' | 'Basic Info', label: string) =>
+    within(card(root, title)).getByText(label, {selector: 'div'}).nextElementSibling as HTMLElement
+
+const deployedStones: NftCollectionRow = {...stones, deployTx: {...stones.deployTx!, timestamp: FIXED_DEPLOY_TS}}
+const deployedBadges: NftCollectionRow = {...badges, ...proxy('Eip1967Direct', evmAddress(40)), deployTx: {...badges.deployTx!, timestamp: FIXED_DEPLOY_TS}}
+
+export const Erc721Deployed: StoryObj = {
+    ...nftCollectionPage(deployedStones, {yesterdayTransfers: 12, dayBeforeTransfers: 10}),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('ERC721')).toBeVisible()
+        expect(header.queryByText('Proxy')).toBeNull()
+
+        expect(rowValue(canvasElement, 'Overview', 'Total Supply').textContent).toBe('10,000')
+        expect(rowValue(canvasElement, 'Overview', 'Token IDs').textContent).toBe('10,000')
+        expect(rowValue(canvasElement, 'Overview', 'Holders').textContent).toBe('1,842')
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Total)').textContent).toBe('24,619')
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('12 (+20.00%)')
+
+        const issuer = rowValue(canvasElement, 'Basic Info', 'Issuer')
+        expect(within(issuer).getByRole('link', {name: shortHash(stones.deployTx!.from)})).toHaveAttribute('href', `/address/${stones.deployTx!.from}`)
+        const issuingTime = rowValue(canvasElement, 'Basic Info', 'Issuing Time')
+        expect(within(issuingTime).getByRole('link', {name: '#512,000'})).toHaveAttribute('href', '/block/512000')
+        expect(issuingTime.textContent).toContain('2026-09-20 08:35:06 (UTC)')
+        const creationTx = rowValue(canvasElement, 'Basic Info', 'Creation Tx')
+        expect(within(creationTx).getByRole('link', {name: shortHash(stones.deployTx!.id)})).toHaveAttribute('href', `/tx/${stones.deployTx!.id}`)
+        expectTimesFit(card(canvasElement, 'Basic Info'))
+
+        const supplyTip = canvas.getByLabelText("Returned by the contract's totalSupply method")
+        await userEvent.hover(supplyTip)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent("Returned by the contract's totalSupply method")
+        await userEvent.unhover(supplyTip)
+    }),
+}
+
+export const Erc1155WithProxy: StoryObj = {
+    ...nftCollectionPage(deployedBadges, {yesterdayTransfers: 8, dayBeforeTransfers: 10}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('ERC1155')).toBeVisible()
+        await expect(header.getByText('Proxy')).toBeVisible()
+
+        expect(within(card(canvasElement, 'Overview')).queryByText('Total Supply')).toBeNull()
+        expect(rowValue(canvasElement, 'Overview', 'Token IDs').textContent).toBe('25')
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('8 (−20.00%)')
+
+        const impl = rowValue(canvasElement, 'Basic Info', 'Implementation')
+        expect(within(impl).getByRole('link', {name: shortHash(evmAddress(40))})).toHaveAttribute('href', `/address/${evmAddress(40)}`)
+        expect(impl.textContent).toContain('EIP-1967 · upgradeable')
+        expectFits(card(canvasElement, 'Overview'), card(canvasElement, 'Basic Info'))
+    }),
+}
+
+export const NoMetadataAndFirstSeen: StoryObj = {
+    ...nftCollectionPage(bare721, {blockTimes: {[bare721.firstBlock]: FIXED_FIRST_TS}, headTimestamp: null}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(canvas.getByRole('heading', {level: 1})).toHaveTextContent(/^NFT Collection$/)
+        expect(rowValue(canvasElement, 'Overview', 'Total Supply').textContent).toBe('—')
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('—')
+        const basic = card(canvasElement, 'Basic Info')
+        expect(within(basic).queryByText('Issuer')).toBeNull()
+        expect(within(basic).queryByText('Issuing Time')).toBeNull()
+        expect(within(basic).queryByText('Creation Tx')).toBeNull()
+        expect(rowValue(canvasElement, 'Basic Info', 'First Seen').textContent).toContain('2026-09-29 20:55:45 (UTC)')
+        expectTimesFit(basic)
+    }),
+}
+
+export const FactoryDeployed: StoryObj = {
+    ...nftCollectionPage(
+        {...stones, deployTx: null},
+        {contractInfo: {deployer: evmAddress(9), deployBlock: 512_000, deployTimestamp: FIXED_DEPLOY_TS, deployTx: null}}
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const basic = card(canvasElement, 'Basic Info')
+        expect(within(rowValue(canvasElement, 'Basic Info', 'Issuer')).getByRole('link', {name: shortHash(evmAddress(9))})).toHaveAttribute('href', `/address/${evmAddress(9)}`)
+        expect(rowValue(canvasElement, 'Basic Info', 'Issuing Time').textContent).toContain('#512,000')
+        expect(within(basic).queryByText('Creation Tx')).toBeNull()
+        expectTimesFit(basic)
+    }),
+}

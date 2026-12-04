@@ -2,6 +2,7 @@ import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, I
 import {Extrinsic} from "./extrinsic.model"
 import {Block} from "./block.model"
 import {TokenTransfer} from "./tokenTransfer.model"
+import {NftTransfer} from "./nftTransfer.model"
 
 @Index_("idx_evm_transaction_from_timestamp_tx_index_bde12306", ["from", "timestamp", "txIndex"], {unique: false})
 @Entity_()
@@ -100,4 +101,7 @@ export class EvmTransaction {
 
     @OneToMany_(() => TokenTransfer, e => e.transaction)
     tokenTransfers!: Relation_<TokenTransfer[]>
+
+    @OneToMany_(() => NftTransfer, e => e.transaction)
+    nftTransfers!: Relation_<NftTransfer[]>
 }

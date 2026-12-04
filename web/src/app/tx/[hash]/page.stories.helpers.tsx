@@ -8,10 +8,10 @@ type Tx = ReturnType<typeof evmTx>
 
 export const txPage = (
     tx: {id: string},
-    {logs = [], transfers = [], tokens = [], contracts = [], prev = null, next = null, msw = []}: {logs?: object[]; transfers?: object[]; tokens?: {id: string}[]; contracts?: string[]; prev?: string | null; next?: string | null; msw?: RequestHandler[]} = {},
+    {logs = [], transfers = [], nftTransfers = [], tokens = [], nftCollections = [], contracts = [], prev = null, next = null, msw = []}: {logs?: object[]; transfers?: object[]; nftTransfers?: object[]; tokens?: {id: string}[]; nftCollections?: {id: string}[]; contracts?: string[]; prev?: string | null; next?: string | null; msw?: RequestHandler[]} = {},
     searchParams = {}
 ) => {
-    const contractSet = new Set([...tokens.map(t => t.id.toLowerCase()), ...contracts.map(c => c.toLowerCase())])
+    const contractSet = new Set([...tokens.map(t => t.id.toLowerCase()), ...nftCollections.map(c => c.id.toLowerCase()), ...contracts.map(c => c.toLowerCase())])
     return pageStory(
         {
             evmTransactionById: tx,
@@ -21,7 +21,11 @@ export const txPage = (
             evmLogsConnection: {totalCount: logs.length},
             tokenTransfers: paged(transfers),
             tokenTransfersConnection: {totalCount: transfers.length},
+            nftTransfers: paged(nftTransfers),
+            nftTransfersConnection: {totalCount: nftTransfers.length},
             tokens: ({where}: {where?: {id_in?: string[]}} = {}) => (where?.id_in == null ? tokens : tokens.filter(t => where.id_in!.includes(t.id))),
+            nftCollections: ({where}: {where?: {id_in?: string[]}} = {}) =>
+                where?.id_in == null ? nftCollections : nftCollections.filter(c => where.id_in!.includes(c.id)),
             evmAddresses: ({where}: {where?: {id_in?: string[]; isContract_eq?: boolean}} = {}) => {
                 if (!where?.isContract_eq) return []
                 const ids = where.id_in ?? [...contractSet]

@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import type {TokenTransferRow, TransferRow} from '@/lib/gql'
+import type {NftTransferRow, TokenTransferRow, TransferRow} from '@/lib/gql'
 import {HEAD} from '../../../../../mock/fixtures.js'
 import {busy, GENESIS, heartbeat, mined, minedObject, timestampSet, topology, vestingPayout} from '../../../../../mock/fixtures/blocks.js'
 import {tabPanel} from '../../../../.storybook/fit'
@@ -25,7 +25,8 @@ export function detail(
         protocols = ['poscan-v1'],
         transfers = b.transfers as TransferRow[],
         tokenTransfers = b.tokenTransfers as TokenTransferRow[],
-    }: {tab?: string; page?: number; protocols?: string[]; transfers?: TransferRow[]; tokenTransfers?: TokenTransferRow[]} = {}
+        nftTransfers = [] as NftTransferRow[],
+    }: {tab?: string; page?: number; protocols?: string[]; transfers?: TransferRow[]; tokenTransfers?: TokenTransferRow[]; nftTransfers?: NftTransferRow[]} = {}
 ) {
     const slice = <T,>(rows: T[]) => rows.slice((page - 1) * PAGE, page * PAGE)
     const blockCalls = b.calls as {pallet: string; method: string}[]
@@ -48,6 +49,8 @@ export function detail(
         transfersConnection: {totalCount: transfers.length},
         tokenTransfers: slice(tokenTransfers),
         tokenTransfersConnection: {totalCount: tokenTransfers.length},
+        nftTransfers: slice(nftTransfers),
+        nftTransfersConnection: {totalCount: nftTransfers.length},
         events: slice(b.events),
         minedObjects: [minedObject(b.block.height, protocols.at(-1))],
         meshTopologies: protocols.map(topology),

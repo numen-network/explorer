@@ -7,12 +7,14 @@ import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import {EventLogs} from '@/components/EventLogs'
 import {MethodCalling} from '@/components/MethodCalling'
+import NftTokenId from '@/components/NftTokenId'
 import Pager from '@/components/Pager'
 import {PrevNextNav} from '@/components/PrevNextNav'
 import {SplitRow, SplitRows} from '@/components/SplitRows'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import TokenIcon from '@/components/TokenIcon'
+import {Badge} from '@/components/ui/badge'
 import {BlockLink, EvmAddrLink, ExtrinsicLink} from '@/components/links'
 import {ResultBadge} from '@/components/calls'
 import {PoisoningMark, poisoningRow} from '@/components/Poisoning'
@@ -47,7 +49,17 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
     const isCall = tx.to != null && tx.inputSelector != null
     const hasNative = tx.extrinsic.transfers.length > 0
     const hasTokenTransfers = data.tokenTransferCount.totalCount > 0
-    const activeTab = tab === 'logs' || tab === 'transfers' || tab === 'native' ? tab : hasNative ? 'native' : hasTokenTransfers ? 'transfers' : 'logs'
+    const hasNftTransfers = data.nftTransferCount.totalCount > 0
+    const activeTab =
+        tab === 'logs' || tab === 'transfers' || tab === 'nfts' || tab === 'native'
+            ? tab
+            : hasNative
+              ? 'native'
+              : hasTokenTransfers
+                ? 'transfers'
+                : hasNftTransfers
+                  ? 'nfts'
+                  : 'logs'
     const [neighbors, decoded] = await Promise.all([
         evmTxNeighbors(tx.from, tx.timestamp, tx.extrinsic.id),
         decodeEvmTx(chain.evmChainId, tx, activeTab === 'logs' ? data.evmLogs : []),
@@ -58,6 +70,7 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
             tx.to,
             tx.contractAddress,
             ...data.tokenTransfers.flatMap(t => [t.from, t.to]),
+            ...data.nftTransfers.flatMap(t => [t.from, t.to, t.collection.id]),
             ...collectDecodedCallAddresses(decoded.call),
             ...collectDecodedLogAddresses(decoded.logs),
         ])
@@ -122,7 +135,37 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
         </>
     )
 
+    const nftTransfers = (
+        <>
+            <SplitRows>
+                {data.nftTransfers.map(t => (
+                    <SplitRow
+                        key={t.id}
+                        lead={
+                            <>
+                                <EvmAddrLink addr={t.from} />
+                                <span className="text-muted-foreground">→</span>
+                                <EvmAddrLink addr={t.to} />
+                            </>
+                        }
+                    >
+                        <NftTokenId tokenId={t.tokenId} href={`/nft/${t.collection.id}/${t.tokenId}`} />
+                        {t.standard === 'ERC1155' && <span className="font-mono text-xs text-muted-foreground">× {fmtInt(t.amount)}</span>}
+                        <Link href={`/nft/${t.collection.id}`} className="text-xs text-primary hover:underline">
+                            {t.collection.symbol ?? t.collection.name ?? <HashText hash={t.collection.id} />}
+                        </Link>
+                        <Badge variant="idle" className="font-normal">
+                            {t.standard}
+                        </Badge>
+                    </SplitRow>
+                ))}
+            </SplitRows>
+            <Pager paging={pg} total={data.nftTransferCount.totalCount} href={`/tx/${hash}?tab=nfts`} />
+        </>
+    )
+
     const panels: Panel[] = [{slug: 'logs', label: 'Event Logs', count: data.logCount.totalCount, body: () => logs}]
+    if (data.nftTransferCount.totalCount > 0) panels.unshift({slug: 'nfts', label: 'NFT transfers', count: data.nftTransferCount.totalCount, body: () => nftTransfers})
     if (data.tokenTransferCount.totalCount > 0) panels.unshift({slug: 'transfers', label: 'Token transfers', count: data.tokenTransferCount.totalCount, body: () => tokenTransfers})
     if (tx.extrinsic.transfers.length > 0) panels.unshift({slug: 'native', label: 'Native transfers', count: tx.extrinsic.transfers.length, body: () => transfers})
 

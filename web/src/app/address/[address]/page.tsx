@@ -79,16 +79,17 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     const numenOnly = owner != null && !isRevivePaddedAccount(owner)
     const mapped = ss58Encode(owner ?? fallbackHex, chain.ss58)
     const contractInfo = data.contract
-    const isContract = data.evmAddress?.isContract || contractInfo != null || data.asToken != null || data.logCount.totalCount > 0
+    const isContract = data.evmAddress?.isContract || contractInfo != null || data.asToken != null || data.asNft != null || data.logCount.totalCount > 0
     const known = wellKnownAccount(address, chain.evmChainId)
     const headerLabel =
-        !known && !data.asToken
+        !known && !data.asToken && !data.asNft
             ? resolveEvmLabel(address, {evmChainId: chain.evmChainId, nativeErc20: chain.nativeErc20, symbol: chain.symbol, precompiles: runtimePrecompiles()})
             : null
 
-    const deployBlock = contractInfo?.deployBlock ?? data.asToken?.deployTx?.block.height ?? data.evmAddress?.deployTx?.block.height ?? null
-    const deployer = contractInfo?.deployer ?? data.asToken?.deployTx?.from ?? data.evmAddress?.creator ?? null
-    const deployTx = contractInfo?.deployTx?.id ?? data.asToken?.deployTx?.id ?? data.evmAddress?.deployTx?.id ?? null
+    const deployBlock =
+        contractInfo?.deployBlock ?? data.asToken?.deployTx?.block.height ?? data.asNft?.deployTx?.block.height ?? data.evmAddress?.deployTx?.block.height ?? null
+    const deployer = contractInfo?.deployer ?? data.asToken?.deployTx?.from ?? data.asNft?.deployTx?.from ?? data.evmAddress?.creator ?? null
+    const deployTx = contractInfo?.deployTx?.id ?? data.asToken?.deployTx?.id ?? data.asNft?.deployTx?.id ?? data.evmAddress?.deployTx?.id ?? null
     const hasDeployment = isContract && (deployer != null || deployBlock != null || deployTx != null)
 
     const firstSeenBlock = data.evmAddress?.firstSeenBlock ?? null
@@ -114,7 +115,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
         [data.asToken?.id]
     )
     const [contract, methods, times, baseLabels] = await Promise.all([
-        isContract && tab === 'contract' ? contractData(address, data.asToken?.implementations ?? []) : Promise.resolve(null),
+        isContract && tab === 'contract' ? contractData(address, data.asToken?.implementations ?? data.asNft?.implementations ?? []) : Promise.resolve(null),
         showTxs ? decodeEvmTxMethods(chain.evmChainId, address, isContract, data.txs) : Promise.resolve({}),
         blockTimes(missingHeights),
         evmLabels(baseLabelIds),
@@ -228,6 +229,16 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                         </Link>
                     )}
                     {data.asToken && <PairBadge token={data.asToken} />}
+                    {data.asNft && (
+                        <>
+                            <Link href={`/nft/${address}`} className="text-sm text-primary hover:underline">
+                                {data.asNft.name ?? 'NFT Collection'} {data.asNft.symbol ? `(${data.asNft.symbol})` : ''} <Jump />
+                            </Link>
+                            <Badge variant="idle" className="font-normal">
+                                {data.asNft.standard}
+                            </Badge>
+                        </>
+                    )}
                 </div>
                 <div className="mt-1 font-mono text-[13px] break-all text-muted-foreground">
                     {isContract && (

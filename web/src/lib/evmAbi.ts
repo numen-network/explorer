@@ -48,6 +48,28 @@ const BUILTIN_ABI = parseAbi([
     'event Transfer(address indexed from, address indexed to, uint256 value)',
     'event Approval(address indexed owner, address indexed spender, uint256 value)',
 
+    // ERC721
+    'function ownerOf(uint256 tokenId) view returns (address)',
+    'function getApproved(uint256 tokenId) view returns (address)',
+    'function isApprovedForAll(address owner, address operator) view returns (bool)',
+    'function setApprovalForAll(address operator, bool approved)',
+    'function safeTransferFrom(address from, address to, uint256 tokenId)',
+    'function safeTransferFrom(address from, address to, uint256 tokenId, bytes data)',
+    'function tokenURI(uint256 tokenId) view returns (string)',
+    'event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)',
+    'event Approval(address indexed owner, address indexed approved, uint256 indexed tokenId)',
+    'event ApprovalForAll(address indexed owner, address indexed operator, bool approved)',
+
+    // ERC1155
+    'function balanceOf(address account, uint256 id) view returns (uint256)',
+    'function balanceOfBatch(address[] accounts, uint256[] ids) view returns (uint256[])',
+    'function safeTransferFrom(address from, address to, uint256 id, uint256 value, bytes data)',
+    'function safeBatchTransferFrom(address from, address to, uint256[] ids, uint256[] values, bytes data)',
+    'function uri(uint256 id) view returns (string)',
+    'event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)',
+    'event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values)',
+    'event URI(string value, uint256 indexed id)',
+
     // WETH9 / wrapped native
     'function deposit() payable',
     'function withdraw(uint256 wad)',
@@ -107,19 +129,28 @@ const BUILTIN_ABI = parseAbi([
 ])
 
 const BUILTIN_FUNCTIONS = new Map<string, AbiFunction>()
-const BUILTIN_EVENTS = new Map<string, AbiEvent>()
+const BUILTIN_EVENTS = new Map<string, AbiEvent[]>()
 
 for (const item of BUILTIN_ABI) {
     if (item.type === 'function') BUILTIN_FUNCTIONS.set(toFunctionSelector(item).toLowerCase(), item)
-    else if (item.type === 'event') BUILTIN_EVENTS.set(toEventSelector(item).toLowerCase(), item)
+    else if (item.type === 'event') {
+        const key = toEventSelector(item).toLowerCase()
+        const list = BUILTIN_EVENTS.get(key)
+        if (list) list.push(item)
+        else BUILTIN_EVENTS.set(key, [item])
+    }
 }
 
 export function builtinFunction(selector: string): AbiFunction | null {
     return BUILTIN_FUNCTIONS.get(selector.toLowerCase()) ?? null
 }
 
+export function builtinEvents(topic0: string): readonly AbiEvent[] {
+    return BUILTIN_EVENTS.get(topic0.toLowerCase()) ?? []
+}
+
 export function builtinEvent(topic0: string): AbiEvent | null {
-    return BUILTIN_EVENTS.get(topic0.toLowerCase()) ?? null
+    return builtinEvents(topic0)[0] ?? null
 }
 
 function isHex(s: string): s is Hex {
@@ -351,6 +382,14 @@ export function decodeLogWithEvent(item: AbiEvent, log: RawEvmLog, source: AbiSo
     if (toEventSelector(item).toLowerCase() !== log.topics[0].toLowerCase()) return null
     const mask = item.inputs.map(p => Boolean(p.indexed))
     return decodeEventWithMask(item, mask, log, source, false)
+}
+
+export function decodeLogWithEvents(items: readonly AbiEvent[], log: RawEvmLog, source: AbiSource): DecodedEventLog | null {
+    for (const item of items) {
+        const decoded = decodeLogWithEvent(item, log, source)
+        if (decoded) return decoded
+    }
+    return null
 }
 
 export function decodeLogWithAbi(abi: readonly unknown[], log: RawEvmLog, source: AbiSource): DecodedEventLog | null {

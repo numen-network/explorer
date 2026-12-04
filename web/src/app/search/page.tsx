@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import {redirect} from 'next/navigation'
 import type {ReactNode} from 'react'
+import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {Empty, EmptyDescription} from '@/components/ui/empty'
 import {Item} from '@/components/ui/item'
@@ -13,7 +14,7 @@ import Pager from '@/components/Pager'
 import {TabNav, panelTabs} from '@/components/Tabs'
 import PairBadge from '@/components/PairBadge'
 import TokenIcon from '@/components/TokenIcon'
-import {isTokenAddress, searchLookups, searchNames, type AccountRef} from '@/lib/gql'
+import {addressAssetKinds, searchLookups, searchNames, type AccountRef} from '@/lib/gql'
 import {identityLabel} from '@/lib/identity'
 import {paging, type Paging} from '@/lib/paging'
 import {ss58Encode, ss58TryDecode} from '@/lib/ss58'
@@ -64,8 +65,11 @@ async function SearchPage(props: PageProps<'/search'>) {
     if (/^\d+$/.test(q)) redirect(`/block/${q}`)
     if (isH160(q)) {
         const addr = q.toLowerCase()
-        // a token contract has a page of its own, everything else is a plain evm address
-        redirect((await isTokenAddress(addr)) ? `/token/${addr}` : `/address/${addr}`)
+        // a single-standard asset contract goes to its asset page; a hybrid or plain contract goes to address view
+        const kinds = await addressAssetKinds(addr)
+        if (kinds.token && !kinds.nft) redirect(`/token/${addr}`)
+        if (kinds.nft && !kinds.token) redirect(`/nft/${addr}`)
+        redirect(`/address/${addr}`)
     }
 
     const chain = await chainProps()
@@ -82,10 +86,12 @@ async function SearchPage(props: PageProps<'/search'>) {
     if (ss58TryDecode(q, chain.ss58)) redirect(`/account/${q}`)
 
     const pg = paging(sp)
-    const {accounts, accountCount, tokens, tokenCount} = await searchNames(q, {limit: pg.size, offset: pg.offset})
-    const total = accountCount.totalCount + tokenCount.totalCount
+    const {accounts, accountCount, tokens, tokenCount, nftCollections, nftCollectionCount} = await searchNames(q, {limit: pg.size, offset: pg.offset})
+    const assetTotal = tokenCount.totalCount + nftCollectionCount.totalCount
+    const total = accountCount.totalCount + assetTotal
     if (total === 1 && accounts.length === 1) redirect(`/account/${ss58Encode(accounts[0].id, chain.ss58)}`)
     if (total === 1 && tokens.length === 1) redirect(`/token/${tokens[0].id}`)
+    if (total === 1 && nftCollections.length === 1) redirect(`/nft/${nftCollections[0].id}`)
 
     const href = (tab: string) => `/search?${new URLSearchParams({q, tab})}`
 
@@ -101,23 +107,37 @@ async function SearchPage(props: PageProps<'/search'>) {
         )
     })
 
-    const tokenRows = tokens.map(t => (
-        <Item key={t.id} className={ROW} render={<Link href={`/token/${t.id}`} />}>
-            <span className="font-medium">
-                <TokenIcon addr={t.id} />
-                {t.name ?? 'Unknown'}
-            </span>
-            {t.symbol && <span className="text-xs text-muted-foreground">{t.symbol}</span>}
-            <PairBadge token={t} />
-            <span className="ml-auto font-mono text-xs text-muted-foreground">
-                <HashText hash={t.id} />
-            </span>
-        </Item>
-    ))
+    const tokenRows = [
+        ...tokens.map(t => (
+            <Item key={`erc20-${t.id}`} className={ROW} render={<Link href={`/token/${t.id}`} />}>
+                <span className="font-medium">
+                    <TokenIcon addr={t.id} />
+                    {t.name ?? 'Unknown'}
+                </span>
+                {t.symbol && <span className="text-xs text-muted-foreground">{t.symbol}</span>}
+                <PairBadge token={t} />
+                <span className="ml-auto font-mono text-xs text-muted-foreground">
+                    <HashText hash={t.id} />
+                </span>
+            </Item>
+        )),
+        ...nftCollections.map(c => (
+            <Item key={`nft-${c.id}`} className={ROW} render={<Link href={`/nft/${c.id}`} />}>
+                <span className="font-medium">{c.name ?? 'Unknown'}</span>
+                {c.symbol && <span className="text-xs text-muted-foreground">{c.symbol}</span>}
+                <Badge variant="idle" className="font-normal">
+                    {c.standard}
+                </Badge>
+                <span className="ml-auto font-mono text-xs text-muted-foreground">
+                    <HashText hash={c.id} />
+                </span>
+            </Item>
+        )),
+    ]
 
     const tabs = panelTabs([
         {slug: 'accounts', label: 'Accounts', count: accountCount.totalCount, body: () => <HitList rows={accountRows} total={accountCount.totalCount} pg={pg} href={href('accounts')} />},
-        {slug: 'tokens', label: 'Tokens', count: tokenCount.totalCount, body: () => <HitList rows={tokenRows} total={tokenCount.totalCount} pg={pg} href={href('tokens')} />},
+        {slug: 'tokens', label: 'Tokens', count: assetTotal, body: () => <HitList rows={tokenRows} total={assetTotal} pg={pg} href={href('tokens')} />},
     ], String(sp.tab ?? (accountCount.totalCount > 0 ? 'accounts' : 'tokens')), href)
 
     return (

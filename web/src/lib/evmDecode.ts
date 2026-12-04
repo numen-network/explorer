@@ -1,11 +1,12 @@
 import {
     builtinEvent,
+    builtinEvents,
     builtinFunction,
     decodeCallWithAbi,
     decodeCallWithFourByte,
     decodeCallWithFunction,
     decodeLogWithAbi,
-    decodeLogWithEvent,
+    decodeLogWithEvents,
     decodeLogWithFourByte,
     eventNameFromSignature,
     extractAbiEvents,
@@ -64,8 +65,7 @@ export async function decodeEvmTx(
         const addrAbi = abis.get(log.address.toLowerCase())
         let decoded = addrAbi ? decodeLogWithAbi(addrAbi, log, 'sourcify') : null
         if (!decoded) {
-            const built = builtinEvent(log.topics[0])
-            decoded = built ? decodeLogWithEvent(built, log, 'builtin') : null
+            decoded = decodeLogWithEvents(builtinEvents(log.topics[0]), log, 'builtin')
         }
         decodedLogs.push(decoded)
         if (!decoded) needEventTopics.add(log.topics[0].toLowerCase())
@@ -227,8 +227,7 @@ export async function decodeContractLogs(
         const topic0 = log.topics[0].toLowerCase()
         let decoded = selfAbi ? decodeLogWithAbi(selfAbi, log, 'sourcify') : null
         if (!decoded) {
-            const built = builtinEvent(topic0)
-            decoded = built ? decodeLogWithEvent(built, log, 'builtin') : null
+            decoded = decodeLogWithEvents(builtinEvents(topic0), log, 'builtin')
         }
         if (!decoded && topic0 in prefetchedFourByte) {
             decoded = decodeLogWithFourByte(prefetchedFourByte[topic0], log) ?? rawLog(log)

@@ -29,6 +29,11 @@ import {
     MinedObject,
     MinerDayStat,
     MultisigOp,
+    NftBalance,
+    NftCollection,
+    NftHolder,
+    NftToken,
+    NftTransfer,
     PalletDayStat,
     Preimage,
     PrimeState,
@@ -57,7 +62,7 @@ import {
     Vote,
     VotingAction,
 } from './model'
-import {DecodedErc20Transfer, PairReserves} from './evm'
+import {DecodedErc20Transfer, DecodedNftTransfer, PairReserves} from './evm'
 import {ContractCallEvent, ContractDeployEvent} from './contracts'
 import {MsigEvent} from './multisig'
 import {BountyEvent} from './bounties'
@@ -162,6 +167,12 @@ export class BatchData {
     reserves = new Map<string, PairReserves>()
     holders: TokenHolder[] = []
     tokenTransfers: TokenTransfer[] = []
+    nftQueue: Array<DecodedNftTransfer & {id: string; logIndex: number; tx: EvmTransaction | null; extrinsic: Extrinsic | null; block: Block; timestamp: Date}> = []
+    nftCollections: NftCollection[] = []
+    nftTokens: NftToken[] = []
+    nftBalances: NftBalance[] = []
+    nftHolders: NftHolder[] = []
+    nftTransfers: NftTransfer[] = []
     evmAddresses = new Map<string, EvmAddress>()
     contractDeploys: ContractDeployEvent[] = []
     contractCalls: ContractCallEvent[] = []

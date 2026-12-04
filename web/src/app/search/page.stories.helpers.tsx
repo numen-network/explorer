@@ -9,14 +9,24 @@ interface Token {
     symbol: string | null
 }
 
-export const hits = (accounts: object[], tokens: Token[]) => ({
+interface NftHit {
+    id: string
+    standard: string
+    name: string | null
+    symbol: string | null
+}
+
+export const hits = (accounts: object[], tokens: Token[], nftCollections: NftHit[] = []) => ({
     accounts: paged(accounts),
     accountsConnection: {totalCount: accounts.length},
     tokens: paged(tokens),
     tokensConnection: {totalCount: tokens.length},
+    nftCollections: paged(nftCollections),
+    nftCollectionsConnection: {totalCount: nftCollections.length},
 })
 
-export const results = (q: string, accounts: object[], tokens: Token[], searchParams = {}) => pageStory(hits(accounts, tokens), {searchParams: {q, ...searchParams}})
+export const results = (q: string, accounts: object[], tokens: Token[], searchParams = {}, nftCollections: NftHit[] = []) =>
+    pageStory(hits(accounts, tokens, nftCollections), {searchParams: {q, ...searchParams}})
 
 export const tokenAt = (n: number, name: string | null, symbol: string | null): Token => ({id: '0x' + n.toString(16).padStart(40, '0'), name, symbol})
 

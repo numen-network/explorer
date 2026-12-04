@@ -45,6 +45,7 @@ export class Token {
     /**
      * block the first transfer landed in, the earliest the token can be known without a create tx
      */
+    @Index_("idx_token_first_block_8a7e4637")
     @IntColumn_({nullable: false})
     firstBlock!: number
 

@@ -1,5 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
+import {nftCollection, nftTransfer} from '../../../../../mock/fixtures/evm.js'
 import {tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import EvmTxPage from './page'
@@ -9,14 +10,15 @@ import {txPage, swap, wrap, payout, swapLogs, call} from './page.stories.helpers
 export default {title: 'Pages/EVM Transaction/Tabs', ...pageMeta(EvmTxPage)}
 
 const nav = (root: HTMLElement) => within(within(root).getByRole('navigation', {name: 'Transaction'}))
+const stones = nftCollection(0, 'ERC721')
 
-// a swap moves the native coin and tokens and logs each step, so every tab shows.
+// a swap moves the native coin, tokens, and NFTs and logs each step, so every tab shows.
 // the page opens on Native transfers
 export const EveryTab: StoryObj = {
-    ...txPage(swap, {logs: swapLogs, transfers: [wrap.transfer, payout.transfer]}),
+    ...txPage(swap, {logs: swapLogs, transfers: [wrap.transfer, payout.transfer], nftTransfers: [nftTransfer(stones, '42', swap.block.height, 0)]}),
     play: async ({canvasElement}) => {
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Native transfers/)
-        expect(['native', 'transfers', 'logs'].map(slug => tabCount(canvasElement, slug))).toEqual(['2', '2', '5'])
+        expect(['native', 'transfers', 'nfts', 'logs'].map(slug => tabCount(canvasElement, slug))).toEqual(['2', '2', '1', '5'])
     },
 }
 

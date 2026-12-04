@@ -13,6 +13,7 @@ import {PrevNextNav} from '@/components/PrevNextNav'
 import {TabStrips, panelTabs} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import {Tip} from '@/components/Tip'
+import {NftTransfersTable} from '@/components/NftTransfersTable'
 import {TokenTransfersTable} from '@/components/TokenTransfersTable'
 import {TransfersTable} from '@/components/TransfersTable'
 import {UsageBar} from '@/components/UsageBar'
@@ -57,7 +58,7 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
     const [, callMix, tokenLabels] = await Promise.all([
         markArgs(eventRows.map(r => r.view)),
         blockCallMix(block.id, pallets),
-        evmLabels(uniqueEvmAddresses(data.tokenTransfers.flatMap(t => [t.from, t.to]))),
+        evmLabels(uniqueEvmAddresses([...data.tokenTransfers.flatMap(t => [t.from, t.to]), ...data.nftTransfers.flatMap(t => [t.from, t.to, t.collection.id])])),
     ])
     const callItems = callMix.pallets.map(({pallet, count}) => ({label: pallet, count}))
     const totalCalls = callMix.pallets.reduce((sum, p) => sum + p.count, 0)
@@ -108,6 +109,17 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
         </>
     )
 
+    const nfts = (
+        <>
+            <Card size="flush">
+                <EvmLabelsProvider tokens={tokenLabels.tokens} contracts={tokenLabels.contracts}>
+                    <NftTransfersTable rows={data.nftTransfers} view="block" />
+                </EvmLabelsProvider>
+            </Card>
+            <Pager paging={pg} total={data.nftTransferCount.totalCount} href={`/block/${id}?tab=nfts`} />
+        </>
+    )
+
     const events = (
         <>
             <Card size="flush">
@@ -128,6 +140,7 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
             {slug: 'extrinsics', label: 'Extrinsics', count: block.extrinsicCount, body: () => extrinsics},
             ...(data.transferCount.totalCount > 0 ? [{slug: 'transfers', label: 'Native', group: 'Transfers', count: data.transferCount.totalCount, body: () => transfers}] : []),
             ...(data.tokenTransferCount.totalCount > 0 ? [{slug: 'tokens', label: 'Tokens', group: 'Transfers', count: data.tokenTransferCount.totalCount, body: () => tokens}] : []),
+            ...(data.nftTransferCount.totalCount > 0 ? [{slug: 'nfts', label: 'NFTs', group: 'Transfers', count: data.nftTransferCount.totalCount, body: () => nfts}] : []),
             {slug: 'events', label: 'Events', count: block.eventCount, body: () => events},
             {slug: 'logs', label: 'Logs', count: logs.length, body: () => digest},
         ],

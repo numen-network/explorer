@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import {notFound} from 'next/navigation'
+import {notFound, redirect} from 'next/navigation'
 import {AddrMark} from '@/components/addrHot'
 import {ContractMark} from '@/components/ContractMark'
 import ContractPanel from '@/components/ContractPanel'
@@ -19,13 +19,25 @@ import {TokenTransfersTable} from '@/components/TokenTransfersTable'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {EvmLabelsProvider} from '@/components/wellKnown'
+import YesterdayTransfers from '@/components/YesterdayTransfers'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {datedOrGenesis} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
-import {fmtBalance, fmtCount, fmtInt, fmtPctMove, shortHash} from '@/lib/format'
-import {blockTime, evmActivity, evmLabels, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenPools, type TokenRow, type TokenYesterdayWindow} from '@/lib/gql'
+import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
+import {blockTime, evmActivity, evmLabels, nftCollectionById, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenPools, type TokenRow} from '@/lib/gql'
+import {
+    NFT_HOLDERS_TIP as HOLDERS_TIP,
+    NFT_ISSUER_TIP as ISSUER_TIP,
+    NFT_ISSUING_TIME_TIP as ISSUING_TIME_TIP,
+    NFT_TOTAL_SUPPLY_TIP as TOTAL_SUPPLY_TIP,
+    NFT_TRANSFERS_TOTAL_TIP as TRANSFERS_TOTAL_TIP,
+    NFT_TRANSFERS_YESTERDAY_TIP as TRANSFERS_YESTERDAY_TIP,
+    PROXY_KIND,
+    proxyUpgradeable as upgradeable,
+    utcYesterdayWindows,
+} from '@/lib/nft'
 import {paging} from '@/lib/paging'
 import {isPairToken, pairSides, poolRate} from '@/lib/poolRatio'
 import {HoldersTable, PoolsTable, type PoolRow} from './tables'
@@ -33,51 +45,7 @@ import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
 
-const DAY_MS = 86_400_000
-const TOTAL_SUPPLY_TIP = "Returned by the contract's totalSupply method"
-const HOLDERS_TIP = 'Accounts holding the token'
-const TRANSFERS_TOTAL_TIP = 'The number of times this token was transferred'
-const TRANSFERS_YESTERDAY_TIP = "Number of the token's transfers for the last day (00:00:00 to 23:59:59 UTC), updated at 00:00:00 each day."
-const ISSUER_TIP = 'The account which issued the token'
-const ISSUING_TIME_TIP = "Date of token's issuance"
 const DECIMALS_TIP = 'The maximum decimals supported by the token'
-
-function utcYesterdayWindows(headIso: string | null): TokenYesterdayWindow | null {
-    if (headIso == null) return null
-    const ms = Date.parse(headIso)
-    if (!Number.isFinite(ms)) return null
-    const todayMs = Math.floor(ms / DAY_MS) * DAY_MS
-    return {
-        prevDayStart: new Date(todayMs - 2 * DAY_MS).toISOString(),
-        yesterdayStart: new Date(todayMs - DAY_MS).toISOString(),
-        todayStart: new Date(todayMs).toISOString(),
-    }
-}
-
-function YesterdayTransfers({count, prev}: {count: number | null; prev: number | null}) {
-    if (count == null) return NONE
-    if (prev == null || prev <= 0) return fmtInt(count)
-    const diff = count - prev
-    const tone = diff > 0 ? 'text-good' : diff < 0 ? 'text-destructive' : 'text-muted-foreground'
-    return (
-        <span>
-            {fmtInt(count)} <span className={tone}>({fmtPctMove(diff, prev)})</span>
-        </span>
-    )
-}
-
-// evm-proxy-detection's names for the kinds it tells apart, any other shows as stored
-const PROXY_KIND: Record<string, string> = {
-    Eip1167: 'EIP-1167',
-    Eip1967Direct: 'EIP-1967',
-    Eip1967Beacon: 'EIP-1967 beacon',
-    Eip1822: 'EIP-1822',
-    Eip2535Diamond: 'EIP-2535',
-    Eip897: 'EIP-897',
-}
-
-// an EIP-1167 clone has its target baked into its code
-const upgradeable = (kind: string) => (kind === 'Eip1167' ? 'fixed' : 'upgradeable')
 
 function PairReservesTile({
     pair,
@@ -148,7 +116,11 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const dayWindow = utcYesterdayWindows(head.timestamp)
     const data = await tokenDetail(address, {limit: pg.size, offset: pg.offset}, !!hide, dayWindow)
     const token = data.tokenById
-    if (!token) notFound()
+    if (!token) {
+        const nft = await nftCollectionById(address)
+        if (nft.nftCollectionById) redirect(`/nft/${address}`)
+        notFound()
+    }
     const dec = token.decimals ?? 0
     const symbol = token.symbol ?? undefined
     const deploy = token.deployTx

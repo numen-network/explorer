@@ -1,5 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
+import type {NftTransferRow} from '@/lib/gql'
+import {nftCollection, nftTransfer} from '../../../../../mock/fixtures/evm.js'
 import {all, expectNamedNavs, tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import BlockPage from './page'
@@ -8,10 +10,11 @@ import {BUSY, QUIET, detail} from './page.stories.helpers'
 export default {title: 'Pages/Block/Tabs', ...pageMeta(BlockPage)}
 
 const slugsOf = (nav: HTMLElement) => within(nav).getAllByRole('link').map(a => new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab')!)
+const sampleNft = nftTransfer(nftCollection(0, 'ERC721'), '42', BUSY.block.height, 0) as NftTransferRow
 
-// opened without a tab the page lands on Extrinsics, and Transfers sums native and token rows
+// opened without a tab the page lands on Extrinsics, and Transfers sums native, token, and NFT rows
 export const EveryTab: StoryObj = {
-    ...detail(BUSY),
+    ...detail(BUSY, {nftTransfers: [sampleNft]}),
     play: all(
         async ({canvasElement}) => expectNamedNavs(canvasElement),
         async ({canvas}) => {
@@ -19,24 +22,24 @@ export const EveryTab: StoryObj = {
             const slugs = slugsOf(nav)
             expect(slugs).toEqual(['extrinsics', 'transfers', 'events', 'logs'])
             expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Extrinsics/)
-            expect(slugs.map(slug => tabCount(nav, slug))).toEqual(['9', '13', '88', '3'])
+            expect(slugs.map(slug => tabCount(nav, slug))).toEqual(['9', '14', '88', '3'])
             expect(canvas.queryByRole('navigation', {name: 'Transfers'})).toBeNull()
         }
     ),
 }
 
-// the Transfers group opens on Native and counts Native and Tokens apart
+// the Transfers group opens on Native and counts Native, Tokens, and NFTs apart
 export const EveryTransfersTab: StoryObj = {
-    ...detail(BUSY, {tab: 'transfers'}),
+    ...detail(BUSY, {tab: 'transfers', nftTransfers: [sampleNft]}),
     play: all(
         async ({canvasElement}) => expectNamedNavs(canvasElement),
         async ({canvas}) => {
             expect(within(canvas.getByRole('navigation', {name: 'Block contents'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transfers/)
             const nav = canvas.getByRole('navigation', {name: 'Transfers'})
             const slugs = slugsOf(nav)
-            expect(slugs).toEqual(['transfers', 'tokens'])
+            expect(slugs).toEqual(['transfers', 'tokens', 'nfts'])
             expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Native/)
-            expect(slugs.map(slug => tabCount(nav, slug))).toEqual(['12', '1'])
+            expect(slugs.map(slug => tabCount(nav, slug))).toEqual(['12', '1', '1'])
         }
     ),
 }
@@ -47,6 +50,15 @@ export const TokensKeepsGroupActive: StoryObj = {
     play: async ({canvas}) => {
         expect(within(canvas.getByRole('navigation', {name: 'Block contents'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transfers/)
         expect(within(canvas.getByRole('navigation', {name: 'Transfers'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Tokens/)
+    },
+}
+
+// opening NFTs keeps Transfers active in the block strip
+export const NftsKeepsGroupActive: StoryObj = {
+    ...detail(BUSY, {tab: 'nfts', nftTransfers: [sampleNft]}),
+    play: async ({canvas}) => {
+        expect(within(canvas.getByRole('navigation', {name: 'Block contents'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transfers/)
+        expect(within(canvas.getByRole('navigation', {name: 'Transfers'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^NFTs/)
     },
 }
 

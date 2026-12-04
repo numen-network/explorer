@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import {account, chainInfo, rows} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, holding, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, holding, nftCollection, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectDotsBetweenFacts, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import {evmMappedAccount} from '@/lib/evm'
@@ -282,6 +282,19 @@ export const TokenContractNoMetadata = addressPage(factoryBuilt.id, {
     txs: rows(2, (h: number, i: number) => evmTx(h, i, {from: evmAddress(i), to: factoryBuilt.id, input: calldata(SELECTOR.transfer, bob, units(5, 12)), gasLimit: '65000', gasUsed: '48000', ...exit(EXIT.returned)})),
     asToken: factoryBuilt,
 })
+
+const stonesNft = nftCollection(0, 'ERC721')
+
+// an NFT contract links to its collection page beside its standard badge
+export const NftContract: StoryObj = {
+    ...addressPage(stonesNft.id, {asNft: stonesNft}),
+    play: all(cardsFit, async ({canvas}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByRole('link', {name: /Numen Genesis Stones/})).toHaveAttribute('href', `/nft/${stonesNft.id}`)
+        await expect(header.getByText('ERC721')).toBeVisible()
+        await expect(header.getByText('Contract')).toBeVisible()
+    }),
+}
 
 const mapping = (root: HTMLElement) => within(root).getByText('Mapped substrate account').parentElement!.textContent
 

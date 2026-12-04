@@ -700,15 +700,34 @@ export interface EvmLabels {
 
 const EMPTY_EVM_LABELS: EvmLabels = {tokens: [], contracts: []}
 
+const EMPTY_PAIR: TokenPair = {
+    token0: null,
+    token1: null,
+    token0Symbol: null,
+    token1Symbol: null,
+    token0Decimals: null,
+    token1Decimals: null,
+    reserve0: null,
+    reserve1: null,
+}
+
 export function evmLabels(ids: string[]): Promise<EvmLabels> {
     if (ids.length === 0) return Promise.resolve(EMPTY_EVM_LABELS)
-    return gql<{tokens: TokenHit[]; evmAddresses: {id: string}[]}>(
+    return gql<{tokens: TokenHit[]; nftCollections: {id: string; name: string | null; symbol: string | null}[]; evmAddresses: {id: string}[]}>(
         `query ($ids: [String!]!) {
             tokens(where: {id_in: $ids}, orderBy: id_ASC) { id name symbol ${PAIR_FIELDS} }
+            nftCollections(where: {id_in: $ids}, orderBy: id_ASC) { id name symbol }
             evmAddresses(where: {id_in: $ids, isContract_eq: true}, orderBy: id_ASC) { id }
         }`,
         {ids}
-    ).then(r => ({tokens: r.tokens, contracts: r.evmAddresses.map(a => a.id)}))
+    ).then(r => {
+        const seen = new Set(r.tokens.map(t => t.id.toLowerCase()))
+        const nftTokens: TokenHit[] = r.nftCollections
+            .filter(c => !seen.has(c.id.toLowerCase()))
+            .map(c => ({id: c.id, name: c.name, symbol: c.symbol, ...EMPTY_PAIR}))
+        const contracts = [...new Set([...r.evmAddresses.map(a => a.id), ...r.nftCollections.map(c => c.id)])]
+        return {tokens: [...r.tokens, ...nftTokens], contracts}
+    })
 }
 
 export interface ExtrinsicRow {
@@ -802,6 +821,8 @@ export async function blockDetail(idOrHash: string, page: Slice) {
         transferCount: {totalCount: number}
         tokenTransfers: TokenTransferRow[]
         tokenTransferCount: {totalCount: number}
+        nftTransfers: NftTransferRow[]
+        nftTransferCount: {totalCount: number}
         events: EventRow[]
         minedObjects: {protocol: string; vertexCount: number; vertices: string}[]
     }>(
@@ -812,6 +833,8 @@ export async function blockDetail(idOrHash: string, page: Slice) {
             transferCount: transfersConnection(where: {block: ${where}}, orderBy: id_ASC) { totalCount }
             tokenTransfers(where: {block: ${where}}, orderBy: ${LOG_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }
             tokenTransferCount: tokenTransfersConnection(where: {block: ${where}}, orderBy: id_ASC) { totalCount }
+            nftTransfers(where: {block: ${where}}, orderBy: ${NFT_LOG_ORDER}, limit: $limit, offset: $offset) { ${NFT_TRANSFER_FIELDS} }
+            nftTransferCount: nftTransfersConnection(where: {block: ${where}}, orderBy: id_ASC) { totalCount }
             events(where: {block: ${where}}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }
             minedObjects(where: {block: ${where}}, limit: 1) { protocol vertexCount vertices }
         }`,
@@ -2947,15 +2970,245 @@ const HOLDER_ORDER = '[balance_DESC_NULLS_LAST, id_ASC]'
 // balances of different tokens don't compare, so an address's holdings go by token name
 const HOLDING_ORDER = '[token_name_ASC_NULLS_LAST, id_ASC]'
 
+export type TokensTab = 'erc20' | 'lp' | 'erc721' | 'erc1155'
+
+export interface NftCollectionRow {
+    id: string
+    standard: string
+    name: string | null
+    symbol: string | null
+    totalSupply: string | null
+    tokenCount: number
+    holderCount: number
+    transferCount: number
+    deployTx: {id: string; from: string; timestamp: string; block: {height: number}} | null
+    firstBlock: number
+    proxyType: string | null
+    implementations: string[] | null
+}
+
+export interface NftTokenRow {
+    id: string
+    tokenId: string
+    owner: string | null
+    totalSupply: string | null
+    holderCount: number
+    transferCount: number
+    firstBlock: number
+    lastTransferBlock: number
+    lastTransferTimestamp: string
+}
+
+export interface NftBalanceRow {
+    id: string
+    tokenId: string
+    owner: string
+    balance: string | null
+    lastTransferBlock: number
+    lastTransferTimestamp: string
+}
+
+export interface NftHolderRow {
+    id: string
+    address: string
+    balance: string | null
+    tokenTypeCount: number
+    lastTransferBlock: number
+    lastTransferTimestamp: string
+}
+
+export interface NftTransferRow {
+    id: string
+    standard: string
+    operator: string | null
+    from: string
+    to: string
+    tokenId: string
+    amount: string
+    batchIndex: number | null
+    timestamp: string
+    collection: {id: string; standard: string; name: string | null; symbol: string | null}
+    transaction: {id: string} | null
+    extrinsic: {id: string} | null
+    block: {height: number}
+}
+
+const NFT_COLLECTION_FIELDS = `id standard name symbol totalSupply tokenCount holderCount transferCount deployTx { id from timestamp block { height } } firstBlock proxyType implementations`
+const NFT_COLLECTION_ORDER = '[holderCount_DESC, transferCount_DESC, id_ASC]'
+const NFT_TOKEN_FIELDS = `id tokenId owner totalSupply holderCount transferCount firstBlock lastTransferBlock lastTransferTimestamp`
+const NFT_BALANCE_FIELDS = `id tokenId owner balance lastTransferBlock lastTransferTimestamp`
+const NFT_HOLDER_FIELDS = `id address balance tokenTypeCount lastTransferBlock lastTransferTimestamp`
+const NFT_TRANSFER_FIELDS = `id standard operator from to tokenId amount batchIndex timestamp collection { id standard name symbol } transaction { id } extrinsic { id } block { height }`
+const NFT_TRANSFER_ORDER = '[timestamp_DESC, logIndex_DESC, batchIndex_DESC_NULLS_LAST, id_DESC]'
+const NFT_LOG_ORDER = '[logIndex_ASC, batchIndex_ASC_NULLS_FIRST, id_ASC]'
+
+export async function blockHeightSince(iso: string): Promise<number | null> {
+    const {blocks} = await gql<{blocks: {height: number}[]}>(
+        `query ($iso: DateTime!) { blocks(where: {timestamp_gte: $iso}, orderBy: height_ASC, limit: 1) { height } }`,
+        {iso}
+    )
+    return blocks[0]?.height ?? null
+}
+
 // a pair answers token0 and token1 together or neither, so token0 alone tells the two apart
-export function tokensPage(lp: boolean, limit: number, offset: number) {
-    return gql<{tokens: TokenRow[]; plain: {totalCount: number}; pairs: {totalCount: number}}>(
-        `query ($plain: Boolean!, $limit: Int!, $offset: Int!) {
-            tokens(where: {token0_isNull: $plain}, orderBy: ${TOKEN_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_FIELDS} }
+export async function tokensPage(tab: TokensTab, limit: number, offset: number, weekSinceBlock: number | null = null) {
+    const weekDecls = weekSinceBlock != null ? ', $since: Int!' : ''
+    const weekFields =
+        weekSinceBlock != null
+            ? `weekTokens: tokensConnection(where: {firstBlock_gte: $since}, orderBy: id_ASC) { totalCount }
+               weekNfts: nftCollectionsConnection(where: {firstBlock_gte: $since}, orderBy: id_ASC) { totalCount }`
+            : ''
+    const isNft = tab === 'erc721' || tab === 'erc1155'
+    const rowsField = isNft
+        ? `nftCollections(where: {standard_eq: "${tab === 'erc721' ? 'ERC721' : 'ERC1155'}"}, orderBy: ${NFT_COLLECTION_ORDER}, limit: $limit, offset: $offset) { ${NFT_COLLECTION_FIELDS} }`
+        : `tokens(where: {token0_isNull: ${tab === 'erc20' ? 'true' : 'false'}}, orderBy: ${TOKEN_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_FIELDS} }`
+    const res = await gql<{
+        tokens?: TokenRow[]
+        nftCollections?: NftCollectionRow[]
+        plain: {totalCount: number}
+        pairs: {totalCount: number}
+        erc721: {totalCount: number}
+        erc1155: {totalCount: number}
+        weekTokens?: {totalCount: number}
+        weekNfts?: {totalCount: number}
+    }>(
+        `query ($limit: Int!, $offset: Int!${weekDecls}) {
+            ${rowsField}
             plain: tokensConnection(where: {token0_isNull: true}, orderBy: id_ASC) { totalCount }
             pairs: tokensConnection(where: {token0_isNull: false}, orderBy: id_ASC) { totalCount }
+            erc721: nftCollectionsConnection(where: {standard_eq: "ERC721"}, orderBy: id_ASC) { totalCount }
+            erc1155: nftCollectionsConnection(where: {standard_eq: "ERC1155"}, orderBy: id_ASC) { totalCount }
+            ${weekFields}
         }`,
-        {plain: !lp, limit, offset}
+        {limit, offset, ...(weekSinceBlock != null ? {since: weekSinceBlock} : {})}
+    )
+    return {
+        tokens: res.tokens ?? [],
+        nftCollections: res.nftCollections ?? [],
+        plain: res.plain,
+        pairs: res.pairs,
+        erc721: res.erc721,
+        erc1155: res.erc1155,
+        weekAdded: weekSinceBlock != null ? (res.weekTokens?.totalCount ?? 0) + (res.weekNfts?.totalCount ?? 0) : null,
+    }
+}
+
+export function nftCollectionById(address: string) {
+    return gql<{nftCollectionById: NftCollectionRow | null}>(
+        `query ($id: String!) { nftCollectionById(id: $id) { ${NFT_COLLECTION_FIELDS} } }`,
+        {id: address}
+    )
+}
+
+export function nftCollectionDetail(address: string, dayWindow: TokenYesterdayWindow | null = null) {
+    const dayDecls = dayWindow ? ', $prevDayStart: DateTime!, $yesterdayStart: DateTime!, $todayStart: DateTime!' : ''
+    const dayFields = dayWindow
+        ? `yesterdayTransfers: nftTransfersConnection(where: {collection: {id_eq: $id}, timestamp_gte: $yesterdayStart, timestamp_lt: $todayStart}, orderBy: id_ASC) { totalCount }
+           dayBeforeTransfers: nftTransfersConnection(where: {collection: {id_eq: $id}, timestamp_gte: $prevDayStart, timestamp_lt: $yesterdayStart}, orderBy: id_ASC) { totalCount }`
+        : ''
+    return gql<{
+        nftCollectionById: NftCollectionRow | null
+        contract: TokenContractDeploy | null
+        yesterdayTransfers?: {totalCount: number}
+        dayBeforeTransfers?: {totalCount: number}
+    }>(
+        `query ($id: String!${dayDecls}) {
+            nftCollectionById(id: $id) { ${NFT_COLLECTION_FIELDS} }
+            contract: contractById(id: $id) { deployer deployBlock deployTimestamp deployTx { id } }
+            ${dayFields}
+        }`,
+        {id: address, ...(dayWindow ?? {})}
+    )
+}
+
+export function nftCollectionTransfers(address: string, page: Slice) {
+    return gql<{nftTransfers: NftTransferRow[]}>(
+        `query ($id: String!, $limit: Int!, $offset: Int!) {
+            nftTransfers(where: {collection: {id_eq: $id}}, orderBy: ${NFT_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${NFT_TRANSFER_FIELDS} }
+        }`,
+        {id: address, limit: page.limit, offset: page.offset}
+    )
+}
+
+export function nftCollectionHolders(address: string, standard: string, page: Slice, query = '') {
+    const q = query.trim().toLowerCase()
+    const active = standard === 'ERC721' ? '{OR: [{balance_gt: 0}, {tokenTypeCount_gt: 0}]}' : '{tokenTypeCount_gt: 0}'
+    const parts = ['{collection: {id_eq: $id}}', active]
+    if (q) parts.push('{address_containsInsensitive: $q}')
+    const where = `{AND: [${parts.join(', ')}]}`
+    const orderBy =
+        standard === 'ERC721'
+            ? '[balance_DESC_NULLS_LAST, tokenTypeCount_DESC, lastTransferTimestamp_DESC, id_ASC]'
+            : '[tokenTypeCount_DESC, lastTransferTimestamp_DESC, id_ASC]'
+    return gql<{nftHolders: NftHolderRow[]; conn: {totalCount: number}}>(
+        `query ($id: String!, $limit: Int!, $offset: Int!${q ? ', $q: String!' : ''}) {
+            nftHolders(where: ${where}, orderBy: ${orderBy}, limit: $limit, offset: $offset) { ${NFT_HOLDER_FIELDS} }
+            conn: nftHoldersConnection(where: ${where}, orderBy: id_ASC) { totalCount }
+        }`,
+        {id: address, limit: page.limit, offset: page.offset, ...(q ? {q} : {})}
+    )
+}
+
+export function nftCollectionHolderBalances(address: string) {
+    return gql<{nftHolders: {balance: string | null; tokenTypeCount: number}[]}>(
+        `query ($id: String!) {
+            nftHolders(where: {collection: {id_eq: $id}, OR: [{balance_gt: 0}, {tokenTypeCount_gt: 0}]}, orderBy: [balance_DESC_NULLS_LAST, tokenTypeCount_DESC, id_ASC], limit: ${HOLDER_DIST_LIMIT}) { balance tokenTypeCount }
+        }`,
+        {id: address}
+    )
+}
+
+export function nftCollectionInventory(
+    address: string,
+    order: 'asc' | 'desc',
+    page: Slice,
+    filter: {owner?: string; tokenId?: string} = {}
+) {
+    const parts = ['collection: {id_eq: $id}', 'holderCount_gt: 0']
+    const decls = ['$id: String!', '$limit: Int!', '$offset: Int!']
+    const vars: Record<string, unknown> = {id: address, limit: page.limit, offset: page.offset}
+    if (filter.owner != null) {
+        parts.push('owner_eq: $owner')
+        decls.push('$owner: String!')
+        vars.owner = filter.owner
+    }
+    if (filter.tokenId != null) {
+        parts.push('tokenId_eq: $tokenId')
+        decls.push('$tokenId: BigInt!')
+        vars.tokenId = filter.tokenId
+    }
+    const where = `{${parts.join(', ')}}`
+    const orderBy = order === 'asc' ? '[tokenId_ASC, id_ASC]' : '[tokenId_DESC, id_ASC]'
+    return gql<{nftTokens: NftTokenRow[]; conn: {totalCount: number}}>(
+        `query (${decls.join(', ')}) {
+            nftTokens(where: ${where}, orderBy: ${orderBy}, limit: $limit, offset: $offset) { ${NFT_TOKEN_FIELDS} }
+            conn: nftTokensConnection(where: ${where}, orderBy: id_ASC) { totalCount }
+        }`,
+        vars
+    )
+}
+
+export function nftItemDetail(address: string, tokenId: string, page: Slice) {
+    const itemId = `${address}-${tokenId}`
+    const ofItem = '{collection: {id_eq: $col}, tokenId_eq: $tokenId}'
+    const held = '{collection: {id_eq: $col}, tokenId_eq: $tokenId, balance_gt: 0}'
+    return gql<{
+        nftCollectionById: NftCollectionRow | null
+        nftTokenById: NftTokenRow | null
+        contract: TokenContractDeploy | null
+        nftTransfers: NftTransferRow[]
+        nftBalances: NftBalanceRow[]
+        nftBalanceCount: {totalCount: number}
+    }>(
+        `query ($col: String!, $itemId: String!, $tokenId: BigInt!, $limit: Int!, $offset: Int!) {
+            nftCollectionById(id: $col) { ${NFT_COLLECTION_FIELDS} }
+            nftTokenById(id: $itemId) { ${NFT_TOKEN_FIELDS} }
+            contract: contractById(id: $col) { deployer deployBlock deployTimestamp deployTx { id } }
+            nftTransfers(where: ${ofItem}, orderBy: ${NFT_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${NFT_TRANSFER_FIELDS} }
+            nftBalances(where: ${held}, orderBy: [balance_DESC_NULLS_LAST, lastTransferTimestamp_DESC, id_ASC], limit: $limit, offset: $offset) { ${NFT_BALANCE_FIELDS} }
+            nftBalanceCount: nftBalancesConnection(where: ${held}, orderBy: id_ASC) { totalCount }
+        }`,
+        {col: address, itemId, tokenId, limit: page.limit, offset: page.offset}
     )
 }
 
@@ -3114,6 +3367,8 @@ export function evmTxDetail(hash: string, page: Slice) {
         logCount: {totalCount: number}
         tokenTransfers: TokenTransferRow[]
         tokenTransferCount: {totalCount: number}
+        nftTransfers: NftTransferRow[]
+        nftTransferCount: {totalCount: number}
     }>(
         `query ($id: String!, $limit: Int!, $offset: Int!) {
             evmTransactionById(id: $id) { ${EVM_TX_FIELDS} extrinsic { fee tip transfers(orderBy: id_ASC) { ${TRANSFER_FIELDS} } calls(where: {parent_isNull: true}, limit: 1) { events(where: {pallet_eq: "Ethereum", method_eq: "Executed"}, limit: 1) { args } } } }
@@ -3121,6 +3376,8 @@ export function evmTxDetail(hash: string, page: Slice) {
             logCount: evmLogsConnection(where: ${tx}, orderBy: id_ASC) { totalCount }
             tokenTransfers(where: ${tx}, orderBy: ${LOG_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }
             tokenTransferCount: tokenTransfersConnection(where: ${tx}, orderBy: id_ASC) { totalCount }
+            nftTransfers(where: ${tx}, orderBy: ${NFT_LOG_ORDER}, limit: $limit, offset: $offset) { ${NFT_TRANSFER_FIELDS} }
+            nftTransferCount: nftTransfersConnection(where: ${tx}, orderBy: id_ASC) { totalCount }
         }`,
         {id: hash, limit: page.limit, offset: page.offset}
     )
@@ -3164,6 +3421,7 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
         publishedCount: {totalCount: number}
         contract: EvmContractInfo | null
         asToken: TokenRow | null
+        asNft: NftCollectionRow | null
         mapped: EvmMappedAccount[]
         fallback: EvmMappedAccount | null
         evmAddress: EvmAddressDetail | null
@@ -3178,6 +3436,7 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
             publishedCount: contractsConnection(where: {deployer_eq: $a}, orderBy: id_ASC) { totalCount }
             contract: contractById(id: $a) { id deployer deployBlock deployTimestamp deployTx { id } lastCallBlock lastCallTimestamp }
             asToken: tokenById(id: $a) { ${TOKEN_FIELDS} }
+            asNft: nftCollectionById(id: $a) { ${NFT_COLLECTION_FIELDS} }
             mapped: accounts(where: {evmAddress_eq: $a}, limit: 1) { id balance }
             fallback: accountById(id: $fallback) { id balance }
             evmAddress: evmAddressById(id: $a) { id txCount firstSeenBlock lastActiveBlock isContract creator deployTx { id block { height } } }
@@ -4680,8 +4939,14 @@ export function searchLookups(hex66: string) {
     )
 }
 
-export function isTokenAddress(address: string) {
-    return gql<{tokens: {id: string}[]}>(`query ($a: String!) { tokens(where: {id_eq: $a}, limit: 1) { id } }`, {a: address}).then(r => r.tokens.length > 0)
+export function addressAssetKinds(address: string) {
+    return gql<{tokens: {id: string}[]; nftCollections: {id: string}[]}>(
+        `query ($a: String!) {
+            tokens(where: {id_eq: $a}, limit: 1) { id }
+            nftCollections(where: {id_eq: $a}, limit: 1) { id }
+        }`,
+        {a: address}
+    ).then(r => ({token: r.tokens.length > 0, nft: r.nftCollections.length > 0}))
 }
 
 export interface TokenHit extends TokenPair {
@@ -4690,22 +4955,48 @@ export interface TokenHit extends TokenPair {
     symbol: string | null
 }
 
+export interface NftCollectionHit {
+    id: string
+    standard: string
+    name: string | null
+    symbol: string | null
+}
+
 // accounts sort by the name they show, their own display, else their super's
 // display and sub name, else their username
 const LABEL_ORDER = '[identityDisplay_ASC_NULLS_LAST, identitySuper_identityDisplay_ASC_NULLS_LAST, identitySubName_ASC_NULLS_LAST, username_ASC_NULLS_LAST, id_ASC]'
 
-export function searchNames(q: string, page: Slice) {
+export async function searchNames(q: string, page: Slice) {
     const account = nameMatch('$q')
     const token = '{OR: [{symbol_containsInsensitive: $q}, {name_containsInsensitive: $q}]}'
-    return gql<{accounts: AccountRef[]; accountCount: {totalCount: number}; tokens: TokenHit[]; tokenCount: {totalCount: number}}>(
+    const base = await gql<{
+        accounts: AccountRef[]
+        accountCount: {totalCount: number}
+        tokens: TokenHit[]
+        tokenCount: {totalCount: number}
+        nftCollectionCount: {totalCount: number}
+    }>(
         `query ($q: String!, $limit: Int!, $offset: Int!) {
             accounts(where: ${account}, orderBy: ${LABEL_ORDER}, limit: $limit, offset: $offset) { ${ACCOUNT_REF} }
             accountCount: accountsConnection(where: ${account}, orderBy: id_ASC) { totalCount }
             tokens(where: ${token}, orderBy: ${TOKEN_ORDER}, limit: $limit, offset: $offset) { id name symbol ${PAIR_FIELDS} }
             tokenCount: tokensConnection(where: ${token}, orderBy: id_ASC) { totalCount }
+            nftCollectionCount: nftCollectionsConnection(where: ${token}, orderBy: id_ASC) { totalCount }
         }`,
         {q, limit: page.limit, offset: page.offset}
     )
+    const nftLimit = page.limit - base.tokens.length
+    const nftOffset = Math.max(0, page.offset - base.tokenCount.totalCount)
+    const nftCollections =
+        base.nftCollectionCount.totalCount > 0 && nftLimit > 0 && nftOffset < base.nftCollectionCount.totalCount
+            ? await gql<{nftCollections: NftCollectionHit[]}>(
+                  `query ($q: String!, $limit: Int!, $offset: Int!) {
+                      nftCollections(where: ${token}, orderBy: ${NFT_COLLECTION_ORDER}, limit: $limit, offset: $offset) { id standard name symbol }
+                  }`,
+                  {q, limit: nftLimit, offset: nftOffset}
+              ).then(r => r.nftCollections)
+            : []
+    return {...base, nftCollections}
 }
 
 export interface SupplyData {

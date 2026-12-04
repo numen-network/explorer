@@ -178,6 +178,17 @@ export const publishedContractsOrder = {
 
 export const loadPublishedContractsOrder = createLoader(publishedContractsOrder)
 
+export const NFT_INVENTORY_ORDERS = ['asc', 'desc'] as const
+export type NftInventoryOrder = (typeof NFT_INVENTORY_ORDERS)[number]
+
+// highest token ID first unless the url asks for ascending order
+export const nftInventoryFilters = {
+    ...searchFilter,
+    order: parseAsStringLiteral(NFT_INVENTORY_ORDERS).withDefault('desc'),
+}
+
+export const loadNftInventoryFilters = createLoader(nftInventoryFilters)
+
 // strips leading # and thousand commas so pasted heights like #187,929 match
 export function parseBlockFilter(raw: string): {height: number | null; invalid: boolean} {
     const trimmed = raw.trim()

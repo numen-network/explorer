@@ -8,7 +8,7 @@ import TokensPage from './page'
 import {list} from './page.stories.helpers'
 
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
-export default {title: 'Pages/Tokens/Tokens', ...pageMeta(TokensPage)}
+export default {title: 'Pages/Tokens/ERC20', ...pageMeta(TokensPage)}
 
 // the token each row links to, in table order
 const linked = (root: HTMLElement) => [...root.querySelectorAll('tbody a[href^="/token/"]')].map(link => link.getAttribute('href'))

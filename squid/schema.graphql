@@ -260,6 +260,7 @@ type EvmTransaction @entity @index(fields: ["from", "timestamp", "txIndex"]) {
   dispatchError: JSON
   timestamp: DateTime! @index
   tokenTransfers: [TokenTransfer!]! @derivedFrom(field: "transaction")
+  nftTransfers: [NftTransfer!]! @derivedFrom(field: "transaction")
 }
 
 type EvmLog @entity @index(fields: ["address", "logIndex"]) @index(fields: ["address", "topic0"]) {
@@ -290,7 +291,7 @@ type Token @entity {
   "the create tx, absent for factory built contracts and for deployments older than the index range"
   deployTx: EvmTransaction
   "block the first transfer landed in, the earliest the token can be known without a create tx"
-  firstBlock: Int!
+  firstBlock: Int! @index
   "the first of the two tokens a Uniswap V2 style pair pools, as its token0() answered, absent for any other token"
   token0: String @index
   "the second, as its token1() answered"
@@ -343,6 +344,113 @@ type TokenHolder @entity @index(fields: ["token", "balance"]) {
   transferOutCount: Int!
   "block of the first transfer in, absent while none came in"
   firstInBlock: Int
+}
+
+"an ERC721 or ERC1155 contract discovered from its transfer logs"
+type NftCollection @entity @index(fields: ["standard", "holderCount", "transferCount"]) {
+  id: ID!
+  "token standard observed on chain: ERC721 or ERC1155"
+  standard: String! @index
+  "what the contract answered to name() at the last block that moved it, null when it answered nothing"
+  name: String
+  "what the contract answered to symbol() at the last block that moved it, null when it answered nothing"
+  symbol: String @index
+  "what an ERC721 contract answered to totalSupply() at the last block that moved it, null when unsupported or for ERC1155"
+  totalSupply: BigInt
+  "distinct token IDs currently held with at least one holder"
+  tokenCount: Int! @index
+  "distinct accounts currently holding at least one token ID of this collection"
+  holderCount: Int! @index
+  "total NFT transfer rows recorded for this collection, each TransferBatch pair counted as one"
+  transferCount: Int! @index
+  "the create tx, absent for factory built contracts and for deployments older than the index range"
+  deployTx: EvmTransaction
+  "block the first NFT transfer landed in"
+  firstBlock: Int! @index
+  "proxy kind evm-proxy-detection recognized at the last block that moved the collection, absent when it is no proxy"
+  proxyType: String
+  "what the proxy delegated to at that block, one per facet for a diamond"
+  implementations: [String!]
+}
+
+"one distinct (collection, tokenId) item seen on chain"
+type NftToken @entity
+  @index(fields: ["collection", "holderCount", "tokenId"])
+  @index(fields: ["collection", "owner", "tokenId"])
+  @index(fields: ["collection", "lastTransferTimestamp"]) {
+  "collection address and decimal tokenId joined by a dash"
+  id: ID!
+  collection: NftCollection! @index
+  tokenId: BigInt! @index
+  "what an ERC721 contract answered to ownerOf(tokenId) at the last block that moved it, null when burned or for ERC1155"
+  owner: String @index
+  "what an ERC1155Supply contract answered to totalSupply(uint256) at the last block that moved it, null when unsupported or for ERC721"
+  totalSupply: BigInt
+  "accounts currently holding balance > 0 of this tokenId"
+  holderCount: Int!
+  transferCount: Int!
+  firstBlock: Int!
+  lastTransferBlock: Int!
+  lastTransferTimestamp: DateTime!
+}
+
+"one account's holding of one (collection, tokenId)"
+type NftBalance @entity
+  @index(fields: ["collection", "tokenId", "balance"])
+  @index(fields: ["collection", "owner", "balance"])
+  @index(fields: ["owner", "balance"]) {
+  "collection address, decimal tokenId and owner address joined by dashes"
+  id: ID!
+  collection: NftCollection! @index
+  token: NftToken! @index
+  tokenId: BigInt! @index
+  owner: String! @index
+  "1 or 0 from ownerOf(tokenId) for ERC721, or balanceOf(owner, tokenId) for ERC1155, null when the contract answered nothing"
+  balance: BigInt
+  lastTransferBlock: Int!
+  lastTransferTimestamp: DateTime!
+}
+
+"per-holder aggregate for a collection, powering the paginated Holders tab"
+type NftHolder @entity
+  @index(fields: ["collection", "balance"])
+  @index(fields: ["collection", "tokenTypeCount"]) {
+  "collection address and holder address joined by a dash"
+  id: ID!
+  collection: NftCollection! @index
+  address: String! @index
+  "what an ERC721 contract answered to balanceOf(address) at the last block that moved this holder, null when unsupported or for ERC1155"
+  balance: BigInt
+  "distinct token IDs in this collection currently held with balance > 0 by this address"
+  tokenTypeCount: Int!
+  lastTransferBlock: Int!
+  lastTransferTimestamp: DateTime!
+}
+
+"one ERC721 Transfer, ERC1155 TransferSingle, or one item of an ERC1155 TransferBatch"
+type NftTransfer @entity
+  @index(fields: ["collection", "timestamp", "logIndex"])
+  @index(fields: ["collection", "tokenId", "timestamp", "logIndex"]) {
+  "log id for single transfers, or logId-batchIndex for TransferBatch entries"
+  id: ID!
+  collection: NftCollection! @index
+  "ERC721 or ERC1155"
+  standard: String! @index
+  "ERC1155 operator (topics[1]), null for ERC721"
+  operator: String @index
+  from: String! @index
+  to: String! @index
+  tokenId: BigInt! @index
+  amount: BigInt!
+  "zero-based index within TransferBatch, null for ERC721 Transfer and ERC1155 TransferSingle"
+  batchIndex: Int
+  "null for a transfer no Ethereum transaction made"
+  transaction: EvmTransaction @index
+  "the extrinsic that made it, null when no extrinsic did"
+  extrinsic: Extrinsic @index
+  block: Block! @index
+  logIndex: Int!
+  timestamp: DateTime! @index
 }
 
 "an EVM address seen in a transaction, log, contract deployment, call or token transfer"

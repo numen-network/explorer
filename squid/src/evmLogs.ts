@@ -1,5 +1,5 @@
 import {BatchData} from './batch'
-import {ZERO_ADDRESS, asErc20Transfer, asSync, type EvmLogData} from './evm'
+import {ZERO_ADDRESS, asErc20Transfer, asNftTransfers, asSync, type EvmLogData} from './evm'
 import {Block, EvmLog, EvmTransaction, Extrinsic} from './model'
 import {bookPair} from './pairs'
 
@@ -38,6 +38,15 @@ export function recordLog(batch: BatchData, log: EvmLogData, src: LogSource): vo
         batch.erc20Queue.push({...t, id: src.id, logIndex: src.logIndex, tx: src.transaction, extrinsic: src.extrinsic, thirdParty, block: src.block, timestamp: src.at})
         bookPair(batch.tokenPairDeltas, `${t.token}-`, t.from, t.to, t.amount, src.block.height)
         for (const addr of [t.from, t.to]) if (addr !== ZERO_ADDRESS) batch.touchEvm(addr, src.block.height, 0)
+    } else {
+        const nfts = asNftTransfers(log, src.nativeFacade)
+        if (nfts != null) {
+            for (const n of nfts) {
+                const id = n.batchIndex == null ? src.id : `${src.id}-${n.batchIndex}`
+                batch.nftQueue.push({...n, id, logIndex: src.logIndex, tx: src.transaction, extrinsic: src.extrinsic, block: src.block, timestamp: src.at})
+                for (const addr of [n.from, n.to, n.operator]) if (addr != null && addr !== ZERO_ADDRESS) batch.touchEvm(addr, src.block.height, 0)
+            }
+        }
     }
     const sync = asSync(log)
     if (sync != null) batch.reserves.set(log.address, sync)
