@@ -15,6 +15,13 @@ const LOOKS = {
         face: 'flex',
         icon: 'size-4',
     },
+    bar: {
+        band: 'text-muted-foreground hover:text-foreground',
+        left: 'pr-6',
+        right: 'pl-6',
+        face: 'flex',
+        icon: 'size-4',
+    },
     disc: {
         band: 'w-10.5',
         left: 'justify-start',

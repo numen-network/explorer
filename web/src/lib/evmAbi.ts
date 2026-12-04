@@ -126,7 +126,7 @@ function isHex(s: string): s is Hex {
     return /^0x([0-9a-fA-F]{2})*$/.test(s)
 }
 
-function formatParamType(param: AbiParameter): string {
+export function formatParamType(param: AbiParameter): string {
     if (param.type.startsWith('tuple') && 'components' in param && Array.isArray(param.components)) {
         const suffix = param.type.slice('tuple'.length)
         return `(${param.components.map(formatParamType).join(', ')})${suffix}`
@@ -183,7 +183,7 @@ function isDynamicIndexedType(param: AbiParameter): boolean {
     return param.type === 'string' || param.type === 'bytes' || param.type === 'tuple' || param.type.endsWith(']')
 }
 
-function toDecodedValue(param: AbiParameter, raw: unknown): DecodedValue {
+export function toDecodedValue(param: AbiParameter, raw: unknown): DecodedValue {
     if (param.type.endsWith(']') && Array.isArray(raw)) {
         const baseType = param.type.replace(/\[[^\]]*\]$/, '')
         const elemParam: AbiParameter = {...param, type: baseType} as AbiParameter

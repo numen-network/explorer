@@ -139,6 +139,14 @@ export const contractEventsFiltersUrl = createSerializer({
     ...contractEventsFilters,
 })
 
+export const CONTRACT_VIEWS = ['code', 'read', 'proxyread'] as const
+export type ContractView = (typeof CONTRACT_VIEWS)[number]
+
+export const contractViewFilters = {
+    view: parseAsStringLiteral(CONTRACT_VIEWS).withDefault('code'),
+    func: parseAsString.withDefault(''),
+}
+
 // strips leading # and thousand commas so pasted heights like #187,929 match
 export function parseBlockFilter(raw: string): {height: number | null; invalid: boolean} {
     const trimmed = raw.trim()

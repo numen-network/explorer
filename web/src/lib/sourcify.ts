@@ -76,6 +76,11 @@ async function fetchOneAbi(chainId: number, address: string): Promise<{abi: unkn
     return {abi, implementations}
 }
 
+export async function sourcifyOwnAbi(chainId: number, address: string): Promise<unknown[] | null> {
+    const own = await fetchOneAbi(chainId, address)
+    return own?.abi ?? null
+}
+
 export async function sourcifyAbi(chainId: number, address: string): Promise<unknown[] | null> {
     const own = await fetchOneAbi(chainId, address)
     if (!own) return null

@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react'
 import BytesToggle from '@/components/BytesToggle'
 import CodeCard from '@/components/CodeCard'
+import ContractTabs from '@/components/ContractTabs'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import {TimeCell} from '@/components/TimeCell'
 import {EvmAddrLink, EvmTxLink, Jump} from '@/components/links'
@@ -88,7 +89,7 @@ function Verified({contract: c, address, data}: {contract: SourcifyContract; add
     )
 }
 
-export default function ContractPanel({address, data}: {address: string; data: ContractData}) {
+function CodeContent({address, data}: {address: string; data: ContractData}) {
     const {lookup} = data
     switch (lookup.status) {
         case 'verified':
@@ -116,4 +117,21 @@ export default function ContractPanel({address, data}: {address: string; data: C
                 </DetailCard>
             )
     }
+}
+
+export default function ContractPanel({address, data}: {address: string; data: ContractData}) {
+    const codeContent = <CodeContent address={address} data={data} />
+    const verified = data.lookup.status === 'verified'
+    if (!verified && !data.proxyRead) return codeContent
+    return (
+        <ContractTabs
+            address={address}
+            verified={verified}
+            readFunctions={data.readFunctions}
+            readErrors={data.readErrors}
+            proxyRead={data.proxyRead}
+            rpcUrl={data.rpcUrl}
+            codeContent={codeContent}
+        />
+    )
 }

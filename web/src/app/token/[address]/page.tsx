@@ -124,7 +124,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     // every holder took part in a transfer, so the index tallied each one's activity
     const [{evmAddresses}, contract, topHolders, poolData] = await Promise.all([
         evmActivity(data.tokenHolders.map(h => h.address)),
-        activeTab === 'contract' ? contractData(address) : null,
+        activeTab === 'contract' ? contractData(address, impls) : null,
         activeTab === 'holders' && token.holderCount > 0 && token.totalSupply != null && BigInt(token.totalSupply) > 0n
             ? tokenHolderBalances(address)
             : null,

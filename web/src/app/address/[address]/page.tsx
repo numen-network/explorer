@@ -106,18 +106,14 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
         [chain.nativeErc20, data.asToken?.id]
     )
     const [contract, methods, times, baseTokens] = await Promise.all([
-        isContract && tab === 'contract' ? contractData(address) : Promise.resolve(null),
+        isContract && tab === 'contract' ? contractData(address, data.asToken?.implementations ?? []) : Promise.resolve(null),
         showTxs ? decodeEvmTxMethods(chain.evmChainId, address, isContract, data.txs) : Promise.resolve({}),
         blockTimes(missingHeights),
         contractTokens(baseLabelIds),
     ])
-    const implIds =
-        contract?.lookup.status === 'verified' && contract.lookup.contract.proxyResolution?.isProxy
-            ? uniqueEvmAddresses(
-                  contract.lookup.contract.proxyResolution.implementations.map(i => i.address),
-                  [chain.nativeErc20, data.asToken?.id, ...baseTokens.map(t => t.id)]
-              )
-            : []
+    const implIds = contract?.proxyRead
+        ? uniqueEvmAddresses(contract.proxyRead.implementations, [chain.nativeErc20, data.asToken?.id, ...baseTokens.map(t => t.id)])
+        : []
     const implTokens = await contractTokens(implIds)
     const labelTokens = [...(data.asToken ? [data.asToken] : []), ...baseTokens, ...implTokens]
 

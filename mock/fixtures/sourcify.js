@@ -464,3 +464,120 @@ export const LONG = {...NST, sources: {'project/contracts/Token.sol': {content: 
 // Sourcify's own answers for a contract nobody verified and for a chain it doesn't serve
 export const NOT_VERIFIED = {match: null, creationMatch: null, runtimeMatch: null, chainId: '32026', address: '0xA1795B3C6f74866C7Def1Df390F9E2e403DCA2e9'}
 export const UNSUPPORTED_CHAIN = {customCode: 'unsupported_chain', message: 'Chain 32026 not found', errorId: '4dee5172-9e62-4619-940e-5cfd66434859'}
+
+// covers every Read Contract ABI shape: address, multi-output, pure, legacy constant,
+// arrays, nested tuples, bytes32, zero-output, overloaded names, and custom ABI errors
+export const READ_RICH = {
+    ...NST,
+    abi: [
+        {
+            name: 'owner',
+            type: 'function',
+            inputs: [],
+            outputs: [{name: '', type: 'address', internalType: 'address'}],
+            stateMutability: 'view',
+        },
+        {
+            name: 'getReserves',
+            type: 'function',
+            inputs: [],
+            outputs: [
+                {name: 'reserve0', type: 'uint112', internalType: 'uint112'},
+                {name: 'reserve1', type: 'uint112', internalType: 'uint112'},
+                {name: 'blockTimestampLast', type: 'uint32', internalType: 'uint32'},
+            ],
+            stateMutability: 'view',
+        },
+        {
+            name: 'quote',
+            type: 'function',
+            inputs: [
+                {name: 'amount', type: 'uint256', internalType: 'uint256'},
+                {name: 'includeFee', type: 'bool', internalType: 'bool'},
+            ],
+            outputs: [{name: 'out', type: 'uint256', internalType: 'uint256'}],
+            stateMutability: 'pure',
+        },
+        {
+            name: 'legacyRate',
+            type: 'function',
+            constant: true,
+            inputs: [],
+            outputs: [{name: '', type: 'uint256', internalType: 'uint256'}],
+        },
+        {
+            name: 'batchBalances',
+            type: 'function',
+            inputs: [{name: 'accounts', type: 'address[]', internalType: 'address[]'}],
+            outputs: [{name: 'balances', type: 'uint256[]', internalType: 'uint256[]'}],
+            stateMutability: 'view',
+        },
+        {
+            name: 'getPosition',
+            type: 'function',
+            inputs: [
+                {
+                    name: 'req',
+                    type: 'tuple',
+                    internalType: 'struct Pool.PositionRequest',
+                    components: [
+                        {name: 'token', type: 'address', internalType: 'address'},
+                        {name: 'amount', type: 'uint256', internalType: 'uint256'},
+                    ],
+                },
+            ],
+            outputs: [
+                {
+                    name: 'pos',
+                    type: 'tuple',
+                    internalType: 'struct Pool.Position',
+                    components: [
+                        {name: 'owner', type: 'address', internalType: 'address'},
+                        {name: 'shares', type: 'uint256', internalType: 'uint256'},
+                        {name: 'active', type: 'bool', internalType: 'bool'},
+                    ],
+                },
+            ],
+            stateMutability: 'view',
+        },
+        {
+            name: 'checkHash',
+            type: 'function',
+            inputs: [{name: 'digest', type: 'bytes32', internalType: 'bytes32'}],
+            outputs: [{name: 'note', type: 'string', internalType: 'string'}],
+            stateMutability: 'view',
+        },
+        {
+            name: 'ping',
+            type: 'function',
+            inputs: [],
+            outputs: [],
+            stateMutability: 'view',
+        },
+        {
+            name: 'fee',
+            type: 'function',
+            inputs: [{name: 'tier', type: 'uint256', internalType: 'uint256'}],
+            outputs: [{name: '', type: 'uint256', internalType: 'uint256'}],
+            stateMutability: 'view',
+        },
+        {
+            name: 'fee',
+            type: 'function',
+            inputs: [
+                {name: 'account', type: 'address', internalType: 'address'},
+                {name: 'tier', type: 'uint256', internalType: 'uint256'},
+            ],
+            outputs: [{name: '', type: 'uint256', internalType: 'uint256'}],
+            stateMutability: 'view',
+        },
+        {
+            name: 'InsufficientLiquidity',
+            type: 'error',
+            inputs: [
+                {name: 'available', type: 'uint256', internalType: 'uint256'},
+                {name: 'required', type: 'uint256', internalType: 'uint256'},
+            ],
+        },
+    ],
+}

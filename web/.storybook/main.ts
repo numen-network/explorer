@@ -4,6 +4,7 @@ import {mergeConfig, searchForWorkspaceRoot} from 'vite'
 import {nodePolyfills} from 'vite-plugin-node-polyfills'
 import {sdl} from '../../mock/schema.js'
 import {DISCUSSIONS_URL} from './discussions'
+import {PUBLIC_RPC_URL} from './rpc'
 
 const config: StorybookConfig = {
     framework: '@storybook/nextjs-vite',
@@ -14,7 +15,11 @@ const config: StorybookConfig = {
         mergeConfig(vite, {
             // Next polyfills these node modules for the browser bundle, Vite leaves them out
             plugins: [nodePolyfills({include: ['assert', 'buffer'], globals: {Buffer: true, global: false, process: false}})],
-            define: {MOCK_SDL: JSON.stringify(sdl), 'process.env.DISCUSSIONS_URL': JSON.stringify(DISCUSSIONS_URL)},
+            define: {
+                MOCK_SDL: JSON.stringify(sdl),
+                'process.env.DISCUSSIONS_URL': JSON.stringify(DISCUSSIONS_URL),
+                'process.env.PUBLIC_RPC_URL': JSON.stringify(PUBLIC_RPC_URL),
+            },
             // bundled up front, a dependency found halfway through a test run reloads every test file
             optimizeDeps: {
                 include: [
@@ -62,6 +67,7 @@ const config: StorybookConfig = {
                     'storybook/viewport',
                     'three',
                     'three/addons/controls/OrbitControls.js',
+                    'viem',
                     'vite-plugin-node-polyfills/shims/buffer',
                     'zustand',
                 ],

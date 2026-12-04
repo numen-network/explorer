@@ -84,6 +84,7 @@ services:
       WALLET_URL: ${WALLET_URL:-https://wallet.numen-network.org}
       DISCUSSIONS_URL: ${DISCUSSIONS_URL:-}
       PUBLIC_GQL_URL: ${PUBLIC_GQL_URL:-}
+      PUBLIC_RPC_URL: ${PUBLIC_RPC_URL:-}
       PORT: 3000
     ports:
       - "127.0.0.1:3000:3000"
