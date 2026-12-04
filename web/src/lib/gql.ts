@@ -2905,6 +2905,7 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
         transferCount: {totalCount: number}
         holdings: HoldingRow[]
         holdingCount: {totalCount: number}
+        logCount: {totalCount: number}
         contract: EvmContractInfo | null
         asToken: TokenRow | null
         mapped: EvmMappedAccount[]
@@ -2917,6 +2918,7 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
             transferCount: tokenTransfersConnection(where: {OR: [{from_eq: $a}, {to_eq: $a}]}, orderBy: id_ASC) { totalCount }
             holdings: tokenHolders(where: {address_eq: $a, ${HELD}}, orderBy: ${HOLDING_ORDER}, limit: $limit, offset: $offset) { ${HOLDING_FIELDS} }
             holdingCount: tokenHoldersConnection(where: {address_eq: $a, ${HELD}}, orderBy: id_ASC) { totalCount }
+            logCount: evmLogsConnection(where: {address_eq: $a}, orderBy: id_ASC) { totalCount }
             contract: contractById(id: $a) { id deployer deployBlock deployTimestamp deployTx { id } lastCallBlock lastCallTimestamp }
             asToken: tokenById(id: $a) { ${TOKEN_FIELDS} }
             mapped: accounts(where: {evmAddress_eq: $a}, limit: 1) { id balance }
@@ -2925,6 +2927,111 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
         }`,
         {a: address, fallback: fallbackAccount, limit: page.limit, offset: page.offset}
     )
+}
+
+export interface ContractEventLogRow {
+    id: string
+    logIndex: number
+    address: string
+    topic0: string | null
+    topics: string[]
+    data: string
+    block: {height: number; timestamp: string | null}
+    transaction: {id: string; to: string | null; input: string; inputSelector: string | null} | null
+    extrinsic: {id: string; pallet: string; method: string} | null
+}
+
+export interface ContractEventFilter {
+    topic0?: string | null
+    anonymous?: boolean
+    block?: number | null
+}
+
+const CONTRACT_EVENT_SCAN_LIMIT = 500
+const CONTRACT_EVENT_MAX_TOPICS = 50
+
+// discovers every distinct topic0 a contract has emitted: one scan while its log
+// count stays small, index skip-scan on (address, topic0) once it grows past that
+export async function contractEventTopics(address: string, totalCount: number): Promise<{topics: string[]; hasAnonymous: boolean}> {
+    if (totalCount <= 0) return {topics: [], hasAnonymous: false}
+    if (totalCount <= CONTRACT_EVENT_SCAN_LIMIT) {
+        const {rows} = await gql<{rows: {topic0: string | null}[]}>(
+            `query ($a: String!, $limit: Int!) {
+                rows: evmLogs(where: {address_eq: $a}, limit: $limit) { topic0 }
+            }`,
+            {a: address, limit: CONTRACT_EVENT_SCAN_LIMIT}
+        )
+        const set = new Set<string>()
+        let hasAnonymous = false
+        for (const r of rows) {
+            if (r.topic0) set.add(r.topic0.toLowerCase())
+            else hasAnonymous = true
+        }
+        return {topics: [...set].sort(), hasAnonymous}
+    }
+
+    const {anon, first} = await gql<{anon: {id: string}[]; first: {topic0: string | null}[]}>(
+        `query ($a: String!) {
+            anon: evmLogs(where: {address_eq: $a, topic0_isNull: true}, limit: 1) { id }
+            first: evmLogs(where: {address_eq: $a, topic0_isNull: false}, orderBy: topic0_ASC, limit: 1) { topic0 }
+        }`,
+        {a: address}
+    )
+    const topics: string[] = []
+    let cursor = first[0]?.topic0?.toLowerCase() ?? null
+    while (cursor && topics.length < CONTRACT_EVENT_MAX_TOPICS) {
+        topics.push(cursor)
+        const {next} = await gql<{next: {topic0: string | null}[]}>(
+            `query ($a: String!, $gt: String!) {
+                next: evmLogs(where: {address_eq: $a, topic0_gt: $gt}, orderBy: topic0_ASC, limit: 1) { topic0 }
+            }`,
+            {a: address, gt: cursor}
+        )
+        cursor = next[0]?.topic0?.toLowerCase() ?? null
+    }
+    return {topics, hasAnonymous: anon.length > 0}
+}
+
+export async function contractEventsPage(
+    address: string,
+    limit: number,
+    offset: number,
+    filter: ContractEventFilter,
+    optionTopics: string[],
+    includeAnonymous: boolean
+) {
+    const baseParts = ['address_eq: $a']
+    if (filter.block != null) baseParts.push(`block: {height_eq: ${filter.block}}`)
+    const pageParts = [...baseParts]
+    if (filter.anonymous) pageParts.push('topic0_isNull: true')
+    else if (filter.topic0) pageParts.push(`topic0_eq: "${filter.topic0}"`)
+
+    const tallies = optionTopics.map((t, i) => `t${i}: evmLogsConnection(${clause([...baseParts, `topic0_eq: "${t}"`])}orderBy: id_ASC) { totalCount }`)
+    const anonTally = includeAnonymous ? `anon: evmLogsConnection(${clause([...baseParts, 'topic0_isNull: true'])}orderBy: id_ASC) { totalCount }` : ''
+
+    const raw = await gql<Record<string, never>>(
+        `query ($a: String!, $limit: Int!, $offset: Int!) {
+            rows: evmLogs(${clause(pageParts)}orderBy: [block_height_DESC, logIndex_DESC], limit: $limit, offset: $offset) {
+                id logIndex address topic0 topics data
+                block { height timestamp }
+                transaction { id to input inputSelector }
+                extrinsic { id pallet method }
+            }
+            conn: evmLogsConnection(${clause(pageParts)}orderBy: id_ASC) { totalCount }
+            all: evmLogsConnection(${clause(baseParts)}orderBy: id_ASC) { totalCount }
+            ${tallies.join('\n            ')}
+            ${anonTally}
+        }`,
+        {a: address, limit, offset}
+    )
+    const box = raw as unknown as Record<string, {totalCount: number}> & {rows: ContractEventLogRow[]}
+    return {
+        rows: box.rows,
+        total: box.conn.totalCount,
+        all: box.all.totalCount,
+        counts: Object.fromEntries(optionTopics.map((t, i) => [t, box[`t${i}`]?.totalCount ?? 0])),
+        anonCount: includeAnonymous ? (box.anon?.totalCount ?? 0) : 0,
+    }
 }
 
 // absent for contracts a factory built, the index only sees create txs

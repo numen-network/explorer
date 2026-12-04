@@ -29,6 +29,7 @@ import {paging} from '@/lib/paging'
 import {loadRuntimes, runsRevive} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import {EvmTxsTable} from './tables'
+import ContractEventsPanel from './ContractEventsPanel'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
@@ -74,7 +75,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     const numenOnly = owner != null && !isRevivePaddedAccount(owner)
     const mapped = ss58Encode(owner ?? fallbackHex, chain.ss58)
     const contractInfo = data.contract
-    const isContract = contractInfo != null || data.asToken != null
+    const isContract = contractInfo != null || data.asToken != null || data.logCount.totalCount > 0
     const known = wellKnownAccount(address, chain.evmChainId)
 
     const deployBlock = contractInfo?.deployBlock ?? data.asToken?.deployTx?.block.height ?? null
@@ -93,7 +94,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     }
     if (lastActiveBlock != null && !(isContract && contractInfo?.lastCallTimestamp != null)) missingHeights.push(lastActiveBlock)
 
-    const showTxs = tab !== 'transfers' && !(tab === 'holdings' && data.holdingCount.totalCount > 0) && !(tab === 'contract' && isContract)
+    const showTxs = tab !== 'transfers' && !(tab === 'holdings' && data.holdingCount.totalCount > 0) && !(tab === 'contract' && isContract) && !(tab === 'events' && isContract)
     const [contract, methods, times] = await Promise.all([
         isContract && tab === 'contract' ? contractData(address) : Promise.resolve(null),
         showTxs ? decodeEvmTxMethods(chain.evmChainId, address, isContract, data.txs) : Promise.resolve({}),
@@ -159,7 +160,15 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
         {slug: 'transfers', label: 'Transfers', count: data.transferCount.totalCount, body: () => <TokenTransfersPanel evm={address} sp={sp} href={transfersHref} />},
     ]
     if (data.holdingCount.totalCount > 0) panels.push({slug: 'holdings', label: 'Tokens', count: data.holdingCount.totalCount, body: () => holdings})
-    if (isContract) panels.push({slug: 'contract', label: 'Contract', body: () => contract && <ContractPanel address={address} data={contract} />})
+    if (isContract) {
+        panels.push({slug: 'contract', label: 'Contract', body: () => contract && <ContractPanel address={address} data={contract} />})
+        panels.push({
+            slug: 'events',
+            label: 'Events',
+            count: data.logCount.totalCount,
+            body: () => <ContractEventsPanel address={address} chain={chain} totalLogCount={data.logCount.totalCount} sp={sp} />,
+        })
+    }
 
     const tabs = panelTabs(panels, tab, s => `/address/${address}?tab=${s}`)
 

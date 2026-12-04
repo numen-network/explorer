@@ -4,6 +4,7 @@ import {Extrinsic} from "./extrinsic.model"
 import {Block} from "./block.model"
 
 @Index_("idx_evm_log_address_log_index_bd062870", ["address", "logIndex"], {unique: false})
+@Index_("idx_evm_log_address_topic0_2af77c1c", ["address", "topic0"], {unique: false})
 @Entity_()
 export class EvmLog {
     constructor(props?: Partial<EvmLog>) {

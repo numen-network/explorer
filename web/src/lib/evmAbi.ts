@@ -139,6 +139,46 @@ export function formatFunctionSignature(item: AbiFunction): string {
     return `${item.name}(${args.join(', ')})`
 }
 
+export function formatEventSignature(item: AbiEvent): string {
+    const args = item.inputs.map(p => {
+        const type = formatParamType(p)
+        const indexed = p.indexed ? 'indexed ' : ''
+        return p.name ? `${type} ${indexed}${p.name}` : `${type}${p.indexed ? ' indexed' : ''}`
+    })
+    return `${item.name}(${args.join(', ')})`
+}
+
+export interface AbiEventDescriptor {
+    topic0: string
+    name: string
+    signature: string
+}
+
+export function extractAbiEvents(abi: readonly unknown[]): AbiEventDescriptor[] {
+    const out: AbiEventDescriptor[] = []
+    const seen = new Set<string>()
+    for (const raw of abi) {
+        if (!raw || typeof raw !== 'object' || (raw as {type?: unknown}).type !== 'event') continue
+        const item = raw as AbiEvent
+        if (item.anonymous) continue
+        let topic0: string
+        try {
+            topic0 = toEventSelector(item).toLowerCase()
+        } catch {
+            continue
+        }
+        if (seen.has(topic0)) continue
+        seen.add(topic0)
+        out.push({topic0, name: item.name, signature: formatEventSignature(item)})
+    }
+    return out
+}
+
+export function eventNameFromSignature(signature: string): string | null {
+    const match = /^([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/.exec(signature.trim())
+    return match ? match[1] : null
+}
+
 function isDynamicIndexedType(param: AbiParameter): boolean {
     return param.type === 'string' || param.type === 'bytes' || param.type === 'tuple' || param.type.endsWith(']')
 }

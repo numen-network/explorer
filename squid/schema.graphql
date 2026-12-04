@@ -262,7 +262,7 @@ type EvmTransaction @entity @index(fields: ["from", "timestamp", "txIndex"]) {
   tokenTransfers: [TokenTransfer!]! @derivedFrom(field: "transaction")
 }
 
-type EvmLog @entity @index(fields: ["address", "logIndex"]) {
+type EvmLog @entity @index(fields: ["address", "logIndex"]) @index(fields: ["address", "topic0"]) {
   id: ID!
   "null for a log no Ethereum transaction raised, like one from a substrate signed Revive.call or an EVM.call dispatched as Root"
   transaction: EvmTransaction @index

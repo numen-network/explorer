@@ -79,3 +79,14 @@ export function callDataToUtf8(hex: string): string {
     for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(body.slice(i * 2, i * 2 + 2), 16)
     return new TextDecoder('utf-8', {fatal: false}).decode(bytes).replace(/\0/g, '')
 }
+
+// splits raw log data into 32-byte words and decodes each word as an unsigned decimal integer
+export function rawDataToNumbers(hex: string): string[] {
+    const body = hex.startsWith('0x') || hex.startsWith('0X') ? hex.slice(2) : hex
+    if (!body || !/^[0-9a-fA-F]+$/.test(body)) return []
+    const out: string[] = []
+    for (let i = 0; i < body.length; i += 64) {
+        out.push(BigInt(`0x${body.slice(i, i + 64)}`).toString())
+    }
+    return out
+}

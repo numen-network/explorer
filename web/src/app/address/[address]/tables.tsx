@@ -15,7 +15,7 @@ import {NONE, SELF} from '@/components/Detail'
 
 const xcol = columnsFor<EvmTxRow>()
 
-function MethodCell({method, symbol}: {method: EvmTxMethod | undefined; symbol: string}) {
+export function MethodCell({method, symbol}: {method: EvmTxMethod | undefined; symbol: string}) {
     if (!method || method.kind === 'none') return NONE
     switch (method.kind) {
         case 'call': {

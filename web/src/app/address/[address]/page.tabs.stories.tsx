@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {evmTx, holding, NOT_HELD, token, tokenTransfer, units, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {evmLog, evmTx, holding, NOT_HELD, token, tokenTransfer, TOPIC, topicOf, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import EvmAddressPage from './page'
@@ -19,6 +19,7 @@ export const EveryTab: StoryObj = {
         transfers: [tokenTransfer(WTMR, 999_990, 0, {from: contract, to: alice})],
         created: [deploy],
         holdings: [holding(WTMR, units(1_234.5, 1))],
+        logs: [evmLog(deploy, 0, {address: contract, topics: [TOPIC.ownershipTransferred, topicOf(ZERO_ADDRESS), topicOf(alice)]})],
     }),
     play: async ({canvasElement}) => {
         expect(nav(canvasElement).getAllByRole('link').map(a => [new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab'), a.querySelector('[data-slot=badge]')?.textContent ?? null, a.getAttribute('aria-current')])).toEqual([
@@ -26,6 +27,7 @@ export const EveryTab: StoryObj = {
             ['transfers', '1', null],
             ['holdings', '1', null],
             ['contract', null, null],
+            ['events', '1', null],
         ])
     },
 }
@@ -52,5 +54,32 @@ export const EoaNoContractTab: StoryObj = {
     play: async ({canvasElement}) => {
         expect(nav(canvasElement).queryByRole('link', {name: /^Contract/})).toBeNull()
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
+    },
+}
+
+// an account has no events tab, so a link to one opens the first tab
+export const EoaNoEventsTab: StoryObj = {
+    ...addressPage(alice, {txs: TXS}, {tab: 'events'}),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).queryByRole('link', {name: /^Events/})).toBeNull()
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
+    },
+}
+
+// a precompile without a Contract or Token row still counts as a contract once it emits logs
+export const PrecompileWithLogsShowsEventsTab: StoryObj = {
+    ...addressPage(
+        '0x0000000000000000000000000000000000000802',
+        {
+            contractInfo: null,
+            asToken: null,
+            logs: [evmLog(TXS[0], 0, {address: '0x0000000000000000000000000000000000000802', topics: [TOPIC.transfer, topicOf(alice), topicOf(alice)], data: '0x'})],
+        },
+        {tab: 'events'}
+    ),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).queryByRole('link', {name: /^Contract/})).not.toBeNull()
+        expect(tabCount(canvasElement, 'events')).toBe('1')
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Events/)
     },
 }

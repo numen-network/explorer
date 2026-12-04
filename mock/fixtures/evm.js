@@ -204,14 +204,33 @@ export function evmTx(height, index, {extrinsic, ...traits} = {}) {
     return {inputSelector: tx.input.length >= 10 ? tx.input.slice(0, 10) : null, ...tx, extrinsic: {id: squidId(height, index + 1), transfers: [], fee, tip: '0', ...extrinsic}}
 }
 
-export const evmLog = (tx, logIndex, traits = {}) => ({
-    id: `${tx.id}-${logIndex}`,
-    logIndex,
-    address: tx.to ?? tx.contractAddress,
-    topics: [],
-    data: '0x',
-    ...traits,
-})
+export function evmLog(tx, logIndex, traits = {}) {
+    const topics = traits.topics ?? []
+    return {
+        id: `${tx.id}-${logIndex}`,
+        logIndex,
+        address: tx.to ?? tx.contractAddress,
+        topic0: topics[0] ?? null,
+        topics,
+        data: '0x',
+        block: {height: tx.block.height, timestamp: tx.timestamp},
+        transaction: {id: tx.id, to: tx.to, input: tx.input, inputSelector: tx.inputSelector},
+        extrinsic: tx.extrinsic ? {id: tx.extrinsic.id, pallet: 'Ethereum', method: 'transact'} : null,
+        ...traits,
+    }
+}
+
+export function matchEvmLog(row, where) {
+    if (!where) return true
+    if (where.AND) return where.AND.every(w => matchEvmLog(row, w))
+    if (where.OR) return where.OR.some(w => matchEvmLog(row, w))
+    if (where.address_eq != null && row.address !== where.address_eq) return false
+    if (where.topic0_eq != null && row.topic0 !== where.topic0_eq) return false
+    if (where.topic0_isNull != null && (row.topic0 == null) !== where.topic0_isNull) return false
+    if (where.topic0_gt != null && (row.topic0 == null || row.topic0 <= where.topic0_gt)) return false
+    if (where.block?.height_eq != null && row.block?.height !== where.block.height_eq) return false
+    return true
+}
 
 // a Transfer log and the token transfer the indexer reads out of it, under one id
 export function erc20Transfer(tx, logIndex, tok, from, to, amount) {

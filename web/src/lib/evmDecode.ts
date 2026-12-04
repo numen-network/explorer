@@ -7,12 +7,15 @@ import {
     decodeLogWithAbi,
     decodeLogWithEvent,
     decodeLogWithFourByte,
+    eventNameFromSignature,
+    extractAbiEvents,
     findFunctionInAbi,
+    formatEventSignature,
     formatFunctionSignature,
     rawLog,
     type RawEvmLog,
 } from './evmAbi'
-import type {DecodedCall, DecodedEventLog, EvmTxMethod} from './evmCallData'
+import type {AbiSource, DecodedCall, DecodedEventLog, EvmTxMethod} from './evmCallData'
 import {lookupFourByte} from './fourbyte'
 import {sourcifyAbi} from './sourcify'
 
@@ -158,4 +161,90 @@ export async function decodeEvmTxMethods(
     }
 
     return out
+}
+
+export interface ResolvedEventType {
+    topic0: string
+    name: string | null
+    signature: string | null
+    source: AbiSource | null
+}
+
+// resolves display labels for every candidate topic0 on a contract using its
+// verified ABI, built-in events, and one batched 4byte lookup for the rest
+export async function resolveContractEventTypes(
+    selfAbi: readonly unknown[] | null,
+    topic0s: readonly string[]
+): Promise<{types: Map<string, ResolvedEventType>; fourByteEvents: Record<string, string[]>}> {
+    const types = new Map<string, ResolvedEventType>()
+    const abiByTopic = new Map(selfAbi ? extractAbiEvents(selfAbi).map(e => [e.topic0, e] as const) : [])
+    const unresolved: string[] = []
+
+    for (const raw of topic0s) {
+        const topic0 = raw.toLowerCase()
+        if (types.has(topic0)) continue
+        const fromAbi = abiByTopic.get(topic0)
+        if (fromAbi) {
+            types.set(topic0, {topic0, name: fromAbi.name, signature: fromAbi.signature, source: 'sourcify'})
+            continue
+        }
+        const built = builtinEvent(topic0)
+        if (built) {
+            types.set(topic0, {topic0, name: built.name, signature: formatEventSignature(built), source: 'builtin'})
+            continue
+        }
+        unresolved.push(topic0)
+    }
+
+    let fourByteEvents: Record<string, string[]> = {}
+    if (unresolved.length > 0) {
+        const fb = await lookupFourByte({events: unresolved})
+        fourByteEvents = fb.events
+        for (const topic0 of unresolved) {
+            const sigs = fb.events[topic0] ?? []
+            const first = sigs[0] ?? null
+            const name = first ? eventNameFromSignature(first) : null
+            types.set(topic0, {topic0, name, signature: first, source: name ? '4byte' : null})
+        }
+    }
+
+    return {types, fourByteEvents}
+}
+
+export async function decodeContractLogs(
+    selfAbi: readonly unknown[] | null,
+    logs: RawEvmLog[],
+    prefetchedFourByte: Record<string, string[]> = {}
+): Promise<DecodedEventLog[]> {
+    const decodedLogs: (DecodedEventLog | null)[] = []
+    const needEventTopics = new Set<string>()
+
+    for (const log of logs) {
+        if (log.topics.length === 0) {
+            decodedLogs.push(rawLog(log))
+            continue
+        }
+        const topic0 = log.topics[0].toLowerCase()
+        let decoded = selfAbi ? decodeLogWithAbi(selfAbi, log, 'sourcify') : null
+        if (!decoded) {
+            const built = builtinEvent(topic0)
+            decoded = built ? decodeLogWithEvent(built, log, 'builtin') : null
+        }
+        if (!decoded && topic0 in prefetchedFourByte) {
+            decoded = decodeLogWithFourByte(prefetchedFourByte[topic0], log) ?? rawLog(log)
+        }
+        decodedLogs.push(decoded)
+        if (!decoded) needEventTopics.add(topic0)
+    }
+
+    if (needEventTopics.size > 0) {
+        const fb = await lookupFourByte({events: [...needEventTopics]})
+        for (let i = 0; i < logs.length; i++) {
+            if (decodedLogs[i]) continue
+            const topic0 = logs[i].topics[0].toLowerCase()
+            decodedLogs[i] = decodeLogWithFourByte(fb.events[topic0] ?? [], logs[i]) ?? rawLog(logs[i])
+        }
+    }
+
+    return decodedLogs.map((d, i) => d ?? rawLog(logs[i]))
 }

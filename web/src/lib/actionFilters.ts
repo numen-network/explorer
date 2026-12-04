@@ -123,3 +123,29 @@ export const governanceFilters = {
 export const loadGovernanceFilters = createLoader(governanceFilters)
 
 export const governanceFiltersUrl = createSerializer(governanceFilters)
+
+const PG_INT_MAX = 2_147_483_647
+
+// the contract event list's event topic and block height as the url carries them
+export const contractEventsFilters = {
+    event: parseAsString.withDefault(''),
+    block: parseAsString.withDefault(''),
+}
+
+export const loadContractEventsFilters = createLoader(contractEventsFilters)
+
+export const contractEventsFiltersUrl = createSerializer({
+    tab: parseAsString,
+    ...contractEventsFilters,
+})
+
+// strips leading # and thousand commas so pasted heights like #187,929 match
+export function parseBlockFilter(raw: string): {height: number | null; invalid: boolean} {
+    const trimmed = raw.trim()
+    if (!trimmed) return {height: null, invalid: false}
+    const clean = trimmed.replace(/^#/, '').replace(/[\s,]/g, '')
+    if (!/^\d+$/.test(clean)) return {height: null, invalid: true}
+    const height = Number(clean)
+    if (!Number.isSafeInteger(height) || height > PG_INT_MAX) return {height: null, invalid: true}
+    return {height, invalid: false}
+}

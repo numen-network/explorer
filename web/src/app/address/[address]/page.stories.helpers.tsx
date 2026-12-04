@@ -1,6 +1,6 @@
 import type {RequestHandler} from 'msw'
 import {at, headUnder, paged} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, matchTokenTransfer, SELECTOR, token, UINT256_MAX, units, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, matchEvmLog, matchTokenTransfer, SELECTOR, token, UINT256_MAX, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {pageStory} from '../../../../.storybook/page'
 
 interface CreatedTx {
@@ -16,6 +16,7 @@ interface AddressData {
     transferCount?: number
     holdings?: object[]
     notHeld?: object[]
+    logs?: object[]
     created?: object[]
     // explicit Contract row; when omitted and created has an entry, inferred from created[0]
     contractInfo?: object | null
@@ -33,18 +34,30 @@ interface AddressData {
 
 type HolderArgs = {where: {balance_gt?: number}; limit: number; offset: number}
 type TransferArgs = {where?: Record<string, unknown>; limit: number; offset: number}
+type LogArgs = {where?: Record<string, unknown>; orderBy?: string | string[]; limit?: number; offset?: number}
 type BlockArgs = {where?: {height_eq?: number; height_in?: number[]; timestamp_in?: unknown}}
 
 // the page asks evmTransactions for the address's own list, and ContractPanel asks it again without OR for the create tx.
 // the index keeps rows for tokens the address doesn't hold, only a query asking for a balance above zero leaves them out
 export const addressPage = (
     address: string,
-    {txs = [], transfers = [], transferCount, holdings = [], notHeld = [], created = [], contractInfo, asToken = null, mapped = [], fallback = null, evmAddress: evm = null, blockTimes, specVersion}: AddressData = {},
+    {txs = [], transfers = [], transferCount, holdings = [], notHeld = [], logs = [], created = [], contractInfo, asToken = null, mapped = [], fallback = null, evmAddress: evm = null, blockTimes, specVersion}: AddressData = {},
     searchParams = {},
     msw: RequestHandler[] = []
 ) => {
     const holderRows = ({where}: HolderArgs) => (where.balance_gt === 0 ? holdings : [...holdings, ...notHeld])
     const matchingTransfers = (where?: Record<string, unknown>) => transfers.filter(t => matchTokenTransfer(t, where))
+    const matchingLogs = (where?: Record<string, unknown>) => logs.filter(l => matchEvmLog(l, where))
+    const orderedLogs = (args: LogArgs) => {
+        const rows = matchingLogs(args.where) as {topic0?: string | null; block?: {height: number}; logIndex?: number}[]
+        const order = Array.isArray(args.orderBy) ? args.orderBy : args.orderBy ? [args.orderBy] : []
+        if (order[0] === 'topic0_ASC') {
+            rows.sort((a, b) => ((a.topic0 ?? '') < (b.topic0 ?? '') ? -1 : (a.topic0 ?? '') > (b.topic0 ?? '') ? 1 : 0))
+        } else if (order[0] === 'block_height_DESC') {
+            rows.sort((a, b) => (b.block?.height ?? 0) - (a.block?.height ?? 0) || (b.logIndex ?? 0) - (a.logIndex ?? 0))
+        }
+        return paged(rows)({limit: args.limit, offset: args.offset})
+    }
     const firstCreated = created[0] as CreatedTx | undefined
     const inferredContract = firstCreated
         ? {
@@ -66,6 +79,8 @@ export const addressPage = (
             tokenTransfersConnection: (args: {where?: Record<string, unknown>}) => ({totalCount: args.where?.OR && transferCount != null ? transferCount : matchingTransfers(args.where).length}),
             tokenHolders: (args: HolderArgs) => paged(holderRows(args))(args),
             tokenHoldersConnection: (args: HolderArgs) => ({totalCount: holderRows(args).length}),
+            evmLogs: orderedLogs,
+            evmLogsConnection: (args: {where?: Record<string, unknown>}) => ({totalCount: matchingLogs(args.where).length}),
             contractById: contractInfo !== undefined ? contractInfo : inferredContract,
             tokenById: asToken,
             accounts: mapped,
