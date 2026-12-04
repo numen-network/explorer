@@ -1,7 +1,7 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
 import {expectTimesFit} from '../../.storybook/fit'
-import {TimeCell, TimeModeButton, TimeZoneToggle} from './TimeCell'
+import {TimeCell, TimeModeButton, TimeZoneLabel, TimeZoneToggle} from './TimeCell'
 
 const meta = {title: 'Components/TimeCell'} satisfies Meta
 export default meta
@@ -72,12 +72,18 @@ export const CompactToggle: Story = {
                             <TimeZoneToggle />
                         </span>
                     </th>
+                    <th className="pb-2 pl-6 text-left font-normal">
+                        Verified At <TimeZoneLabel />
+                    </th>
                 </tr>
             </thead>
             <tbody className="text-muted-foreground">
                 <tr>
                     <td className="py-1.5">
                         <TimeCell iso={TIMES[0]} />
+                    </td>
+                    <td className="py-1.5 pl-6">
+                        <TimeCell iso={TIMES[1]} />
                     </td>
                 </tr>
             </tbody>
@@ -86,9 +92,12 @@ export const CompactToggle: Story = {
     play: async context => {
         await inTimezone(false).play!(context)
         const toggle = context.canvas.getByRole('button', {name: 'Switch timezone'})
+        const verifiedHeader = context.canvas.getByRole('columnheader', {name: /Verified At/})
         await expect(toggle).toHaveTextContent('(UTC)')
+        await expect(verifiedHeader).toHaveTextContent('Verified At (UTC)')
         await context.userEvent.click(toggle)
         await expect(toggle).toHaveTextContent('(Local)')
+        await expect(verifiedHeader).toHaveTextContent('Verified At (Local)')
         await expect(toggle).toHaveAttribute('aria-pressed', 'true')
     },
 }

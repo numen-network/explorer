@@ -168,6 +168,16 @@ export const contractsListFilters = {
 
 export const loadContractsListFilters = createLoader(contractsListFilters)
 
+export const PUBLISHED_CONTRACTS_ORDERS = ['asc', 'desc'] as const
+export type PublishedContractsOrder = (typeof PUBLISHED_CONTRACTS_ORDERS)[number]
+
+// newest deployments first unless the url asks for ascending order
+export const publishedContractsOrder = {
+    order: parseAsStringLiteral(PUBLISHED_CONTRACTS_ORDERS).withDefault('desc'),
+}
+
+export const loadPublishedContractsOrder = createLoader(publishedContractsOrder)
+
 // strips leading # and thousand commas so pasted heights like #187,929 match
 export function parseBlockFilter(raw: string): {height: number | null; invalid: boolean} {
     const trimmed = raw.trim()

@@ -33,6 +33,7 @@ import {loadRuntimes, runsRevive, runtimePrecompiles} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import {EvmTxsTable} from './tables'
 import ContractEventsPanel from './ContractEventsPanel'
+import PublishedContractsPanel from './PublishedContractsPanel'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
@@ -101,7 +102,13 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     }
     if (lastActiveBlock != null && !(isContract && contractInfo?.lastCallTimestamp != null)) missingHeights.push(lastActiveBlock)
 
-    const showTxs = tab !== 'transfers' && !(tab === 'holdings' && data.holdingCount.totalCount > 0) && !(tab === 'contract' && isContract) && !(tab === 'events' && isContract)
+    const hasPublished = data.publishedCount.totalCount > 0
+    const showTxs =
+        tab !== 'transfers' &&
+        !(tab === 'holdings' && data.holdingCount.totalCount > 0) &&
+        !(tab === 'contract' && isContract) &&
+        !(tab === 'events' && isContract) &&
+        !(tab === 'contracts' && hasPublished)
     const baseLabelIds = uniqueEvmAddresses(
         [deployer, ...(showTxs ? data.txs.flatMap(t => [t.from, t.to, t.contractAddress]) : [])],
         [data.asToken?.id]
@@ -187,6 +194,14 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
             label: 'Events',
             count: data.logCount.totalCount,
             body: () => <ContractEventsPanel address={address} chain={chain} totalLogCount={data.logCount.totalCount} sp={sp} />,
+        })
+    }
+    if (hasPublished) {
+        panels.push({
+            slug: 'contracts',
+            label: 'Contracts Published',
+            count: data.publishedCount.totalCount,
+            body: () => <PublishedContractsPanel address={address} chain={chain} revive={revive} sp={sp} />,
         })
     }
 

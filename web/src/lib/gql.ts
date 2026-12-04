@@ -3161,6 +3161,7 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
         holdings: HoldingRow[]
         holdingCount: {totalCount: number}
         logCount: {totalCount: number}
+        publishedCount: {totalCount: number}
         contract: EvmContractInfo | null
         asToken: TokenRow | null
         mapped: EvmMappedAccount[]
@@ -3174,6 +3175,7 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
             holdings: tokenHolders(where: {address_eq: $a, ${HELD}}, orderBy: ${HOLDING_ORDER}, limit: $limit, offset: $offset) { ${HOLDING_FIELDS} }
             holdingCount: tokenHoldersConnection(where: {address_eq: $a, ${HELD}}, orderBy: id_ASC) { totalCount }
             logCount: evmLogsConnection(where: {address_eq: $a}, orderBy: id_ASC) { totalCount }
+            publishedCount: contractsConnection(where: {deployer_eq: $a}, orderBy: id_ASC) { totalCount }
             contract: contractById(id: $a) { id deployer deployBlock deployTimestamp deployTx { id } lastCallBlock lastCallTimestamp }
             asToken: tokenById(id: $a) { ${TOKEN_FIELDS} }
             mapped: accounts(where: {evmAddress_eq: $a}, limit: 1) { id balance }
@@ -3182,6 +3184,63 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
         }`,
         {a: address, fallback: fallbackAccount, limit: page.limit, offset: page.offset}
     )
+}
+
+export interface PublishedContractRow {
+    id: string
+    deployBlock: number | null
+    deployTimestamp: string | null
+}
+
+export interface PublishedContractMeta {
+    tokens: TokenHit[]
+    evmAddresses: {id: string; txCount: number}[]
+    mapped: {id: string; evmAddress: string | null; balance: string}[]
+    fallback: {id: string; balance: string}[]
+    blocks: {height: number; timestamp: string | null}[]
+}
+
+export function publishedContractsPage(deployer: string, order: 'asc' | 'desc', page: Slice) {
+    const orderBy = order === 'asc' ? '[deployBlock_ASC, id_ASC]' : '[deployBlock_DESC, id_ASC]'
+    return gql<{rows: PublishedContractRow[]; conn: {totalCount: number}}>(
+        `query ($a: String!, $limit: Int!, $offset: Int!) {
+            rows: contracts(where: {deployer_eq: $a}, orderBy: ${orderBy}, limit: $limit, offset: $offset) {
+                id deployBlock deployTimestamp
+            }
+            conn: contractsConnection(where: {deployer_eq: $a}, orderBy: id_ASC) { totalCount }
+        }`,
+        {a: deployer, limit: page.limit, offset: page.offset}
+    )
+}
+
+export async function publishedContractsMeta(
+    ids: string[],
+    fallbackIds: string[],
+    revive: boolean,
+    missingHeights: number[]
+): Promise<PublishedContractMeta> {
+    if (ids.length === 0) return {tokens: [], evmAddresses: [], mapped: [], fallback: [], blocks: []}
+    const vars: Record<string, unknown> = {ids, fallbacks: fallbackIds}
+    const decls = ['$ids: [String!]!', '$fallbacks: [String!]!']
+    const fields = [
+        `tokens(where: {id_in: $ids}, orderBy: id_ASC) { id name symbol ${PAIR_FIELDS} }`,
+        `evmAddresses(where: {id_in: $ids}, orderBy: id_ASC) { id txCount }`,
+        `fallback: accounts(where: {id_in: $fallbacks}, orderBy: id_ASC) { id balance }`,
+    ]
+    if (revive) fields.push(`mapped: accounts(where: {evmAddress_in: $ids}, orderBy: id_ASC) { id evmAddress balance }`)
+    if (missingHeights.length > 0) {
+        decls.push('$heights: [Int!]!')
+        vars.heights = missingHeights
+        fields.push(`blocks(where: {height_in: $heights}) { height timestamp }`)
+    }
+    const raw = await gql<Partial<PublishedContractMeta>>(`query (${decls.join(', ')}) { ${fields.join(' ')} }`, vars)
+    return {
+        tokens: raw.tokens ?? [],
+        evmAddresses: raw.evmAddresses ?? [],
+        mapped: raw.mapped ?? [],
+        fallback: raw.fallback ?? [],
+        blocks: raw.blocks ?? [],
+    }
 }
 
 export interface ContractEventLogRow {

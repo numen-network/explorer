@@ -62,6 +62,13 @@ export function TimeZoneToggle() {
     )
 }
 
+// passive timezone suffix synced with TimeZoneToggle for sibling timestamp columns
+export function TimeZoneLabel() {
+    const m = useTimeMode(s => s.mode)
+    useEffect(loadPref, [])
+    return <span suppressHydrationWarning>({m === 'utc' ? 'UTC' : 'Local'})</span>
+}
+
 // table cells sit under a TimeModeButton header that already names the
 // timezone, standalone rows carry the suffix themselves
 export function TimeCell({iso, cycle = false}: {iso: string | null; cycle?: boolean}) {

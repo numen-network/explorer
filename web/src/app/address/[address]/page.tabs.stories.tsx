@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {evmLog, evmTx, holding, NOT_HELD, token, tokenTransfer, TOPIC, topicOf, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {evmAddress, evmLog, evmTx, holding, NOT_HELD, token, tokenTransfer, TOPIC, topicOf, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import EvmAddressPage from './page'
@@ -10,9 +10,10 @@ import {addressPage, alice, contract, deploy, everyTx} from './page.stories.help
 export default {title: 'Pages/EVM Address/Tabs', ...pageMeta(EvmAddressPage)}
 
 const TXS = [evmTx(999_990, 0, everyTx[0])]
+const PUBLISHED = [{id: evmAddress(90), deployBlock: 999_500, deployTimestamp: '2026-11-29T18:10:04.000Z', txCount: 4}]
 const nav = (root: HTMLElement) => within(within(root).getByRole('navigation', {name: 'Address'}))
 
-// a contract holding tokens shows every tab and opens on Transactions. Contract has no count
+// a factory contract holding tokens shows every tab and opens on Transactions. Contract has no count
 export const EveryTab: StoryObj = {
     ...addressPage(contract, {
         txs: [deploy],
@@ -20,6 +21,7 @@ export const EveryTab: StoryObj = {
         created: [deploy],
         holdings: [holding(WTMR, units(1_234.5, 1))],
         logs: [evmLog(deploy, 0, {address: contract, topics: [TOPIC.ownershipTransferred, topicOf(ZERO_ADDRESS), topicOf(alice)]})],
+        published: PUBLISHED,
     }),
     play: async ({canvasElement}) => {
         expect(nav(canvasElement).getAllByRole('link').map(a => [new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab'), a.querySelector('[data-slot=badge]')?.textContent ?? null, a.getAttribute('aria-current')])).toEqual([
@@ -28,6 +30,7 @@ export const EveryTab: StoryObj = {
             ['holdings', '1', null],
             ['contract', null, null],
             ['events', '1', null],
+            ['contracts', '1', null],
         ])
     },
 }
@@ -63,6 +66,28 @@ export const EoaNoEventsTab: StoryObj = {
     play: async ({canvasElement}) => {
         expect(nav(canvasElement).queryByRole('link', {name: /^Events/})).toBeNull()
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
+    },
+}
+
+// an account that deployed nothing has no Contracts Published tab, so a link to it opens Transactions
+export const EoaNoContractsPublishedTab: StoryObj = {
+    ...addressPage(alice, {txs: TXS}, {tab: 'contracts'}),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).queryByRole('link', {name: /^Contracts Published/})).toBeNull()
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
+    },
+}
+
+// an EOA that deployed contracts shows Contracts Published without Contract or Events tabs
+export const EoaWithContractsPublishedTab: StoryObj = {
+    ...addressPage(alice, {txs: TXS, published: PUBLISHED}),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).getAllByRole('link').map(a => [new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab'), a.querySelector('[data-slot=badge]')?.textContent ?? null])).toEqual([
+            ['txs', '1'],
+            ['transfers', '0'],
+            ['contracts', '1'],
+        ])
+        expect(nav(canvasElement).queryByRole('link', {name: /^Contract$/})).toBeNull()
     },
 }
 
