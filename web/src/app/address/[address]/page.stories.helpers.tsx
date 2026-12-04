@@ -26,6 +26,8 @@ interface AddressData {
     // account row read by fallback id when mapped is absent or under Frontier
     fallback?: object | null
     evmAddress?: object | null
+    // contract addresses returned by evmLabels
+    contracts?: string[]
     // fixed timestamps keyed by block height, overrides the relative at(height) fallback
     blockTimes?: Record<number, string | null>
     // the runtime of the newest indexed block
@@ -41,7 +43,7 @@ type BlockArgs = {where?: {height_eq?: number; height_in?: number[]; timestamp_i
 // the index keeps rows for tokens the address doesn't hold, only a query asking for a balance above zero leaves them out
 export const addressPage = (
     address: string,
-    {txs = [], transfers = [], transferCount, holdings = [], notHeld = [], logs = [], created = [], contractInfo, asToken = null, mapped = [], fallback = null, evmAddress: evm = null, blockTimes, specVersion}: AddressData = {},
+    {txs = [], transfers = [], transferCount, holdings = [], notHeld = [], logs = [], created = [], contractInfo, asToken = null, mapped = [], fallback = null, evmAddress: evm = null, contracts = [], blockTimes, specVersion}: AddressData = {},
     searchParams = {},
     msw: RequestHandler[] = []
 ) => {
@@ -86,6 +88,11 @@ export const addressPage = (
             accounts: mapped,
             accountById: fallback,
             evmAddressById: evm,
+            evmAddresses: ({where}: {where?: {id_in?: string[]; isContract_eq?: boolean}} = {}) => {
+                if (!where?.isContract_eq) return []
+                const set = new Set(contracts.map(c => c.toLowerCase()))
+                return (where.id_in ?? []).filter(id => set.has(id.toLowerCase())).map(id => ({id}))
+            },
             blocks: (args?: BlockArgs) =>
                 args?.where?.height_in != null
                     ? args.where.height_in.map(h => ({height: h, timestamp: blockTimes && h in blockTimes ? blockTimes[h] : h === 0 ? null : at(h)}))

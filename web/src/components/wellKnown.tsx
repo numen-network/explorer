@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import {createContext, useContext, useMemo, type ReactNode} from 'react'
 import {AddrMark} from '@/components/addrHot'
+import {ContractMark} from '@/components/ContractMark'
 import HashText from '@/components/HashText'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
@@ -11,6 +12,7 @@ import {RECEIPT_TOKEN_TIP, resolveEvmLabel, type EvmLabel, type EvmTokenRef} fro
 
 const EMPTY_PRECOMPILES: Record<string, string> = {}
 const EMPTY_TOKENS: Record<string, EvmTokenRef> = {}
+const EMPTY_CONTRACTS: ReadonlySet<string> = new Set()
 
 const Ctx = createContext({
     treasury: '',
@@ -22,6 +24,7 @@ const Ctx = createContext({
 })
 
 const TokenCtx = createContext<Record<string, EvmTokenRef>>(EMPTY_TOKENS)
+const ContractCtx = createContext<ReadonlySet<string>>(EMPTY_CONTRACTS)
 
 export function WellKnownProvider({
     treasury,
@@ -55,15 +58,34 @@ export function WellKnownProvider({
     return <Ctx value={value}>{children}</Ctx>
 }
 
-export function EvmLabelsProvider({tokens, children}: {tokens: readonly EvmTokenRef[]; children: ReactNode}) {
-    const parent = useContext(TokenCtx)
-    const value = useMemo(() => {
-        if (tokens.length === 0) return parent
-        const next: Record<string, EvmTokenRef> = {...parent}
+export function EvmLabelsProvider({
+    tokens = [],
+    contracts = [],
+    children,
+}: {
+    tokens?: readonly EvmTokenRef[]
+    contracts?: readonly string[]
+    children: ReactNode
+}) {
+    const parentTokens = useContext(TokenCtx)
+    const parentContracts = useContext(ContractCtx)
+    const tokenValue = useMemo(() => {
+        if (tokens.length === 0) return parentTokens
+        const next: Record<string, EvmTokenRef> = {...parentTokens}
         for (const t of tokens) next[t.id.toLowerCase()] = t
         return next
-    }, [parent, tokens])
-    return <TokenCtx value={value}>{children}</TokenCtx>
+    }, [parentTokens, tokens])
+    const contractValue = useMemo(() => {
+        if (contracts.length === 0) return parentContracts
+        const next = new Set(parentContracts)
+        for (const c of contracts) next.add(c.toLowerCase())
+        return next
+    }, [parentContracts, contracts])
+    return (
+        <TokenCtx value={tokenValue}>
+            <ContractCtx value={contractValue}>{children}</ContractCtx>
+        </TokenCtx>
+    )
 }
 
 export function useWellKnown(addr: string): WellKnown | null {
@@ -81,6 +103,10 @@ export function useEvmLabel(addr: string): EvmLabel | null {
     const {evmChainId, nativeErc20, symbol, precompiles} = useContext(Ctx)
     const tokens = useContext(TokenCtx)
     return resolveEvmLabel(addr, {evmChainId, nativeErc20, symbol, precompiles, tokens})
+}
+
+export function useIsContract(addr: string): boolean {
+    return useContext(ContractCtx).has(addr.toLowerCase())
 }
 
 function LabelTip({label, addr}: {label: Exclude<EvmLabel, {kind: 'wellKnown'}>; addr: string}) {
@@ -109,22 +135,53 @@ function LabelTip({label, addr}: {label: Exclude<EvmLabel, {kind: 'wellKnown'}>;
     }
 }
 
-export function WellKnownEvmAddr({addr, full = false, plain = false}: {addr: string; full?: boolean; plain?: boolean}) {
+export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: {addr: string; full?: boolean; plain?: boolean; contract?: boolean}) {
     const resolved = useEvmLabel(addr)
     const icon = useTokenIcon(addr)
+    const indexedContract = useIsContract(addr)
+    const showContract = contract ?? indexedContract
     const label = plain ? null : resolved
     if (!label) {
-        return (
-            <Tip text={full ? undefined : addr}>
+        if (full) {
+            return (
+                <span>
+                    {showContract && (
+                        <>
+                            <ContractMark className="align-[0.06em]" />
+                            {'\u00a0'}
+                        </>
+                    )}
+                    <AddrMark addr={addr} render={<Link href={`/address/${addr}`} className="font-mono text-primary hover:underline" />}>
+                        <HashText hash={addr} full />
+                    </AddrMark>
+                </span>
+            )
+        }
+        const link = (
+            <Tip text={addr}>
                 <AddrMark addr={addr} render={<Link href={`/address/${addr}`} className="font-mono text-primary hover:underline" />}>
-                    <HashText hash={addr} full={full} />
+                    <HashText hash={addr} />
                 </AddrMark>
             </Tip>
+        )
+        if (!showContract) return link
+        return (
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
+                <ContractMark />
+                {' '}
+                {link}
+            </span>
         )
     }
     if (label.kind === 'wellKnown') {
         return (
-            <span className="inline-flex max-w-full min-w-0 items-center align-top">
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-top">
+                {showContract && (
+                    <>
+                        <ContractMark />
+                        {' '}
+                    </>
+                )}
                 <Tip text={<span className="font-mono">{addr}</span>} align="start" sideOffset={14}>
                     <AddrMark addr={addr} render={<Link href={`/address/${addr}`} className="flex min-w-0 items-center gap-1 hover:text-primary" />}>
                         <span className="shrink-0" aria-hidden>
@@ -154,6 +211,12 @@ export function WellKnownEvmAddr({addr, full = false, plain = false}: {addr: str
                   : undefined
         return (
             <span>
+                {showContract && (
+                    <>
+                        <ContractMark className="align-[0.06em]" />
+                        {'\u00a0'}
+                    </>
+                )}
                 <AddrMark addr={addr} render={<Link href={`/address/${addr}`} className="font-mono text-primary hover:underline" />}>
                     <HashText hash={addr} full />
                 </AddrMark>{' '}
@@ -162,7 +225,13 @@ export function WellKnownEvmAddr({addr, full = false, plain = false}: {addr: str
         )
     }
     return (
-        <span className="inline-flex max-w-full min-w-0 items-center align-middle">
+        <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
+            {showContract && (
+                <>
+                    <ContractMark />
+                    {' '}
+                </>
+            )}
             <Tip text={<LabelTip label={label} addr={addr} />} align="start">
                 <AddrMark
                     addr={addr}

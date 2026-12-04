@@ -1,5 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import {MAX_U128, PLANCK} from '../../../../mock/fixtures/accounts.js'
 import {WTMR} from '../../../../mock/fixtures/evm.js'
 import {numn} from '../../../../mock/fixtures.js'
@@ -81,6 +81,8 @@ export const Many: StoryObj = {
         await expect(canvas.getAllByText('NUMN (native)').length).toBeGreaterThan(0)
         await expect(canvas.getAllByText('wWTMR').length).toBeGreaterThan(0)
         await expect(canvas.getAllByText('LP NUMN/wWTMR').length).toBeGreaterThan(0)
+        expect(within(ring).queryByText('SC')).toBeNull()
+        expect(within(table).getAllByText('SC')).toHaveLength(table.querySelectorAll('tbody tr').length)
         expectPagersFit(canvasElement)
     },
 }

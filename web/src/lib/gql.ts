@@ -514,14 +514,22 @@ export function contractWindowDays(since: string) {
     )
 }
 
-export function contractTokens(ids: string[]) {
-    if (ids.length === 0) return Promise.resolve<TokenHit[]>([])
-    return gql<{tokens: TokenHit[]}>(
+export interface EvmLabels {
+    tokens: TokenHit[]
+    contracts: string[]
+}
+
+const EMPTY_EVM_LABELS: EvmLabels = {tokens: [], contracts: []}
+
+export function evmLabels(ids: string[]): Promise<EvmLabels> {
+    if (ids.length === 0) return Promise.resolve(EMPTY_EVM_LABELS)
+    return gql<{tokens: TokenHit[]; evmAddresses: {id: string}[]}>(
         `query ($ids: [String!]!) {
             tokens(where: {id_in: $ids}, orderBy: id_ASC) { id name symbol ${PAIR_FIELDS} }
+            evmAddresses(where: {id_in: $ids, isContract_eq: true}, orderBy: id_ASC) { id }
         }`,
         {ids}
-    ).then(r => r.tokens)
+    ).then(r => ({tokens: r.tokens, contracts: r.evmAddresses.map(a => a.id)}))
 }
 
 export interface ExtrinsicRow {
@@ -2874,12 +2882,18 @@ export interface EvmActivity {
     txCount: number
     firstSeenBlock: number
     lastActiveBlock: number | null
+    isContract: boolean
+}
+
+export interface EvmAddressDetail extends EvmActivity {
+    creator: string | null
+    deployTx: {id: string; block: {height: number}} | null
 }
 
 export function evmActivity(addresses: string[]) {
     return gql<{evmAddresses: EvmActivity[]}>(
         `query ($ids: [String!]) {
-            evmAddresses(where: {id_in: $ids}, limit: ${Math.max(1, addresses.length)}) { id txCount firstSeenBlock lastActiveBlock }
+            evmAddresses(where: {id_in: $ids}, limit: ${Math.max(1, addresses.length)}) { id txCount firstSeenBlock lastActiveBlock isContract }
         }`,
         {ids: addresses}
     )
@@ -2972,7 +2986,7 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
         asToken: TokenRow | null
         mapped: EvmMappedAccount[]
         fallback: EvmMappedAccount | null
-        evmAddress: EvmActivity | null
+        evmAddress: EvmAddressDetail | null
     }>(
         `query ($a: String!, $fallback: String!, $limit: Int!, $offset: Int!) {
             txs: evmTransactions(where: ${txs}, orderBy: [timestamp_DESC, txIndex_DESC], limit: $limit, offset: $offset) { ${EVM_TX_FIELDS} }
@@ -2985,7 +2999,7 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
             asToken: tokenById(id: $a) { ${TOKEN_FIELDS} }
             mapped: accounts(where: {evmAddress_eq: $a}, limit: 1) { id balance }
             fallback: accountById(id: $fallback) { id balance }
-            evmAddress: evmAddressById(id: $a) { id txCount firstSeenBlock lastActiveBlock }
+            evmAddress: evmAddressById(id: $a) { id txCount firstSeenBlock lastActiveBlock isContract creator deployTx { id block { height } } }
         }`,
         {a: address, fallback: fallbackAccount, limit: page.limit, offset: page.offset}
     )

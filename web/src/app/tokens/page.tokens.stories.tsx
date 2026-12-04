@@ -19,7 +19,7 @@ export const One: StoryObj = {
     ...list([WTMR]),
     play: async ({canvasElement}) => {
         expect(linked(canvasElement)).toEqual([`/token/${WTMR.id}`])
-        expect(columnTexts(canvasElement, 'Contract')).toEqual([shortHash(WTMR.id)])
+        expect(columnTexts(canvasElement, 'Contract')).toEqual([`SC ${shortHash(WTMR.id)}`])
     },
 }
 

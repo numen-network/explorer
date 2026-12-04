@@ -191,12 +191,16 @@ const labeledLogs = [
 ]
 
 export const LabeledAddresses: StoryObj = {
-    ...txPage(labeledTx, {logs: labeledLogs, tokens: [WTMR, lpPool]}, LOGS_TAB),
+    ...txPage(labeledTx, {logs: labeledLogs, tokens: [WTMR, lpPool], contracts: [NUMN.address]}, LOGS_TAB),
     play: async ({canvasElement}) => {
         const card = canvasElement.querySelector('[data-slot=card]')!
         expectAddressForm(card)
         await expect(card).toHaveTextContent('wWTMR')
         await expect(card).toHaveTextContent('LP NUMN/wWTMR')
+        const fromRow = [...card.querySelectorAll('div')].find(el => el.textContent === 'From')!.nextElementSibling!
+        const toRow = [...card.querySelectorAll('div')].find(el => el.textContent === 'To')!.nextElementSibling!
+        expect(fromRow.textContent).not.toContain('SC')
+        expect(toRow.textContent).toContain('SC')
 
         const logs = tabPanel(canvasElement, 'Transaction')
         expectAddressForm(logs)

@@ -11,7 +11,7 @@ import type {EvmTxMethod} from '@/lib/evmCallData'
 import {decodeContractLogs, decodeEvmTxMethods, resolveContractEventTypes} from '@/lib/evmDecode'
 import {collectDecodedLogAddresses, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {shortHash} from '@/lib/format'
-import {contractEventsPage, contractEventTopics, contractTokens} from '@/lib/gql'
+import {contractEventsPage, contractEventTopics, evmLabels} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {sourcifyAbi} from '@/lib/sourcify'
 import {ContractEventsBlockInput, ContractEventsTable, type ContractEventRow} from './events'
@@ -87,7 +87,7 @@ export default async function ContractEventsPanel({
         ),
         uniqueTxs.length > 0 ? decodeEvmTxMethods(chain.evmChainId, address, true, uniqueTxs) : Promise.resolve<Record<string, EvmTxMethod>>({}),
     ])
-    const labelTokens = await contractTokens(uniqueEvmAddresses(collectDecodedLogAddresses(decodedLogs), [chain.nativeErc20]))
+    const labels = await evmLabels(uniqueEvmAddresses(collectDecodedLogAddresses(decodedLogs)))
 
     const rows: ContractEventRow[] = page.rows.map((r, i) => ({
         id: r.id,
@@ -153,7 +153,7 @@ export default async function ContractEventsPanel({
                 </div>
             )}
             <Card size="flush">
-                <EvmLabelsProvider tokens={labelTokens}>
+                <EvmLabelsProvider tokens={labels.tokens} contracts={labels.contracts}>
                     <ContractEventsTable rows={rows} address={address} chain={chain} filtered={filtered} />
                 </EvmLabelsProvider>
             </Card>

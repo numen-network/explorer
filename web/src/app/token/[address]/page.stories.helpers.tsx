@@ -25,6 +25,7 @@ export const tokenPage = (
         poolCount = pools.length,
         swaps = {},
         knownTokens = [],
+        contracts = [],
         tallies = holders.map((h, i) => activity(h.address, i)),
         created = [],
         msw = [],
@@ -42,6 +43,7 @@ export const tokenPage = (
         poolCount?: number
         swaps?: Record<string, number>
         knownTokens?: TokenRow[]
+        contracts?: string[]
         tallies?: EvmActivity[]
         created?: object[]
         msw?: RequestHandler[]
@@ -50,6 +52,11 @@ export const tokenPage = (
 ) => {
     const swapMap = Object.fromEntries(Object.entries(swaps).map(([k, v]) => [k.toLowerCase(), v]))
     const tokenLookup = new Map([tok, ...pools, ...knownTokens].map(t => [t.id.toLowerCase(), t]))
+    const contractSet = new Set([
+        ...tallies.filter(a => a.isContract).map(a => a.id.toLowerCase()),
+        ...contracts.map(c => c.toLowerCase()),
+        ...[tok, ...pools, ...knownTokens].map(t => t.id.toLowerCase()),
+    ])
     const headBlocks = headUnder().blocks
     let servedTodayStart: string | null = null
     return pageStory(
@@ -69,7 +76,13 @@ export const tokenPage = (
             tokenById: tok,
             contractById: contractInfo,
             tokenHolders: ({limit}: {limit?: number} = {}) => (limit === HOLDER_DIST_LIMIT ? topHolders : holders),
-            evmAddresses: [...tallies].reverse(),
+            evmAddresses: ({where}: {where?: {id_in?: string[]; isContract_eq?: boolean}} = {}) => {
+                if (where?.isContract_eq) {
+                    const ids = where.id_in ?? [...contractSet]
+                    return ids.filter(id => contractSet.has(id.toLowerCase())).map(id => ({id}))
+                }
+                return [...tallies].reverse()
+            },
             tokenTransfers: transfers,
             tokenTransfersConnection: ({where}: {where?: {timestamp_gte?: string; timestamp_lt?: string}} = {}) => {
                 if (where?.timestamp_lt != null) {

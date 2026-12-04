@@ -10,6 +10,11 @@ export const SYNC_TOPIC = '0x1c411e9a96e071241c2f21f7726b17ae89e3cab4c78be50e062
 
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
 
+// non-empty runtime bytecode, excluding EIP-7702 EOA delegation designators (0xef0100 + 20-byte target)
+export function isContractCode(code: string): boolean {
+    return code !== '0x' && !(code.length === 48 && code.startsWith('0xef0100'))
+}
+
 export type EvmEra = 'frontier' | 'revive'
 
 // which pallet keeps the block's receipts tells the two eras apart

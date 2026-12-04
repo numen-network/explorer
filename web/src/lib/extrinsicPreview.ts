@@ -42,4 +42,5 @@ export interface ExtrinsicPreviewData {
     notes: RemarkNote[]
     evm: PreviewEvm | null
     evmTokens?: TokenHit[]
+    evmContracts?: string[]
 }

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import {notFound} from 'next/navigation'
 import {AddrMark} from '@/components/addrHot'
+import {ContractMark} from '@/components/ContractMark'
 import ContractPanel from '@/components/ContractPanel'
 import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
@@ -24,7 +25,7 @@ import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtCount, fmtInt, fmtPctMove, shortHash} from '@/lib/format'
-import {blockTime, contractTokens, evmActivity, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenPools, type TokenRow, type TokenYesterdayWindow} from '@/lib/gql'
+import {blockTime, evmActivity, evmLabels, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenPools, type TokenRow, type TokenYesterdayWindow} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {isPairToken, pairSides, poolRate} from '@/lib/poolRatio'
 import {HoldersTable, PoolsTable, type PoolRow} from './tables'
@@ -194,8 +195,9 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
         [token.id]
     )
     const swapIds = [...(pair ? [token.id] : []), ...poolRows.map(p => p.id)]
-    const [fetchedTokens, swapCounts] = await Promise.all([contractTokens(labelIds), pairSwapCounts(swapIds)])
-    const labelTokens = [token, ...poolRows, ...fetchedTokens]
+    const [fetchedLabels, swapCounts] = await Promise.all([evmLabels(labelIds), pairSwapCounts(swapIds)])
+    const labelTokens = [token, ...poolRows, ...fetchedLabels.tokens]
+    const labelContracts = [token.id, ...poolRows.map(p => p.id), ...evmAddresses.filter(a => a.isContract).map(a => a.id), ...fetchedLabels.contracts]
     const knownTokenIds = new Set(labelTokens.map(t => t.id.toLowerCase()))
     const tokenHref = (addr: string) => (knownTokenIds.has(addr.toLowerCase()) ? `/token/${addr}` : `/address/${addr}`)
     const activity = new Map(evmAddresses.map(a => [a.id, a]))
@@ -257,7 +259,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const tabs = panelTabs(panels, tab, s => `/token/${address}?tab=${s}`)
 
     return (
-        <EvmLabelsProvider tokens={labelTokens}>
+        <EvmLabelsProvider tokens={labelTokens} contracts={labelContracts}>
             <div>
                 <div className="mt-6">
                 <h1 className="text-lg font-semibold">
@@ -271,6 +273,8 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
                     )}
                 </h1>
                 <div className="mt-1 font-mono text-[13px] break-all text-muted-foreground">
+                    <ContractMark size="lg" className="mr-1 align-[0.06em]" />
+                    {'\u00a0'}
                     <AddrMark addr={token.id} render={<Link href={`/address/${token.id}`} className="text-primary hover:underline" />}>
                         {token.id}
                     </AddrMark>

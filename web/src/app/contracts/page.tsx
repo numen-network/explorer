@@ -17,7 +17,7 @@ import {
     type ContractTab,
 } from '@/lib/contractRankings'
 import {plainEvmLabel, tokenMapOf, uniqueEvmAddresses, type EvmLabelContext} from '@/lib/evmLabels'
-import {contractsAllPage, contractTokens, contractWindowDays} from '@/lib/gql'
+import {contractsAllPage, contractWindowDays, evmLabels} from '@/lib/gql'
 import {paging, type Paging} from '@/lib/paging'
 import {
     buildRankSlices,
@@ -100,13 +100,13 @@ async function ContractPanel({tab, w, pg, chain, head}: {tab: ContractTab; w: Ra
     }
 
     const tokenIds = uniqueEvmAddresses([...rows.map(r => r.id), ...top.map(r => r.id)], [chain.nativeErc20])
-    const fetchedTokens = await contractTokens(tokenIds)
+    const fetchedLabels = await evmLabels(tokenIds)
     const labelCtx: EvmLabelContext = {
         evmChainId: chain.evmChainId,
         nativeErc20: chain.nativeErc20,
         symbol: chain.symbol,
         precompiles: runtimePrecompiles(),
-        tokens: tokenMapOf(fetchedTokens),
+        tokens: tokenMapOf(fetchedLabels.tokens),
     }
 
     let totalValue: bigint
@@ -133,7 +133,7 @@ async function ContractPanel({tab, w, pg, chain, head}: {tab: ContractTab; w: Ra
     const href = contractsHref(tab, {w})
 
     return (
-        <EvmLabelsProvider tokens={fetchedTokens}>
+        <EvmLabelsProvider tokens={fetchedLabels.tokens} contracts={[...rows.map(r => r.id), ...top.map(r => r.id), ...fetchedLabels.contracts]}>
             <div>
                 <WindowBar tab={tab} w={w} />
                 <div className="flex flex-col gap-3">
@@ -146,7 +146,7 @@ async function ContractPanel({tab, w, pg, chain, head}: {tab: ContractTab; w: Ra
                             rows={top.map((r, i) => ({
                                 key: r.id,
                                 rank: i + 1,
-                                node: <EvmAddrLink addr={r.id} />,
+                                node: <EvmAddrLink addr={r.id} contract={false} />,
                                 value: BigInt(r.callers),
                                 color: contractBarColor(i),
                             }))}
@@ -166,7 +166,7 @@ async function ContractPanel({tab, w, pg, chain, head}: {tab: ContractTab; w: Ra
                             ).map((s, i) => ({
                                 key: s.item?.id ?? `other-${i}`,
                                 label: s.item == null ? OTHER_LABEL : plainEvmLabel(s.item.id, labelCtx),
-                                node: s.item == null ? <span className="text-muted-foreground">{OTHER_LABEL}</span> : <EvmAddrLink addr={s.item.id} />,
+                                node: s.item == null ? <span className="text-muted-foreground">{OTHER_LABEL}</span> : <EvmAddrLink addr={s.item.id} contract={false} />,
                                 value: s.value,
                                 color: s.color,
                             }))}

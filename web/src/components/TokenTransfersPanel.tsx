@@ -5,7 +5,7 @@ import {TokenTransfersTable} from '@/components/TokenTransfersTable'
 import {Card} from '@/components/ui/card'
 import {EvmLabelsProvider} from '@/components/wellKnown'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
-import {contractTokens, tokenTransfersFor} from '@/lib/gql'
+import {evmLabels, tokenTransfersFor} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 
 export interface TokenTransfersFilter {
@@ -28,7 +28,7 @@ export default async function TokenTransfersPanel({
     const hide = sp.hide === 'risky' ? 'risky' : ''
     const pg = paging(sp)
     const {tokenTransfers, conn} = await tokenTransfersFor(evm, dir, !!hide, pg.size, pg.offset)
-    const labelTokens = await contractTokens(uniqueEvmAddresses(tokenTransfers.flatMap(t => [t.from, t.to])))
+    const labels = await evmLabels(uniqueEvmAddresses(tokenTransfers.flatMap(t => [t.from, t.to])))
 
     return (
         <>
@@ -37,7 +37,7 @@ export default async function TokenTransfersPanel({
                 <FilterSwitch label="Hide risky txns" tip={RISKY_TIP} checked={!!hide} href={href({dir, hide: hide ? '' : 'risky'})} />
             </div>
             <Card size="flush">
-                <EvmLabelsProvider tokens={labelTokens}>
+                <EvmLabelsProvider tokens={labels.tokens} contracts={labels.contracts}>
                     <TokenTransfersTable rows={tokenTransfers} evm={evm} filtered={!!dir || !!hide} />
                 </EvmLabelsProvider>
             </Card>

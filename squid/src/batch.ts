@@ -312,15 +312,20 @@ export class BatchData {
         return a
     }
 
-    // only EVM mapping touches these, and it walks the blocks in chain order
+    // multiple passes touch EVM addresses within a batch, so the earliest block wins
     touchEvm(addr: string, height: number, txs: number): void {
-        const a = this.evmAddresses.get(addr) ?? new EvmAddress({id: addr, txCount: 0, firstSeenBlock: height, lastActiveBlock: null})
+        let a = this.evmAddresses.get(addr)
+        if (a == null) {
+            a = new EvmAddress({id: addr, txCount: 0, firstSeenBlock: height, lastActiveBlock: null, isContract: false, creator: null, deployTx: null})
+            this.evmAddresses.set(addr, a)
+        }
+        a.firstSeenBlock = Math.min(a.firstSeenBlock, height)
         a.txCount += txs
-        this.evmAddresses.set(addr, a)
     }
 
     // only sending a transaction, a contract never sends one
     actEvm(addr: string, height: number): void {
-        this.evmAddresses.get(addr)!.lastActiveBlock = height
+        const a = this.evmAddresses.get(addr)!
+        a.lastActiveBlock = Math.max(a.lastActiveBlock ?? height, height)
     }
 }

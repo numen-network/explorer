@@ -28,11 +28,12 @@ export const EoaActive: StoryObj = {
         txs: rows(3, (h: number, i: number) => evmTx(h, i, {from: alice, to: bob, value: units(i + 1, 18)})),
         holdings: [holding(WTMR, units(120, 1)), holding(token(0), units(50, 6))],
         mapped: [{id: alice + 'ee'.repeat(12), balance: '29509070000001'}],
-        evmAddress: {id: alice, txCount: 3, firstSeenBlock: 138_030, lastActiveBlock: 681_335},
+        evmAddress: {id: alice, txCount: 3, firstSeenBlock: 138_030, lastActiveBlock: 681_335, isContract: false, creator: null, deployTx: null},
         blockTimes: {138_030: FIXED_FIRST_TS, 681_335: FIXED_LAST_TS},
         specVersion: REVIVE_SPEC,
     }),
     play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        expect(within(canvas.getByText(alice).parentElement!).queryByText('SC')).toBeNull()
         const card = overviewCard(canvasElement)
         expect(overviewValue(canvasElement, 'NUMN Balance').textContent).toBe('0.000029509070000001 NUMN')
         expect(overviewValue(canvasElement, 'Transactions').textContent).toBe('3')
@@ -101,9 +102,14 @@ export const ContractDeployed: StoryObj = {
             lastCallBlock: 999_990,
             lastCallTimestamp: FIXED_LAST_TS,
         },
-        evmAddress: {id: contract, txCount: 5, firstSeenBlock: deploy.block.height, lastActiveBlock: null},
+        evmAddress: {id: contract, txCount: 5, firstSeenBlock: deploy.block.height, lastActiveBlock: null, isContract: true, creator: alice, deployTx: {id: deploy.id, block: {height: deploy.block.height}}},
     }),
-    play: all(cardsFit, async ({canvasElement, userEvent}) => {
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        const scMark = within(canvas.getByText(contract).parentElement!).getByText('SC')
+        await expect(scMark).toBeVisible()
+        await userEvent.hover(scMark)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Smart contract account')
+        await userEvent.unhover(scMark)
         const card = overviewCard(canvasElement)
         const dep = overviewValue(canvasElement, 'Deployment Information')
         expect(within(dep).getByRole('link', {name: shortHash(alice)})).toHaveAttribute('href', `/address/${alice}`)
@@ -137,7 +143,7 @@ export const WellKnownBridgeContract: StoryObj = {
             lastCallTimestamp: FIXED_LAST_TS,
         },
         mapped: [{id: BRIDGE_EVM + 'ee'.repeat(12), balance: '6940536307730914544655083'}],
-        evmAddress: {id: BRIDGE_EVM, txCount: 1, firstSeenBlock: 637_180, lastActiveBlock: null},
+        evmAddress: {id: BRIDGE_EVM, txCount: 1, firstSeenBlock: 637_180, lastActiveBlock: null, isContract: true, creator: BRIDGE_DEPLOYER, deployTx: {id: deploy.id, block: {height: 637_180}}},
         specVersion: REVIVE_SPEC,
     }),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
@@ -161,7 +167,7 @@ export const ContractFactoryBuilt: StoryObj = {
             lastCallBlock: null,
             lastCallTimestamp: null,
         },
-        evmAddress: {id: contract, txCount: 1, firstSeenBlock: 109_452, lastActiveBlock: null},
+        evmAddress: {id: contract, txCount: 1, firstSeenBlock: 109_452, lastActiveBlock: null, isContract: true, creator: null, deployTx: null},
     }),
     play: all(cardsFit, async ({canvasElement}) => {
         const card = overviewCard(canvasElement)
@@ -170,6 +176,24 @@ export const ContractFactoryBuilt: StoryObj = {
         expect(within(dep).queryByRole('link', {name: 'Transaction Details'})).toBeNull()
         expect(within(card).queryByText('First Seen')).toBeNull()
         expect(overviewValue(canvasElement, 'Latest Activity').textContent).toBe('—')
+    }),
+}
+
+// factory-created silent contract with no Contract row, no token metadata and no logs, identified solely via EvmAddress.isContract
+export const ContractByBytecodeOnly: StoryObj = {
+    ...addressPage(contract, {
+        evmAddress: {id: contract, txCount: 0, firstSeenBlock: 664_240, lastActiveBlock: null, isContract: true, creator: null, deployTx: null},
+        blockTimes: {664_240: FIXED_FIRST_TS},
+        specVersion: REVIVE_SPEC,
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('Contract')).toBeVisible()
+        await expect(within(canvas.getByText(contract).parentElement!).getByText('SC')).toBeVisible()
+        expect(overviewValue(canvasElement, 'First Seen').textContent).toContain('#664,240')
+        const nav = canvas.getByRole('navigation', {name: 'Address'})
+        await expect(within(nav).getByRole('link', {name: 'Contract'})).toBeVisible()
+        await expect(within(nav).getByRole('link', {name: /Events/})).toBeVisible()
     }),
 }
 
@@ -186,7 +210,7 @@ export const ContractPreFunded: StoryObj = {
             lastCallBlock: 999_990,
             lastCallTimestamp: FIXED_LAST_TS,
         },
-        evmAddress: {id: contract, txCount: 2, firstSeenBlock: 850_000, lastActiveBlock: null},
+        evmAddress: {id: contract, txCount: 2, firstSeenBlock: 850_000, lastActiveBlock: null, isContract: true, creator: alice, deployTx: {id: deploy.id, block: {height: 900_000}}},
         blockTimes: {850_000: FIXED_FIRST_TS},
     }),
     play: all(cardsFit, async ({canvasElement}) => {
@@ -207,7 +231,7 @@ export const ContractPrecompile: StoryObj = {
             lastCallBlock: 681_330,
             lastCallTimestamp: FIXED_LAST_TS,
         },
-        evmAddress: {id: NUMN.address, txCount: 37, firstSeenBlock: 109_455, lastActiveBlock: null},
+        evmAddress: {id: NUMN.address, txCount: 37, firstSeenBlock: 109_455, lastActiveBlock: null, isContract: true, creator: null, deployTx: null},
         blockTimes: {109_455: FIXED_FIRST_TS},
     }),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
@@ -241,7 +265,7 @@ export const TokenContract: StoryObj = {
         txs: [...rows(3, (h: number, i: number) => evmTx(h, i, {from: evmAddress(i), to: WTMR.id, input: calldata(SELECTOR.transfer, bob, units(i + 1, 1)), gasLimit: '65000', gasUsed: '51234', ...exit(EXIT.returned)})), wtmrDeploy],
         created: [wtmrDeploy],
         asToken: WTMR,
-        evmAddress: {id: WTMR.id, txCount: 4, firstSeenBlock: WTMR.deployTx.block.height, lastActiveBlock: null},
+        evmAddress: {id: WTMR.id, txCount: 4, firstSeenBlock: WTMR.deployTx.block.height, lastActiveBlock: null, isContract: true, creator: alice, deployTx: {id: wtmrDeploy.id, block: {height: WTMR.deployTx.block.height}}},
     }),
     play: async ({canvas}) => expect(canvas.queryByText(/^LP /)).toBeNull(),
 }

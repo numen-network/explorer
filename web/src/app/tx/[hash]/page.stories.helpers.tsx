@@ -8,10 +8,11 @@ type Tx = ReturnType<typeof evmTx>
 
 export const txPage = (
     tx: {id: string},
-    {logs = [], transfers = [], tokens = [], prev = null, next = null, msw = []}: {logs?: object[]; transfers?: object[]; tokens?: {id: string}[]; prev?: string | null; next?: string | null; msw?: RequestHandler[]} = {},
+    {logs = [], transfers = [], tokens = [], contracts = [], prev = null, next = null, msw = []}: {logs?: object[]; transfers?: object[]; tokens?: {id: string}[]; contracts?: string[]; prev?: string | null; next?: string | null; msw?: RequestHandler[]} = {},
     searchParams = {}
-) =>
-    pageStory(
+) => {
+    const contractSet = new Set([...tokens.map(t => t.id.toLowerCase()), ...contracts.map(c => c.toLowerCase())])
+    return pageStory(
         {
             evmTransactionById: tx,
             evmTransactions: ({where}: {where?: {extrinsicId_lt?: string; extrinsicId_gt?: string}}) =>
@@ -21,9 +22,15 @@ export const txPage = (
             tokenTransfers: paged(transfers),
             tokenTransfersConnection: {totalCount: transfers.length},
             tokens: ({where}: {where?: {id_in?: string[]}} = {}) => (where?.id_in == null ? tokens : tokens.filter(t => where.id_in!.includes(t.id))),
+            evmAddresses: ({where}: {where?: {id_in?: string[]; isContract_eq?: boolean}} = {}) => {
+                if (!where?.isContract_eq) return []
+                const ids = where.id_in ?? [...contractSet]
+                return ids.filter(id => contractSet.has(id.toLowerCase())).map(id => ({id}))
+            },
         },
         {params: {hash: tx.id}, searchParams, msw}
     )
+}
 
 // value an EVM call moves lands as a balances transfer between the mapped substrate accounts, in the same extrinsic
 const withNative = (tx: Tx, ...moves: [from: string, to: string, amount: string][]) => ({

@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import * as echarts from 'echarts'
-import {expect, waitFor, within} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
 import {EDGE} from '@/lib/chartColors'
 import {fmtInt} from '@/lib/format'
 import {HOLDER_DIST_LIMIT} from '@/lib/holderDistribution'
@@ -93,7 +93,7 @@ export const SupplyUnknown: StoryObj = {
 export const ExtremeNumbers: StoryObj = {
     ...tokenPage(huge, {
         holders: [holder(huge, evmAddress(0), (BigInt(UINT256_MAX) / 2n).toString()), holder(huge, evmAddress(1), '1')],
-        tallies: [{id: evmAddress(0), txCount: 2_147_483_647, firstSeenBlock: 0, lastActiveBlock: HEAD}, {...activity(evmAddress(1), 1), lastActiveBlock: null}],
+        tallies: [{id: evmAddress(0), txCount: 2_147_483_647, firstSeenBlock: 0, lastActiveBlock: HEAD, isContract: false}, {...activity(evmAddress(1), 1), lastActiveBlock: null}],
     }),
     play: async context => {
         const {canvasElement} = context
@@ -163,5 +163,29 @@ export const DistributionOverSupply: StoryObj = {
             expect(slices[0].value).toBeCloseTo(75, 2)
             expect(slices[1].value).toBeCloseTo(25, 2)
         })
+    },
+}
+
+// contract holders carry the SC badge in the Holders table while EOA holders stay unmarked
+const vaultHolder = evmAddress(70)
+const eoaHolder = evmAddress(71)
+
+export const ContractHolders: StoryObj = {
+    ...tokenPage(WTMR, {
+        holders: [holder(WTMR, vaultHolder, units(500_000, 1)), holder(WTMR, eoaHolder, units(100_000, 1))],
+        tallies: [activity(vaultHolder, 1, {isContract: true, lastActiveBlock: null}), activity(eoaHolder, 2, {isContract: false})],
+    }),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const headerRow = canvas.getByRole('link', {name: WTMR.id}).parentElement!
+        await expect(within(headerRow).getByText('SC')).toBeVisible()
+
+        const table = canvasElement.querySelector('table')!
+        const rows = [...table.querySelectorAll<HTMLElement>('tbody tr')]
+        const scMark = within(rows[0]).getByText('SC')
+        await expect(scMark).toBeVisible()
+        expect(within(rows[1]).queryByText('SC')).toBeNull()
+
+        await userEvent.hover(scMark)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Smart contract account')
     },
 }

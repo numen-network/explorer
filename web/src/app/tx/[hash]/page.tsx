@@ -23,7 +23,7 @@ import {evmFailure, evmRevertReason, evmTxTypeLabel, exitDetail} from '@/lib/evm
 import {decodeEvmTx} from '@/lib/evmDecode'
 import {collectDecodedCallAddresses, collectDecodedLogAddresses, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtInt, shortHash} from '@/lib/format'
-import {contractTokens, evmTxDetail, evmTxNeighbors} from '@/lib/gql'
+import {evmLabels, evmTxDetail, evmTxNeighbors} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
@@ -52,18 +52,15 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
         evmTxNeighbors(tx.from, tx.timestamp, tx.extrinsic.id),
         decodeEvmTx(chain.evmChainId, tx, activeTab === 'logs' ? data.evmLogs : []),
     ])
-    const labelTokens = await contractTokens(
-        uniqueEvmAddresses(
-            [
-                tx.from,
-                tx.to,
-                tx.contractAddress,
-                ...data.tokenTransfers.flatMap(t => [t.from, t.to]),
-                ...collectDecodedCallAddresses(decoded.call),
-                ...collectDecodedLogAddresses(decoded.logs),
-            ],
-            [chain.nativeErc20]
-        )
+    const labels = await evmLabels(
+        uniqueEvmAddresses([
+            tx.from,
+            tx.to,
+            tx.contractAddress,
+            ...data.tokenTransfers.flatMap(t => [t.from, t.to]),
+            ...collectDecodedCallAddresses(decoded.call),
+            ...collectDecodedLogAddresses(decoded.logs),
+        ])
     )
     const detail = tx.exitReason != null ? exitDetail(tx.exitReason) : dispatchErrorName(tx.dispatchError, tx.block.specVersion)
     const error = tx.success ? null : (evmRevertReason(tx.extrinsic.calls?.[0]?.events[0]?.args?.extraData) ?? `${evmFailure(tx)}${detail ? ` · ${detail}` : ''}`)
@@ -132,7 +129,7 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
     const tabs = panelTabs(panels, tab, s => `/tx/${hash}?tab=${s}`)
 
     return (
-        <EvmLabelsProvider tokens={labelTokens}>
+        <EvmLabelsProvider tokens={labels.tokens} contracts={labels.contracts}>
             <div>
                 <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h1 className="text-lg font-semibold">EVM Transaction</h1>

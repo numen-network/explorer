@@ -58,8 +58,8 @@ export function EventLink({height, index}: {height: number; index: number}) {
     )
 }
 
-export function EvmAddrLink({addr, full = false, plain = false}: {addr: string; full?: boolean; plain?: boolean}) {
-    return <WellKnownEvmAddr addr={addr} full={full} plain={plain} />
+export function EvmAddrLink({addr, full = false, plain = false, contract}: {addr: string; full?: boolean; plain?: boolean; contract?: boolean}) {
+    return <WellKnownEvmAddr addr={addr} full={full} plain={plain} contract={contract} />
 }
 
 export function EvmTxLink({hash, full = false}: {hash: string; full?: boolean}) {

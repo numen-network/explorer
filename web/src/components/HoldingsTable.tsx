@@ -34,7 +34,7 @@ const columns = col.columns([
             </>
         ),
     }),
-    col.display({id: 'contract', header: 'Contract Address', cell: ({row}) => <EvmAddrLink addr={row.original.token.id} plain />}),
+    col.display({id: 'contract', header: 'Contract Address', cell: ({row}) => <EvmAddrLink addr={row.original.token.id} plain contract />}),
     col.display({
         id: 'balance',
         header: 'Balance',

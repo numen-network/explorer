@@ -2,7 +2,7 @@ import type {RpcClient} from '@subsquid/rpc-client'
 import type {Block as BlockData} from '@subsquid/substrate-processor'
 import {In} from 'typeorm'
 import {BatchData} from './batch'
-import type {EvmEra} from './evm'
+import {isContractCode, type EvmEra} from './evm'
 import {evmStateAt} from './evmState'
 import {Contract, ContractCaller, ContractCallerDay, ContractDayStat, EvmTransaction, Extrinsic} from './model'
 import {originOf, type Ctx, type Fields} from './processor'
@@ -56,6 +56,7 @@ export async function collectBlockContracts(
 ): Promise<BlockContractTotals> {
     const day = at.toISOString().slice(0, 10)
     const blockTxs = batch.evmTxs.slice(evmBefore)
+    const deploysBefore = batch.contractDeploys.length
     let deployed = 0
 
     if (era === 'frontier') {
@@ -98,6 +99,11 @@ export async function collectBlockContracts(
             deployed += 1
         }
     }
+    for (let i = deploysBefore; i < batch.contractDeploys.length; i++) {
+        const dep = batch.contractDeploys[i]
+        batch.touchEvm(dep.address, dep.block, 0)
+        if (dep.deployer != null) batch.touchEvm(dep.deployer, dep.block, 0)
+    }
 
     const candidates: {contract: string; caller: string | null; failed: boolean; gasUsed: bigint; fee: bigint}[] = []
     for (const tx of blockTxs) {
@@ -112,9 +118,13 @@ export async function collectBlockContracts(
             const origin = originOf(call)
             const x = call.extrinsic != null ? batch.extrinsicById.get(call.extrinsic.id) : undefined
             const fee = x != null && soleCallInExtrinsic(x, call.address.length) ? extrinsicFee(x) : 0n
+            const contract = dest.toLowerCase()
+            const caller = origin != null ? toAddress(origin) : null
+            batch.touchEvm(contract, b.header.height, 0)
+            if (caller != null) batch.touchEvm(caller, b.header.height, 0)
             candidates.push({
-                contract: dest.toLowerCase(),
-                caller: origin != null ? toAddress(origin) : null,
+                contract,
+                caller,
                 failed: !call.success,
                 gasUsed: 0n,
                 fee,
@@ -125,9 +135,13 @@ export async function collectBlockContracts(
             const source = call.args?.source
             const x = call.extrinsic != null ? batch.extrinsicById.get(call.extrinsic.id) : undefined
             const fee = x != null && soleCallInExtrinsic(x, call.address.length) ? extrinsicFee(x) : 0n
+            const contract = target.toLowerCase()
+            const caller = typeof source === 'string' ? source.toLowerCase() : null
+            batch.touchEvm(contract, b.header.height, 0)
+            if (caller != null) batch.touchEvm(caller, b.header.height, 0)
             candidates.push({
-                contract: target.toLowerCase(),
-                caller: typeof source === 'string' ? source.toLowerCase() : null,
+                contract,
+                caller,
                 failed: !call.success,
                 gasUsed: 0n,
                 fee,
@@ -142,7 +156,7 @@ export async function collectBlockContracts(
         const state = await evmStateAt(rpc, b.header)
         const targets = [...new Set(candidates.map(c => c.contract))]
         const codes = await Promise.all(targets.map(addr => state.code(addr)))
-        const hasCode = new Map(targets.map((addr, i) => [addr, codes[i] !== '0x']))
+        const hasCode = new Map(targets.map((addr, i) => [addr, isContractCode(codes[i])]))
         for (const c of candidates) {
             if (!hasCode.get(c.contract)) continue
             batch.contractCalls.push({...c, block: b.header.height, timestamp: at, day})

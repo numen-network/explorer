@@ -31,6 +31,7 @@ export function recordLog(batch: BatchData, log: EvmLogData, src: LogSource): vo
             data: Buffer.from(log.data.slice(2), 'hex'),
         })
     )
+    batch.touchEvm(log.address, src.block.height, 0)
     const t = asErc20Transfer(log, src.nativeFacade)
     if (t != null) {
         const thirdParty = src.sender !== t.from && src.sender !== t.to

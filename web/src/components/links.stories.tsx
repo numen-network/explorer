@@ -128,6 +128,8 @@ export const EvmAddressShortFullAndInCell: Story = {
 }
 
 const BRIDGE_EVM = '0x0cd52bf83734f86bf3c1e74b702a816001299e96'
+const BRIDGE_DEPLOYER = '0xc72c05f9a8605f69a05c4f88c386454fc9522778'
+const CONTRACT_ADDR = evmAddress(42)
 
 export const EvmAddressWellKnown: Story = {
     render: () => (
@@ -291,6 +293,95 @@ export const EvmAddressLabels: Story = {
                 },
             ])
         ).toEqual([WTMR.id, ZERO_ADDRESS, nested])
+    },
+}
+
+const CONTRACT_MARK_CASES: [label: string, addr: string, expectSc: boolean][] = [
+    ['unlabeled contract', CONTRACT_ADDR, true],
+    ['unlabeled EOA', ADDRESS, false],
+    ['well-known contract', BRIDGE_EVM, true],
+    ['well-known EOA', BRIDGE_DEPLOYER, false],
+    ['token contract', WTMR.id, true],
+    ['LP pair contract', LP_PAIR.id, true],
+    ['native ERC20', chainInfo.nativeErc20, true],
+    ['zero address', ZERO_ADDRESS, false],
+]
+
+export const ContractMarks: Story = {
+    render: () => (
+        <WellKnownProvider
+            treasury=""
+            prime=""
+            evmChainId={chainInfo.evmChainId}
+            nativeErc20={chainInfo.nativeErc20}
+            symbol={chainInfo.symbol}
+            precompiles={PRECOMPILES}
+        >
+            <EvmLabelsProvider tokens={LABEL_TOKENS} contracts={[CONTRACT_ADDR, BRIDGE_EVM, WTMR.id, LP_PAIR.id, chainInfo.nativeErc20]}>
+                <div className="space-y-4">
+                    <div className="overflow-x-auto rounded-lg border bg-card px-4 py-2">
+                        <div className="grid w-max grid-cols-[150px_190px_auto_150px_170px] items-center gap-x-6 gap-y-2.5 text-sm">
+                            <span className="text-xs font-medium text-muted-foreground">Case</span>
+                            <span className="text-xs font-medium text-muted-foreground">Compact</span>
+                            <span className="text-xs font-medium text-muted-foreground">Full</span>
+                            <span className="text-xs font-medium text-muted-foreground">Plain</span>
+                            <span className="text-xs font-medium text-muted-foreground">Suppressed</span>
+                            {CONTRACT_MARK_CASES.flatMap(([name, addr]) => [
+                                <span key={`${name}-k`} className="text-xs text-muted-foreground">
+                                    {name}
+                                </span>,
+                                <div key={`${name}-c`} data-testid={`sc-compact-${name}`} className="min-w-0">
+                                    <EvmAddrLink addr={addr} />
+                                </div>,
+                                <div key={`${name}-f`} data-testid={`sc-full-${name}`} className="min-w-0">
+                                    <EvmAddrLink addr={addr} full />
+                                </div>,
+                                <div key={`${name}-p`} data-testid={`sc-plain-${name}`} className="min-w-0">
+                                    <EvmAddrLink addr={addr} plain />
+                                </div>,
+                                <div key={`${name}-s`} data-testid={`sc-off-${name}`} className="min-w-0">
+                                    <EvmAddrLink addr={addr} contract={false} />
+                                </div>,
+                            ])}
+                        </div>
+                    </div>
+                    <div data-testid="sc-muted-surface" className="max-w-full space-y-2 rounded-lg border bg-background p-3 font-code text-xs">
+                        <div>
+                            <EvmAddrLink addr={CONTRACT_ADDR} full />
+                        </div>
+                        <div>
+                            <EvmAddrLink addr={WTMR.id} />
+                        </div>
+                    </div>
+                </div>
+            </EvmLabelsProvider>
+        </WellKnownProvider>
+    ),
+    play: async ({canvas, userEvent}) => {
+        for (const [name, , expectSc] of CONTRACT_MARK_CASES) {
+            for (const mode of ['compact', 'full', 'plain'] as const) {
+                const cell = canvas.getByTestId(`sc-${mode}-${name}`)
+                const mark = within(cell).queryByText('SC')
+                if (expectSc) await expect(mark).toBeVisible()
+                else expect(mark).toBeNull()
+            }
+            expect(within(canvas.getByTestId(`sc-off-${name}`)).queryByText('SC')).toBeNull()
+        }
+
+        const wtmrCell = canvas.getByTestId('sc-compact-token contract')
+        const scMark = within(wtmrCell).getByText('SC')
+        await userEvent.hover(scMark)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Smart contract account')
+        await userEvent.unhover(scMark)
+
+        const wtmrLink = within(wtmrCell).getByRole('link')
+        await userEvent.hover(wtmrLink)
+        const tokenTip = await screen.findByRole('tooltip')
+        await expect(tokenTip).toHaveTextContent('Wrapped WTMR')
+        await expect(tokenTip).toHaveTextContent(WTMR.id)
+        await userEvent.unhover(wtmrLink)
+
+        expectFits(canvas.getByTestId('sc-muted-surface'))
     },
 }
 

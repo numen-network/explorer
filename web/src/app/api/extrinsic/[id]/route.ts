@@ -3,7 +3,7 @@ import {markArgs} from '@/lib/argMarks'
 import {evmFailure, evmRevertReason, exitDetail} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import type {ExtrinsicPreviewData, PreviewEvm} from '@/lib/extrinsicPreview'
-import {contractTokens, extrinsicPreview} from '@/lib/gql'
+import {evmLabels, extrinsicPreview} from '@/lib/gql'
 import {loadRuntimes} from '@/lib/runtime'
 
 const CANONICAL = /^(\d+)-(\d+)$/
@@ -26,7 +26,7 @@ export async function GET(_request: Request, context: {params: Promise<{id: stri
         rawEvm?.contractAddress,
         ...data.tokenTransfers.flatMap(t => [t.from, t.to]),
     ])
-    const [, evmTokens] = await Promise.all([markArgs(calls.map(c => c.view)), contractTokens(evmLabelIds)])
+    const [, labels] = await Promise.all([markArgs(calls.map(c => c.view)), evmLabels(evmLabelIds)])
     const notes = describeRemarks(data.remarks)
 
     let evm: PreviewEvm | null = null
@@ -72,7 +72,8 @@ export async function GET(_request: Request, context: {params: Promise<{id: stri
         callCount: data.callCount.totalCount,
         notes,
         evm,
-        evmTokens,
+        evmTokens: labels.tokens,
+        evmContracts: labels.contracts,
     }
 
     return Response.json(body, {headers: {'cache-control': 'no-store'}})

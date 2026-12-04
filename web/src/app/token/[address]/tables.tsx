@@ -141,7 +141,7 @@ export function PoolsTable({rows, tokenAddress}: {rows: PoolRow[]; tokenAddress:
                     id: 'contract',
                     header: 'Contract',
                     meta: {align: 'right'},
-                    cell: ({row}) => <EvmAddrLink addr={row.original.pair.id} plain />,
+                    cell: ({row}) => <EvmAddrLink addr={row.original.pair.id} plain contract />,
                 }),
             ]),
         [tokenAddress]

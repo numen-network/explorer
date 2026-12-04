@@ -345,15 +345,21 @@ type TokenHolder @entity @index(fields: ["token", "balance"]) {
   firstInBlock: Int
 }
 
-"an address that sent, received or created an EVM transaction, or sent or received a token"
+"an EVM address seen in a transaction, log, contract deployment, call or token transfer"
 type EvmAddress @entity {
   id: ID!
   "EVM transactions it sent, received or created"
   txCount: Int!
-  "earliest block holding one of its transactions or token transfers"
+  "earliest block holding one of its transactions, logs, contract deployments, calls or token transfers"
   firstSeenBlock: Int!
   "latest block where it sent an EVM transaction, null if it never sent one"
   lastActiveBlock: Int
+  "whether the address held contract runtime bytecode at the last block that touched it, excluding EIP-7702 EOA delegations"
+  isContract: Boolean! @index
+  "deployer address for a top-level or substrate deployment, null for factory-built contracts and EOAs"
+  creator: String @index
+  "the create transaction for a top-level EVM deployment, null for factory-built contracts, substrate deployments and EOAs"
+  deployTx: EvmTransaction
 }
 
 """every pallet and method the chain has actually seen at any depth of a call tree, so a call picker offers real options instead of a hardcoded list"""

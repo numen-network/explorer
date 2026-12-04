@@ -80,7 +80,7 @@ export function ExtrinsicPreview({row, chain, cache}: {row: ExtrinsicRow; chain:
     const showCalls = data != null && !data.evm && data.calls.length > 0
 
     return (
-        <EvmLabelsProvider tokens={data?.evmTokens ?? []}>
+        <EvmLabelsProvider tokens={data?.evmTokens ?? []} contracts={data?.evmContracts ?? []}>
             <div className="divide-y bg-[#fafaf9] px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
                 <h3 className="text-[13px] font-semibold">Additional Information</h3>

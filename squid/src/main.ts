@@ -12,8 +12,8 @@ import {missingCalls, type CallNode} from './callTree'
 import {parsePowDigest} from './digest'
 import {Deposit, feeShares} from './fees'
 import {fetchObj, parseMesh} from './objects'
-import {ZERO_ADDRESS, evmEra, fetchErc20Balance, fetchErc20Metadata, fetchErc20Supply, fetchPair, fetchProxy} from './evm'
-import {evmStateAt} from './evmState'
+import {ZERO_ADDRESS, evmEra, fetchErc20Balance, fetchErc20Metadata, fetchErc20Supply, fetchPair, fetchProxy, isContractCode} from './evm'
+import {evmStateAt, type EvmState} from './evmState'
 import {mapFrontierEvm, parseEvmBlockHash} from './frontier'
 import {mapReviveEvm, reviveBlockHash, reviveEvmAddresses} from './revive'
 import {collectBlockContracts, finalizeContracts} from './contracts'
@@ -56,11 +56,13 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
         await seedGenesisVesting(batch, ctx.blocks[0].header)
         await seedGenesisValidators(batch, ctx.blocks[0].header)
     }
+    let evmState: Promise<EvmState> | undefined
+    const getEvmState = () => (evmState ??= evmStateAt(rpc, lastHeader))
     await fetchObjects(ctx, batch)
-    await finalizeTokens(ctx, batch, lastHeader)
+    await finalizeTokens(ctx, batch, getEvmState)
     await finalizeReserves(ctx, batch)
     await finalizeTokenTransferPairs(ctx, batch)
-    await finalizeEvmAddresses(ctx, batch)
+    await finalizeEvmAddresses(ctx, batch, getEvmState)
     await finalizeGovernance(ctx, batch, lastHeader, rpc)
     await finalizeMultisig(batch, lastHeader, ctx.store)
     await finalizeBounties(batch, lastHeader, ctx.store)
@@ -230,11 +232,11 @@ function depositsByExtrinsic(evs: EventData<Fields>[]): Map<number, Deposit[]> {
 // metadata, supply and balances are what the contracts answer at the batch
 // head, never a running sum of their logs. a token re-reads whenever it logs
 // or is called, so a proxy upgrade or a new symbol lands without a transfer
-async function finalizeTokens(ctx: Ctx, batch: BatchData, header: BlockHeader<Fields>): Promise<void> {
+async function finalizeTokens(ctx: Ctx, batch: BatchData, getEvmState: () => Promise<EvmState>): Promise<void> {
     const tokenIds = [...new Set(batch.erc20Queue.map(q => q.token))]
     const reached = new Set([...tokenIds, ...batch.evmLogs.map(l => l.address), ...batch.evmTxs.flatMap(t => (t.to ? [t.to] : []))])
     if (reached.size === 0) return
-    const state = await evmStateAt(rpc, header)
+    const state = await getEvmState()
     const tokens = new Map((await ctx.store.findBy(Token, {id: In([...reached])})).map(t => [t.id, t]))
     const created = await createTxs(ctx, batch, tokenIds.filter(id => !tokens.has(id)))
     const holderIds = new Set<string>()
@@ -320,15 +322,42 @@ async function finalizeReserves(ctx: Ctx, batch: BatchData): Promise<void> {
     }
 }
 
-// a batch counts its own blocks only, so its counts add onto the stored ones
-async function finalizeEvmAddresses(ctx: Ctx, batch: BatchData): Promise<void> {
-    if (batch.evmAddresses.size === 0) return
-    for (const stored of await ctx.store.findBy(EvmAddress, {id: In([...batch.evmAddresses.keys()])})) {
-        const draft = batch.evmAddresses.get(stored.id)!
-        stored.txCount += draft.txCount
-        stored.lastActiveBlock = draft.lastActiveBlock ?? stored.lastActiveBlock
-        batch.evmAddresses.set(stored.id, stored)
+// a batch counts its own blocks only, so its counts add onto the stored ones.
+// at a revive upgrade every stored row is re-checked since precompile code and
+// EIP-7702 delegations change without a transaction touching them
+async function finalizeEvmAddresses(ctx: Ctx, batch: BatchData, getEvmState: () => Promise<EvmState>): Promise<void> {
+    if (batch.evmAddresses.size === 0 && batch.reviveFrom == null) return
+    // load deployTx relation so upserting a batch containing both new and existing
+    // addresses never blanks an existing address's deploy_tx_id
+    const stored =
+        batch.reviveFrom != null
+            ? await ctx.store.find(EvmAddress, {relations: {deployTx: true}})
+            : await ctx.store.find(EvmAddress, {where: {id: In([...batch.evmAddresses.keys()])}, relations: {deployTx: true}})
+    for (const row of stored) {
+        const draft = batch.evmAddresses.get(row.id)
+        if (draft != null) {
+            row.txCount += draft.txCount
+            row.firstSeenBlock = Math.min(row.firstSeenBlock, draft.firstSeenBlock)
+            row.lastActiveBlock = draft.lastActiveBlock ?? row.lastActiveBlock
+        }
+        batch.evmAddresses.set(row.id, row)
     }
+    if (batch.evmAddresses.size === 0) return
+    for (const dep of batch.contractDeploys) {
+        const row = batch.evmAddresses.get(dep.address)
+        if (row == null) continue
+        if (row.creator == null && dep.deployer != null) row.creator = dep.deployer
+        if (row.deployTx == null && dep.deployTx != null) row.deployTx = dep.deployTx
+    }
+    const state = await getEvmState()
+    const limit = pLimit(OBJECT_FETCH_CONCURRENCY)
+    await Promise.all(
+        [...batch.evmAddresses.values()].map(row =>
+            limit(async () => {
+                row.isContract = isContractCode(await state.code(row.id))
+            })
+        )
+    )
 }
 
 // a create tx names the contract it made, but a token only surfaces at its

@@ -27,7 +27,7 @@ import {parseDigest} from '@/lib/digest'
 import {isH256} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtCount, fmtInt, fmtPct, shortHash} from '@/lib/format'
-import {blockCallMix, blockDetail, callKinds, contractTokens} from '@/lib/gql'
+import {blockCallMix, blockDetail, callKinds, evmLabels} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
 import {blockMaxLength, blockMaxRefTime, loadRuntimes} from '@/lib/runtime'
@@ -57,7 +57,7 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
     const [, callMix, tokenLabels] = await Promise.all([
         markArgs(eventRows.map(r => r.view)),
         blockCallMix(block.id, pallets),
-        contractTokens(uniqueEvmAddresses(data.tokenTransfers.flatMap(t => [t.from, t.to]), [chain.nativeErc20])),
+        evmLabels(uniqueEvmAddresses(data.tokenTransfers.flatMap(t => [t.from, t.to]))),
     ])
     const callItems = callMix.pallets.map(({pallet, count}) => ({label: pallet, count}))
     const totalCalls = callMix.pallets.reduce((sum, p) => sum + p.count, 0)
@@ -100,7 +100,7 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
     const tokens = (
         <>
             <Card size="flush">
-                <EvmLabelsProvider tokens={tokenLabels}>
+                <EvmLabelsProvider tokens={tokenLabels.tokens} contracts={tokenLabels.contracts}>
                     <TokenTransfersTable rows={data.tokenTransfers} view="block" />
                 </EvmLabelsProvider>
             </Card>

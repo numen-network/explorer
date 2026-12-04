@@ -33,7 +33,7 @@ import {CONFIG} from '@/lib/config'
 import {fmtApprox, fmtBalance, fmtCompact, fmtCount, fmtInt, fmtPctMove, fmtSpan, planckToNum, shortHash, signOf, trackLabel, truncFixed} from '@/lib/format'
 import {evmFailure, evmMappedAccount} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
-import {contractTokens, homeData, type HomeEvmTxRow, type BaselineRow, type DailyRow, type HourlyRow} from '@/lib/gql'
+import {evmLabels, homeData, type HomeEvmTxRow, type BaselineRow, type DailyRow, type HourlyRow} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {blocksConstant, loadRuntimes, runsRevive} from '@/lib/runtime'
 import {isBehind} from '@/lib/indexing'
@@ -166,10 +166,10 @@ async function Home({searchParams}: PageProps<'/'>) {
     const [sp, props, heads, head] = await Promise.all([searchParams, chainProps(), chainHeads(), chainDbHead()])
     const cut = upcomingWindow(head.height, props.blockTime)
     const data = await homeData(windowStart(head, 1), windowStart(head, 30), head.timestamp, cut)
-    const evmTokens =
+    const evmLabelData =
         sp.activity === 'evm'
-            ? await contractTokens(uniqueEvmAddresses(data.evmTxs.flatMap(tx => [tx.from, tx.to, tx.contractAddress]), [props.nativeErc20]))
-            : []
+            ? await evmLabels(uniqueEvmAddresses(data.evmTxs.flatMap(tx => [tx.from, tx.to, tx.contractAddress])))
+            : {tokens: [], contracts: []}
     const days = data.dailyStats
     const today: DailyRow | undefined = days[0]
 
@@ -290,7 +290,7 @@ async function Home({searchParams}: PageProps<'/'>) {
         </>
     )
     const evmList = () => (
-        <EvmLabelsProvider tokens={evmTokens}>
+        <EvmLabelsProvider tokens={evmLabelData.tokens} contracts={evmLabelData.contracts}>
             {data.evmTxs.length === 0 && <EmptyList what="EVM transactions" />}
             {data.evmTxs.map(tx => (
                 <ActivityRow

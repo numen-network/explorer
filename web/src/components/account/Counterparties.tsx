@@ -10,7 +10,7 @@ import {COUNTERPARTY_SORTS, loadCounterparty, type CounterpartySort} from '@/lib
 import {ACCENT, GRAY, tint} from '@/lib/chartColors'
 import {plainEvmLabel, tokenMapOf, uniqueEvmAddresses, type EvmLabelContext} from '@/lib/evmLabels'
 import {fmtApprox, fmtInt, fmtPct, shortHash} from '@/lib/format'
-import {contractTokens, counterpartyTokens, RING_TOP, tokenTransferPairsFor, transferPairsFor, type AccountRef, type Counterparties as Pairs, type CounterpartyRow} from '@/lib/gql'
+import {counterpartyTokens, evmLabels as fetchEvmLabels, RING_TOP, tokenTransferPairsFor, transferPairsFor, type AccountRef, type Counterparties as Pairs, type CounterpartyRow} from '@/lib/gql'
 import {identityLabel} from '@/lib/identity'
 import {paging} from '@/lib/paging'
 import {runtimePrecompiles} from '@/lib/runtime'
@@ -109,21 +109,18 @@ export default async function Counterparties({hex, addr, chain, sp, evm, native}
     const token = tokens.find(t => t.id === wanted) ?? (native ? null : tokens[0])
     const pg = paging(sp)
     const pairs: Pairs = token ? await tokenTransferPairsFor(evm!, token.id, sort, pg.size, pg.offset) : await transferPairsFor(hex, sort, pg.size, pg.offset)
-    const labelTokens = token
-        ? await contractTokens(
-              uniqueEvmAddresses(
-                  [...pairs.rows, ...pairs.ins, ...pairs.outs].map(r => (typeof r.counterparty === 'string' ? r.counterparty : null)),
-                  [chain.nativeErc20]
-              )
+    const labels = token
+        ? await fetchEvmLabels(
+              uniqueEvmAddresses([...pairs.rows, ...pairs.ins, ...pairs.outs].map(r => (typeof r.counterparty === 'string' ? r.counterparty : null)))
           )
-        : []
+        : {tokens: [], contracts: []}
     const evmLabels: EvmLabelContext | undefined = token
         ? {
               evmChainId: chain.evmChainId,
               nativeErc20: chain.nativeErc20,
               symbol: chain.symbol,
               precompiles: runtimePrecompiles(),
-              tokens: tokenMapOf(labelTokens),
+              tokens: tokenMapOf(labels.tokens),
           }
         : undefined
     const asset: CounterpartyAsset = token ? {decimals: token.decimals ?? 0, symbol: token.symbol ?? shortHash(token.id)} : {decimals: chain.decimals, symbol: chain.symbol}
@@ -135,7 +132,7 @@ export default async function Counterparties({hex, addr, chain, sp, evm, native}
     const volumeIn = BigInt(pairs.volumeIn)
     const volumeOut = BigInt(pairs.volumeOut)
     return (
-        <EvmLabelsProvider tokens={labelTokens}>
+        <EvmLabelsProvider tokens={labels.tokens} contracts={labels.contracts}>
             <div className="flex flex-col gap-4">
                 {tokens.length > 0 && (
                     <TokenSelect tokens={tokens} native={native ? chain.symbol : undefined} value={picked} href={t => href(t, sort)} />

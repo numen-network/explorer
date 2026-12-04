@@ -119,7 +119,7 @@ export function ContractRankTable({
                 id: 'contract',
                 header: 'Contract',
                 meta: {className: 'w-full'},
-                cell: ({row}) => <EvmAddrLink addr={row.original.id} full />,
+                cell: ({row}) => <EvmAddrLink addr={row.original.id} full contract />,
             }),
             ...metrics,
         ])
