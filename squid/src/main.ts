@@ -4,7 +4,7 @@ import type {Runtime} from '@subsquid/substrate-runtime'
 import {toJSON} from '@subsquid/util-internal-json'
 import pLimit from 'p-limit'
 import {In, LessThanOrEqual} from 'typeorm'
-import {Account, Block, Call, CallKind, ChainInfo, Delegation, Event, EventKind, EvmAddress, EvmTransaction, Extrinsic, IdentityJudgement, LockDayStat, MeshTopology, MinedObject, ProxyRelation, Token, TokenHolder, Transfer, TokenTransfer, TreasuryPayoutRole} from './model'
+import {Account, Block, Call, CallKind, ChainInfo, Delegation, Event, EventKind, EvmAddress, EvmTransaction, Extrinsic, IdentityJudgement, LockDayStat, MeshTopology, MinedObject, ProxyRelation, Token, Transfer, TreasuryPayoutRole} from './model'
 import {constants, events, storage} from './types'
 import type {RuntimeCtx} from './types/support'
 import {BatchData} from './batch'
@@ -12,12 +12,13 @@ import {missingCalls, type CallNode} from './callTree'
 import {parsePowDigest} from './digest'
 import {Deposit, feeShares} from './fees'
 import {fetchObj, parseMesh} from './objects'
-import {ZERO_ADDRESS, evmEra, fetchErc20Balance, fetchErc20Metadata, fetchErc20Supply, fetchPair, fetchProxy, isContractCode} from './evm'
+import {evmEra, isContractCode} from './evm'
 import {evmStateAt, type EvmState} from './evmState'
 import {mapFrontierEvm, parseEvmBlockHash} from './frontier'
 import {mapReviveEvm, reviveBlockHash, reviveEvmAddresses} from './revive'
 import {collectBlockContracts, finalizeContracts} from './contracts'
 import {finalizeNfts} from './nfts'
+import {finalizeTokens} from './tokens'
 import {Ctx, Fields, originOf, processor, rpc} from './processor'
 import {collectGovEvent, finalizeGovernance, movedDelegates, refreshDelegates, syncReferendumVotes, syncVoterStats, totalAccountVotes} from './governance'
 import {collectValidatorEvent, finalizeValidators, seedGenesisValidators} from './validators'
@@ -60,7 +61,7 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
     let evmState: Promise<EvmState> | undefined
     const getEvmState = () => (evmState ??= evmStateAt(rpc, lastHeader))
     await fetchObjects(ctx, batch)
-    await finalizeTokens(ctx, batch, getEvmState)
+    await finalizeTokens(ctx, batch, lastHeader, getEvmState, h => evmStateAt(rpc, h), createTxs, OBJECT_FETCH_CONCURRENCY)
     await finalizeNfts(ctx, batch, getEvmState, createTxs)
     await finalizeReserves(ctx, batch)
     await finalizeTokenTransferPairs(ctx, batch)
@@ -229,87 +230,6 @@ function depositsByExtrinsic(evs: EventData<Fields>[]): Map<number, Deposit[]> {
         list.push(events.balances.deposit.v100.decode(ev))
     }
     return out
-}
-
-// metadata, supply and balances are what the contracts answer at the batch
-// head, never a running sum of their logs. a token re-reads whenever it logs
-// or is called, so a proxy upgrade or a new symbol lands without a transfer
-async function finalizeTokens(ctx: Ctx, batch: BatchData, getEvmState: () => Promise<EvmState>): Promise<void> {
-    const tokenIds = [...new Set(batch.erc20Queue.map(q => q.token))]
-    const reached = new Set([...tokenIds, ...batch.evmLogs.map(l => l.address), ...batch.evmTxs.flatMap(t => (t.to ? [t.to] : []))])
-    if (reached.size === 0) return
-    const state = await getEvmState()
-    const tokens = new Map((await ctx.store.findBy(Token, {id: In([...reached])})).map(t => [t.id, t]))
-    const created = await createTxs(ctx, batch, tokenIds.filter(id => !tokens.has(id)))
-    const holderIds = new Set<string>()
-    for (const q of batch.erc20Queue) {
-        if (q.from !== ZERO_ADDRESS) holderIds.add(`${q.token}-${q.from}`)
-        if (q.to !== ZERO_ADDRESS) holderIds.add(`${q.token}-${q.to}`)
-    }
-    const holders = new Map(
-        (
-            await ctx.store.find(TokenHolder, {
-                where: {id: In([...holderIds])},
-                relations: {token: true},
-            })
-        ).map(x => [x.id, x])
-    )
-    for (const q of batch.erc20Queue) {
-        let token = tokens.get(q.token)
-        if (token == null) {
-            token = new Token({
-                id: q.token,
-                ...(await fetchPair(state, q.token)),
-                holderCount: 0,
-                transferCount: 0,
-                deployTx: created.get(q.token) ?? null,
-                firstBlock: q.block.height,
-            })
-            tokens.set(q.token, token)
-        }
-        token.transferCount += 1
-        batch.tokenTransfers.push(
-            new TokenTransfer({
-                id: q.id,
-                token,
-                from: q.from,
-                to: q.to,
-                amount: q.amount,
-                thirdParty: q.thirdParty,
-                transaction: q.tx,
-                extrinsic: q.extrinsic,
-                block: q.block,
-                logIndex: q.logIndex,
-                timestamp: q.timestamp,
-            })
-        )
-    }
-    const limit = pLimit(OBJECT_FETCH_CONCURRENCY)
-    await Promise.all(
-        [...tokens.values()].map(token =>
-            limit(async () => {
-                const [meta, proxy, totalSupply] = await Promise.all([fetchErc20Metadata(state, token.id), fetchProxy(state, token.id), fetchErc20Supply(state, token.id)])
-                Object.assign(token, meta, proxy, {totalSupply})
-            })
-        )
-    )
-    await Promise.all(
-        [...holderIds].map(id =>
-            limit(async () => {
-                const [tokenId, addr] = id.split('-')
-                const token = tokens.get(tokenId)!
-                const holder = holders.get(id) ?? new TokenHolder({id, token, address: addr, transferInVolume: 0n, transferOutVolume: 0n, transferInCount: 0, transferOutCount: 0, firstInBlock: null})
-                const before = holder.balance ?? 0n
-                holder.balance = await fetchErc20Balance(state, tokenId, addr)
-                const after = holder.balance ?? 0n
-                if (before === 0n && after > 0n) token.holderCount += 1
-                if (before > 0n && after === 0n) token.holderCount -= 1
-                holders.set(id, holder)
-            })
-        )
-    )
-    batch.tokens = [...tokens.values()]
-    batch.holders = [...holders.values()]
 }
 
 // runs after the tokens, so a pair whose first mint is in this batch is already one
@@ -716,6 +636,8 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.insert(batch.tokenTransfers)
     await ctx.store.upsert(batch.holders)
     await ctx.store.upsert(batch.tokenTransferPairs)
+    await ctx.store.upsert(batch.tokenDays)
+    await ctx.store.upsert(batch.tokenTransferAccountDays)
     await ctx.store.upsert(batch.nftCollections)
     await ctx.store.upsert(batch.nftTokens)
     await ctx.store.upsert(batch.nftBalances)

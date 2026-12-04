@@ -14,6 +14,7 @@ import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import {BlockLink, EvmAddrLink, EvmTxLink, Jump} from '@/components/links'
 import PairBadge from '@/components/PairBadge'
+import TokenAnalysis from '@/components/TokenAnalysis'
 import TokenIcon from '@/components/TokenIcon'
 import {TokenTransfersTable} from '@/components/TokenTransfersTable'
 import {Badge} from '@/components/ui/badge'
@@ -136,7 +137,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const pair = isPairToken(token) ? token : null
     const poolCount = data.poolCount.totalCount
     const showPools = pair == null || poolCount > 0
-    const activeTab = tab === 'transfers' || tab === 'contract' || (tab === 'pools' && showPools) ? tab : 'holders'
+    const activeTab = tab === 'transfers' || tab === 'contract' || tab === 'analysis' || (tab === 'pools' && showPools) ? tab : 'holders'
     // every holder took part in a transfer, so the index tallied each one's activity
     const [{evmAddresses}, contract, topHolders, poolData, fetchedBlockTime] = await Promise.all([
         evmActivity(data.tokenHolders.map(h => h.address)),
@@ -228,6 +229,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     ]
     if (showPools) panels.push({slug: 'pools', label: 'Pools', count: poolCount, body: () => pools})
     panels.push({slug: 'contract', label: 'Contract', body: () => contract && <ContractPanel address={address} data={contract} />})
+    panels.push({slug: 'analysis', label: 'Analysis', body: () => <TokenAnalysis address={address} decimals={dec} symbol={symbol} head={head} sp={sp} />})
     const tabs = panelTabs(panels, tab, s => `/token/${address}?tab=${s}`)
 
     return (

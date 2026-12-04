@@ -47,8 +47,10 @@ import {
     ScheduledTask,
     Session,
     Token,
+    TokenDayStat,
     TokenHolder,
     TokenTransfer,
+    TokenTransferAccountDay,
     TokenTransferPair,
     Transfer,
     TransferPair,
@@ -167,6 +169,8 @@ export class BatchData {
     reserves = new Map<string, PairReserves>()
     holders: TokenHolder[] = []
     tokenTransfers: TokenTransfer[] = []
+    tokenDays: TokenDayStat[] = []
+    tokenTransferAccountDays: TokenTransferAccountDay[] = []
     nftQueue: Array<DecodedNftTransfer & {id: string; logIndex: number; tx: EvmTransaction | null; extrinsic: Extrinsic | null; block: Block; timestamp: Date}> = []
     nftCollections: NftCollection[] = []
     nftTokens: NftToken[] = []

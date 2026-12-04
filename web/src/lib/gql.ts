@@ -3309,6 +3309,31 @@ export function tokenHolderBalances(address: string) {
     )
 }
 
+const TOKEN_DAY_STAT_FIELDS = 'day transfers transferVolume transferAccounts mintCount mintVolume burnCount burnVolume totalSupply holderCount'
+
+export interface TokenDayStatRow {
+    day: string
+    transfers: number
+    transferVolume: string
+    transferAccounts: number
+    mintCount: number
+    mintVolume: string
+    burnCount: number
+    burnVolume: string
+    totalSupply: string | null
+    holderCount: number
+}
+
+export function tokenDayStats(address: string, since: string, until: string) {
+    return gql<{days: TokenDayStatRow[]; prior: TokenDayStatRow[]}>(
+        `query ($id: String!, $since: String!, $until: String!) {
+            days: tokenDayStats(where: {token: {id_eq: $id}, day_gte: $since, day_lte: $until}, orderBy: day_ASC) { ${TOKEN_DAY_STAT_FIELDS} }
+            prior: tokenDayStats(where: {token: {id_eq: $id}, day_lt: $since}, orderBy: day_DESC, limit: 1) { ${TOKEN_DAY_STAT_FIELDS} }
+        }`,
+        {id: address, since, until}
+    )
+}
+
 export interface EvmActivity {
     id: string
     txCount: number

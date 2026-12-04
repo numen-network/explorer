@@ -346,6 +346,35 @@ type TokenHolder @entity @index(fields: ["token", "balance"]) {
   firstInBlock: Int
 }
 
+"one token's transfers, mints, burns and closing supply and holders on one UTC day"
+type TokenDayStat @entity @index(fields: ["token", "day"]) @index(fields: ["day", "transfers"]) {
+  "the UTC day and the token address joined by a dash"
+  id: ID!
+  day: String! @index
+  token: Token!
+  transfers: Int!
+  transferVolume: BigInt!
+  "distinct non-zero addresses appearing as sender or recipient that day"
+  transferAccounts: Int!
+  mintCount: Int!
+  mintVolume: BigInt!
+  burnCount: Int!
+  burnVolume: BigInt!
+  "what the contract answered to totalSupply at the day's last block, null when it answered nothing"
+  totalSupply: BigInt
+  "holders whose balanceOf answer was above zero at the day's last block"
+  holderCount: Int!
+}
+
+"one non-zero address that sent or received one token on one UTC day"
+type TokenTransferAccountDay @entity @index(fields: ["day", "token"]) {
+  "the UTC day, the token address and the account H160 joined by dashes"
+  id: ID!
+  day: String! @index
+  token: String! @index
+  account: String!
+}
+
 "an ERC721 or ERC1155 contract discovered from its transfer logs"
 type NftCollection @entity @index(fields: ["standard", "holderCount", "transferCount"]) {
   id: ID!

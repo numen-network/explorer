@@ -118,7 +118,7 @@ const preview: Preview = {
                         ['Overview', 'Tabs', 'Transfers', 'Multisig', 'Calls', 'Events', 'Ambiguous hash'],
                         'Event',
                         'Token',
-                        ['Overview', 'Tabs', 'Holders', 'Transfers', 'Pools', 'Contract'],
+                        ['Overview', 'Tabs', 'Holders', 'Transfers', 'Pools', 'Contract', 'Analysis'],
                         'NFT Collection',
                         ['Overview', 'Tabs', 'Transfers', 'Holders', 'Inventory', 'Contract'],
                         'NFT Item',

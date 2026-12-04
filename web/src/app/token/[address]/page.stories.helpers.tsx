@@ -1,5 +1,5 @@
 import type {RequestHandler} from 'msw'
-import type {EvmActivity, TokenContractDeploy, TokenRow} from '@/lib/gql'
+import type {EvmActivity, TokenContractDeploy, TokenDayStatRow, TokenRow} from '@/lib/gql'
 import {HOLDER_DIST_LIMIT} from '@/lib/holderDistribution'
 import {at, block, HEAD, headUnder} from '../../../../../mock/fixtures.js'
 import {activity, token, UINT256_MAX} from '../../../../../mock/fixtures/evm.js'
@@ -28,6 +28,8 @@ export const tokenPage = (
         contracts = [],
         tallies = holders.map((h, i) => activity(h.address, i)),
         created = [],
+        tokenDays = [],
+        priorDay = null,
         msw = [],
     }: {
         holders?: {address: string; balance?: string}[]
@@ -46,6 +48,8 @@ export const tokenPage = (
         contracts?: string[]
         tallies?: EvmActivity[]
         created?: object[]
+        tokenDays?: TokenDayStatRow[]
+        priorDay?: TokenDayStatRow | null
         msw?: RequestHandler[]
     } = {},
     searchParams = {}
@@ -100,6 +104,14 @@ export const tokenPage = (
                 totalCount: where?.address_eq ? (swapMap[where.address_eq.toLowerCase()] ?? 0) : 0,
             }),
             evmTransactions: created,
+            tokenDayStats: ({where}: {where?: {day_lt?: string; day_gte?: string; day_lte?: string}} = {}) => {
+                if (where?.day_lt != null) {
+                    if (priorDay && priorDay.day < where.day_lt) return [priorDay]
+                    const earlier = tokenDays.filter(r => r.day < where.day_lt!)
+                    return earlier.length > 0 ? [earlier.at(-1)!] : []
+                }
+                return tokenDays.filter(r => (!where?.day_gte || r.day >= where.day_gte) && (!where?.day_lte || r.day <= where.day_lte))
+            },
         },
         {params: {address: tok.id}, searchParams, msw}
     )

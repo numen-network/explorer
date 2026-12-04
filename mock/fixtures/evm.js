@@ -1,4 +1,4 @@
-import {HEAD, at, chainInfo, hashOf, squidId} from '../fixtures.js'
+import {HEAD, HEAD_TIME, at, chainInfo, hashOf, squidId} from '../fixtures.js'
 
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
 export const UINT256_MAX = (2n ** 256n - 1n).toString()
@@ -376,4 +376,43 @@ export function nftTransfer(col, tokenId, height, index, traits = {}) {
         block: {height},
         ...traits,
     }
+}
+
+const dayBefore = days => new Date(HEAD_TIME - days * 86_400_000).toISOString().slice(0, 10)
+
+// sparse daily token stats oldest first, head day last. every fifth day is
+// quiet and writes no row so carry-forward is exercised; every fourth active day
+// mints and every sixth burns, with overlap days carrying both
+export function tokenDayRows(tok, count, {quiet = true, nullSupply = false} = {}) {
+    const dec = tok.decimals ?? 0
+    let supply = 10_000_000
+    let holderCount = 920
+    const out = []
+    for (let i = 0; i < count; i++) {
+        const back = count - 1 - i
+        if (quiet && back > 0 && back % 5 === 3) continue
+        const k = i + 1
+        const minted = k % 4 === 0 ? 250_000 + (k % 3) * 100_000 : 0
+        const burned = k % 6 === 0 ? 120_000 + (k % 2) * 80_000 : 0
+        supply += minted - burned
+        holderCount += k % 7 === 0 ? -4 : 6 + (k % 5)
+        const baseVol = 180_000 + ((k * 73_129) % 420_000)
+        const transfers = 40 + ((k * 37) % 160)
+        const transferAccounts = Math.max(12, Math.round(transfers * 0.42))
+        const day = dayBefore(back)
+        out.push({
+            id: `${day}-${tok.id}`,
+            day,
+            transfers,
+            transferVolume: units(baseVol + minted + burned, dec),
+            transferAccounts,
+            mintCount: minted > 0 ? 1 + (k % 2) : 0,
+            mintVolume: units(minted, dec),
+            burnCount: burned > 0 ? 1 : 0,
+            burnVolume: units(burned, dec),
+            totalSupply: nullSupply ? null : units(supply, dec),
+            holderCount,
+        })
+    }
+    return out
 }

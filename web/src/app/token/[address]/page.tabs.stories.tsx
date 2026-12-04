@@ -20,6 +20,7 @@ export const EveryTab: StoryObj = {
         expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Holders/)
         expect(['holders', 'transfers', 'pools'].map(slug => tabCount(canvasElement, slug))).toEqual(['4,286', '30,000', '2'])
         expect(within(nav).getByRole('link', {name: 'Contract'})).toBeVisible()
+        expect(within(nav).getByRole('link', {name: 'Analysis'})).toBeVisible()
     },
 }
 
@@ -31,6 +32,7 @@ export const LpWithoutPools: StoryObj = {
         expect(tabCount(canvasElement, 'pools')).toBeNull()
         expect(within(nav).queryByRole('link', {name: /^Pools/})).toBeNull()
         expect(within(nav).getByRole('link', {name: 'Contract'})).toBeVisible()
+        expect(within(nav).getByRole('link', {name: 'Analysis'})).toBeVisible()
     },
 }
 

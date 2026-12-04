@@ -786,6 +786,25 @@ function zoomRail(shadow: boolean) {
     }
 }
 
+function usePlotLeft(ref: React.RefObject<HTMLDivElement | null>, enabled: boolean): number | null {
+    const [indent, setIndent] = useState<number | null>(null)
+    useEffect(() => {
+        if (!enabled || !ref.current) return
+        const chart = echarts.getInstanceByDom(ref.current)
+        if (!chart) return
+        const align = () => {
+            const rect = plotRect(chart)
+            if (rect) setIndent(rect.left)
+        }
+        align()
+        chart.on('rendered', align)
+        return () => {
+            if (!chart.isDisposed()) chart.off('rendered', align)
+        }
+    }, [ref, enabled])
+    return indent
+}
+
 export interface RatioTipDetail {
     numLabel: string
     denLabel: string
@@ -794,6 +813,16 @@ export interface RatioTipDetail {
     decimals: number
     symbol: string
 }
+
+export interface TipExtraRow {
+    label: string
+    value?: string
+    planck?: string
+    move?: boolean
+    tone?: 'pos' | 'neg'
+}
+
+const EXTRA_TONE = {pos: 'text-good', neg: 'text-destructive'} as const
 
 // the full page chart behind /charts, one series with a zoom rail under it.
 // tips are formatted server side so the registry stays the only place that
@@ -811,6 +840,8 @@ export function SeriesChart({
     integer = false,
     percent = false,
     ratioDetail,
+    extraTips,
+    note,
     height = 420,
 }: {
     labels: string[]
@@ -825,11 +856,13 @@ export function SeriesChart({
     integer?: boolean
     percent?: boolean
     ratioDetail?: RatioTipDetail
+    extraTips?: TipExtraRow[][]
+    note?: string
     height?: number
 }) {
     const room = catRoom(labels)
     const chartTip = useChartTip()
-    const isAmount = planck != null && decimals != null && symbol != null
+    const isAmount = planck != null && decimals != null
     const flat = values.length > 0 && Math.min(...values) === Math.max(...values)
     const swatchColor = kind === 'bar' ? ACCENT_SOFT : ACCENT
     const ref = useChart({
@@ -839,6 +872,7 @@ export function SeriesChart({
             formatter: (params: unknown) => {
                 const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
                 const sub = sublabels?.[i]
+                const extras = extraTips?.[i]
                 return chartTip(
                     <>
                         <div className={sub ? '' : 'mb-1'}>{sub ? labels[i] : `${labels[i]} (UTC)`}</div>
@@ -868,6 +902,22 @@ export function SeriesChart({
                                 </div>
                             </>
                         )}
+                        {extras && extras.length > 0 && (
+                            <div className="mt-1 space-y-0.5 pl-3.5">
+                                {extras.map(row => (
+                                    <div key={row.label} className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
+                                        <span className="text-muted-foreground">{row.label}</span>
+                                        <span className={cn('ml-auto font-semibold whitespace-nowrap', row.tone && EXTRA_TONE[row.tone])}>
+                                            {row.planck != null && decimals != null ? (
+                                                <Approx planck={row.planck} decimals={decimals} symbol={symbol} move={row.move} />
+                                            ) : (
+                                                row.value
+                                            )}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </>
                 )
             },
@@ -878,7 +928,7 @@ export function SeriesChart({
         yAxis: (percent ? (kind === 'bar' ? percentBarAxis() : percentAxis(values)) : {...(valAxis(kind === 'line' && !flat) as object), ...(integer ? {minInterval: 1} : {})}) as never,
         series: [
             kind === 'bar'
-                ? {name, type: 'bar' as const, barMaxWidth: 24, itemStyle: {color: ACCENT_SOFT, borderRadius: [3, 3, 0, 0]}, data: values}
+                ? {name, type: 'bar' as const, barMaxWidth: 24, itemStyle: {color: ACCENT_SOFT, borderRadius: [3, 3, 0, 0]}, emphasis: {itemStyle: {color: ACCENT}}, data: values}
                 : {
                       name,
                       type: 'line' as const,
@@ -891,7 +941,16 @@ export function SeriesChart({
                   },
         ],
     }, undefined, true)
-    return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+    const indent = usePlotLeft(ref, note != null)
+    if (note == null) return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+    return (
+        <>
+            <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+            <div className="mt-2 text-xs text-dim" style={{paddingLeft: indent ?? 0, visibility: indent == null ? 'hidden' : undefined}}>
+                {note}
+            </div>
+        </>
+    )
 }
 
 export interface StackedPart {
@@ -1234,6 +1293,141 @@ export function OverlaySeriesChart({
         true
     )
     return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+}
+
+// paired opposing flows around a zero baseline, positive bars above and
+// negative bars below so days with both stay readable side by side
+export function DivergingBarChart({
+    labels,
+    positiveName,
+    negativeName,
+    positiveValues,
+    negativeValues,
+    positivePlanck,
+    negativePlanck,
+    positiveCounts,
+    negativeCounts,
+    decimals,
+    symbol,
+    netLabel = 'Net',
+    note,
+    height = 390,
+}: {
+    labels: string[]
+    positiveName: string
+    negativeName: string
+    positiveValues: number[]
+    negativeValues: number[]
+    positivePlanck: string[]
+    negativePlanck: string[]
+    positiveCounts?: number[]
+    negativeCounts?: number[]
+    decimals: number
+    symbol?: string
+    netLabel?: string
+    note?: string
+    height?: number
+}) {
+    const room = catRoom(labels)
+    const chartTip = useChartTip()
+    const ref = useChart(
+        {
+            tooltip: {
+                ...TOOLTIP,
+                axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}},
+                formatter: (params: unknown) => {
+                    const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
+                    const pos = BigInt(positivePlanck[i])
+                    const neg = BigInt(negativePlanck[i])
+                    const net = pos - neg
+                    const posCount = positiveCounts?.[i] ?? 0
+                    const negCount = negativeCounts?.[i] ?? 0
+                    return chartTip(
+                        <div className="min-w-44 max-w-[min(360px,calc(100vw-48px))] whitespace-normal">
+                            <div className="mb-1">{labels[i]} (UTC)</div>
+                            <div className="flex flex-wrap items-center justify-between gap-x-4">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={BAR_POS} />
+                                    {positiveName}
+                                </span>
+                                <span className={cn('ml-auto font-semibold whitespace-nowrap', pos > 0n && 'text-good')}>
+                                    {pos > 0n ? <Approx planck={pos} decimals={decimals} symbol={symbol} move /> : <Approx planck="0" decimals={decimals} symbol={symbol} />}
+                                    {posCount > 0 && <span className="ml-1 font-normal text-muted-foreground">({fmtInt(posCount)})</span>}
+                                </span>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-x-4">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={BAR_NEG} />
+                                    {negativeName}
+                                </span>
+                                <span className={cn('ml-auto font-semibold whitespace-nowrap', neg > 0n && 'text-destructive')}>
+                                    {neg > 0n ? <Approx planck={-neg} decimals={decimals} symbol={symbol} move /> : <Approx planck="0" decimals={decimals} symbol={symbol} />}
+                                    {negCount > 0 && <span className="ml-1 font-normal text-muted-foreground">({fmtInt(negCount)})</span>}
+                                </span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 border-t pt-1">
+                                <span className="text-muted-foreground">{netLabel}</span>
+                                <span className={cn('ml-auto font-semibold whitespace-nowrap', net > 0n ? 'text-good' : net < 0n ? 'text-destructive' : '')}>
+                                    {net !== 0n ? <Approx planck={net} decimals={decimals} symbol={symbol} move /> : <Approx planck="0" decimals={decimals} symbol={symbol} />}
+                                </span>
+                            </div>
+                        </div>
+                    )
+                },
+            },
+            legend: {
+                bottom: 46,
+                icon: 'circle',
+                itemWidth: 8,
+                itemHeight: 8,
+                itemGap: 18,
+                textStyle: {color: SUB, fontSize: 11},
+            },
+            grid: plotGrid({left: room, right: room, top: 20, bottom: 86}),
+            dataZoom: [{type: 'inside'}, zoomRail(labels.length > 1)],
+            xAxis: catAxis(labels),
+            yAxis: valAxis(false) as never,
+            series: [
+                {
+                    name: positiveName,
+                    type: 'bar' as const,
+                    stack: 'flow',
+                    barMaxWidth: 24,
+                    itemStyle: {color: BAR_POS, borderRadius: [3, 3, 0, 0]},
+                    emphasis: {itemStyle: {color: GREEN}},
+                    markLine: {
+                        silent: true,
+                        symbol: 'none',
+                        label: {show: false},
+                        lineStyle: {color: '#cbd1dc', type: 'solid' as const, width: 1},
+                        data: [{yAxis: 0}],
+                    },
+                    data: positiveValues,
+                },
+                {
+                    name: negativeName,
+                    type: 'bar' as const,
+                    stack: 'flow',
+                    barMaxWidth: 24,
+                    itemStyle: {color: BAR_NEG, borderRadius: [0, 0, 3, 3]},
+                    emphasis: {itemStyle: {color: RED}},
+                    data: negativeValues.map(v => (v > 0 ? -v : 0)),
+                },
+            ],
+        },
+        undefined,
+        true
+    )
+    const indent = usePlotLeft(ref, note != null)
+    if (note == null) return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+    return (
+        <>
+            <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+            <div className="mt-2 text-xs text-dim" style={{paddingLeft: indent ?? 0, visibility: indent == null ? 'hidden' : undefined}}>
+                {note}
+            </div>
+        </>
+    )
 }
 
 export function SupplyProjectionChart({
