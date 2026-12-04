@@ -5,6 +5,10 @@ import {
     Block,
     Call,
     CallKind,
+    Contract,
+    ContractCaller,
+    ContractCallerDay,
+    ContractDayStat,
     EventKind,
     Bounty,
     ChildBounty,
@@ -54,6 +58,7 @@ import {
     VotingAction,
 } from './model'
 import {DecodedErc20Transfer, PairReserves} from './evm'
+import {ContractCallEvent, ContractDeployEvent} from './contracts'
 import {MsigEvent} from './multisig'
 import {BountyEvent} from './bounties'
 import {UsernameEvent} from './usernames'
@@ -91,6 +96,10 @@ export interface DayDelta {
     blockSize: bigint
     blockSizeMax: bigint
     evmGasUsed: bigint
+    contractCalls: number
+    contractsDeployed: number
+    contractCallGas: bigint
+    contractCallFees: bigint
     referendaNew: number
     rewards: bigint
     minerFees: bigint
@@ -154,6 +163,12 @@ export class BatchData {
     holders: TokenHolder[] = []
     tokenTransfers: TokenTransfer[] = []
     evmAddresses = new Map<string, EvmAddress>()
+    contractDeploys: ContractDeployEvent[] = []
+    contractCalls: ContractCallEvent[] = []
+    contracts: Contract[] = []
+    contractDays: ContractDayStat[] = []
+    contractCallers: ContractCaller[] = []
+    contractCallerDays: ContractCallerDay[] = []
     govEvents: GovEvent[] = []
     referenda = new Map<number, Referendum>()
     // the block each referendum's tally was last read at

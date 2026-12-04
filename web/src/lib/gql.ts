@@ -138,6 +138,15 @@ export interface DailyRow {
     blockSize: string
     blockSizeMax: string
     evmGasUsed: string
+    contractCalls: number
+    cumContractCalls: string
+    contractsDeployed: number
+    contractsTotal: number
+    contractCallGas: string
+    cumContractCallGas: string
+    contractCallFees: string
+    cumContractCallFees: string
+    cumContractCallers: number
 }
 
 // every list that shows an account shows the same identity trimmings
@@ -147,7 +156,7 @@ const ACCOUNT_REF = `${IDENTITY_REF} username`
 const BLOCK_FIELDS = `id height hash parentHash timestamp extrinsicCount eventCount difficulty reward minerFees treasuryFees nonce workHash specVersion author { ${ACCOUNT_REF} }`
 const TRANSFER_FIELDS = `id amount timestamp call { pallet method } from { ${ACCOUNT_REF} } to { ${ACCOUNT_REF} } block { height } extrinsic { id }`
 const BASELINE_FIELDS = `difficulty issuanceTotal issuanceInactive treasuryPot`
-const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable issuanceReserved issuanceFrozen lockedAccounts reservedAccounts treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose baseFeeClose feeMultiplierClose accountsTotal accountsActive referendaTotal minersActive rewards minerFees feeTreasury feeMiner tip evmFees substrateFees weightNormalRefTime weightOperationalRefTime weightMandatoryRefTime weightMaxRefTime blockSize blockSizeMax evmGasUsed`
+const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable issuanceReserved issuanceFrozen lockedAccounts reservedAccounts treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose baseFeeClose feeMultiplierClose accountsTotal accountsActive referendaTotal minersActive rewards minerFees feeTreasury feeMiner tip evmFees substrateFees weightNormalRefTime weightOperationalRefTime weightMandatoryRefTime weightMaxRefTime blockSize blockSizeMax evmGasUsed contractCalls cumContractCalls contractsDeployed contractsTotal contractCallGas cumContractCallGas contractCallFees cumContractCallFees cumContractCallers`
 
 // a transfer is keyed by the event that raised it, so id order is event order
 const TRANSFER_ORDER = '[timestamp_DESC, id_DESC]'
@@ -440,6 +449,77 @@ export function feeAccountDays(since: string) {
         }`,
         {since}
     ).then(r => r.accountDays)
+}
+
+export interface ContractAllRow {
+    id: string
+    calls: number
+    failedCalls: number
+    callers: number
+    gasUsed: string
+    fees: string
+}
+
+export interface ContractDayRow {
+    contract: string
+    calls: number
+    failedCalls: number
+    callers: number
+    gasUsed: string
+    fees: string
+}
+
+export interface ContractCallerDayRow {
+    contract: string
+    caller: string
+}
+
+const CONTRACT_RANK_SPEC = {
+    calls: {where: '{calls_gt: 0}', order: '[calls_DESC, callers_DESC, id_ASC]'},
+    callers: {where: '{callers_gt: 0}', order: '[callers_DESC, calls_DESC, id_ASC]'},
+    fees: {where: '{fees_gt: "0"}', order: '[fees_DESC, calls_DESC, id_ASC]'},
+    gas: {where: '{gasUsed_gt: "0"}', order: '[gasUsed_DESC, calls_DESC, id_ASC]'},
+} as const
+
+export function contractsAllPage(tab: 'calls' | 'callers' | 'fees' | 'gas', limit: number, offset: number) {
+    const {where, order} = CONTRACT_RANK_SPEC[tab]
+    return gql<{
+        contracts: ContractAllRow[]
+        top: ContractAllRow[]
+        conn: {totalCount: number}
+        dailyStats: {cumContractCalls: string; cumContractCallers: number; cumContractCallFees: string; cumContractCallGas: string}[]
+    }>(
+        `query ($limit: Int!, $offset: Int!) {
+            contracts(where: ${where}, orderBy: ${order}, limit: $limit, offset: $offset) { id calls failedCalls callers gasUsed fees }
+            top: contracts(where: ${where}, orderBy: ${order}, limit: 5) { id calls failedCalls callers gasUsed fees }
+            conn: contractsConnection(where: ${where}, orderBy: id_ASC) { totalCount }
+            dailyStats(orderBy: date_DESC, limit: 1) { cumContractCalls cumContractCallers cumContractCallFees cumContractCallGas }
+        }`,
+        {limit, offset}
+    )
+}
+
+export function contractWindowDays(since: string) {
+    return gql<{
+        contractDayStats: ContractDayRow[]
+        contractCallerDays: ContractCallerDayRow[]
+    }>(
+        `query ($since: String!) {
+            contractDayStats(where: {day_gte: $since}, orderBy: id_ASC) { contract calls failedCalls callers gasUsed fees }
+            contractCallerDays(where: {day_gte: $since}, orderBy: id_ASC) { contract caller }
+        }`,
+        {since}
+    )
+}
+
+export function contractTokens(ids: string[]) {
+    if (ids.length === 0) return Promise.resolve<TokenHit[]>([])
+    return gql<{tokens: TokenHit[]}>(
+        `query ($ids: [String!]!) {
+            tokens(where: {id_in: $ids}, orderBy: id_ASC) { id name symbol ${PAIR_FIELDS} }
+        }`,
+        {ids}
+    ).then(r => r.tokens)
 }
 
 export interface ExtrinsicRow {

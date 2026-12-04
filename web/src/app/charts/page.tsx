@@ -4,7 +4,7 @@ import {TabNav, type TabItem} from '@/components/Tabs'
 import {withHeads} from '@/components/withHeads'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {CHARTS, GROUPS, chartKpis, chartOverviewDays, chartView, groupBySlug, groupPalletDays, groupSlug, shiftDay, type ChartDef, type ChartInput} from '@/lib/charts'
-import {fmtPct, pctToNum, planckToNum} from '@/lib/format'
+import {fmtInt, fmtPct, pctToNum, planckToNum} from '@/lib/format'
 import {chartOverview, chartPalletDays, genesisIssuance} from '@/lib/gql'
 
 export const dynamic = 'force-dynamic'
@@ -73,16 +73,19 @@ async function ChartsPage(props: PageProps<'/charts'>) {
         if (def.overlay) {
             const ov = def.overlay
             const raw = windowDays.map(d => ov.pick(d))
+            const isAmount = def.kpiUnit === 'amount'
+            const ovAmount = ov.kind !== 'count'
             return {
                 dates,
                 labels,
                 values,
-                planck: ratios.map(r => String(r[0])),
+                ...(isAmount ? {planck: ratios.map(r => String(r[0]))} : {tips: ratios.map(r => def.format(r, input))}),
                 overlay: {
                     name: ov.label,
                     color: ov.color,
-                    values: raw.map(v => planckToNum(v, chain.decimals)),
-                    planck: raw.map(String),
+                    values: raw.map(v => (ovAmount ? planckToNum(v, chain.decimals) : Number(v))),
+                    ...(ovAmount ? {planck: raw.map(String)} : {tips: raw.map(v => fmtInt(v))}),
+                    ...(ov.dualAxis ? {dualAxis: true} : {}),
                 },
             }
         }

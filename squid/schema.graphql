@@ -1287,6 +1287,24 @@ type DailyStat @entity {
   blockSizeMax: BigInt!
   "gasUsed summed across Ethereum transactions that day"
   evmGasUsed: BigInt!
+  "direct contract calls that day, covering EVM transactions to contracts and Revive.call extrinsics"
+  contractCalls: Int!
+  "running total of direct contract calls since genesis"
+  cumContractCalls: BigInt!
+  "successful top-level contract deployments that day"
+  contractsDeployed: Int!
+  "running total of successful top-level contract deployments since genesis"
+  contractsTotal: Int!
+  "EVM gasUsed summed across direct contract calls that day"
+  contractCallGas: BigInt!
+  "running total of EVM gasUsed across direct contract calls since genesis"
+  cumContractCallGas: BigInt!
+  "fees paid by direct contract calls that day, tips included"
+  contractCallFees: BigInt!
+  "running total of fees paid by direct contract calls since genesis, tips included"
+  cumContractCallFees: BigInt!
+  "distinct H160 accounts that have called at least one contract since genesis"
+  cumContractCallers: Int!
 }
 
 type HourlyStat @entity {
@@ -1402,4 +1420,58 @@ type Transfer @entity @index(fields: ["from", "timestamp"]) @index(fields: ["to"
   to: Account!
   amount: BigInt!
   timestamp: DateTime! @index
+}
+
+"a contract the chain saw deployed or called"
+type Contract @entity @index(fields: ["calls", "id"]) @index(fields: ["callers", "id"]) @index(fields: ["fees", "id"]) @index(fields: ["gasUsed", "id"]) {
+  "lowercase H160 contract address"
+  id: ID!
+  "H160 deployer from a top-level creation or Instantiated event, null for factory or precompile contracts"
+  deployer: String @index
+  deployTx: EvmTransaction
+  deployBlock: Int @index
+  deployTimestamp: DateTime
+  calls: Int!
+  failedCalls: Int!
+  "distinct H160 callers that have called this contract since genesis"
+  callers: Int!
+  gasUsed: BigInt!
+  fees: BigInt!
+  lastCallBlock: Int @index
+  lastCallTimestamp: DateTime
+}
+
+"one contract's calls on one UTC day, written only for a day a block called it"
+type ContractDayStat @entity @index(fields: ["day", "calls"]) @index(fields: ["contract", "day"]) {
+  "the UTC day and the contract address joined by a dash"
+  id: ID!
+  day: String! @index
+  contract: String! @index
+  calls: Int!
+  failedCalls: Int!
+  "distinct H160 callers that called this contract that day"
+  callers: Int!
+  gasUsed: BigInt!
+  fees: BigInt!
+}
+
+"one caller's lifetime calls to one contract"
+type ContractCaller @entity @index(fields: ["contract", "calls"]) @index(fields: ["caller"]) {
+  "the contract address and the caller H160 joined by a dash"
+  id: ID!
+  contract: String!
+  caller: String!
+  calls: Int!
+  firstBlock: Int!
+  lastBlock: Int!
+}
+
+"one caller's calls to one contract on one UTC day"
+type ContractCallerDay @entity @index(fields: ["day", "contract"]) @index(fields: ["contract", "day"]) {
+  "the UTC day, the contract address and the caller H160 joined by dashes"
+  id: ID!
+  day: String! @index
+  contract: String!
+  caller: String!
+  calls: Int!
 }

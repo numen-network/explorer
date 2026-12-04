@@ -2,17 +2,19 @@
 
 import {useMemo} from 'react'
 import AccountLink from '@/components/AccountLink'
+import {AmountCell} from '@/components/AmountCell'
 import Approx from '@/components/Approx'
 import {columnsFor, DataTable} from '@/components/DataTable'
 import HelpTip from '@/components/HelpTip'
 import {BlockLink} from '@/components/links'
 import ShareBar from '@/components/ShareBar'
-import {Tip} from '@/components/Tip'
 import type {FeeRankRow, TransferMetric, TransferRankRow} from '@/lib/accountRankings'
 import type {ChainProps} from '@/lib/chain'
-import {approxParts, fmtBalance, fmtInt, pctToNum} from '@/lib/format'
+import {fmtInt, pctToNum} from '@/lib/format'
 import type {AccountListRow, LockedAccountRow} from '@/lib/gql'
 import {ss58Encode} from '@/lib/ss58'
+
+export {AmountCell}
 
 const TIERS: [min: number, emoji: string][] = [
     [0.1, '\u{1F40B}'],
@@ -24,18 +26,6 @@ const TIERS: [min: number, emoji: string][] = [
 ]
 
 const tier = (pct: number) => TIERS.find(([min]) => pct >= min)?.[1] ?? ''
-
-export function AmountCell({planck, chain, breakable}: {planck: string | bigint; chain: ChainProps; breakable?: boolean}) {
-    const {exact} = approxParts(planck, chain.decimals, chain.symbol)
-    const node = <Approx planck={planck} decimals={chain.decimals} symbol={chain.symbol} breakable={breakable} />
-    return exact ? (
-        node
-    ) : (
-        <Tip text={fmtBalance(planck, chain.decimals, chain.symbol)}>
-            <span>{node}</span>
-        </Tip>
-    )
-}
 
 const col = columnsFor<AccountListRow>()
 

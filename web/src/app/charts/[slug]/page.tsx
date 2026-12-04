@@ -196,11 +196,13 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         ? (() => {
               const ov = def.overlay
               const raw = isDaily ? input.days.map(d => ov.pick(d)) : buckets.map(b => bucketOverlay(def, b)!)
+              const ovAmount = ov.kind !== 'count'
               return {
                   name: ov.label,
                   color: ov.color,
-                  values: raw.map(v => planckToNum(v, chain.decimals)),
-                  planck: raw.map(String),
+                  values: raw.map(v => (ovAmount ? planckToNum(v, chain.decimals) : Number(v))),
+                  ...(ovAmount ? {planck: raw.map(String)} : {tips: raw.map(v => fmtInt(v))}),
+                  ...(ov.dualAxis ? {dualAxis: true} : {}),
               }
           })()
         : null
@@ -364,10 +366,12 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             sublabels={sublabels}
                                             name={def.unit}
                                             values={values.map(v => def.plot(v, input))}
-                                            planck={values.map(v => String(v[0]))}
+                                            tips={def.kpiUnit === 'amount' ? undefined : values.map(v => def.format(v, input))}
+                                            planck={def.kpiUnit === 'amount' ? values.map(v => String(v[0])) : undefined}
                                             overlay={overlaySeries}
-                                            decimals={chain.decimals}
-                                            symbol={chain.symbol}
+                                            decimals={def.kpiUnit === 'amount' ? chain.decimals : undefined}
+                                            symbol={def.kpiUnit === 'amount' ? chain.symbol : undefined}
+                                            integer={def.kpiUnit === 'count' || def.kpiUnit === 'compact'}
                                             signed={def.signed}
                                         />
                                     ) : (
@@ -429,7 +433,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         partsShare={def.partsShare !== false}
                         partsUnit={isAmountParts ? chain.symbol : isPercentParts ? '%' : undefined}
                         ratioCols={def.ratioLabels ? [`${def.ratioLabels[0]} (${chain.symbol})`, `${def.ratioLabels[1]} (${chain.symbol})`] : undefined}
-                        overlayHeader={def.overlay ? `${def.overlay.label} (${chain.symbol})` : undefined}
+                        overlayHeader={def.overlay ? (def.overlay.kind === 'count' ? def.overlay.label : `${def.overlay.label} (${chain.symbol})`) : undefined}
                     />
                 </Card>
                 {total > 0 && <Pager paging={pg} total={total} href={pagerHref} />}

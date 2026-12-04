@@ -22,6 +22,11 @@ export function chainDays(head = HEAD) {
     let cumTransfers = 0n
     let cumVolume = 0n
     let cumFees = 0n
+    let cumContractCalls = 0n
+    let contractsTotal = 0
+    let cumContractCallGas = 0n
+    let cumContractCallFees = 0n
+    let cumContractCallers = 0
     let accounts = 12
     return Array.from({length: count}, (_, d) => {
         const start = Math.max(first + d * DAY, genesis)
@@ -72,6 +77,15 @@ export function chainDays(head = HEAD) {
         const blockSizeMax = String(BigInt(blocks) * 5_242_880n)
         const blockSize = String(BigInt(blocks) * BigInt(4_200 + Math.round(1_800 * (1 + swing(d, 14)))) + BigInt(extrinsicsSigned) * 600n + BigInt(evmTxs) * 1_000n)
         const evmGasUsed = String(BigInt(evmTxs) * BigInt(52_000 + Math.round(28_000 * (1 + swing(d, 13)))))
+        const contractCalls = Math.max(0, Math.round(evmTxs * 0.75 + (d % 4 === 0 ? 2 : 0)))
+        const contractsDeployed = d === 0 ? 1 : d % 7 === 0 ? 2 : d % 4 === 0 ? 1 : 0
+        const contractCallGasBig = BigInt(contractCalls) * BigInt(48_000 + Math.round(22_000 * (1 + swing(d, 15))))
+        const contractCallFeesBig = BigInt(numn(contractCalls * 0.018))
+        cumContractCalls += BigInt(contractCalls)
+        contractsTotal += contractsDeployed
+        cumContractCallGas += contractCallGasBig
+        cumContractCallFees += contractCallFeesBig
+        if (contractCalls > 0) cumContractCallers += Math.max(1, Math.round(1 + (d % 3)))
         const date = new Date(first + d * DAY).toISOString()
         return {
             id: date.slice(0, 10),
@@ -117,6 +131,15 @@ export function chainDays(head = HEAD) {
             blockSize,
             blockSizeMax,
             evmGasUsed,
+            contractCalls,
+            cumContractCalls: String(cumContractCalls),
+            contractsDeployed,
+            contractsTotal,
+            contractCallGas: String(contractCallGasBig),
+            cumContractCallGas: String(cumContractCallGas),
+            contractCallFees: String(contractCallFeesBig),
+            cumContractCallFees: String(cumContractCallFees),
+            cumContractCallers,
         }
     })
 }

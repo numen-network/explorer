@@ -19,6 +19,7 @@ const ITEMS: [string, string][] = [
     ['/accounts', 'Accounts'],
     ['/people', 'People'],
     ['/tokens', 'Tokens'],
+    ['/contracts', 'Contracts'],
     ['/governance', 'Governance'],
     ['/validators', 'Validators'],
     ['/miners', 'Miners'],
@@ -32,7 +33,7 @@ export default function Nav({chain, api}: {chain: string; api?: string}) {
     const current = (href: string) => (href === path ? 'page' : undefined)
     return (
         <header className="border-b bg-card">
-            <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-7 px-6">
+            <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-5 px-6 2xl:gap-7">
                 <div className="flex shrink-0 items-center gap-1">
                     <Sheet open={open} onOpenChange={setOpen}>
                         <SheetTrigger render={<Button variant="ghost" size="icon" aria-label="Menu" className="-ml-2 size-9 hover:bg-transparent xl:hidden" />}>
@@ -63,7 +64,7 @@ export default function Nav({chain, api}: {chain: string; api?: string}) {
                 </div>
                 {/* the labels fit beside the brand only on a wide screen,
                     so narrower screens tuck them behind the burger */}
-                <nav aria-label="Main" className="hidden items-center gap-5 text-sm xl:flex">
+                <nav aria-label="Main" className="hidden items-center gap-3.5 text-sm xl:flex 2xl:gap-5">
                     {ITEMS.map(([href, label]) => (
                         <Link key={href} href={href} aria-current={current(href)} className={`whitespace-nowrap ${tone(href)}`}>
                             {label}

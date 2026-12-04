@@ -16,6 +16,7 @@ import {ZERO_ADDRESS, evmEra, fetchErc20Balance, fetchErc20Metadata, fetchErc20S
 import {evmStateAt} from './evmState'
 import {mapFrontierEvm, parseEvmBlockHash} from './frontier'
 import {mapReviveEvm, reviveBlockHash, reviveEvmAddresses} from './revive'
+import {collectBlockContracts, finalizeContracts} from './contracts'
 import {Ctx, Fields, originOf, processor, rpc} from './processor'
 import {collectGovEvent, finalizeGovernance, movedDelegates, refreshDelegates, syncReferendumVotes, syncVoterStats, totalAccountVotes} from './governance'
 import {collectValidatorEvent, finalizeValidators, seedGenesisValidators} from './validators'
@@ -72,7 +73,8 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
     await totalAccountVotes(ctx, batch)
     await finalizeTransferPairs(ctx, batch)
     const newlyActive = await finalizeAccountDays(ctx, batch)
-    await finalizeStats(ctx, batch, newlyActive)
+    const newContractCallers = await finalizeContracts(ctx, batch)
+    await finalizeStats(ctx, batch, newlyActive, newContractCallers)
     await finalizeAnnotations(batch, lastHeader, ctx.store)
     await persist(ctx, batch)
     await markFinalized(ctx, finalizedHeight)
@@ -190,6 +192,7 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         else substrateFees += total
         if (ext.signature != null) signed += 1
     }
+    const contractTotals = await collectBlockContracts(batch, b, era, timestamp, evmBefore, rpc)
     const limits = blockLimits(h)
     accumulateDay(batch, block, timestamp, h, {
         extrinsicsSigned: signed,
@@ -205,6 +208,10 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         weightMaxRefTime: limits.maxRefTime,
         blockSizeMax: limits.maxLength,
         evmGasUsed,
+        contractCalls: contractTotals.calls,
+        contractsDeployed: contractTotals.deployed,
+        contractCallGas: contractTotals.gasUsed,
+        contractCallFees: contractTotals.fees,
         referendaNew: b.events.reduce((n, ev) => n + (ev.name === 'Referenda.Submitted' ? 1 : 0), 0),
     })
 }
@@ -679,6 +686,10 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.upsert(batch.holders)
     await ctx.store.upsert(batch.tokenTransferPairs)
     await ctx.store.upsert([...batch.evmAddresses.values()])
+    await ctx.store.upsert(batch.contracts)
+    await ctx.store.upsert(batch.contractDays)
+    await ctx.store.upsert(batch.contractCallers)
+    await ctx.store.upsert(batch.contractCallerDays)
     await ctx.store.upsert([...batch.preimages.values()])
     await ctx.store.upsert([...batch.runtimeCodes.values()])
     await ctx.store.upsert([...batch.referenda.values()])

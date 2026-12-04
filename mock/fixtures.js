@@ -56,6 +56,11 @@ export const issuance = {
     cumTransfers: '114665',
     cumTransferVolume: numn(92_500_000),
     cumFees: numn(842.5),
+    cumContractCalls: '6420',
+    cumContractCallers: 312,
+    cumContractCallFees: numn(128.4),
+    cumContractCallGas: '412500000',
+    contractsTotal: 42,
 }
 
 // the genesis and the newest indexed block, whose runtime decides which EVM the pages read the chain by

@@ -908,7 +908,9 @@ export interface OverlaySeries {
     name: string
     color: string
     values: number[]
-    planck: string[]
+    planck?: string[]
+    tips?: string[]
+    dualAxis?: boolean
 }
 
 const BAR_POS = tint(GREEN, 0.55)
@@ -1126,10 +1128,12 @@ export function OverlaySeriesChart({
     sublabels,
     name,
     values,
+    tips,
     planck,
     overlay,
     decimals,
     symbol,
+    integer = false,
     signed = false,
     height = 420,
 }: {
@@ -1137,15 +1141,22 @@ export function OverlaySeriesChart({
     sublabels?: string[]
     name: string
     values: number[]
-    planck: string[]
+    tips?: string[]
+    planck?: string[]
     overlay: OverlaySeries
-    decimals: number
-    symbol: string
+    decimals?: number
+    symbol?: string
+    integer?: boolean
     signed?: boolean
     height?: number
 }) {
     const room = catRoom(labels)
     const chartTip = useChartTip()
+    const isAmount = planck != null && decimals != null && symbol != null
+    const overlayIsAmount = overlay.planck != null && decimals != null && symbol != null
+    const dual = Boolean(overlay.dualAxis)
+    const leftAxis = {...(valAxis(false) as object), ...(integer ? {minInterval: 1} : {})}
+    const rightAxis = {...(valAxis(false) as object), ...(integer ? {minInterval: 1} : {}), splitLine: {show: false}}
     const ref = useChart(
         {
             tooltip: {
@@ -1154,9 +1165,9 @@ export function OverlaySeriesChart({
                 formatter: (params: unknown) => {
                     const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
                     const sub = sublabels?.[i]
-                    const raw = BigInt(planck[i])
-                    const barColor = signed ? (raw < 0n ? BAR_NEG : BAR_POS) : ACCENT_SOFT
-                    const valTone = signed ? (raw > 0n ? 'text-good' : raw < 0n ? 'text-destructive' : '') : ''
+                    const raw = planck != null ? BigInt(planck[i]) : null
+                    const barColor = signed && raw != null ? (raw < 0n ? BAR_NEG : BAR_POS) : ACCENT_SOFT
+                    const valTone = signed && raw != null ? (raw > 0n ? 'text-good' : raw < 0n ? 'text-destructive' : '') : ''
                     return chartTip(
                         <>
                             <div className={sub ? '' : 'mb-1'}>{sub ? labels[i] : `${labels[i]} (UTC)`}</div>
@@ -1167,7 +1178,7 @@ export function OverlaySeriesChart({
                                     {name}
                                 </span>{' '}
                                 <span className={cn('ml-auto font-semibold whitespace-nowrap', valTone)}>
-                                    <Approx planck={planck[i]} decimals={decimals} symbol={symbol} move={signed} />
+                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} move={signed} /> : (tips?.[i] ?? fmtInt(values[i]))}
                                 </span>
                             </div>
                             <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
@@ -1176,7 +1187,7 @@ export function OverlaySeriesChart({
                                     {overlay.name}
                                 </span>{' '}
                                 <span className="ml-auto font-semibold whitespace-nowrap">
-                                    <Approx planck={overlay.planck[i]} decimals={decimals} symbol={symbol} />
+                                    {overlayIsAmount ? <Approx planck={overlay.planck![i]} decimals={decimals} symbol={symbol} /> : (overlay.tips?.[i] ?? fmtInt(overlay.values[i]))}
                                 </span>
                             </div>
                         </>
@@ -1194,21 +1205,23 @@ export function OverlaySeriesChart({
                     {name: overlay.name, icon: SOLID_LEGEND},
                 ],
             },
-            grid: plotGrid({left: room, right: room, top: 20, bottom: 86}),
+            grid: plotGrid({left: room, right: dual ? 0 : room, top: 20, bottom: 86}),
             dataZoom: [{type: 'inside'}, zoomRail(labels.length > 1)],
             xAxis: catAxis(labels),
-            yAxis: valAxis(false) as never,
+            yAxis: (dual ? [leftAxis, rightAxis] : leftAxis) as never,
             series: [
                 {
                     name,
                     type: 'bar' as const,
+                    yAxisIndex: 0,
                     barMaxWidth: 24,
                     itemStyle: {color: signed ? BAR_POS : ACCENT_SOFT, borderRadius: [3, 3, 0, 0]},
-                    data: signed ? signedBarData(values, planck, 3) : values,
+                    data: signed && planck != null ? signedBarData(values, planck, 3) : values,
                 },
                 {
                     name: overlay.name,
                     type: 'line' as const,
+                    yAxisIndex: dual ? 1 : 0,
                     z: 3,
                     smooth: 0.2,
                     ...lineSymbol(overlay.values),
@@ -1563,10 +1576,11 @@ export function ThumbChart({
                         </div>
                     )
                 }
-                if (overlay && isAmount) {
-                    const raw = BigInt(planck[i])
-                    const barColor = signed ? (raw < 0n ? BAR_NEG : BAR_POS) : ACCENT_SOFT
-                    const valTone = signed ? (raw > 0n ? 'text-good' : raw < 0n ? 'text-destructive' : '') : ''
+                if (overlay) {
+                    const raw = planck != null ? BigInt(planck[i]) : null
+                    const overlayIsAmount = overlay.planck != null && decimals != null && symbol != null
+                    const barColor = signed && raw != null ? (raw < 0n ? BAR_NEG : BAR_POS) : ACCENT_SOFT
+                    const valTone = signed && raw != null ? (raw > 0n ? 'text-good' : raw < 0n ? 'text-destructive' : '') : ''
                     return chartTip(
                         <>
                             <div className="mb-1">{dates[i]} (UTC)</div>
@@ -1576,7 +1590,7 @@ export function ThumbChart({
                                     {name}
                                 </span>{' '}
                                 <span className={cn('ml-auto font-semibold whitespace-nowrap', valTone)}>
-                                    <Approx planck={planck[i]} decimals={decimals} symbol={symbol} move={signed} />
+                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} move={signed} /> : (tips?.[i] ?? fmtInt(values[i]))}
                                 </span>
                             </div>
                             <div className="flex max-w-[min(320px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
@@ -1585,7 +1599,7 @@ export function ThumbChart({
                                     {overlay.name}
                                 </span>{' '}
                                 <span className="ml-auto font-semibold whitespace-nowrap">
-                                    <Approx planck={overlay.planck[i]} decimals={decimals} symbol={symbol} />
+                                    {overlayIsAmount ? <Approx planck={overlay.planck![i]} decimals={decimals} symbol={symbol} /> : (overlay.tips?.[i] ?? fmtInt(overlay.values[i]))}
                                 </span>
                             </div>
                         </>
@@ -1609,15 +1623,24 @@ export function ThumbChart({
         },
         grid: plotGrid({left: room, right: room, top: 8, bottom: 0}),
         xAxis: catAxis(labels),
-        yAxis: (percent
-            ? kind === 'line' && !parts
-                ? percentAxis(values, 2)
-                : percentBarAxis(2)
-            : {
-                  ...(valAxis(kind === 'line' && !parts && !overlay && !flat) as object),
-                  splitNumber: 2,
-                  ...(integer ? {minInterval: 1} : {}),
-              }) as never,
+        yAxis: (overlay?.dualAxis
+            ? [
+                  {
+                      ...(valAxis(false) as object),
+                      splitNumber: 2,
+                      ...(integer ? {minInterval: 1} : {}),
+                  },
+                  {type: 'value', show: false, ...(integer ? {minInterval: 1} : {})},
+              ]
+            : percent
+              ? kind === 'line' && !parts
+                  ? percentAxis(values, 2)
+                  : percentBarAxis(2)
+              : {
+                    ...(valAxis(kind === 'line' && !parts && !overlay && !flat) as object),
+                    splitNumber: 2,
+                    ...(integer ? {minInterval: 1} : {}),
+                }) as never,
         series: parts
             ? partsKind === 'area'
                 ? parts.map(p => ({
@@ -1641,19 +1664,21 @@ export function ThumbChart({
                       itemStyle: {color: p.color},
                       data: p.values,
                   }))
-            : overlay && isAmount
+            : overlay
               ? [
                     {
                         name,
                         type: 'bar' as const,
+                        yAxisIndex: 0,
                         cursor: 'pointer',
                         barMaxWidth: 14,
                         itemStyle: {color: signed ? BAR_POS : ACCENT_SOFT, borderRadius: [2, 2, 0, 0]},
-                        data: signed ? signedBarData(values, planck, 2) : values,
+                        data: signed && planck != null ? signedBarData(values, planck, 2) : values,
                     },
                     {
                         name: overlay.name,
                         type: 'line' as const,
+                        yAxisIndex: overlay.dualAxis ? 1 : 0,
                         cursor: 'pointer',
                         z: 3,
                         smooth: 0.2,

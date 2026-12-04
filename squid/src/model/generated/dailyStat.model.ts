@@ -210,4 +210,58 @@ export class DailyStat {
      */
     @BigIntColumn_({nullable: false})
     evmGasUsed!: bigint
+
+    /**
+     * direct contract calls that day, covering EVM transactions to contracts and Revive.call extrinsics
+     */
+    @IntColumn_({nullable: false})
+    contractCalls!: number
+
+    /**
+     * running total of direct contract calls since genesis
+     */
+    @BigIntColumn_({nullable: false})
+    cumContractCalls!: bigint
+
+    /**
+     * successful top-level contract deployments that day
+     */
+    @IntColumn_({nullable: false})
+    contractsDeployed!: number
+
+    /**
+     * running total of successful top-level contract deployments since genesis
+     */
+    @IntColumn_({nullable: false})
+    contractsTotal!: number
+
+    /**
+     * EVM gasUsed summed across direct contract calls that day
+     */
+    @BigIntColumn_({nullable: false})
+    contractCallGas!: bigint
+
+    /**
+     * running total of EVM gasUsed across direct contract calls since genesis
+     */
+    @BigIntColumn_({nullable: false})
+    cumContractCallGas!: bigint
+
+    /**
+     * fees paid by direct contract calls that day, tips included
+     */
+    @BigIntColumn_({nullable: false})
+    contractCallFees!: bigint
+
+    /**
+     * running total of fees paid by direct contract calls since genesis, tips included
+     */
+    @BigIntColumn_({nullable: false})
+    cumContractCallFees!: bigint
+
+    /**
+     * distinct H160 accounts that have called at least one contract since genesis
+     */
+    @IntColumn_({nullable: false})
+    cumContractCallers!: number
 }

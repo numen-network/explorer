@@ -32,6 +32,9 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
             blockSize: '9999000000',
             blockSizeMax: '10000000000',
             evmGasUsed: '999999999',
+            contractCalls: 99_999,
+            contractsDeployed: 999,
+            contractsTotal: 99_999,
             rewards: numn(672),
             minerFees: numn(1),
             feeTreasury: numn(4),
@@ -67,6 +70,9 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
         blockSize: String((20 + (back % 5) * 5) * 1_000_000),
         blockSizeMax: '10000000000',
         evmGasUsed: String(back === 1 ? 1_800_000 : back === 2 ? 1_500_000 : (900 + (back % 6) * 150) * 1_000),
+        contractCalls: back === 1 ? 450 : back === 2 ? 360 : 200 + (back % 8) * 30,
+        contractsDeployed: back === 1 ? 5 : back === 2 ? 4 : 1 + (back % 3),
+        contractsTotal: back === 1 ? 85 : back === 2 ? 80 : 12 + (35 - back) * 2,
         minersActive: 18 + (back % 9),
         rewards,
         minerFees,
@@ -171,6 +177,8 @@ export const AllGroups: StoryObj = overviewStory(
         expect(cardReading(canvasElement, 'EVM Gas Used')).toEqual(['1.8M', '+20.00%'])
         expect(cardReading(canvasElement, 'Calls by Pallet')).toEqual(['1,200', '+20.00%'])
         expect(cardReading(canvasElement, 'Fee Split')).toEqual(['25 NUMN', '+25.00%'])
+        expect(cardReading(canvasElement, 'Contract Calls')).toEqual(['450', '+25.00%'])
+        expect(cardReading(canvasElement, 'Contracts Deployed')).toEqual(['5', '+25.00%'])
         expect(cardReading(canvasElement, 'Active Accounts')).toEqual(['150', '+25.00%'])
         expect(cardReading(canvasElement, 'New Accounts')).toEqual(['15', '+25.00%'])
         expect(cardReading(canvasElement, 'Net Issuance')).toEqual(['+130K NUMN', '0.00%'])

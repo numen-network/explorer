@@ -387,6 +387,10 @@ export interface ChartOverlay {
     label: string
     color: string
     pick: (d: DailyRow) => bigint
+    kind?: 'amount' | 'count'
+    mode?: 'flow' | 'stock'
+    dualAxis?: boolean
+    kpi?: {label: string; tip: string}
 }
 
 export interface IndicatorCell {
@@ -882,6 +886,41 @@ export const CHARTS: ChartDef[] = [
         ],
     },
     {
+        slug: 'contract-calls',
+        group: 'Contracts',
+        title: 'Contract Calls',
+        about: 'The Contract Calls chart shows the number of daily contract calls on Numen, including direct EVM transactions to contracts and Revive.call extrinsics.',
+        kind: 'bar',
+        unit: 'Contract Calls',
+        valueLabel: 'Contract Calls',
+        kpiMode: 'flow',
+        ...count(d => d.contractCalls),
+    },
+    {
+        slug: 'contracts-deployed',
+        group: 'Contracts',
+        title: 'Contracts Deployed',
+        about: 'The Contracts Deployed chart shows daily new contracts deployed and cumulative total contracts on Numen, counting successful top-level deployments.',
+        kind: 'bar',
+        unit: 'New Contracts',
+        valueLabel: 'New Contracts',
+        kpiMode: 'flow',
+        overlay: {
+            key: 'totalContracts',
+            label: 'Total Contracts',
+            color: ACCENT,
+            pick: d => BigInt(d.contractsTotal),
+            kind: 'count',
+            mode: 'stock',
+            dualAxis: true,
+            kpi: {
+                label: 'Total Contracts',
+                tip: 'Total number of smart contracts deployed on the Numen network.',
+            },
+        },
+        ...count(d => d.contractsDeployed),
+    },
+    {
         slug: 'transfers',
         group: 'Transfers',
         title: 'Transfers',
@@ -1371,6 +1410,27 @@ export function chartKpis(
         })
     }
 
+    if (def.overlay?.kpi) {
+        const latestVal = def.overlay.pick(completed[completed.length - 1])
+        const baseDay = shiftDay(endDay, -1)
+        let prevRow: DailyRow | undefined
+        if (origin <= baseDay) {
+            for (let i = completed.length - 1; i >= 0; i--) {
+                if (completed[i].id <= baseDay) {
+                    prevRow = completed[i]
+                    break
+                }
+            }
+        }
+        const move = prevRow ? pctChange([latestVal, 1n], [def.overlay.pick(prevRow), 1n]) : IDLE
+        items.splice(1, 0, {
+            label: def.overlay.kpi.label,
+            tip: def.overlay.kpi.tip,
+            value: {kind: 'text', text: fmtInt(latestVal)},
+            ...move,
+        })
+    }
+
     return items
 }
 
@@ -1610,6 +1670,7 @@ export function bucketParts(def: ChartDef, bucket: ChartBucket, ctx?: ChartConte
 export function bucketOverlay(def: ChartDef, bucket: ChartBucket): bigint | undefined {
     if (!def.overlay) return undefined
     const pick = def.overlay.pick
+    if (def.overlay.mode === 'stock') return pick(bucket.days[bucket.days.length - 1])
     return bucket.days.reduce((sum, d) => sum + pick(d), 0n)
 }
 
@@ -1692,7 +1753,12 @@ export function chartTableRows(
                   ]
                 : undefined
         const rawOverlay = bucketOverlay(def, bucket)
-        const overlay = rawOverlay !== undefined ? {value: fmtBalance(rawOverlay, decimals), csvValue: fmtDecimal(rawOverlay, decimals)} : undefined
+        const overlay =
+            rawOverlay !== undefined
+                ? def.overlay?.kind === 'count'
+                    ? {value: fmtInt(rawOverlay), csvValue: String(rawOverlay)}
+                    : {value: fmtBalance(rawOverlay, decimals), csvValue: fmtDecimal(rawOverlay, decimals)}
+                : undefined
         return {
             date: bucket.tableDate,
             value,
@@ -1733,7 +1799,7 @@ export function chartCsv(
                     : [p.label]
         ) ?? []
     const ratioHeaders = def.ratioLabels ? [`${def.ratioLabels[0]} (${symbol})`, `${def.ratioLabels[1]} (${symbol})`] : []
-    const overlayHeaders = def.overlay ? [`${def.overlay.label} (${symbol})`] : []
+    const overlayHeaders = def.overlay ? [def.overlay.kind === 'count' ? def.overlay.label : `${def.overlay.label} (${symbol})`] : []
     const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, ...ratioHeaders, ...overlayHeaders, 'Change'].map(csvCell).join(',')
     const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol, granularity, miners, ctx).map(r => {
         const partCells = r.parts?.flatMap(p => (showPartShares ? [p.csvValue, p.csvShare] : [p.csvValue])) ?? []

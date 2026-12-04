@@ -158,6 +158,10 @@ export function accumulateDay(
             blockSize: 0n,
             blockSizeMax: 0n,
             evmGasUsed: 0n,
+            contractCalls: 0,
+            contractsDeployed: 0,
+            contractCallGas: 0n,
+            contractCallFees: 0n,
             referendaNew: 0,
             rewards: 0n,
             minerFees: 0n,
@@ -186,6 +190,10 @@ export function accumulateDay(
     d.blockSize += BigInt(block.size)
     d.blockSizeMax += delta.blockSizeMax
     d.evmGasUsed += delta.evmGasUsed
+    d.contractCalls += delta.contractCalls
+    d.contractsDeployed += delta.contractsDeployed
+    d.contractCallGas += delta.contractCallGas
+    d.contractCallFees += delta.contractCallFees
     d.referendaNew += delta.referendaNew
     d.rewards += block.reward
     d.minerFees += block.minerFees
@@ -207,7 +215,12 @@ export function accumulateDay(
     }
 }
 
-export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyActive: {day: string; account: string}[] = []): Promise<void> {
+export async function finalizeStats(
+    ctx: {store: any},
+    batch: BatchData,
+    newlyActive: {day: string; account: string}[] = [],
+    newContractCallers: Map<string, number> = new Map()
+): Promise<void> {
     if (batch.dayDeltas.size === 0) return
     const dayIds = [...batch.dayDeltas.keys()].sort()
     const newActiveByDay = new Map<string, number>()
@@ -224,6 +237,11 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
     let cumTransfers = prior[0]?.cumTransfers ?? 0n
     let cumTransferVolume = prior[0]?.cumTransferVolume ?? 0n
     let cumFees = prior[0]?.cumFees ?? 0n
+    let cumContractCalls = prior[0]?.cumContractCalls ?? 0n
+    let contractsTotal = prior[0]?.contractsTotal ?? 0
+    let cumContractCallGas = prior[0]?.cumContractCallGas ?? 0n
+    let cumContractCallFees = prior[0]?.cumContractCallFees ?? 0n
+    let cumContractCallers = prior[0]?.cumContractCallers ?? 0
     // before the first day row exists, accounts a genesis-only batch persisted
     // count toward it
     let accountsTotal = prior[0]?.accountsTotal ?? (await ctx.store.countBy(Account, {firstSeenBlock: 0}))
@@ -346,6 +364,15 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
                 blockSize: 0n,
                 blockSizeMax: 0n,
                 evmGasUsed: 0n,
+                contractCalls: 0,
+                cumContractCalls,
+                contractsDeployed: 0,
+                contractsTotal,
+                contractCallGas: 0n,
+                cumContractCallGas,
+                contractCallFees: 0n,
+                cumContractCallFees,
+                cumContractCallers,
             })
         }
         row.blocks += delta.blocks
@@ -380,10 +407,24 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
         row.blockSize += delta.blockSize
         row.blockSizeMax += delta.blockSizeMax
         row.evmGasUsed += delta.evmGasUsed
+        row.contractCalls += delta.contractCalls
+        row.cumContractCalls = cumContractCalls + BigInt(row.contractCalls)
+        row.contractsDeployed += delta.contractsDeployed
+        row.contractsTotal += delta.contractsDeployed
+        row.contractCallGas += delta.contractCallGas
+        row.cumContractCallGas = cumContractCallGas + row.contractCallGas
+        row.contractCallFees += delta.contractCallFees
+        row.cumContractCallFees = cumContractCallFees + row.contractCallFees
+        row.cumContractCallers += newContractCallers.get(day) ?? 0
         cumExtrinsicsSigned = row.cumExtrinsicsSigned
         cumTransfers = row.cumTransfers
         cumTransferVolume = row.cumTransferVolume
         cumFees = row.cumFees
+        cumContractCalls = row.cumContractCalls
+        contractsTotal = row.contractsTotal
+        cumContractCallGas = row.cumContractCallGas
+        cumContractCallFees = row.cumContractCallFees
+        cumContractCallers = row.cumContractCallers
         accountsTotal = row.accountsTotal
         referendaTotal = row.referendaTotal
         const closeBalances = hourBalances.get(closingHour.get(day)!)!

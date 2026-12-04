@@ -1,11 +1,10 @@
 import AccountLink from '@/components/AccountLink'
 import {shortAddr} from '@/components/AddressText'
-import {RingChart} from '@/components/charts'
 import Pager from '@/components/Pager'
+import RankingRingCard from '@/components/RankingRingCard'
 import SegmentedControl from '@/components/SegmentedControl'
-import Swatch from '@/components/Swatch'
 import {TabNav, panelTabs} from '@/components/Tabs'
-import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
+import {Card} from '@/components/ui/card'
 import {withHeads} from '@/components/withHeads'
 import {
     accountTabOf,
@@ -28,19 +27,18 @@ import {
     type TransferRankRow,
 } from '@/lib/accountRankings'
 import {chainDbHead, chainProps, windowStart, type ChainProps, type DbHead} from '@/lib/chain'
-import {fmtApprox, fmtInt, fmtPct} from '@/lib/format'
 import {accountsPage, feeAccountDays, feeAccountsAllPage, lockedAccountsPage, transferAccountDays, transferAccountsAllPage, type AccountRef, type TransferAccountAllRow} from '@/lib/gql'
 import {identityLabel} from '@/lib/identity'
 import {paging, type Paging} from '@/lib/paging'
 import {ss58Encode} from '@/lib/ss58'
-import {AccountsTable, AmountCell, FeeRankTable, LockedAccountsTable, TransferRankTable} from './table'
+import {AccountsTable, FeeRankTable, LockedAccountsTable, TransferRankTable} from './table'
 
 export const dynamic = 'force-dynamic'
 export const metadata = {title: 'Accounts'}
 
 const OTHER_LABEL = 'All other accounts'
 
-function RankingRingCard({
+function AccountRingCard({
     title,
     accountCount,
     totalValue,
@@ -55,52 +53,27 @@ function RankingRingCard({
     kind: 'amount' | 'count'
     chain: ChainProps
 }) {
-    if (slices.length === 0) return null
-    const labelOf = (s: RankRingSlice) => (s.account == null ? OTHER_LABEL : (identityLabel(s.account) ?? shortAddr(ss58Encode(s.account.id, chain.ss58))))
-    const shareOf = (s: RankRingSlice) => fmtPct(s.value, totalValue)
-    const tipValue = (v: bigint) => (kind === 'amount' ? fmtApprox(v, chain.decimals, chain.symbol) : fmtInt(v))
     return (
-        <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
-            <CardHeader className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <CardTitle className="text-sm font-semibold">{title}</CardTitle>
-                <span className="min-w-0 text-xs text-muted-foreground">
-                    Total{' '}
-                    <span className="ml-1 font-mono font-medium text-foreground">
-                        {kind === 'amount' ? <AmountCell planck={totalValue} chain={chain} breakable /> : fmtInt(totalValue)}
-                    </span>
-                </span>
-            </CardHeader>
-            <CardContent className="flex flex-wrap items-center justify-center gap-x-10 gap-y-5">
-                <RingChart
-                    total={fmtInt(accountCount)}
-                    unit="Accounts"
-                    slices={slices.map(s => ({
-                        label: labelOf(s),
-                        value: Number(s.value),
-                        color: s.color,
-                        tip: `${tipValue(s.value)} · ${shareOf(s)}`,
-                    }))}
-                />
-                <ul aria-label={title} className="grid max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 text-xs sm:gap-x-4">
-                    {slices.map((s, i) => (
-                        <li key={s.account?.id ?? `other-${i}`} className="col-span-4 grid grid-cols-subgrid items-center">
-                            <Swatch color={s.color} />
-                            <span className="min-w-0 truncate">
-                                {s.account == null ? (
-                                    <span className="text-muted-foreground">{OTHER_LABEL}</span>
-                                ) : (
-                                    <AccountLink addr={ss58Encode(s.account.id, chain.ss58)} acc={s.account} />
-                                )}
-                            </span>
-                            <span className="min-w-0 text-right font-mono tabular-nums">
-                                {kind === 'amount' ? <AmountCell planck={s.value} chain={chain} breakable /> : fmtInt(s.value)}
-                            </span>
-                            <span className="text-right whitespace-nowrap text-muted-foreground tabular-nums">{shareOf(s)}</span>
-                        </li>
-                    ))}
-                </ul>
-            </CardContent>
-        </Card>
+        <RankingRingCard
+            title={title}
+            count={accountCount}
+            unit="Accounts"
+            totalValue={totalValue}
+            kind={kind}
+            chain={chain}
+            rows={slices.map((s, i) => ({
+                key: s.account?.id ?? `other-${i}`,
+                label: s.account == null ? OTHER_LABEL : (identityLabel(s.account) ?? shortAddr(ss58Encode(s.account.id, chain.ss58))),
+                node:
+                    s.account == null ? (
+                        <span className="text-muted-foreground">{OTHER_LABEL}</span>
+                    ) : (
+                        <AccountLink addr={ss58Encode(s.account.id, chain.ss58)} acc={s.account} />
+                    ),
+                value: s.value,
+                color: s.color,
+            }))}
+        />
     )
 }
 
@@ -158,7 +131,7 @@ async function LockedPanel({pg, chain}: {pg: Paging; chain: ChainProps}) {
     )
     return (
         <div className="flex flex-col gap-3">
-            <RankingRingCard title={`Top Accounts by ${chain.symbol} Locked`} accountCount={conn.totalCount} totalValue={totalLocked} slices={slices} kind="amount" chain={chain} />
+            <AccountRingCard title={`Top Accounts by ${chain.symbol} Locked`} accountCount={conn.totalCount} totalValue={totalLocked} slices={slices} kind="amount" chain={chain} />
             <div>
                 <Card size="flush">
                     <LockedAccountsTable rows={accounts} first={pg.offset + 1} chain={chain} totalLocked={String(totalLocked)} />
@@ -208,7 +181,7 @@ async function TransferPanel({side, w, by, pg, chain, head}: {side: 'sent' | 're
         <div>
             <WindowBar tab={side} w={w} by={by} />
             <div className="flex flex-col gap-3">
-                <RankingRingCard title={title} accountCount={totalAccounts} totalValue={totalValue} slices={slices} kind={by === 'volume' ? 'amount' : 'count'} chain={chain} />
+                <AccountRingCard title={title} accountCount={totalAccounts} totalValue={totalValue} slices={slices} kind={by === 'volume' ? 'amount' : 'count'} chain={chain} />
                 <div>
                     <Card size="flush">
                         <TransferRankTable rows={rows} first={pg.offset + 1} by={by} totalVolume={totalVolume} totalCount={totalCount} windowed={days != null} chain={chain} />
@@ -253,7 +226,7 @@ async function FeesPanel({w, pg, chain, head}: {w: RankWindow; pg: Paging; chain
         <div>
             <WindowBar tab="fees" w={w} />
             <div className="flex flex-col gap-3">
-                <RankingRingCard title={`Top Accounts by ${chain.symbol} Fees`} accountCount={totalAccounts} totalValue={totalValue} slices={slices} kind="amount" chain={chain} />
+                <AccountRingCard title={`Top Accounts by ${chain.symbol} Fees`} accountCount={totalAccounts} totalValue={totalValue} slices={slices} kind="amount" chain={chain} />
                 <div>
                     <Card size="flush">
                         <FeeRankTable rows={rows} first={pg.offset + 1} totalFees={totalFees} windowed={days != null} chain={chain} />

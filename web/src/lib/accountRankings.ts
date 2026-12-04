@@ -1,27 +1,10 @@
-import {ACCENT, GRAY, tint} from './chartColors'
 import type {AccountDayFeeRow, AccountDayTransferRow, AccountRef} from './gql'
+import {buildRankSlices, RANK_RING_TOP, RANK_WINDOW_DAYS, RANK_WINDOW_LABEL, RANK_WINDOWS, rankWindowOf, type RankWindow} from './rankings'
+
+export {RANK_RING_TOP, RANK_WINDOW_DAYS, RANK_WINDOW_LABEL, RANK_WINDOWS, rankWindowOf, type RankWindow}
 
 export const ACCOUNT_TABS = ['balance', 'locked', 'sent', 'received', 'fees'] as const
 export type AccountTab = (typeof ACCOUNT_TABS)[number]
-
-export const RANK_WINDOWS = ['1d', '3d', '7d', '30d', 'all'] as const
-export type RankWindow = (typeof RANK_WINDOWS)[number]
-
-export const RANK_WINDOW_DAYS: Record<RankWindow, number | null> = {
-    '1d': 1,
-    '3d': 3,
-    '7d': 7,
-    '30d': 30,
-    all: null,
-}
-
-export const RANK_WINDOW_LABEL: Record<RankWindow, string> = {
-    '1d': '1D',
-    '3d': '3D',
-    '7d': '7D',
-    '30d': '30D',
-    all: 'All',
-}
 
 export const TRANSFER_METRICS = ['volume', 'transfers'] as const
 export type TransferMetric = (typeof TRANSFER_METRICS)[number]
@@ -31,11 +14,7 @@ export const TRANSFER_METRIC_LABEL: Record<TransferMetric, string> = {
     transfers: 'Transfers',
 }
 
-export const RANK_RING_TOP = 5
-const SHADES = [1, 0.78, 0.58, 0.4, 0.24].map(share => tint(ACCENT, share))
-
 export const accountTabOf = (v: unknown): AccountTab => (ACCOUNT_TABS.includes(v as AccountTab) ? (v as AccountTab) : 'balance')
-export const rankWindowOf = (v: unknown): RankWindow => (RANK_WINDOWS.includes(v as RankWindow) ? (v as RankWindow) : '1d')
 export const transferMetricOf = (v: unknown): TransferMetric => (TRANSFER_METRICS.includes(v as TransferMetric) ? (v as TransferMetric) : 'volume')
 
 // default tab, window and metric stay out of the url so links stay short
@@ -131,14 +110,9 @@ export interface RankRingSlice {
 
 // top few accounts each get a tint of the accent, the rest pool into "All other accounts"
 export function rankSlices(top: {account: AccountRef; value: bigint}[], totalAccounts: number, totalValue: bigint): RankRingSlice[] {
-    if (totalValue <= 0n || top.length === 0) return []
-    const shown = top.slice(0, RANK_RING_TOP).filter(r => r.value > 0n)
-    if (shown.length === 0) return []
-    const slices: RankRingSlice[] = shown.map((r, i) => ({account: r.account, value: r.value, color: SHADES[i]}))
-    if (totalAccounts > shown.length) {
-        const covered = slices.reduce((n, s) => n + s.value, 0n)
-        const rest = totalValue > covered ? totalValue - covered : 0n
-        if (rest > 0n) slices.push({account: null, value: rest, color: GRAY})
-    }
-    return slices
+    return buildRankSlices(
+        top.map(r => ({item: r.account, value: r.value})),
+        totalAccounts,
+        totalValue
+    ).map(s => ({account: s.item, value: s.value, color: s.color}))
 }
