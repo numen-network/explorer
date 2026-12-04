@@ -4,6 +4,7 @@ import Link from 'next/link'
 import {useMemo} from 'react'
 import {columnsFor, DataTable} from '@/components/DataTable'
 import {NONE, SELF} from '@/components/Detail'
+import {emptyText} from '@/components/EmptyList'
 import HashText from '@/components/HashText'
 import {BlockLink, EvmAddrLink} from '@/components/links'
 import {PoisoningMark, poisoningRow, TransferTxLink} from '@/components/Poisoning'
@@ -22,7 +23,7 @@ const VIEW: Record<TokenTransfersView, string[]> = {
     token: ['tx', 'block', 'time', 'from', 'to', 'amount'],
 }
 
-export function TokenTransfersTable({rows, evm, view = 'account', symbol}: {rows: TokenTransferRow[]; evm?: string; view?: TokenTransfersView; symbol?: string}) {
+export function TokenTransfersTable({rows, evm, view = 'account', symbol, filtered}: {rows: TokenTransferRow[]; evm?: string; view?: TokenTransfersView; symbol?: string; filtered?: boolean}) {
     const columns = useMemo(() => {
         const side = (a: string) => (evm && a === evm ? SELF : <EvmAddrLink addr={a} />)
         const all = {
@@ -57,5 +58,5 @@ export function TokenTransfersTable({rows, evm, view = 'account', symbol}: {rows
         }
         return col.columns(VIEW[view].map(k => all[k as keyof typeof all]))
     }, [evm, view, symbol])
-    return <DataTable emptyClassName="py-5" columns={columns} rows={rows} getRowId={t => t.id} rowClassName={poisoningRow} />
+    return <DataTable empty={emptyText('transfers', filtered)} emptyClassName="py-5" columns={columns} rows={rows} getRowId={t => t.id} rowClassName={poisoningRow} />
 }

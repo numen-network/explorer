@@ -1,10 +1,12 @@
 import type {RequestHandler} from 'msw'
 import {headUnder, paged} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, SELECTOR, token, UINT256_MAX, units, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, matchTokenTransfer, SELECTOR, token, UINT256_MAX, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {pageStory} from '../../../../.storybook/page'
 
 interface AddressData {
     txs?: object[]
+    transfers?: object[]
+    transferCount?: number
     holdings?: object[]
     notHeld?: object[]
     created?: object[]
@@ -16,15 +18,19 @@ interface AddressData {
 }
 
 type HolderArgs = {where: {balance_gt?: number}; limit: number; offset: number}
+type TransferArgs = {where?: Record<string, unknown>; limit: number; offset: number}
 
 // the page asks evmTransactions twice, for the address's own list and for the tx that created it.
 // the index keeps rows for tokens the address doesn't hold, only a query asking for a balance above zero leaves them out
-export const addressPage = (address: string, {txs = [], holdings = [], notHeld = [], created = [], asToken = null, mapped = [], specVersion}: AddressData = {}, searchParams = {}, msw: RequestHandler[] = []) => {
+export const addressPage = (address: string, {txs = [], transfers = [], transferCount, holdings = [], notHeld = [], created = [], asToken = null, mapped = [], specVersion}: AddressData = {}, searchParams = {}, msw: RequestHandler[] = []) => {
     const holderRows = ({where}: HolderArgs) => (where.balance_gt === 0 ? holdings : [...holdings, ...notHeld])
+    const matchingTransfers = (where?: Record<string, unknown>) => transfers.filter(t => matchTokenTransfer(t, where))
     return pageStory(
         {
             evmTransactions: (args: {where: {OR?: unknown}; limit: number; offset: number}) => (args.where.OR ? paged(txs)(args) : created),
             evmTransactionsConnection: {totalCount: txs.length},
+            tokenTransfers: (args: TransferArgs) => paged(matchingTransfers(args.where))(args),
+            tokenTransfersConnection: (args: {where?: Record<string, unknown>}) => ({totalCount: args.where?.OR && transferCount != null ? transferCount : matchingTransfers(args.where).length}),
             tokenHolders: (args: HolderArgs) => paged(holderRows(args))(args),
             tokenHoldersConnection: (args: HolderArgs) => ({totalCount: holderRows(args).length}),
             tokenById: asToken,

@@ -1,7 +1,7 @@
 import data from '../data.js'
 import {account, acct, at, block, chainInfo, GENESIS_HASH, HEAD, HEAD_TIME, hashOf, headUnder, hex, identity, numn, ownVotes, paged, pagedActions, PEOPLE, person, rows, squidId, subData, subOf, transfer, weigh} from '../fixtures.js'
 import {mined, pick, timestampSet} from './blocks.js'
-import {holding} from './evm.js'
+import {holding, matchTokenTransfer} from './evm.js'
 
 // the account every account page story is about, and the H160 it maps from
 export const SUBJECT = account(77)
@@ -764,7 +764,10 @@ const tokenTransfer = (h, i, traits = {}) => {
     }
 }
 
-export const tokenTransferRows = count => rows(count, tokenTransfer)
+export const tokenTransferRows = (count, side) =>
+    rows(count, (h, i) =>
+        tokenTransfer(h, i, side === 'from' ? {from: SUBJECT_EVM, to: contract(20 + (i % 4))} : side === 'to' ? {from: contract(10 + (i % 5)), to: SUBJECT_EVM} : {})
+    )
 
 // one tx's transfers to and from the account at the given log numbers, each amount equal to its log number so the order shows on screen
 export const tokenTransfersInOneTx = (h, logIndexes) => {
@@ -922,6 +925,7 @@ export function accountPage({
         )
     const asMultisig = multisigOps.filter(o => o.multisig.id === self)
     const holderRows = where => (where.balance_gt === 0 ? holdings : [...holdings, ...notHeld])
+    const matchingTokenTransfers = where => tokenTransfers.filter(t => matchTokenTransfer(t, where))
     // the page, the rings and their counts differ only in which way the where clause looks
     const pairWay = where => (where.countIn_gt != null ? 'ins' : where.countOut_gt != null ? 'outs' : 'rows')
     const pairCount = {rows: 'pairs', ins: 'pairsIn', outs: 'pairsOut'}
@@ -1024,8 +1028,8 @@ export function accountPage({
         delegationActions: args => pagedActions(delegationsSide(args.where))(args),
         evmTransactionsConnection: count(deploys),
         tokensConnection: count(tokens),
-        tokenTransfersConnection: count(counts.tokenTransfers ?? tokenTransfers.length),
-        tokenTransfers,
+        tokenTransfersConnection: ({where}) => count(where?.OR ? (counts.tokenTransfers ?? matchingTokenTransfers(where).length) : matchingTokenTransfers(where).length),
+        tokenTransfers: args => paged(matchingTokenTransfers(args.where))(args),
         tokenHoldersConnection: ({where}) => count(counts.holdings ?? holderRows(where).length),
         tokenHolders: ({where}) => holderRows(where),
         transferPairs: pairs,

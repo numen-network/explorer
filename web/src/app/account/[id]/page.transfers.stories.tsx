@@ -13,7 +13,7 @@ export const Empty: StoryObj = {
     ...story({account: subject({nonce: 0, firstSeenBlock: 0, firstSeenTimestamp: null, lastActiveBlock: 0})}),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No transfers yet.')).toBeInTheDocument()
-        expect(filterChips(canvasElement, 'Direction')).toEqual(['[All]', 'Out', 'In'])
+        expect(filterChips(canvasElement, 'Direction')).toEqual(['[All]', 'IN', 'OUT'])
     },
 }
 
@@ -29,6 +29,6 @@ export const FilteredEmpty: StoryObj = {
     ...story({transfers: accountTransfers(3, 'to')}, {tab: 'transfers', dir: 'out'}),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No matching transfers.')).toBeInTheDocument()
-        expect(filterChips(canvasElement, 'Direction')).toEqual(['All', '[Out]', 'In'])
+        expect(filterChips(canvasElement, 'Direction')).toEqual(['All', 'IN', '[OUT]'])
     },
 }

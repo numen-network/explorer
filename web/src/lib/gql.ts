@@ -2333,8 +2333,8 @@ export function transfersFor(idHex: string, dir: 'in' | 'out' | '', limit: numbe
 // a zero transfer sent by neither side is address poisoning
 const NOT_POISONING = '{OR: [{amount_gt: "0"}, {thirdParty_eq: false}]}'
 
-export function tokenTransfersFor(address: string, hideRisky: boolean, limit: number, offset: number) {
-    const side = '{OR: [{from_eq: $a}, {to_eq: $a}]}'
+export function tokenTransfersFor(address: string, dir: 'in' | 'out' | '', hideRisky: boolean, limit: number, offset: number) {
+    const side = dir === 'out' ? '{from_eq: $a}' : dir === 'in' ? '{to_eq: $a}' : '{OR: [{from_eq: $a}, {to_eq: $a}]}'
     const where = hideRisky ? `{AND: [${side}, ${NOT_POISONING}]}` : side
     return gql<{tokenTransfers: TokenTransferRow[]; conn: {totalCount: number}}>(
         `query ($a: String!, $limit: Int!, $offset: Int!) {
@@ -2877,6 +2877,7 @@ export function evmAddressData(address: string, page: Slice) {
     return gql<{
         txs: EvmTxRow[]
         txCount: {totalCount: number}
+        transferCount: {totalCount: number}
         holdings: HoldingRow[]
         holdingCount: {totalCount: number}
         created: {id: string}[]
@@ -2886,6 +2887,7 @@ export function evmAddressData(address: string, page: Slice) {
         `query ($a: String!, $limit: Int!, $offset: Int!) {
             txs: evmTransactions(where: ${txs}, orderBy: [timestamp_DESC, txIndex_DESC], limit: $limit, offset: $offset) { ${EVM_TX_FIELDS} }
             txCount: evmTransactionsConnection(where: ${txs}, orderBy: id_ASC) { totalCount }
+            transferCount: tokenTransfersConnection(where: {OR: [{from_eq: $a}, {to_eq: $a}]}, orderBy: id_ASC) { totalCount }
             holdings: tokenHolders(where: {address_eq: $a, ${HELD}}, orderBy: ${HOLDING_ORDER}, limit: $limit, offset: $offset) { ${HOLDING_FIELDS} }
             holdingCount: tokenHoldersConnection(where: {address_eq: $a, ${HELD}}, orderBy: id_ASC) { totalCount }
             created: evmTransactions(where: {contractAddress_eq: $a}, limit: 1) { id }

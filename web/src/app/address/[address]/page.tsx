@@ -8,6 +8,7 @@ import {AddrMark} from '@/components/addrHot'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import PairBadge from '@/components/PairBadge'
 import TokenIcon from '@/components/TokenIcon'
+import TokenTransfersPanel, {type TokenTransfersFilter} from '@/components/TokenTransfersPanel'
 import {Jump} from '@/components/links'
 import NumenOnlyBadge from '@/components/NumenOnlyBadge'
 import {Badge} from '@/components/ui/badge'
@@ -46,7 +47,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     const mapped = ss58Encode(owner ?? evmMappedAccount(address, revive), chain.ss58)
     const isContract = data.created.length > 0 || data.asToken !== null
     const known = wellKnownAccount(address, chain.evmChainId)
-    const showTxs = !(tab === 'holdings' && data.holdingCount.totalCount > 0) && !(tab === 'contract' && isContract)
+    const showTxs = tab !== 'transfers' && !(tab === 'holdings' && data.holdingCount.totalCount > 0) && !(tab === 'contract' && isContract)
     const [contract, methods] = await Promise.all([
         isContract && tab === 'contract' ? contractData(address) : Promise.resolve(null),
         showTxs ? decodeEvmTxMethods(chain.evmChainId, address, isContract, data.txs) : Promise.resolve({}),
@@ -70,7 +71,17 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
         </>
     )
 
-    const panels: Panel[] = [{slug: 'txs', label: 'Transactions', count: data.txCount.totalCount, body: () => txs}]
+    const transfersHref = ({dir, hide}: TokenTransfersFilter) => {
+        const q = new URLSearchParams({tab: 'transfers'})
+        if (dir) q.set('dir', dir)
+        if (hide) q.set('hide', hide)
+        return `/address/${address}?${q}`
+    }
+
+    const panels: Panel[] = [
+        {slug: 'txs', label: 'Transactions', count: data.txCount.totalCount, body: () => txs},
+        {slug: 'transfers', label: 'Transfers', count: data.transferCount.totalCount, body: () => <TokenTransfersPanel evm={address} sp={sp} href={transfersHref} />},
+    ]
     if (data.holdingCount.totalCount > 0) panels.push({slug: 'holdings', label: 'Tokens', count: data.holdingCount.totalCount, body: () => holdings})
     if (isContract) panels.push({slug: 'contract', label: 'Contract', body: () => contract && <ContractPanel address={address} data={contract} />})
 

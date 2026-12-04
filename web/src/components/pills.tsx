@@ -54,6 +54,16 @@ export function FilterSelect({label, values, value, href, labelOf = v => v, icon
     )
 }
 
+export type Direction = 'in' | 'out' | ''
+
+const DIRECTION_LABEL: Record<Exclude<Direction, ''>, string> = {in: 'IN', out: 'OUT'}
+
+export const directionOf = (sp: Record<string, string | string[] | undefined>): Direction => (sp.dir === 'in' || sp.dir === 'out' ? sp.dir : '')
+
+export function DirectionFilter({value, href, className}: {value: Direction; href: (dir: Direction) => string; className?: string}) {
+    return <FilterRow label="Direction" className={className} values={['in', 'out']} labelOf={d => DIRECTION_LABEL[d as Exclude<Direction, ''>]} value={value} href={d => href(d as Direction)} />
+}
+
 const DOT_TONE = {
     pos: 'bg-good',
     warn: 'bg-warn',

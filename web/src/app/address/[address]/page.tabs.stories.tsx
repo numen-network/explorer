@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {evmTx, holding, NOT_HELD, token, units, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {evmTx, holding, NOT_HELD, token, tokenTransfer, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import EvmAddressPage from './page'
@@ -14,10 +14,16 @@ const nav = (root: HTMLElement) => within(within(root).getByRole('navigation', {
 
 // a contract holding tokens shows every tab and opens on Transactions. Contract has no count
 export const EveryTab: StoryObj = {
-    ...addressPage(contract, {txs: [deploy], created: [deploy], holdings: [holding(WTMR, units(1_234.5, 1))]}),
+    ...addressPage(contract, {
+        txs: [deploy],
+        transfers: [tokenTransfer(WTMR, 999_990, 0, {from: contract, to: alice})],
+        created: [deploy],
+        holdings: [holding(WTMR, units(1_234.5, 1))],
+    }),
     play: async ({canvasElement}) => {
         expect(nav(canvasElement).getAllByRole('link').map(a => [new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab'), a.querySelector('[data-slot=badge]')?.textContent ?? null, a.getAttribute('aria-current')])).toEqual([
             ['txs', '1', 'page'],
+            ['transfers', '1', null],
             ['holdings', '1', null],
             ['contract', null, null],
         ])
@@ -30,10 +36,11 @@ export const EoaTokensCountSkipsNotHeld: StoryObj = {
     play: async ({canvasElement}) => expect(tabCount(canvasElement, 'holdings')).toBe('2'),
 }
 
-// with nothing held there is no tokens tab, and a link to it opens the first tab
+// with nothing held there is no tokens tab, transfers still shows at zero, and a link to holdings opens Transactions
 export const EoaNoTokensTab: StoryObj = {
     ...addressPage(alice, {txs: TXS, notHeld: NOT_HELD}, {tab: 'holdings'}),
     play: async ({canvasElement}) => {
+        expect(tabCount(canvasElement, 'transfers')).toBe('0')
         expect(tabCount(canvasElement, 'holdings')).toBeNull()
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
     },

@@ -1,7 +1,7 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, waitFor, within} from 'storybook/test'
 import {expectInContentBox, filterChips, filterOptions} from '../../.storybook/fit'
-import {FilterChip, FilterRow, FilterSelect, StatusDot} from './pills'
+import {DirectionFilter, FilterChip, FilterRow, FilterSelect, StatusDot} from './pills'
 
 const meta = {title: 'Components/Pills'} satisfies Meta
 export default meta
@@ -38,6 +38,24 @@ const perTrack = (counts: Record<string, number>) => Object.fromEntries(TRACKS.m
 export const FilterRowPlain: Story = {
     render: () => <FilterRow label="Direction" values={['out', 'in']} labelOf={d => (d === 'out' ? 'Out' : 'In')} value="" href={href} />,
     play: async ({canvasElement}) => expect(filterChips(canvasElement, 'Direction')).toEqual(['[All]', 'Out', 'In']),
+}
+
+export const DirectionFilterStates: Story = {
+    render: () => (
+        <div className="space-y-2">
+            <DirectionFilter value="" href={href} />
+            <DirectionFilter value="in" href={href} />
+            <DirectionFilter value="out" href={href} />
+        </div>
+    ),
+    play: async ({canvas}) => {
+        const rows = canvas.getAllByText('Direction').map(el => el.parentElement!)
+        expect(rows.map(r => filterChips(r, 'Direction'))).toEqual([
+            ['[All]', 'IN', 'OUT'],
+            ['All', '[IN]', 'OUT'],
+            ['All', 'IN', '[OUT]'],
+        ])
+    },
 }
 
 export const FilterRowCounts: Story = {

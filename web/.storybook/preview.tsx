@@ -161,7 +161,7 @@ const preview: Preview = {
                         'Bounty',
                         ['Overview', 'Tabs', 'Timeline', 'Child bounties'],
                         'EVM Address',
-                        ['Overview', 'Tabs', 'Transactions', 'Tokens', 'Contract'],
+                        ['Overview', 'Tabs', 'Transactions', 'Transfers', 'Tokens', 'Contract'],
                         'EVM Transaction',
                         ['Overview', 'Tabs', 'Native transfers', 'Token transfers', 'Event Logs'],
                         'Error',

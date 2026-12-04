@@ -237,3 +237,14 @@ export const tokenTransfer = (tok, height, index, traits = {}) => ({
 // one tx's transfers at the given log numbers, each amount equal to its log number so the order shows on screen
 export const tokenTransfersInOneTx = (tok, height, logIndexes) =>
     logIndexes.map((logIndex, i) => tokenTransfer(tok, height, 0, {id: `${evmTxHash(height, 0)}-${logIndex}`, to: evmAddress(100 + i), amount: units(logIndex, tok.decimals ?? 0)}))
+
+export function matchTokenTransfer(row, where) {
+    if (!where) return true
+    if (where.AND) return where.AND.every(w => matchTokenTransfer(row, w))
+    if (where.OR) return where.OR.some(w => matchTokenTransfer(row, w))
+    if (where.from_eq != null && row.from !== where.from_eq) return false
+    if (where.to_eq != null && row.to !== where.to_eq) return false
+    if (where.amount_gt != null && BigInt(row.amount) <= BigInt(where.amount_gt)) return false
+    if (where.thirdParty_eq != null && Boolean(row.thirdParty) !== where.thirdParty_eq) return false
+    return true
+}
