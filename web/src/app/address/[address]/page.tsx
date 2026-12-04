@@ -1,25 +1,30 @@
+import type {ReactNode} from 'react'
 import Link from 'next/link'
 import {notFound} from 'next/navigation'
 import ContractPanel from '@/components/ContractPanel'
 import CopyBtn from '@/components/CopyBtn'
+import {DetailCard, DetailRow, NONE} from '@/components/Detail'
+import DotRow from '@/components/DotRow'
 import HoldingsTable from '@/components/HoldingsTable'
 import Pager from '@/components/Pager'
 import {AddrMark} from '@/components/addrHot'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
+import {TimeCell} from '@/components/TimeCell'
+import {Tip} from '@/components/Tip'
 import PairBadge from '@/components/PairBadge'
 import TokenIcon from '@/components/TokenIcon'
 import TokenTransfersPanel, {type TokenTransfersFilter} from '@/components/TokenTransfersPanel'
-import {Jump} from '@/components/links'
+import {BlockLink, EvmAddrLink, Jump} from '@/components/links'
 import NumenOnlyBadge from '@/components/NumenOnlyBadge'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {wellKnownAccount} from '@/lib/config'
+import {datedOrGenesis, wellKnownAccount} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {evmMappedAccount, isH160, isRevivePaddedAccount} from '@/lib/evm'
 import {decodeEvmTxMethods} from '@/lib/evmDecode'
-import {evmAddressData} from '@/lib/gql'
-import {shortHash} from '@/lib/format'
+import {blockTimes, evmAddressData} from '@/lib/gql'
+import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
 import {paging} from '@/lib/paging'
 import {loadRuntimes, runsRevive} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
@@ -27,6 +32,26 @@ import {EvmTxsTable} from './tables'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
+
+const TX_COUNT_TIP = 'The number of transactions related to this address, including transactions initiated, received, or created by it.'
+const DEPLOY_INFO_TIP = "Displays the contract's deployer address, deployment block, deployment time, and the deployment transaction"
+const CONTRACT_BALANCE_TIP = "Balance held by this contract's mapped substrate account"
+const ACCOUNT_BALANCE_TIP = 'Balance of the mapped substrate account'
+const CONTRACT_ACTIVITY_TIP = 'Latest block in which this contract was called'
+const ACCOUNT_ACTIVITY_TIP = 'Latest block in which this address sent an EVM transaction'
+
+function BlockAt({height, iso}: {height: number; iso: string | null}) {
+    return (
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <BlockLink height={height} />
+            {iso != null && (
+                <span className="min-w-0 text-muted-foreground">
+                    <TimeCell iso={iso} cycle />
+                </span>
+            )}
+        </div>
+    )
+}
 
 export async function generateMetadata(props: PageProps<'/address/[address]'>) {
     const {address} = await props.params
@@ -40,18 +65,69 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     if (!isH160(raw)) notFound()
     const address = raw.toLowerCase()
     const pg = paging(sp)
-    const [chain, head, data] = await Promise.all([chainProps(), chainDbHead(), evmAddressData(address, {limit: pg.size, offset: pg.offset}), loadRuntimes()])
+    const [chain, head] = await Promise.all([chainProps(), chainDbHead(), loadRuntimes()])
     const revive = runsRevive(head.specVersion)
+    const fallbackHex = evmMappedAccount(address, revive)
+    const data = await evmAddressData(address, fallbackHex, {limit: pg.size, offset: pg.offset})
+    const mappedAccount = revive ? (data.mapped[0] ?? data.fallback) : data.fallback
     const owner = revive ? data.mapped[0]?.id : undefined
     const numenOnly = owner != null && !isRevivePaddedAccount(owner)
-    const mapped = ss58Encode(owner ?? evmMappedAccount(address, revive), chain.ss58)
-    const isContract = data.created.length > 0 || data.asToken !== null
+    const mapped = ss58Encode(owner ?? fallbackHex, chain.ss58)
+    const contractInfo = data.contract
+    const isContract = contractInfo != null || data.asToken != null
     const known = wellKnownAccount(address, chain.evmChainId)
+
+    const deployBlock = contractInfo?.deployBlock ?? data.asToken?.deployTx?.block.height ?? null
+    const deployer = contractInfo?.deployer ?? data.asToken?.deployTx?.from ?? null
+    const deployTx = contractInfo?.deployTx?.id ?? data.asToken?.deployTx?.id ?? null
+    const hasDeployment = isContract && (deployer != null || deployBlock != null || deployTx != null)
+
+    const firstSeenBlock = data.evmAddress?.firstSeenBlock ?? null
+    const showFirstSeen = !hasDeployment || (firstSeenBlock != null && firstSeenBlock !== deployBlock)
+    const lastActiveBlock = isContract ? (contractInfo?.lastCallBlock ?? null) : (data.evmAddress?.lastActiveBlock ?? null)
+
+    const missingHeights: number[] = []
+    if (hasDeployment && deployBlock != null && contractInfo?.deployTimestamp == null) missingHeights.push(deployBlock)
+    if (showFirstSeen && firstSeenBlock != null && (firstSeenBlock !== deployBlock || contractInfo?.deployTimestamp == null)) {
+        missingHeights.push(firstSeenBlock)
+    }
+    if (lastActiveBlock != null && !(isContract && contractInfo?.lastCallTimestamp != null)) missingHeights.push(lastActiveBlock)
+
     const showTxs = tab !== 'transfers' && !(tab === 'holdings' && data.holdingCount.totalCount > 0) && !(tab === 'contract' && isContract)
-    const [contract, methods] = await Promise.all([
+    const [contract, methods, times] = await Promise.all([
         isContract && tab === 'contract' ? contractData(address) : Promise.resolve(null),
         showTxs ? decodeEvmTxMethods(chain.evmChainId, address, isContract, data.txs) : Promise.resolve({}),
+        blockTimes(missingHeights),
     ])
+
+    const timeAt = (height: number, knownTs?: string | null) => datedOrGenesis(knownTs ?? times.get(height) ?? null, height, chain.evmChainId)
+    const deployTime = deployBlock != null ? timeAt(deployBlock, contractInfo?.deployTimestamp) : null
+    const firstSeenTime = firstSeenBlock != null ? timeAt(firstSeenBlock, firstSeenBlock === deployBlock ? contractInfo?.deployTimestamp : null) : null
+    const lastActiveTime = lastActiveBlock != null ? timeAt(lastActiveBlock, isContract ? contractInfo?.lastCallTimestamp : null) : null
+
+    const deploymentParts: ReactNode[] = []
+    if (deployer != null) deploymentParts.push(<EvmAddrLink key="deployer" addr={deployer} />)
+    if (deployBlock != null) {
+        deploymentParts.push(
+            <span key="block" className="inline-flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <BlockLink height={deployBlock} />
+                {deployTime != null && (
+                    <span className="min-w-0 text-muted-foreground">
+                        <TimeCell iso={deployTime} cycle />
+                    </span>
+                )}
+            </span>
+        )
+    }
+    if (deployTx != null) {
+        deploymentParts.push(
+            <Tip key="tx" text={deployTx}>
+                <Link href={`/tx/${deployTx}`} className="whitespace-nowrap text-primary hover:underline">
+                    Transaction Details
+                </Link>
+            </Tip>
+        )
+    }
 
     const txs = (
         <>
@@ -114,6 +190,35 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                     </AddrMark>
                     <span className="ml-2 text-xs text-dim">{numenOnly ? 'balances live there' : `${revive ? 'both ways' : 'one way'}, balances live there`}</span>
                 </div>
+            </div>
+
+            <div className="mt-4">
+                <DetailCard title="Overview" className="sm:[--detail-label:12rem]">
+                    <DetailRow label={`${chain.symbol} Balance`} tip={isContract ? CONTRACT_BALANCE_TIP : ACCOUNT_BALANCE_TIP}>
+                        {fmtBalance(mappedAccount?.balance ?? '0', chain.decimals, chain.symbol)}
+                    </DetailRow>
+                    <DetailRow label="Transactions" tip={TX_COUNT_TIP}>
+                        {fmtInt(data.txCount.totalCount)}
+                    </DetailRow>
+                    <DetailRow label="Tokens">
+                        {data.holdingCount.totalCount > 0 ? (
+                            <Link href={`/address/${address}?tab=holdings`} className="text-primary hover:underline">
+                                {fmtCount(data.holdingCount.totalCount, 'token')} <Jump />
+                            </Link>
+                        ) : (
+                            '0'
+                        )}
+                    </DetailRow>
+                    {hasDeployment && (
+                        <DetailRow label="Deployment Information" tip={DEPLOY_INFO_TIP}>
+                            <DotRow className="gap-y-1">{deploymentParts}</DotRow>
+                        </DetailRow>
+                    )}
+                    {showFirstSeen && <DetailRow label="First Seen">{firstSeenBlock != null ? <BlockAt height={firstSeenBlock} iso={firstSeenTime} /> : NONE}</DetailRow>}
+                    <DetailRow label="Latest Activity" tip={isContract ? CONTRACT_ACTIVITY_TIP : ACCOUNT_ACTIVITY_TIP}>
+                        {lastActiveBlock != null ? <BlockAt height={lastActiveBlock} iso={lastActiveTime} /> : NONE}
+                    </DetailRow>
+                </DetailCard>
             </div>
 
             <div className="mt-7">

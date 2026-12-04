@@ -1,3 +1,4 @@
+import {cn} from 'cn'
 import {ReactNode} from 'react'
 import HelpTip from '@/components/HelpTip'
 import {Card} from '@/components/ui/card'
@@ -5,9 +6,9 @@ import {Card} from '@/components/ui/card'
 export const NONE = <span className="text-dim">—</span>
 export const SELF = <span className="text-dim">self</span>
 
-export function DetailCard({title, children}: {title?: string; children: ReactNode}) {
+export function DetailCard({title, className, children}: {title?: string; className?: string; children: ReactNode}) {
     return (
-        <Card size="flush" className="divide-y">
+        <Card size="flush" className={cn('divide-y', className)}>
             {title && <div className="px-5 py-2.5 text-sm font-semibold">{title}</div>}
             {children}
         </Card>
@@ -19,7 +20,7 @@ export function DetailCard({title, children}: {title?: string; children: ReactNo
 export function DetailRow({label, tip, children}: {label: string; tip?: string; children: ReactNode}) {
     return (
         <div className="flex flex-col gap-0.5 px-5 py-2.5 text-sm sm:flex-row sm:gap-4">
-            <div className="shrink-0 text-muted-foreground sm:w-40">
+            <div className="shrink-0 text-muted-foreground sm:w-[var(--detail-label,10rem)]">
                 {label}
                 {tip && <HelpTip text={tip} />}
             </div>

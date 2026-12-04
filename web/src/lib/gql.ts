@@ -1225,6 +1225,16 @@ export async function blockTime(height: number) {
     return blocks[0]?.timestamp ?? null
 }
 
+export async function blockTimes(heights: number[]): Promise<Map<number, string | null>> {
+    const uniq = [...new Set(heights)]
+    if (uniq.length === 0) return new Map()
+    const {blocks} = await gql<{blocks: {height: number; timestamp: string | null}[]}>(
+        `query ($heights: [Int!]!, $limit: Int!) { blocks(where: {height_in: $heights}, limit: $limit) { height timestamp } }`,
+        {heights: uniq, limit: uniq.length}
+    )
+    return new Map(blocks.map(b => [b.height, b.timestamp]))
+}
+
 export async function evmCounts(address: string) {
     const {transfers, holdings, contracts, tokens} = await gql<Record<'transfers' | 'holdings' | 'contracts' | 'tokens', {totalCount: number}>>(
         `query ($a: String!) {
@@ -2872,7 +2882,22 @@ export async function evmTxNeighbors(from: string, timestamp: string, extrinsicI
     return {prev: prev[0]?.id ?? null, next: next[0]?.id ?? null}
 }
 
-export function evmAddressData(address: string, page: Slice) {
+export interface EvmMappedAccount {
+    id: string
+    balance: string
+}
+
+export interface EvmContractInfo {
+    id: string
+    deployer: string | null
+    deployBlock: number | null
+    deployTimestamp: string | null
+    deployTx: {id: string} | null
+    lastCallBlock: number | null
+    lastCallTimestamp: string | null
+}
+
+export function evmAddressData(address: string, fallbackAccount: string, page: Slice) {
     const txs = '{OR: [{from_eq: $a}, {to_eq: $a}, {contractAddress_eq: $a}]}'
     return gql<{
         txs: EvmTxRow[]
@@ -2880,21 +2905,25 @@ export function evmAddressData(address: string, page: Slice) {
         transferCount: {totalCount: number}
         holdings: HoldingRow[]
         holdingCount: {totalCount: number}
-        created: {id: string}[]
+        contract: EvmContractInfo | null
         asToken: TokenRow | null
-        mapped: {id: string}[]
+        mapped: EvmMappedAccount[]
+        fallback: EvmMappedAccount | null
+        evmAddress: EvmActivity | null
     }>(
-        `query ($a: String!, $limit: Int!, $offset: Int!) {
+        `query ($a: String!, $fallback: String!, $limit: Int!, $offset: Int!) {
             txs: evmTransactions(where: ${txs}, orderBy: [timestamp_DESC, txIndex_DESC], limit: $limit, offset: $offset) { ${EVM_TX_FIELDS} }
             txCount: evmTransactionsConnection(where: ${txs}, orderBy: id_ASC) { totalCount }
             transferCount: tokenTransfersConnection(where: {OR: [{from_eq: $a}, {to_eq: $a}]}, orderBy: id_ASC) { totalCount }
             holdings: tokenHolders(where: {address_eq: $a, ${HELD}}, orderBy: ${HOLDING_ORDER}, limit: $limit, offset: $offset) { ${HOLDING_FIELDS} }
             holdingCount: tokenHoldersConnection(where: {address_eq: $a, ${HELD}}, orderBy: id_ASC) { totalCount }
-            created: evmTransactions(where: {contractAddress_eq: $a}, limit: 1) { id }
+            contract: contractById(id: $a) { id deployer deployBlock deployTimestamp deployTx { id } lastCallBlock lastCallTimestamp }
             asToken: tokenById(id: $a) { ${TOKEN_FIELDS} }
-            mapped: accounts(where: {evmAddress_eq: $a}, limit: 1) { id }
+            mapped: accounts(where: {evmAddress_eq: $a}, limit: 1) { id balance }
+            fallback: accountById(id: $fallback) { id balance }
+            evmAddress: evmAddressById(id: $a) { id txCount firstSeenBlock lastActiveBlock }
         }`,
-        {a: address, limit: page.limit, offset: page.offset}
+        {a: address, fallback: fallbackAccount, limit: page.limit, offset: page.offset}
     )
 }
 

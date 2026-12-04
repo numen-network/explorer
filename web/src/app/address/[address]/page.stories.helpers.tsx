@@ -1,7 +1,14 @@
 import type {RequestHandler} from 'msw'
-import {headUnder, paged} from '../../../../../mock/fixtures.js'
+import {at, headUnder, paged} from '../../../../../mock/fixtures.js'
 import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, matchTokenTransfer, SELECTOR, token, UINT256_MAX, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {pageStory} from '../../../../.storybook/page'
+
+interface CreatedTx {
+    id?: string
+    from?: string
+    timestamp?: string
+    block?: {height?: number}
+}
 
 interface AddressData {
     txs?: object[]
@@ -10,21 +17,47 @@ interface AddressData {
     holdings?: object[]
     notHeld?: object[]
     created?: object[]
+    // explicit Contract row; when omitted and created has an entry, inferred from created[0]
+    contractInfo?: object | null
     asToken?: object | null
     // the account an index row says the H160 maps to
     mapped?: object[]
+    // account row read by fallback id when mapped is absent or under Frontier
+    fallback?: object | null
+    evmAddress?: object | null
+    // fixed timestamps keyed by block height, overrides the relative at(height) fallback
+    blockTimes?: Record<number, string | null>
     // the runtime of the newest indexed block
     specVersion?: number
 }
 
 type HolderArgs = {where: {balance_gt?: number}; limit: number; offset: number}
 type TransferArgs = {where?: Record<string, unknown>; limit: number; offset: number}
+type BlockArgs = {where?: {height_eq?: number; height_in?: number[]; timestamp_in?: unknown}}
 
-// the page asks evmTransactions twice, for the address's own list and for the tx that created it.
+// the page asks evmTransactions for the address's own list, and ContractPanel asks it again without OR for the create tx.
 // the index keeps rows for tokens the address doesn't hold, only a query asking for a balance above zero leaves them out
-export const addressPage = (address: string, {txs = [], transfers = [], transferCount, holdings = [], notHeld = [], created = [], asToken = null, mapped = [], specVersion}: AddressData = {}, searchParams = {}, msw: RequestHandler[] = []) => {
+export const addressPage = (
+    address: string,
+    {txs = [], transfers = [], transferCount, holdings = [], notHeld = [], created = [], contractInfo, asToken = null, mapped = [], fallback = null, evmAddress: evm = null, blockTimes, specVersion}: AddressData = {},
+    searchParams = {},
+    msw: RequestHandler[] = []
+) => {
     const holderRows = ({where}: HolderArgs) => (where.balance_gt === 0 ? holdings : [...holdings, ...notHeld])
     const matchingTransfers = (where?: Record<string, unknown>) => transfers.filter(t => matchTokenTransfer(t, where))
+    const firstCreated = created[0] as CreatedTx | undefined
+    const inferredContract = firstCreated
+        ? {
+              id: address,
+              deployer: firstCreated.from ?? null,
+              deployBlock: firstCreated.block?.height ?? null,
+              deployTimestamp: firstCreated.timestamp ?? null,
+              deployTx: firstCreated.id ? {id: firstCreated.id} : null,
+              lastCallBlock: null,
+              lastCallTimestamp: null,
+          }
+        : null
+    const headBlocks = headUnder(specVersion).blocks
     return pageStory(
         {
             evmTransactions: (args: {where: {OR?: unknown}; limit: number; offset: number}) => (args.where.OR ? paged(txs)(args) : created),
@@ -33,9 +66,15 @@ export const addressPage = (address: string, {txs = [], transfers = [], transfer
             tokenTransfersConnection: (args: {where?: Record<string, unknown>}) => ({totalCount: args.where?.OR && transferCount != null ? transferCount : matchingTransfers(args.where).length}),
             tokenHolders: (args: HolderArgs) => paged(holderRows(args))(args),
             tokenHoldersConnection: (args: HolderArgs) => ({totalCount: holderRows(args).length}),
+            contractById: contractInfo !== undefined ? contractInfo : inferredContract,
             tokenById: asToken,
             accounts: mapped,
-            ...headUnder(specVersion),
+            accountById: fallback,
+            evmAddressById: evm,
+            blocks: (args?: BlockArgs) =>
+                args?.where?.height_in != null
+                    ? args.where.height_in.map(h => ({height: h, timestamp: blockTimes && h in blockTimes ? blockTimes[h] : h === 0 ? null : at(h)}))
+                    : headBlocks(args),
         },
         {params: {address}, searchParams, msw}
     )

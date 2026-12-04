@@ -1,8 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
+import {expect, screen, within} from 'storybook/test'
 import {account, chainInfo, rows} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, NUMN, pair, REVIVE_SPEC, SELECTOR, units, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, holding, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {all, cardsFit, expectDotsBetweenFacts, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
+import {evmMappedAccount} from '@/lib/evm'
+import {shortHash} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
 import EvmAddressPage from './page'
 import {addressPage, alice, bob, contract, deploy, factoryBuilt} from './page.stories.helpers'
@@ -10,23 +13,209 @@ import {addressPage, alice, bob, contract, deploy, factoryBuilt} from './page.st
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
 export default {title: 'Pages/EVM Address/Overview', ...pageMeta(EvmAddressPage)}
 
-export const ContractDeployed = addressPage(contract, {
-    txs: [...rows(4, (h: number, i: number) => evmTx(h, i, {from: evmAddress(i), to: contract, input: calldata(SELECTOR.withdraw), gasLimit: '50000', gasUsed: '29870', ...exit(i === 2 ? EXIT.reverted : EXIT.returned)})), deploy],
-    created: [deploy],
-})
+const overviewCard = (root: HTMLElement) => within(root).getByText('Overview', {selector: 'div'}).closest<HTMLElement>('[data-slot=card]')!
+const overviewValue = (root: HTMLElement, label: string) => within(overviewCard(root)).getByText(label, {selector: 'div'}).nextElementSibling as HTMLElement
 
+const FIXED_DEPLOY_TS = '2026-09-20T08:35:06.000Z'
+const FIXED_FIRST_TS = '2026-09-29T20:55:45.000Z'
+const FIXED_LAST_TS = '2026-12-01T17:46:54.000Z'
 const BRIDGE_EVM = '0x0cd52bf83734f86bf3c1e74b702a816001299e96'
+const BRIDGE_DEPLOYER = '0xc72c05f9a8605f69a05c4f88c386454fc9522778'
 
+// active EOA with dust full-precision balance, token holdings link, and first/latest activity timestamps
+export const EoaActive: StoryObj = {
+    ...addressPage(alice, {
+        txs: rows(3, (h: number, i: number) => evmTx(h, i, {from: alice, to: bob, value: units(i + 1, 18)})),
+        holdings: [holding(WTMR, units(120, 1)), holding(token(0), units(50, 6))],
+        mapped: [{id: alice + 'ee'.repeat(12), balance: '29509070000001'}],
+        evmAddress: {id: alice, txCount: 3, firstSeenBlock: 138_030, lastActiveBlock: 681_335},
+        blockTimes: {138_030: FIXED_FIRST_TS, 681_335: FIXED_LAST_TS},
+        specVersion: REVIVE_SPEC,
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        const card = overviewCard(canvasElement)
+        expect(overviewValue(canvasElement, 'NUMN Balance').textContent).toBe('0.000029509070000001 NUMN')
+        expect(overviewValue(canvasElement, 'Transactions').textContent).toBe('3')
+        const tokensLink = within(overviewValue(canvasElement, 'Tokens')).getByRole('link', {name: /2 tokens/})
+        expect(tokensLink).toHaveAttribute('href', `/address/${alice}?tab=holdings`)
+        expect(within(card).queryByText('Deployment Information')).toBeNull()
+        expect(overviewValue(canvasElement, 'First Seen').textContent).toContain('#138,030')
+        expect(overviewValue(canvasElement, 'First Seen').textContent).toContain('2026-09-29 20:55:45 (UTC)')
+        expect(overviewValue(canvasElement, 'Latest Activity').textContent).toContain('#681,335')
+        expect(overviewValue(canvasElement, 'Latest Activity').textContent).toContain('2026-12-01 17:46:54 (UTC)')
+        expectTimesFit(card)
+        await userEvent.hover(canvas.getByLabelText('The number of transactions related to this address, including transactions initiated, received, or created by it.'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('including transactions initiated, received, or created by it.')
+    }),
+}
+
+// an EOA that only received tokens has a First Seen block, singular token label, and no Latest Activity
+export const EoaReceiveOnly: StoryObj = {
+    ...addressPage(bob, {
+        holdings: [holding(WTMR, units(5, 1))],
+        evmAddress: {id: bob, txCount: 0, firstSeenBlock: 143_549, lastActiveBlock: null},
+        blockTimes: {143_549: FIXED_FIRST_TS},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(overviewValue(canvasElement, 'NUMN Balance').textContent).toBe('0 NUMN')
+        expect(overviewValue(canvasElement, 'Transactions').textContent).toBe('0')
+        expect(within(overviewValue(canvasElement, 'Tokens')).getByRole('link', {name: /1 token/})).toHaveAttribute('href', `/address/${bob}?tab=holdings`)
+        expect(overviewValue(canvasElement, 'First Seen').textContent).toContain('#143,549')
+        expect(overviewValue(canvasElement, 'Latest Activity').textContent).toBe('—')
+    }),
+}
+
+// a valid H160 never seen on chain shows zero counts and dashes for activity
+export const EoaUnseen: StoryObj = {
+    ...addressPage(alice),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(overviewValue(canvasElement, 'NUMN Balance').textContent).toBe('0 NUMN')
+        expect(overviewValue(canvasElement, 'Transactions').textContent).toBe('0')
+        expect(overviewValue(canvasElement, 'Tokens').textContent).toBe('0')
+        expect(overviewValue(canvasElement, 'First Seen').textContent).toBe('—')
+        expect(overviewValue(canvasElement, 'Latest Activity').textContent).toBe('—')
+    }),
+}
+
+// under Frontier an account funded before ever sending a tx has no evmAddress index yet, so balance reads from its blake2 fallback
+export const FrontierBalanceFromFallback: StoryObj = {
+    ...addressPage(alice, {
+        fallback: {id: evmMappedAccount(alice, false), balance: '125000000000000000000'},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(overviewValue(canvasElement, 'NUMN Balance').textContent).toBe('125 NUMN')
+    }),
+}
+
+// deployed contract shows Deployment Information, deduplicates matching First Seen, and reads Latest Activity from Contract.lastCallBlock
+export const ContractDeployed: StoryObj = {
+    ...addressPage(contract, {
+        txs: [...rows(4, (h: number, i: number) => evmTx(h, i, {from: evmAddress(i), to: contract, input: calldata(SELECTOR.withdraw), gasLimit: '50000', gasUsed: '29870', ...exit(i === 2 ? EXIT.reverted : EXIT.returned)})), deploy],
+        created: [deploy],
+        contractInfo: {
+            id: contract,
+            deployer: alice,
+            deployBlock: deploy.block.height,
+            deployTimestamp: FIXED_DEPLOY_TS,
+            deployTx: {id: deploy.id},
+            lastCallBlock: 999_990,
+            lastCallTimestamp: FIXED_LAST_TS,
+        },
+        evmAddress: {id: contract, txCount: 5, firstSeenBlock: deploy.block.height, lastActiveBlock: null},
+    }),
+    play: all(cardsFit, async ({canvasElement, userEvent}) => {
+        const card = overviewCard(canvasElement)
+        const dep = overviewValue(canvasElement, 'Deployment Information')
+        expect(within(dep).getByRole('link', {name: shortHash(alice)})).toHaveAttribute('href', `/address/${alice}`)
+        expect(within(dep).getByRole('link', {name: '#900,000'})).toHaveAttribute('href', '/block/900000')
+        expect(dep.textContent).toContain('2026-09-20 08:35:06 (UTC)')
+        const txLink = within(dep).getByRole('link', {name: 'Transaction Details'})
+        expect(txLink).toHaveAttribute('href', `/tx/${deploy.id}`)
+        expect(within(card).queryByText('First Seen')).toBeNull()
+        expect(overviewValue(canvasElement, 'Latest Activity').textContent).toContain('#999,990')
+        expect(overviewValue(canvasElement, 'Latest Activity').textContent).toContain('2026-12-01 17:46:54 (UTC)')
+        expectDotsBetweenFacts(dep)
+        expectNoHangingDots(dep)
+        expectTimesFit(card)
+        await userEvent.hover(txLink)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(deploy.id)
+    }),
+}
+
+// well-known bridge contract with well-known deployer and full-precision large balance
 export const WellKnownBridgeContract: StoryObj = {
     ...addressPage(BRIDGE_EVM, {
         txs: [deploy],
         created: [deploy],
+        contractInfo: {
+            id: BRIDGE_EVM,
+            deployer: BRIDGE_DEPLOYER,
+            deployBlock: 637_180,
+            deployTimestamp: FIXED_DEPLOY_TS,
+            deployTx: {id: deploy.id},
+            lastCallBlock: 696_237,
+            lastCallTimestamp: FIXED_LAST_TS,
+        },
+        mapped: [{id: BRIDGE_EVM + 'ee'.repeat(12), balance: '6940536307730914544655083'}],
+        evmAddress: {id: BRIDGE_EVM, txCount: 1, firstSeenBlock: 637_180, lastActiveBlock: null},
+        specVersion: REVIVE_SPEC,
     }),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
         await expect(header.getByText('Hyperlane Bridge')).toBeVisible()
         await expect(header.getByText('Contract')).toBeVisible()
-    },
+        expect(overviewValue(canvasElement, 'NUMN Balance').textContent).toBe('6,940,536.307730914544655083 NUMN')
+        expect(overviewValue(canvasElement, 'Deployment Information').textContent).toContain('Hyperlane Deployer')
+    }),
+}
+
+// factory-created contract under Frontier has deployBlock and timestamp without deployer or top-level deployTx
+export const ContractFactoryBuilt: StoryObj = {
+    ...addressPage(contract, {
+        contractInfo: {
+            id: contract,
+            deployer: null,
+            deployBlock: 109_452,
+            deployTimestamp: FIXED_DEPLOY_TS,
+            deployTx: null,
+            lastCallBlock: null,
+            lastCallTimestamp: null,
+        },
+        evmAddress: {id: contract, txCount: 1, firstSeenBlock: 109_452, lastActiveBlock: null},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const card = overviewCard(canvasElement)
+        const dep = overviewValue(canvasElement, 'Deployment Information')
+        expect(within(dep).getByRole('link', {name: '#109,452'})).toHaveAttribute('href', '/block/109452')
+        expect(within(dep).queryByRole('link', {name: 'Transaction Details'})).toBeNull()
+        expect(within(card).queryByText('First Seen')).toBeNull()
+        expect(overviewValue(canvasElement, 'Latest Activity').textContent).toBe('—')
+    }),
+}
+
+// a CREATE2 address funded before deployment shows both Deployment Information and First Seen
+export const ContractPreFunded: StoryObj = {
+    ...addressPage(contract, {
+        created: [deploy],
+        contractInfo: {
+            id: contract,
+            deployer: alice,
+            deployBlock: 900_000,
+            deployTimestamp: FIXED_DEPLOY_TS,
+            deployTx: {id: deploy.id},
+            lastCallBlock: 999_990,
+            lastCallTimestamp: FIXED_LAST_TS,
+        },
+        evmAddress: {id: contract, txCount: 2, firstSeenBlock: 850_000, lastActiveBlock: null},
+        blockTimes: {850_000: FIXED_FIRST_TS},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(overviewValue(canvasElement, 'Deployment Information').textContent).toContain('#900,000')
+        expect(overviewValue(canvasElement, 'First Seen').textContent).toContain('#850,000')
+    }),
+}
+
+// precompile contract has no deployment metadata, so Deployment Information hides and First Seen takes over
+export const ContractPrecompile: StoryObj = {
+    ...addressPage(NUMN.address, {
+        contractInfo: {
+            id: NUMN.address,
+            deployer: null,
+            deployBlock: null,
+            deployTimestamp: null,
+            deployTx: null,
+            lastCallBlock: 681_330,
+            lastCallTimestamp: FIXED_LAST_TS,
+        },
+        evmAddress: {id: NUMN.address, txCount: 37, firstSeenBlock: 109_455, lastActiveBlock: null},
+        blockTimes: {109_455: FIXED_FIRST_TS},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const card = overviewCard(canvasElement)
+        expect(within(card).queryByText('Deployment Information')).toBeNull()
+        expect(overviewValue(canvasElement, 'First Seen').textContent).toContain('#109,455')
+        expect(overviewValue(canvasElement, 'Latest Activity').textContent).toContain('#681,330')
+    }),
 }
 
 const wtmrDeploy = evmTx(WTMR.deployTx.block.height, 0, {from: alice, to: null, contractAddress: WTMR.id, input: bytecode(3_072), gasLimit: '3000000', gasUsed: '2100000', ...exit(EXIT.returned)})
@@ -36,6 +225,7 @@ export const TokenContract: StoryObj = {
         txs: [...rows(3, (h: number, i: number) => evmTx(h, i, {from: evmAddress(i), to: WTMR.id, input: calldata(SELECTOR.transfer, bob, units(i + 1, 1)), gasLimit: '65000', gasUsed: '51234', ...exit(EXIT.returned)})), wtmrDeploy],
         created: [wtmrDeploy],
         asToken: WTMR,
+        evmAddress: {id: WTMR.id, txCount: 4, firstSeenBlock: WTMR.deployTx.block.height, lastActiveBlock: null},
     }),
     play: async ({canvas}) => expect(canvas.queryByText(/^LP /)).toBeNull(),
 }
@@ -64,7 +254,7 @@ export const MappedOneWay: StoryObj = {
 // under revive an H160 mapped to a native Numen account works on Numen only
 const SS58_OWNER = account(3)
 export const MappedToAnAccountUnderRevive: StoryObj = {
-    ...addressPage(alice, {mapped: [{id: SS58_OWNER}], specVersion: REVIVE_SPEC}),
+    ...addressPage(alice, {mapped: [{id: SS58_OWNER, balance: '5000000000000000000'}], specVersion: REVIVE_SPEC}),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByRole('heading', {level: 1})).toHaveTextContent('0x address')
         const badge = canvas.getByText('Numen only')
@@ -76,7 +266,7 @@ export const MappedToAnAccountUnderRevive: StoryObj = {
 
 // an indexed 0xEE-padded account still presents as a standard EVM address
 export const IndexedPaddedUnderRevive: StoryObj = {
-    ...addressPage(alice, {mapped: [{id: alice + 'ee'.repeat(12)}], specVersion: REVIVE_SPEC}),
+    ...addressPage(alice, {mapped: [{id: alice + 'ee'.repeat(12), balance: '0'}], specVersion: REVIVE_SPEC}),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByRole('heading', {level: 1})).toHaveTextContent('EVM address')
         expect(canvas.queryByText('Numen only')).toBeNull()

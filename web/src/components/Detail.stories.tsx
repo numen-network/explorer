@@ -3,7 +3,7 @@ import {expect, screen} from 'storybook/test'
 import {ss58Encode} from '@/lib/ss58'
 import {CHAIN, SUBJECT_EVM} from '../../../mock/fixtures/accounts.js'
 import {account, chainInfo, numn} from '../../../mock/fixtures.js'
-import {all, cardsFit, expectFits, expectWholeWords} from '../../.storybook/fit'
+import {all, cardsFit, expectFits, expectOneLine, expectWholeWords} from '../../.storybook/fit'
 import AddressText from './AddressText'
 import Balance from './Balance'
 import CopyBtn from './CopyBtn'
@@ -148,5 +148,25 @@ export const RowWithTip: Story = {
     play: all(cardsFit, async ({canvas, userEvent}) => {
         await userEvent.hover(canvas.getByLabelText(ROW_TIP))
         await expect(await screen.findByRole('tooltip')).toHaveTextContent(ROW_TIP)
+    }),
+}
+
+const WIDE_LABEL = 'Deployment Information'
+const WIDE_TIP = "Displays the contract's deployer address, deployment block, deployment time, and the deployment transaction"
+
+export const WideLabel: Story = {
+    render: () => (
+        <DetailCard title="Overview" className="sm:[--detail-label:12rem]">
+            <DetailRow label={WIDE_LABEL} tip={WIDE_TIP}>
+                #637,180
+            </DetailRow>
+        </DetailCard>
+    ),
+    play: all(cardsFit, async ({canvas}) => {
+        const label = canvas.getByText(WIDE_LABEL, {selector: 'div'})
+        if (matchMedia('(min-width: 40rem)').matches) {
+            expect(Math.round(label.getBoundingClientRect().width)).toBe(192)
+            expectOneLine(label)
+        }
     }),
 }
