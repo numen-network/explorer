@@ -1230,6 +1230,10 @@ type DailyStat @entity {
   tsFirst: DateTime!
   tsLast: DateTime!
   difficultyClose: BigInt!
+  "EVM base fee per gas in wei at the day's last block, from BaseFee under Frontier and Revive.EthereumBlock under revive"
+  baseFeeClose: BigInt!
+  "TransactionPayment.NextFeeMultiplier FixedU128 raw value at the day's last block"
+  feeMultiplierClose: BigInt!
   issuanceTotal: BigInt!
   issuanceInactive: BigInt!
   "every account's transferable balance summed at the day's last block, inactive issuance included"

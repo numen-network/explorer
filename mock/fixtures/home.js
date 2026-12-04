@@ -52,6 +52,19 @@ export function chainDays(head = HEAD) {
         const lockedBig = BigInt(numn(9_000_000 + 30_000 * d))
         const reservedBig = BigInt(numn(12_000 + 40 * d))
         const frozenBig = lockedBig - reservedBig + BigInt(numn(2_000))
+        const frontier = d < Math.floor(count / 2)
+        const baseFeeClose =
+            d === 0
+                ? '875506000000'
+                : frontier
+                  ? String(BigInt(Math.round((500 + 45 * (1 + swing(d, 9))) * 1_000)) * 1_000_000n)
+                  : String(BigInt(Math.round((360 + 25 * (1 + swing(d, 9))) * 1_000)) * 1_000_000n)
+        const feeMultiplierClose =
+            d === 0
+                ? '999968755192927531'
+                : frontier
+                  ? String(BigInt(Math.round((0.1 + 0.02 * (1 + swing(d, 10))) * 1_000_000)) * 10n ** 12n)
+                  : String(BigInt(Math.round((1000 + 25 * (1 + swing(d, 10))) * 1_000)) * 10n ** 15n)
         const date = new Date(first + d * DAY).toISOString()
         return {
             id: date.slice(0, 10),
@@ -77,6 +90,8 @@ export function chainDays(head = HEAD) {
             cumTransferVolume: String(cumVolume),
             cumFees: String(cumFees),
             difficultyClose: String(Math.round(3.6e9 * (1 + 0.004 * d) * (1 + 0.04 * swing(d, 1)))),
+            baseFeeClose,
+            feeMultiplierClose,
             accountsTotal: accounts,
             accountsActive: Math.max(1, Math.min(accounts, Math.round((45 + 1.2 * d) * (1 + 0.3 * swing(d, 8)) * Math.min(1, share * 4)))),
             referendaTotal: Math.min(12, Math.floor(d / 9)),

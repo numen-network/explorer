@@ -35,6 +35,38 @@ export interface OriginalAccountV10200  {
     getPairsPaged(pageSize: number, block: Block, key: v10200.H160): AsyncIterable<[k: v10200.H160, v: (v10200.AccountId32 | undefined)][]>
 }
 
+export const ethereumBlock =  {
+    /**
+     *  The current Ethereum block that is stored in the `on_finalize` method.
+     * 
+     *  # Note
+     * 
+     *  This could be further optimized into the future to store only the minimum
+     *  information needed to reconstruct the Ethereum block at the RPC level.
+     * 
+     *  Since the block is convenient to have around, and the extra details are capped
+     *  by a few hashes and the vector of transaction hashes, we store the block here.
+     */
+    v10200: new StorageType('Revive.EthereumBlock', 'Default', [], v10200.Block) as EthereumBlockV10200,
+}
+
+/**
+ *  The current Ethereum block that is stored in the `on_finalize` method.
+ * 
+ *  # Note
+ * 
+ *  This could be further optimized into the future to store only the minimum
+ *  information needed to reconstruct the Ethereum block at the RPC level.
+ * 
+ *  Since the block is convenient to have around, and the extra details are capped
+ *  by a few hashes and the vector of transaction hashes, we store the block here.
+ */
+export interface EthereumBlockV10200  {
+    is(block: RuntimeCtx): boolean
+    getDefault(block: Block): v10200.Block
+    get(block: Block): Promise<(v10200.Block | undefined)>
+}
+
 export const blockHash =  {
     /**
      *  Mapping for block number and hashes.

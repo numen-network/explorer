@@ -1297,6 +1297,10 @@ export const Timepoint: sts.Type<Timepoint> = sts.struct(() => {
     }
 })
 
+export type FixedU128 = bigint
+
+export const FixedU128 = sts.bigint()
+
 export interface IdAmount {
     id: RuntimeHoldReason
     amount: bigint

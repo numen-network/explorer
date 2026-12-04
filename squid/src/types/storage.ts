@@ -1,5 +1,6 @@
 export * as system from './system/storage'
 export * as balances from './balances/storage'
+export * as transactionPayment from './transaction-payment/storage'
 export * as multisig from './multisig/storage'
 export * as proxy from './proxy/storage'
 export * as vesting from './vesting/storage'

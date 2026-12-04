@@ -14,6 +14,428 @@ export const ReceiptGasInfo: sts.Type<ReceiptGasInfo> = sts.struct(() => {
 
 export type H256 = Bytes
 
+export interface Block {
+    baseFeePerGas: bigint
+    blobGasUsed: bigint
+    difficulty: bigint
+    excessBlobGas: bigint
+    extraData: Bytes
+    gasLimit: bigint
+    gasUsed: bigint
+    hash: H256
+    logsBloom: Bytes256
+    miner: H160
+    mixHash: H256
+    nonce: Bytes8
+    number: bigint
+    parentBeaconBlockRoot?: (H256 | undefined)
+    parentHash: H256
+    receiptsRoot: H256
+    requestsHash?: (H256 | undefined)
+    sha3Uncles: H256
+    size: bigint
+    stateRoot: H256
+    timestamp: bigint
+    totalDifficulty?: (bigint | undefined)
+    transactions: HashesOrTransactionInfos
+    transactionsRoot: H256
+    uncles: H256[]
+    withdrawals: Withdrawal[]
+    withdrawalsRoot: H256
+}
+
+export interface Withdrawal {
+    address: H160
+    amount: bigint
+    index: bigint
+    validatorIndex: bigint
+}
+
+export type HashesOrTransactionInfos = HashesOrTransactionInfos_Hashes | HashesOrTransactionInfos_TransactionInfos
+
+export interface HashesOrTransactionInfos_Hashes {
+    __kind: 'Hashes'
+    value: H256[]
+}
+
+export interface HashesOrTransactionInfos_TransactionInfos {
+    __kind: 'TransactionInfos'
+    value: TransactionInfo[]
+}
+
+export interface TransactionInfo {
+    blockHash: H256
+    blockNumber: bigint
+    from: H160
+    hash: H256
+    transactionIndex: bigint
+    transactionSigned: TransactionSigned
+}
+
+export type TransactionSigned = TransactionSigned_Transaction1559Signed | TransactionSigned_Transaction2930Signed | TransactionSigned_Transaction4844Signed | TransactionSigned_Transaction7702Signed | TransactionSigned_TransactionLegacySigned
+
+export interface TransactionSigned_Transaction1559Signed {
+    __kind: 'Transaction1559Signed'
+    value: Transaction1559Signed
+}
+
+export interface TransactionSigned_Transaction2930Signed {
+    __kind: 'Transaction2930Signed'
+    value: Transaction2930Signed
+}
+
+export interface TransactionSigned_Transaction4844Signed {
+    __kind: 'Transaction4844Signed'
+    value: Transaction4844Signed
+}
+
+export interface TransactionSigned_Transaction7702Signed {
+    __kind: 'Transaction7702Signed'
+    value: Transaction7702Signed
+}
+
+export interface TransactionSigned_TransactionLegacySigned {
+    __kind: 'TransactionLegacySigned'
+    value: TransactionLegacySigned
+}
+
+export interface TransactionLegacySigned {
+    transactionLegacyUnsigned: TransactionLegacyUnsigned
+    r: bigint
+    s: bigint
+    v: bigint
+}
+
+export interface TransactionLegacyUnsigned {
+    chainId?: (bigint | undefined)
+    gas: bigint
+    gasPrice: bigint
+    input: Bytes
+    nonce: bigint
+    to?: (H160 | undefined)
+    type: number
+    value: bigint
+}
+
+export interface Transaction7702Signed {
+    transaction7702Unsigned: Transaction7702Unsigned
+    r: bigint
+    s: bigint
+    v?: (bigint | undefined)
+    yParity: bigint
+}
+
+export interface Transaction7702Unsigned {
+    accessList: AccessListEntry[]
+    authorizationList: AuthorizationListEntry[]
+    chainId: bigint
+    gas: bigint
+    input: Bytes
+    maxFeePerGas: bigint
+    maxPriorityFeePerGas: bigint
+    nonce: bigint
+    to: H160
+    type: number
+    value: bigint
+}
+
+export interface AuthorizationListEntry {
+    chainId: bigint
+    address: H160
+    nonce: bigint
+    yParity: bigint
+    r: bigint
+    s: bigint
+}
+
+export interface AccessListEntry {
+    address: H160
+    storageKeys: H256[]
+}
+
+export interface Transaction4844Signed {
+    transaction4844Unsigned: Transaction4844Unsigned
+    r: bigint
+    s: bigint
+    yParity: bigint
+}
+
+export interface Transaction4844Unsigned {
+    accessList: AccessListEntry[]
+    blobVersionedHashes: H256[]
+    chainId: bigint
+    gas: bigint
+    input: Bytes
+    maxFeePerBlobGas: bigint
+    maxFeePerGas: bigint
+    maxPriorityFeePerGas: bigint
+    nonce: bigint
+    to: H160
+    type: number
+    value: bigint
+}
+
+export interface Transaction2930Signed {
+    transaction2930Unsigned: Transaction2930Unsigned
+    r: bigint
+    s: bigint
+    v?: (bigint | undefined)
+    yParity: bigint
+}
+
+export interface Transaction2930Unsigned {
+    accessList: AccessListEntry[]
+    chainId: bigint
+    gas: bigint
+    gasPrice: bigint
+    input: Bytes
+    nonce: bigint
+    to?: (H160 | undefined)
+    type: number
+    value: bigint
+}
+
+export interface Transaction1559Signed {
+    transaction1559Unsigned: Transaction1559Unsigned
+    r: bigint
+    s: bigint
+    v?: (bigint | undefined)
+    yParity: bigint
+}
+
+export interface Transaction1559Unsigned {
+    accessList: AccessListEntry[]
+    chainId: bigint
+    gas: bigint
+    gasPrice: bigint
+    input: Bytes
+    maxFeePerGas: bigint
+    maxPriorityFeePerGas: bigint
+    nonce: bigint
+    to?: (H160 | undefined)
+    type: number
+    value: bigint
+}
+
+export type Bytes8 = Bytes
+
+export type Bytes256 = Bytes
+
+export const Block: sts.Type<Block> = sts.struct(() => {
+    return  {
+        baseFeePerGas: sts.bigint(),
+        blobGasUsed: sts.bigint(),
+        difficulty: sts.bigint(),
+        excessBlobGas: sts.bigint(),
+        extraData: sts.bytes(),
+        gasLimit: sts.bigint(),
+        gasUsed: sts.bigint(),
+        hash: H256,
+        logsBloom: Bytes256,
+        miner: H160,
+        mixHash: H256,
+        nonce: Bytes8,
+        number: sts.bigint(),
+        parentBeaconBlockRoot: sts.option(() => H256),
+        parentHash: H256,
+        receiptsRoot: H256,
+        requestsHash: sts.option(() => H256),
+        sha3Uncles: H256,
+        size: sts.bigint(),
+        stateRoot: H256,
+        timestamp: sts.bigint(),
+        totalDifficulty: sts.option(() => sts.bigint()),
+        transactions: HashesOrTransactionInfos,
+        transactionsRoot: H256,
+        uncles: sts.array(() => H256),
+        withdrawals: sts.array(() => Withdrawal),
+        withdrawalsRoot: H256,
+    }
+})
+
+export const Withdrawal: sts.Type<Withdrawal> = sts.struct(() => {
+    return  {
+        address: H160,
+        amount: sts.bigint(),
+        index: sts.bigint(),
+        validatorIndex: sts.bigint(),
+    }
+})
+
+export const HashesOrTransactionInfos: sts.Type<HashesOrTransactionInfos> = sts.closedEnum(() => {
+    return  {
+        Hashes: sts.array(() => H256),
+        TransactionInfos: sts.array(() => TransactionInfo),
+    }
+})
+
+export const TransactionInfo: sts.Type<TransactionInfo> = sts.struct(() => {
+    return  {
+        blockHash: H256,
+        blockNumber: sts.bigint(),
+        from: H160,
+        hash: H256,
+        transactionIndex: sts.bigint(),
+        transactionSigned: TransactionSigned,
+    }
+})
+
+export const TransactionSigned: sts.Type<TransactionSigned> = sts.closedEnum(() => {
+    return  {
+        Transaction1559Signed: Transaction1559Signed,
+        Transaction2930Signed: Transaction2930Signed,
+        Transaction4844Signed: Transaction4844Signed,
+        Transaction7702Signed: Transaction7702Signed,
+        TransactionLegacySigned: TransactionLegacySigned,
+    }
+})
+
+export const TransactionLegacySigned: sts.Type<TransactionLegacySigned> = sts.struct(() => {
+    return  {
+        transactionLegacyUnsigned: TransactionLegacyUnsigned,
+        r: sts.bigint(),
+        s: sts.bigint(),
+        v: sts.bigint(),
+    }
+})
+
+export const TransactionLegacyUnsigned: sts.Type<TransactionLegacyUnsigned> = sts.struct(() => {
+    return  {
+        chainId: sts.option(() => sts.bigint()),
+        gas: sts.bigint(),
+        gasPrice: sts.bigint(),
+        input: sts.bytes(),
+        nonce: sts.bigint(),
+        to: sts.option(() => H160),
+        type: sts.number(),
+        value: sts.bigint(),
+    }
+})
+
+export const Transaction7702Signed: sts.Type<Transaction7702Signed> = sts.struct(() => {
+    return  {
+        transaction7702Unsigned: Transaction7702Unsigned,
+        r: sts.bigint(),
+        s: sts.bigint(),
+        v: sts.option(() => sts.bigint()),
+        yParity: sts.bigint(),
+    }
+})
+
+export const Transaction7702Unsigned: sts.Type<Transaction7702Unsigned> = sts.struct(() => {
+    return  {
+        accessList: sts.array(() => AccessListEntry),
+        authorizationList: sts.array(() => AuthorizationListEntry),
+        chainId: sts.bigint(),
+        gas: sts.bigint(),
+        input: sts.bytes(),
+        maxFeePerGas: sts.bigint(),
+        maxPriorityFeePerGas: sts.bigint(),
+        nonce: sts.bigint(),
+        to: H160,
+        type: sts.number(),
+        value: sts.bigint(),
+    }
+})
+
+export const AuthorizationListEntry: sts.Type<AuthorizationListEntry> = sts.struct(() => {
+    return  {
+        chainId: sts.bigint(),
+        address: H160,
+        nonce: sts.bigint(),
+        yParity: sts.bigint(),
+        r: sts.bigint(),
+        s: sts.bigint(),
+    }
+})
+
+export const AccessListEntry: sts.Type<AccessListEntry> = sts.struct(() => {
+    return  {
+        address: H160,
+        storageKeys: sts.array(() => H256),
+    }
+})
+
+export const Transaction4844Signed: sts.Type<Transaction4844Signed> = sts.struct(() => {
+    return  {
+        transaction4844Unsigned: Transaction4844Unsigned,
+        r: sts.bigint(),
+        s: sts.bigint(),
+        yParity: sts.bigint(),
+    }
+})
+
+export const Transaction4844Unsigned: sts.Type<Transaction4844Unsigned> = sts.struct(() => {
+    return  {
+        accessList: sts.array(() => AccessListEntry),
+        blobVersionedHashes: sts.array(() => H256),
+        chainId: sts.bigint(),
+        gas: sts.bigint(),
+        input: sts.bytes(),
+        maxFeePerBlobGas: sts.bigint(),
+        maxFeePerGas: sts.bigint(),
+        maxPriorityFeePerGas: sts.bigint(),
+        nonce: sts.bigint(),
+        to: H160,
+        type: sts.number(),
+        value: sts.bigint(),
+    }
+})
+
+export const Transaction2930Signed: sts.Type<Transaction2930Signed> = sts.struct(() => {
+    return  {
+        transaction2930Unsigned: Transaction2930Unsigned,
+        r: sts.bigint(),
+        s: sts.bigint(),
+        v: sts.option(() => sts.bigint()),
+        yParity: sts.bigint(),
+    }
+})
+
+export const Transaction2930Unsigned: sts.Type<Transaction2930Unsigned> = sts.struct(() => {
+    return  {
+        accessList: sts.array(() => AccessListEntry),
+        chainId: sts.bigint(),
+        gas: sts.bigint(),
+        gasPrice: sts.bigint(),
+        input: sts.bytes(),
+        nonce: sts.bigint(),
+        to: sts.option(() => H160),
+        type: sts.number(),
+        value: sts.bigint(),
+    }
+})
+
+export const Transaction1559Signed: sts.Type<Transaction1559Signed> = sts.struct(() => {
+    return  {
+        transaction1559Unsigned: Transaction1559Unsigned,
+        r: sts.bigint(),
+        s: sts.bigint(),
+        v: sts.option(() => sts.bigint()),
+        yParity: sts.bigint(),
+    }
+})
+
+export const Transaction1559Unsigned: sts.Type<Transaction1559Unsigned> = sts.struct(() => {
+    return  {
+        accessList: sts.array(() => AccessListEntry),
+        chainId: sts.bigint(),
+        gas: sts.bigint(),
+        gasPrice: sts.bigint(),
+        input: sts.bytes(),
+        maxFeePerGas: sts.bigint(),
+        maxPriorityFeePerGas: sts.bigint(),
+        nonce: sts.bigint(),
+        to: sts.option(() => H160),
+        type: sts.number(),
+        value: sts.bigint(),
+    }
+})
+
+export const Bytes8 = sts.bytes()
+
+export const Bytes256 = sts.bytes()
+
 export type H160 = Bytes
 
 export type ReferendumInfo = ReferendumInfo_Approved | ReferendumInfo_Cancelled | ReferendumInfo_Killed | ReferendumInfo_Ongoing | ReferendumInfo_Rejected | ReferendumInfo_TimedOut

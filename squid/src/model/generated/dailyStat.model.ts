@@ -40,6 +40,18 @@ export class DailyStat {
     @BigIntColumn_({nullable: false})
     difficultyClose!: bigint
 
+    /**
+     * EVM base fee per gas in wei at the day's last block, from BaseFee under Frontier and Revive.EthereumBlock under revive
+     */
+    @BigIntColumn_({nullable: false})
+    baseFeeClose!: bigint
+
+    /**
+     * TransactionPayment.NextFeeMultiplier FixedU128 raw value at the day's last block
+     */
+    @BigIntColumn_({nullable: false})
+    feeMultiplierClose!: bigint
+
     @BigIntColumn_({nullable: false})
     issuanceTotal!: bigint
 

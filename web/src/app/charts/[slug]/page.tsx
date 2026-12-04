@@ -1,14 +1,18 @@
 import {Download} from 'lucide-react'
+import Link from 'next/link'
 import {notFound} from 'next/navigation'
 import {cn} from 'cn'
+import Approx from '@/components/Approx'
 import ChartDataTable from '@/components/ChartDataTable'
 import {ChartFrame, ChartMenu, ChartStage} from '@/components/ChartFrame'
 import ChartList from '@/components/ChartList'
 import ChartMobileNav from '@/components/ChartMobileNav'
 import ChartRange, {chartWindow} from '@/components/ChartRange'
+import DotRow from '@/components/DotRow'
 import HalvingProgress from '@/components/HalvingProgress'
 import KeyIndicators, {StockKeyIndicators} from '@/components/KeyIndicators'
 import KpiValueView from '@/components/KpiValueView'
+import {Jump} from '@/components/links'
 import Pager from '@/components/Pager'
 import SegmentedControl from '@/components/SegmentedControl'
 import StatList, {type StatItem} from '@/components/StatList'
@@ -33,6 +37,7 @@ import {
     chartIndicators,
     chartKpis,
     chartTableRows,
+    chartUnit,
     chartValueHeader,
     chartView,
     chartWindowQuery,
@@ -130,6 +135,20 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
               }
             : undefined
     const def = isLocks ? chartView(rawDef, sp.by, chartCtx).def : baseDef
+    const unit = chartUnit(def, chain.decimals, chain.symbol)
+    const feePriceDay = slug === 'fee-split' ? ((headDay ? data.recent.filter(d => d.id < headDay) : data.recent).at(-1) ?? null) : null
+    const feePriceLinks = feePriceDay
+        ? (['base-fee', 'fee-multiplier'] as const).map(s => {
+              const target = chartBySlug(s)!
+              return {
+                  slug: s,
+                  title: target.title,
+                  planck: target.values({days: [feePriceDay], decimals: chain.decimals, symbol: chain.symbol})[0][0],
+                  decimals: target.unitDecimals!,
+                  symbol: target.unitSymbol!,
+              }
+          })
+        : null
 
     const input: ChartInput = {
         days: data.series,
@@ -153,7 +172,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         : chartKpis(def, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx).map(k => ({
               label: k.label,
               tip: k.tip,
-              value: <KpiValueView value={k.value} decimals={chain.decimals} symbol={chain.symbol} />,
+              value: <KpiValueView value={k.value} decimals={unit.decimals} symbol={unit.symbol} />,
               foot: <span className={KPI_TONE[k.tone]}>{k.note ?? k.change}</span>,
           }))
     const fiveKpis = kpis.length === 5
@@ -231,6 +250,20 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         />
                     )}
                 </div>
+                {feePriceLinks && (
+                    <DotRow className="mt-2 text-xs">
+                        <span className="text-muted-foreground">Yesterday&apos;s closing</span>
+                        {feePriceLinks.map(item => (
+                            <Link key={item.slug} href={`/charts/${item.slug}`} className="inline-flex items-baseline gap-1 text-primary hover:underline">
+                                <span>{item.title}</span>
+                                <span className="font-medium text-foreground">
+                                    <Approx planck={item.planck} decimals={item.decimals} symbol={item.symbol} breakable />
+                                </span>
+                                <Jump />
+                            </Link>
+                        ))}
+                    </DotRow>
+                )}
                 {stockIndicatorData && <StockKeyIndicators data={stockIndicatorData} decimals={chain.decimals} symbol={chain.symbol} />}
                 {indicators.length > 0 && partMeta && (
                     <KeyIndicators
@@ -341,8 +374,8 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             values={values.map(v => def.plot(v, input))}
                                             tips={values.map(v => def.format(v, input))}
                                             planck={def.kpiUnit === 'amount' ? values.map(v => String(v[0])) : undefined}
-                                            decimals={def.kpiUnit === 'amount' ? chain.decimals : undefined}
-                                            symbol={def.kpiUnit === 'amount' ? chain.symbol : undefined}
+                                            decimals={def.kpiUnit === 'amount' ? unit.decimals : undefined}
+                                            symbol={def.kpiUnit === 'amount' ? unit.symbol : undefined}
                                             name={def.unit}
                                             kind={def.kind}
                                             integer={def.kpiUnit === 'count'}

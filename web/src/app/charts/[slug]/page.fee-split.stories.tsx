@@ -78,6 +78,7 @@ export const Empty = checked(chart('fee-split', NONE), ({canvas, canvasElement})
         ['By Recipient', '/charts/fee-split', 'page'],
         ['By Source', '/charts/fee-split?by=source', null],
     ])
+    expect(canvasElement.querySelector('[data-slot=dot-row]')).toBeNull()
     expect(canvasElement.querySelector('[data-slot=key-indicators]')).toBeNull()
     expect(canvas.getByText('No data in this range.')).toBeVisible()
     expect(canvas.getByRole('cell', {name: 'No Data'})).toBeVisible()
@@ -251,8 +252,27 @@ export const BySourceWeeklyAndLinks = feeSplitStory(
 const onlyHeadDay = buildDays(1, () => feeDay(numn(8), numn(2), '0', numn(7), numn(3)))
 
 export const InProgressOnly = feeSplitStory(onlyHeadDay, ({canvasElement}) => {
+    expect(canvasElement.querySelector('[data-slot=dot-row]')).toBeNull()
     expect(canvasElement.querySelector('[data-slot=key-indicators]')).toBeNull()
     expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual([HEAD_DAY])
+})
+
+// verifies the cross-link strip reads yesterday's completed close and ignores the in-progress head day
+const closingPriceDays = buildDays(3, back => {
+    if (back === 0) return {...feeDay(numn(8), numn(2), '0', numn(7), numn(3)), baseFeeClose: '99999000000000', feeMultiplierClose: '99999000000000000000000'}
+    if (back === 1) return {...feeDay(numn(80), numn(20), '0', numn(60), numn(40)), baseFeeClose: '875506000000', feeMultiplierClose: '999968755192927531'}
+    return {...feeDay(numn(80), numn(20), '0', numn(60), numn(40)), baseFeeClose: '500000000000', feeMultiplierClose: '100000000000000000'}
+})
+
+export const ClosingFeePrices = feeSplitStory(closingPriceDays, ({canvasElement}) => {
+    const strip = canvasElement.querySelector<HTMLElement>('[data-slot=dot-row]')!
+    expect(strip).not.toBeNull()
+    expect(within(strip).getByText("Yesterday's closing")).toBeVisible()
+    const links = within(strip).getAllByRole('link')
+    expect(links.map(a => [a.getAttribute('href'), a.textContent])).toEqual([
+        ['/charts/base-fee', 'EVM Base Fee≈875.5 gwei'],
+        ['/charts/fee-multiplier', 'Fee Multiplier≈0.99'],
+    ])
 })
 
 export const RangeIndependent = feeSplitStory(

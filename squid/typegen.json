@@ -35,6 +35,8 @@
     "Difficulty.CurrentDifficulty",
     "Ethereum.CurrentReceipts",
     "BaseFee.BaseFeePerGas",
+    "TransactionPayment.NextFeeMultiplier",
+    "Revive.EthereumBlock",
     "Revive.ReceiptInfoData",
     "Revive.BlockHash",
     "Revive.OriginalAccount",

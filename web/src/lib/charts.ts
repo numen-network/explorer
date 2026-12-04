@@ -456,6 +456,9 @@ export interface ChartDef {
     unit: string
     kpiMode: KpiMode
     kpiUnit: KpiUnit
+    // fixed-point scale and unit label when the series is not denominated in the native coin
+    unitDecimals?: number
+    unitSymbol?: string
     values: (input: ChartInput) => Ratio[]
     plot: (v: Ratio, input: ChartInput) => number
     format: (v: Ratio, input: ChartInput) => string
@@ -542,6 +545,24 @@ const amount = (pick: (d: DailyRow) => bigint | string): Reading => ({
     format: ([planck], {decimals, symbol}) => fmtApprox(planck, decimals, symbol),
 })
 
+// fixed-point chain value on its own scale rather than the native coin's
+const fixedAmount = (
+    pick: (d: DailyRow) => bigint | string,
+    unitDecimals: number,
+    unitSymbol: string
+): Reading & Pick<ChartDef, 'unitDecimals' | 'unitSymbol'> => ({
+    kpiUnit: 'amount',
+    unitDecimals,
+    unitSymbol,
+    values: ({days}) => days.map(d => [BigInt(pick(d)), 10n ** BigInt(unitDecimals)]),
+    plot: ([planck]) => planckToNum(planck, unitDecimals),
+    format: ([planck]) => fmtApprox(planck, unitDecimals, unitSymbol),
+})
+
+export function chartUnit(def: ChartDef, decimals: number, symbol: string): {decimals: number; symbol: string} {
+    return {decimals: def.unitDecimals ?? decimals, symbol: def.unitSymbol ?? symbol}
+}
+
 const share = (num: (d: DailyRow) => bigint, den: (d: DailyRow) => bigint): Reading => ({
     kpiUnit: 'percent',
     values: ({days}) => days.map(d => [num(d), den(d)]),
@@ -575,7 +596,7 @@ const SUPPLY_INACTIVE: ChartPart = {
 
 const diffBase = (def: ChartDef, ctx?: ChartContext): bigint | null => (def.diffGenesis === 'issuance' ? (ctx?.genesisIssuance ?? null) : 0n)
 
-const diffUnit = (def: ChartDef, decimals: number): bigint => (def.kpiUnit === 'amount' ? 10n ** BigInt(decimals) : 1n)
+const diffUnit = (def: ChartDef, decimals: number): bigint => (def.kpiUnit === 'amount' ? 10n ** BigInt(def.unitDecimals ?? decimals) : 1n)
 
 function diffValues(
     days: DailyRow[],
@@ -687,6 +708,28 @@ export const CHARTS: ChartDef[] = [
             {key: 'rewards', label: 'Block Production Rewards', color: ACCENT, pick: d => BigInt(d.rewards)},
             {key: 'fees', label: 'Fees', color: WARN, pick: d => BigInt(d.minerFees)},
         ],
+    },
+    {
+        slug: 'base-fee',
+        group: 'Network',
+        title: 'EVM Base Fee',
+        about: 'The EVM Base Fee chart shows the closing unit cost of EVM gas at the last block of each day, which is the minimum gas price in gwei required for EVM transactions on Numen.',
+        kind: 'line',
+        unit: 'Base Fee',
+        valueLabel: 'Base Fee',
+        kpiMode: 'stock',
+        ...fixedAmount(d => d.baseFeeClose, 9, 'gwei'),
+    },
+    {
+        slug: 'fee-multiplier',
+        group: 'Network',
+        title: 'Fee Multiplier',
+        about: 'The Fee Multiplier chart shows the closing fee multiplier at the last block of each day, which scales transaction weight and byte fees based on block fullness.',
+        kind: 'line',
+        unit: 'Fee Multiplier',
+        valueLabel: 'Fee Multiplier',
+        kpiMode: 'stock',
+        ...fixedAmount(d => d.feeMultiplierClose, 18, ''),
     },
     {
         slug: 'extrinsics',
@@ -1400,8 +1443,10 @@ export interface ChartTableRow {
 export function chartValueHeader(def: ChartDef, symbol: string): string {
     const label = def.valueLabel ?? def.title
     switch (def.kpiUnit) {
-        case 'amount':
-            return `${label} (${symbol})`
+        case 'amount': {
+            const unit = def.unitSymbol ?? symbol
+            return unit ? `${label} (${unit})` : label
+        }
         case 'seconds':
             return `${label} (s)`
         case 'percent':
@@ -1524,10 +1569,11 @@ export function chartTableRows(
             : bucketReading(def, bucket, decimals, symbol, granularity, miners, ctx)
 
     const isAmountParts = def.kpiUnit === 'amount'
+    const unit = chartUnit(def, decimals, symbol)
     const showPartShares = def.partsShare !== false
     return rowBuckets.map(bucket => {
         const cur = read(bucket)
-        const {value, csvValue} = formatTableValue(def, cur, decimals)
+        const {value, csvValue} = formatTableValue(def, cur, unit.decimals)
         const idx = indexOf.get(bucket.key)!
         const prevBucket = idx > 0 ? allBuckets[idx - 1] : undefined
         const adjacent = prevBucket !== undefined && (def.kpiMode === 'stock' || prevBucket.key === prevBucketKey(bucket.key, granularity))
@@ -1539,8 +1585,8 @@ export function chartTableRows(
             const share = showPartShares && cur ? fmtPct(partVal, cur[0]) : '—'
             return {
                 key: p.key,
-                value: isAmountParts ? fmtBalance(partVal, decimals) : fmtInt(partVal),
-                csvValue: isAmountParts ? fmtDecimal(partVal, decimals) : String(partVal),
+                value: isAmountParts ? fmtBalance(partVal, unit.decimals) : fmtInt(partVal),
+                csvValue: isAmountParts ? fmtDecimal(partVal, unit.decimals) : String(partVal),
                 share,
                 csvShare: share === '—' ? '' : share,
             }

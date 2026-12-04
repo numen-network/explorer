@@ -23,6 +23,8 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
         return {
             ...pacedDay(id, 42, 20_000),
             difficultyClose: '99000000000',
+            baseFeeClose: '99999000000000',
+            feeMultiplierClose: '99999000000000000000000',
             rewards: numn(672),
             minerFees: numn(1),
             feeTreasury: numn(4),
@@ -49,6 +51,8 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
     return {
         ...pacedDay(id, blocks, msPerBlock),
         difficultyClose: String(back === 1 ? 5_000_000_000 : back === 2 ? 4_000_000_000 : 4_200_000_000 + (35 - back) * 20_000_000),
+        baseFeeClose: String(back === 1 ? 360_000_000_000 : back === 2 ? 400_000_000_000 : (360 + (back % 6) * 10) * 1_000_000_000),
+        feeMultiplierClose: String(BigInt(back === 1 ? 1_000 : back === 2 ? 800 : 900 + (back % 5) * 25) * 10n ** 18n),
         minersActive: 18 + (back % 9),
         rewards,
         minerFees,
@@ -147,6 +151,8 @@ export const AllGroups: StoryObj = overviewStory(
         expect(cardReading(canvasElement, 'Difficulty')).toEqual(['5B', '+25.00%'])
         expect(cardReading(canvasElement, 'Block Rewards')).toEqual(['134.4K NUMN', '+5.00%'])
         expect(cardReading(canvasElement, 'Miner Income')).toEqual(['135K NUMN', '+5.14%'])
+        expect(cardReading(canvasElement, 'EVM Base Fee')).toEqual(['360 gwei', '−10.00%'])
+        expect(cardReading(canvasElement, 'Fee Multiplier')).toEqual(['1,000', '+25.00%'])
         expect(cardReading(canvasElement, 'Calls by Pallet')).toEqual(['1,200', '+20.00%'])
         expect(cardReading(canvasElement, 'Fee Split')).toEqual(['25 NUMN', '+25.00%'])
         expect(cardReading(canvasElement, 'Active Accounts')).toEqual(['150', '+25.00%'])

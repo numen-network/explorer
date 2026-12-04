@@ -6,7 +6,7 @@ import {Tip} from '@/components/Tip'
 import {ThumbChart, type OverlaySeries, type StackedPart} from '@/components/charts'
 import {CardContent, CardHeader} from '@/components/ui/card'
 import {Empty, EmptyDescription} from '@/components/ui/empty'
-import {KPI_TONE, type ChartDef, type ChartKpi} from '@/lib/charts'
+import {KPI_TONE, chartUnit, type ChartDef, type ChartKpi} from '@/lib/charts'
 
 export interface ChartCardSeries {
     dates: string[]
@@ -32,6 +32,7 @@ export default function ChartCard({
     symbol: string
 }) {
     const href = `/charts/${def.slug}`
+    const unit = chartUnit(def, decimals, symbol)
     return (
         <CardLink href={href} className="min-w-0 gap-2 py-4 [--card-spacing:--spacing(5)] max-sm:[--card-spacing:--spacing(4)]">
             <CardHeader className="gap-1">
@@ -43,7 +44,7 @@ export default function ChartCard({
                 </div>
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span data-slot="chart-card-value" className="text-[18px] leading-snug font-semibold tracking-tight text-foreground wrap-anywhere">
-                        {latest ? <KpiValueView value={latest.value} decimals={decimals} symbol={symbol} /> : NONE}
+                        {latest ? <KpiValueView value={latest.value} decimals={unit.decimals} symbol={unit.symbol} /> : NONE}
                     </span>
                     {latest && (
                         <>
@@ -73,8 +74,8 @@ export default function ChartCard({
                         partsKind={def.partsKind}
                         overlay={series.overlay}
                         signed={def.signed}
-                        decimals={decimals}
-                        symbol={symbol}
+                        decimals={unit.decimals}
+                        symbol={unit.symbol}
                         name={def.valueLabel ?? (def.parts ? def.title : def.unit)}
                         kind={def.kind}
                         integer={def.kpiUnit === 'count'}

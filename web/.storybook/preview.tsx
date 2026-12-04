@@ -79,6 +79,8 @@ const preview: Preview = {
                             'Active Miners',
                             'Block Rewards',
                             'Miner Income',
+                            'EVM Base Fee',
+                            'Fee Multiplier',
                             'Signed Extrinsics',
                             'Total Signed Extrinsics',
                             'EVM Transactions',

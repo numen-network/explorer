@@ -1,5 +1,6 @@
 import {Between, In, LessThan} from 'typeorm'
 import {AccountDayDelta, BatchData, DayDelta, HourDelta} from './batch'
+import {evmEra} from './evm'
 import {Account, AccountDay, ActiveAccountPeriod, Block, DailyStat, HourlyStat, LockDayStat, MinerDayStat, PalletDayStat} from './model'
 import {constants, storage, v100} from './types'
 import type {RuntimeCtx} from './types/support'
@@ -77,6 +78,19 @@ async function sumLocks(at: HourDelta['header']): Promise<Map<string, {amount: b
         }
     }
     return out
+}
+
+async function readBaseFee(at: DayDelta['header']): Promise<bigint> {
+    if (evmEra(at) === 'frontier') {
+        const store = storage.baseFee.baseFeePerGas.v100
+        if (!store.is(at)) throw new Error(`unhandled spec version for base fee at block ${at.height}`)
+        return (await store.get(at)) ?? store.getDefault(at)
+    }
+    const store = storage.revive.ethereumBlock.v10200
+    if (!store.is(at)) throw new Error(`unhandled spec version for revive block at block ${at.height}`)
+    const block = await store.get(at)
+    if (block == null) throw new Error(`missing Revive.EthereumBlock at block ${at.height}`)
+    return block.baseFeePerGas
 }
 
 export function treasuryAccount(block: RuntimeCtx): string {
@@ -209,6 +223,7 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
     const inactiveIssuanceStore = storage.balances.inactiveIssuance.v100
     const accountStore = storage.system.account.v100
     const locksStore = storage.balances.locks.v100
+    const feeMultiplierStore = storage.transactionPayment.nextFeeMultiplier.v100
     const edConst = constants.balances.existentialDeposit.v100
 
     const hourBalances = new Map<string, AccountBalanceSnapshot>()
@@ -241,14 +256,16 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
     for (const day of dayIds) {
         const delta = batch.dayDeltas.get(day)!
         const at = delta.header
-        if (!totalIssuanceStore.is(at) || !inactiveIssuanceStore.is(at) || !accountStore.is(at) || !locksStore.is(at)) {
-            throw new Error(`unhandled spec version for issuance at block ${at.height}`)
+        if (!totalIssuanceStore.is(at) || !inactiveIssuanceStore.is(at) || !accountStore.is(at) || !locksStore.is(at) || !feeMultiplierStore.is(at)) {
+            throw new Error(`unhandled spec version for daily close at block ${at.height}`)
         }
-        const [issuanceTotal, issuanceInactive, treasury, locks] = await Promise.all([
+        const [issuanceTotal, issuanceInactive, treasury, locks, baseFeeClose, feeMultiplierClose] = await Promise.all([
             totalIssuanceStore.get(at),
             inactiveIssuanceStore.get(at),
             accountStore.get(at, treasuryAccount(at)),
             sumLocks(at),
+            readBaseFee(at),
+            feeMultiplierStore.get(at),
         ])
         let row = existing.get(day)
         if (row == null) {
@@ -264,6 +281,8 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
                 tsFirst: delta.tsFirst,
                 tsLast: delta.tsLast,
                 difficultyClose: delta.difficultyClose,
+                baseFeeClose: 0n,
+                feeMultiplierClose: 0n,
                 issuanceTotal: 0n,
                 issuanceInactive: 0n,
                 issuanceTransferable: 0n,
@@ -323,6 +342,8 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
         const closeBalances = hourBalances.get(closingHour.get(day)!)!
         row.issuanceTotal = issuanceTotal ?? totalIssuanceStore.getDefault(at)
         row.issuanceInactive = issuanceInactive ?? inactiveIssuanceStore.getDefault(at)
+        row.baseFeeClose = baseFeeClose
+        row.feeMultiplierClose = feeMultiplierClose ?? feeMultiplierStore.getDefault(at)
         row.issuanceTransferable = closeBalances.transferable
         row.issuanceReserved = closeBalances.reserved
         row.issuanceFrozen = closeBalances.frozen
