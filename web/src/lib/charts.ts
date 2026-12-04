@@ -353,7 +353,7 @@ export interface ChartContext {
 // read from it, only the plotted point is a float
 export type Ratio = [num: bigint, den: bigint]
 
-export type KpiMode = 'flow' | 'stock' | 'blockTime' | 'dailyAvg'
+export type KpiMode = 'flow' | 'stock' | 'blockTime' | 'dailyAvg' | 'ratio'
 export type KpiUnit = 'count' | 'compact' | 'amount' | 'seconds' | 'percent'
 export type KpiTone = 'pos' | 'neg' | 'idle'
 
@@ -730,6 +730,59 @@ export const CHARTS: ChartDef[] = [
         valueLabel: 'Fee Multiplier',
         kpiMode: 'stock',
         ...fixedAmount(d => d.feeMultiplierClose, 18, ''),
+    },
+    {
+        slug: 'block-fullness',
+        group: 'Network',
+        title: 'Block Fullness',
+        about: 'The Block Fullness chart shows average block capacity used on Numen per day, measured by ref_time weight across Normal, Operational, and Mandatory dispatch classes or by encoded block size.',
+        kind: 'bar',
+        unit: 'Block Fullness',
+        valueLabel: 'Block Fullness',
+        kpiMode: 'ratio',
+        viewsLabel: 'Dimension',
+        partsShare: false,
+        ...share(
+            d => BigInt(d.weightNormalRefTime) + BigInt(d.weightOperationalRefTime) + BigInt(d.weightMandatoryRefTime),
+            d => BigInt(d.weightMaxRefTime)
+        ),
+        views: [
+            {
+                key: 'weight',
+                label: 'Weight',
+                about: 'The Block Fullness chart shows average block capacity used on Numen per day, measured by ref_time weight across Normal, Operational, and Mandatory dispatch classes or by encoded block size.',
+                valueTip: 'Normal + Operational + Mandatory ref_time weight divided by total maximum block ref_time weight.',
+                partsShare: false,
+                values: ({days}) =>
+                    days.map(d => [
+                        BigInt(d.weightNormalRefTime) + BigInt(d.weightOperationalRefTime) + BigInt(d.weightMandatoryRefTime),
+                        BigInt(d.weightMaxRefTime),
+                    ]),
+                parts: [
+                    {key: 'normal', label: 'Normal', color: ACCENT, pick: d => BigInt(d.weightNormalRefTime)},
+                    {key: 'operational', label: 'Operational', color: WARN, pick: d => BigInt(d.weightOperationalRefTime)},
+                    {key: 'mandatory', label: 'Mandatory', color: DIM, pick: d => BigInt(d.weightMandatoryRefTime)},
+                ],
+            },
+            {
+                key: 'size',
+                label: 'Block Size',
+                about: 'The Block Fullness chart shows average encoded block size as a share of the maximum block length on Numen per day.',
+                valueTip: 'Encoded block size divided by total maximum block length.',
+                values: ({days}) => days.map(d => [BigInt(d.blockSize), BigInt(d.blockSizeMax)]),
+            },
+        ],
+    },
+    {
+        slug: 'gas-used',
+        group: 'Network',
+        title: 'EVM Gas Used',
+        about: 'The EVM Gas Used chart shows total EVM gas consumed on Numen per day. The higher the number is, the more EVM transactions and contract calls run on the network.',
+        kind: 'bar',
+        unit: 'Gas Used',
+        valueLabel: 'Gas Used',
+        kpiMode: 'flow',
+        ...count(d => d.evmGasUsed, 'compact'),
     },
     {
         slug: 'extrinsics',
@@ -1183,6 +1236,18 @@ export function chartKpis(
         return [total, unit]
     }
 
+    const ratioIn = (from: string, to: string): Ratio | null => {
+        let num = 0n
+        let den = 0n
+        for (let i = 0; i < completed.length; i++) {
+            const id = completed[i].id
+            if (id < from || id > to) continue
+            num += vals[i][0]
+            den += vals[i][1]
+        }
+        return den > 0n ? [num, den] : null
+    }
+
     const closeRowAt = (day: string): {day: string; ratio: Ratio} | undefined => {
         for (let i = completed.length - 1; i >= 0; i--) {
             if (completed[i].id <= day) return {day: completed[i].id, ratio: vals[i]}
@@ -1229,6 +1294,20 @@ export function chartKpis(
                     label: n === 1 ? 'Yesterday' : `${n}d avg`,
                     tip: n === 1 ? `UTC day ${endDay}. Percentage change compared to the previous day.` : `Daily average from ${shownStart} to ${endDay} (UTC). Percentage change compared to the previous ${n} days.`,
                     value: {kind: 'text', text: n === 1 ? fmtInt(curSum) : fmtAvg(curSum, span)},
+                    ...move,
+                }
+            }
+            case 'ratio': {
+                const cur = ratioIn(start, endDay)
+                const prev = hasPrev ? ratioIn(prevStart, prevEnd) : null
+                const move = cur && prev ? ppChange(cur, prev) : IDLE
+                return {
+                    label: n === 1 ? 'Yesterday' : `${n}d avg`,
+                    tip:
+                        n === 1
+                            ? `UTC day ${endDay}. Capacity-weighted mean. Percentage-point change compared to the previous day.`
+                            : `Capacity-weighted mean from ${shownStart} to ${endDay} (UTC). Percentage-point change compared to the previous ${n} days.`,
+                    value: cur ? {kind: 'text', text: fmtPct(cur[0], cur[1])} : {kind: 'none'},
                     ...move,
                 }
             }
@@ -1458,7 +1537,9 @@ export function chartValueHeader(def: ChartDef, symbol: string): string {
 
 function dayReading(def: ChartDef, day: DailyRow, decimals: number, symbol: string, ctx?: ChartContext): Ratio | null {
     if (def.kpiMode === 'blockTime' && day.blocks <= 1) return null
-    return def.values({days: [day], decimals, symbol, ...(ctx ?? {})})[0]
+    const r = def.values({days: [day], decimals, symbol, ...(ctx ?? {})})[0]
+    if (def.kpiMode === 'ratio' && r[1] <= 0n) return null
+    return r
 }
 
 function diffReading(def: ChartDef, bucket: ChartBucket, decimals: number, sorted: DailyRow[], ctx?: ChartContext): Ratio | null {
@@ -1504,6 +1585,16 @@ export function bucketReading(
         }
         case 'dailyAvg':
             return [BigInt(miners?.get(bucket.key) ?? 0), 1n]
+        case 'ratio': {
+            const vals = def.values({days: bucket.days, decimals, symbol, ...(ctx ?? {})})
+            let num = 0n
+            let den = 0n
+            for (const [n, d] of vals) {
+                num += n
+                den += d
+            }
+            return den > 0n ? [num, den] : null
+        }
     }
 }
 
@@ -1569,6 +1660,7 @@ export function chartTableRows(
             : bucketReading(def, bucket, decimals, symbol, granularity, miners, ctx)
 
     const isAmountParts = def.kpiUnit === 'amount'
+    const isPercentParts = def.kpiUnit === 'percent'
     const unit = chartUnit(def, decimals, symbol)
     const showPartShares = def.partsShare !== false
     return rowBuckets.map(bucket => {
@@ -1583,10 +1675,11 @@ export function chartTableRows(
         const parts = def.parts?.map((p, i) => {
             const partVal = rawParts![i]
             const share = showPartShares && cur ? fmtPct(partVal, cur[0]) : '—'
+            const pctPart = cur ? fmtPct(partVal, cur[1]) : '—'
             return {
                 key: p.key,
-                value: isAmountParts ? fmtBalance(partVal, unit.decimals) : fmtInt(partVal),
-                csvValue: isAmountParts ? fmtDecimal(partVal, unit.decimals) : String(partVal),
+                value: isPercentParts ? pctPart : isAmountParts ? fmtBalance(partVal, unit.decimals) : fmtInt(partVal),
+                csvValue: isPercentParts ? (pctPart === '—' ? '' : pctPart) : isAmountParts ? fmtDecimal(partVal, unit.decimals) : String(partVal),
                 share,
                 csvShare: share === '—' ? '' : share,
             }
@@ -1633,9 +1726,11 @@ export function chartCsv(
                 ? showPartShares
                     ? [`${p.label} (${symbol})`, `${p.label} (%)`]
                     : [`${p.label} (${symbol})`]
-                : showPartShares
-                  ? [p.label, `${p.label} (%)`]
-                  : [p.label]
+                : def.kpiUnit === 'percent'
+                  ? [`${p.label} (%)`]
+                  : showPartShares
+                    ? [p.label, `${p.label} (%)`]
+                    : [p.label]
         ) ?? []
     const ratioHeaders = def.ratioLabels ? [`${def.ratioLabels[0]} (${symbol})`, `${def.ratioLabels[1]} (${symbol})`] : []
     const overlayHeaders = def.overlay ? [`${def.overlay.label} (${symbol})`] : []

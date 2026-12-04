@@ -72,13 +72,14 @@ export default function ChartCard({
                         planck={series.planck}
                         parts={series.parts}
                         partsKind={def.partsKind}
+                        showShares={def.partsShare !== false}
                         overlay={series.overlay}
                         signed={def.signed}
                         decimals={unit.decimals}
                         symbol={unit.symbol}
                         name={def.valueLabel ?? (def.parts ? def.title : def.unit)}
                         kind={def.kind}
-                        integer={def.kpiUnit === 'count'}
+                        integer={def.kpiUnit === 'count' || def.kpiUnit === 'compact'}
                         percent={def.kpiUnit === 'percent'}
                     />
                 )}

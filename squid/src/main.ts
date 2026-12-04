@@ -149,7 +149,11 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
     if (era === 'frontier') await mapFrontierEvm(batch, b, block, timestamp)
     else await mapReviveEvm(batch, b, block, timestamp, {author, treasury, deposits})
     const evmExtrinsics = new Set<string>()
-    for (let i = evmBefore; i < batch.evmTxs.length; i++) evmExtrinsics.add(batch.evmTxs[i].extrinsic.id)
+    let evmGasUsed = 0n
+    for (let i = evmBefore; i < batch.evmTxs.length; i++) {
+        evmExtrinsics.add(batch.evmTxs[i].extrinsic.id)
+        evmGasUsed += batch.evmTxs[i].gasUsed
+    }
     let transferVolume = 0n
     for (let i = transfersBefore; i < batch.transfers.length; i++) transferVolume += batch.transfers[i].amount
     let fees = 0n
@@ -186,6 +190,7 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         else substrateFees += total
         if (ext.signature != null) signed += 1
     }
+    const limits = blockLimits(h)
     accumulateDay(batch, block, timestamp, h, {
         extrinsicsSigned: signed,
         transfers: batch.transfers.length - transfersBefore,
@@ -197,6 +202,9 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         tip: tipTotal,
         evmFees,
         substrateFees,
+        weightMaxRefTime: limits.maxRefTime,
+        blockSizeMax: limits.maxLength,
+        evmGasUsed,
         referendaNew: b.events.reduce((n, ev) => n + (ev.name === 'Referenda.Submitted' ? 1 : 0), 0),
     })
 }
@@ -793,6 +801,25 @@ async function currentBlockWeight(h: BlockHeader<Fields>) {
     const s = storage.system.blockWeight.v100
     if (!s.is(h)) throw new Error(`unhandled System.BlockWeight shape at block ${h.height}`)
     return (await s.get(h)) ?? s.getDefault(h)
+}
+
+const blockLimitsCache = new Map<number, {maxRefTime: bigint; maxLength: bigint}>()
+
+function blockLimits(h: BlockHeader<Fields>): {maxRefTime: bigint; maxLength: bigint} {
+    const spec = h._runtime.specVersion
+    const cached = blockLimitsCache.get(spec)
+    if (cached != null) return cached
+    const weights = constants.system.blockWeights.v100
+    const length = constants.system.blockLength.v100
+    if (!weights.is(h)) throw new Error(`unhandled System.BlockWeights shape at block ${h.height}`)
+    if (!length.is(h)) throw new Error(`unhandled System.BlockLength shape at block ${h.height}`)
+    const {normal, operational, mandatory} = length.get(h).max
+    const limits = {
+        maxRefTime: weights.get(h).maxBlock.refTime,
+        maxLength: BigInt(Math.max(normal, operational, mandatory)),
+    }
+    blockLimitsCache.set(spec, limits)
+    return limits
 }
 
 const hexByteLength = (hex: string): number => (hex.length - 2) / 2

@@ -4,7 +4,7 @@ import {TabNav, type TabItem} from '@/components/Tabs'
 import {withHeads} from '@/components/withHeads'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {CHARTS, GROUPS, chartKpis, chartOverviewDays, chartView, groupBySlug, groupPalletDays, groupSlug, shiftDay, type ChartDef, type ChartInput} from '@/lib/charts'
-import {fmtPct, planckToNum} from '@/lib/format'
+import {fmtPct, pctToNum, planckToNum} from '@/lib/format'
 import {chartOverview, chartPalletDays, genesisIssuance} from '@/lib/gql'
 
 export const dynamic = 'force-dynamic'
@@ -50,18 +50,21 @@ async function ChartsPage(props: PageProps<'/charts'>) {
         const values = ratios.map(r => def.plot(r, input))
         if (def.parts) {
             const isAmount = def.kpiUnit === 'amount'
+            const isPercent = def.kpiUnit === 'percent'
             return {
                 dates,
                 labels,
                 values,
                 ...(isAmount ? {planck: ratios.map(r => String(r[0]))} : {}),
+                ...(isPercent ? {tips: ratios.map(r => def.format(r, input))} : {}),
                 parts: def.parts.map(p => {
                     const raw = windowDays.map(d => p.pick(d, input))
                     return {
                         name: p.label,
                         color: p.color,
-                        values: raw.map(v => (isAmount ? planckToNum(v, chain.decimals) : Number(v))),
+                        values: raw.map((v, i) => (isAmount ? planckToNum(v, chain.decimals) : isPercent ? pctToNum(v, ratios[i][1]) : Number(v))),
                         ...(isAmount ? {planck: raw.map(String)} : {}),
+                        ...(isPercent ? {tips: raw.map((v, i) => fmtPct(v, ratios[i][1]))} : {}),
                         shares: raw.map((v, i) => fmtPct(v, ratios[i][0])),
                     }
                 }),

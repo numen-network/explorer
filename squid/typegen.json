@@ -24,6 +24,8 @@
     "Precompiles.BalancesErc20",
     "Referenda.SubmissionDeposit",
     "Referenda.Tracks",
+    "System.BlockLength",
+    "System.BlockWeights",
     "Treasury.PalletId",
     "Validator.SessionPeriod",
     "Validator.SessionOffset"

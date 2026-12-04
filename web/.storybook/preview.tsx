@@ -81,6 +81,8 @@ const preview: Preview = {
                             'Miner Income',
                             'EVM Base Fee',
                             'Fee Multiplier',
+                            'Block Fullness',
+                            'EVM Gas Used',
                             'Signed Extrinsics',
                             'Total Signed Extrinsics',
                             'EVM Transactions',

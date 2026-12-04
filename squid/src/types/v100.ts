@@ -130,6 +130,88 @@ export interface TrackDetails {
     minSupport: Curve
 }
 
+export const BlockLength: sts.Type<BlockLength> = sts.struct(() => {
+    return  {
+        max: Type_224,
+        maxHeaderSize: sts.option(() => sts.number()),
+    }
+})
+
+export const Type_224: sts.Type<Type_224> = sts.struct(() => {
+    return  {
+        normal: sts.number(),
+        operational: sts.number(),
+        mandatory: sts.number(),
+    }
+})
+
+export interface Type_224 {
+    normal: number
+    operational: number
+    mandatory: number
+}
+
+export interface BlockLength {
+    max: Type_224
+    maxHeaderSize?: (number | undefined)
+}
+
+export const BlockWeights: sts.Type<BlockWeights> = sts.struct(() => {
+    return  {
+        baseBlock: Weight,
+        maxBlock: Weight,
+        perClass: Type_220,
+    }
+})
+
+export const Type_220: sts.Type<Type_220> = sts.struct(() => {
+    return  {
+        normal: WeightsPerClass,
+        operational: WeightsPerClass,
+        mandatory: WeightsPerClass,
+    }
+})
+
+export const WeightsPerClass: sts.Type<WeightsPerClass> = sts.struct(() => {
+    return  {
+        baseExtrinsic: Weight,
+        maxExtrinsic: sts.option(() => Weight),
+        maxTotal: sts.option(() => Weight),
+        reserved: sts.option(() => Weight),
+    }
+})
+
+export interface WeightsPerClass {
+    baseExtrinsic: Weight
+    maxExtrinsic?: (Weight | undefined)
+    maxTotal?: (Weight | undefined)
+    reserved?: (Weight | undefined)
+}
+
+export interface Weight {
+    refTime: bigint
+    proofSize: bigint
+}
+
+export interface Type_220 {
+    normal: WeightsPerClass
+    operational: WeightsPerClass
+    mandatory: WeightsPerClass
+}
+
+export const Weight: sts.Type<Weight> = sts.struct(() => {
+    return  {
+        refTime: sts.bigint(),
+        proofSize: sts.bigint(),
+    }
+})
+
+export interface BlockWeights {
+    baseBlock: Weight
+    maxBlock: Weight
+    perClass: Type_220
+}
+
 export type ReceiptV4 = ReceiptV4_EIP1559 | ReceiptV4_EIP2930 | ReceiptV4_EIP7702 | ReceiptV4_Legacy
 
 export interface ReceiptV4_EIP1559 {
@@ -1398,23 +1480,11 @@ export interface PerDispatchClass {
     mandatory: Weight
 }
 
-export interface Weight {
-    refTime: bigint
-    proofSize: bigint
-}
-
 export const PerDispatchClass: sts.Type<PerDispatchClass> = sts.struct(() => {
     return  {
         normal: Weight,
         operational: Weight,
         mandatory: Weight,
-    }
-})
-
-export const Weight: sts.Type<Weight> = sts.struct(() => {
-    return  {
-        refTime: sts.bigint(),
-        proofSize: sts.bigint(),
     }
 })
 

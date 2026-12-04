@@ -50,7 +50,7 @@ import {
     type ChartInput,
     type Ratio,
 } from '@/lib/charts'
-import {fmtInt, fmtPct, planckToNum} from '@/lib/format'
+import {fmtInt, fmtPct, pctToNum, planckToNum} from '@/lib/format'
 import {chartActiveAccountPeriods, chartLockDays, chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {paging} from '@/lib/paging'
@@ -177,6 +177,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
           }))
     const fiveKpis = kpis.length === 5
     const isAmountParts = def.kpiUnit === 'amount'
+    const isPercentParts = def.kpiUnit === 'percent'
     const bucketedParts = !isDaily && def.parts ? buckets.map(b => bucketParts(def, b, chartCtx)!) : null
     const stackedParts: StackedPart[] | null = def.parts
         ? def.parts.map((p, partIndex) => {
@@ -184,8 +185,9 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
               return {
                   name: p.label,
                   color: p.color,
-                  values: raw.map(v => (isAmountParts ? planckToNum(v, chain.decimals) : Number(v))),
+                  values: raw.map((v, i) => (isAmountParts ? planckToNum(v, chain.decimals) : isPercentParts ? pctToNum(v, values[i][1]) : Number(v))),
                   ...(isAmountParts ? {planck: raw.map(String)} : {}),
+                  ...(isPercentParts ? {tips: raw.map((v, i) => fmtPct(v, values[i][1]))} : {}),
                   shares: raw.map((v, i) => fmtPct(v, values[i][0])),
               }
           })
@@ -346,11 +348,13 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             sublabels={sublabels}
                                             totalName={totalLabel}
                                             totalPlanck={isAmountParts ? values.map(v => String(v[0])) : undefined}
-                                            totalValues={def.partsKind === 'lines' ? values.map(v => def.plot(v, input)) : isAmountParts ? undefined : values.map(v => Number(v[0]))}
+                                            totalValues={def.partsKind === 'lines' ? values.map(v => def.plot(v, input)) : isAmountParts || isPercentParts ? undefined : values.map(v => Number(v[0]))}
+                                            totalTips={isPercentParts ? values.map(v => def.format(v, input)) : undefined}
                                             parts={stackedParts}
                                             decimals={isAmountParts ? chain.decimals : undefined}
                                             symbol={isAmountParts ? chain.symbol : undefined}
                                             integer={def.kpiUnit === 'count'}
+                                            percent={isPercentParts}
                                             mode={def.partsKind}
                                             showShares={def.partsShare !== false}
                                         />
@@ -378,7 +382,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             symbol={def.kpiUnit === 'amount' ? unit.symbol : undefined}
                                             name={def.unit}
                                             kind={def.kind}
-                                            integer={def.kpiUnit === 'count'}
+                                            integer={def.kpiUnit === 'count' || def.kpiUnit === 'compact'}
                                             percent={def.kpiUnit === 'percent'}
                                             ratioDetail={
                                                 def.ratioLabels
@@ -423,7 +427,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         valueTip={def.valueTip ?? def.partsTip}
                         parts={partMeta}
                         partsShare={def.partsShare !== false}
-                        partsUnit={isAmountParts ? chain.symbol : undefined}
+                        partsUnit={isAmountParts ? chain.symbol : isPercentParts ? '%' : undefined}
                         ratioCols={def.ratioLabels ? [`${def.ratioLabels[0]} (${chain.symbol})`, `${def.ratioLabels[1]} (${chain.symbol})`] : undefined}
                         overlayHeader={def.overlay ? `${def.overlay.label} (${chain.symbol})` : undefined}
                     />

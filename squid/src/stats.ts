@@ -116,7 +116,26 @@ export function accountDay(batch: BatchData, at: Date, account: string): Account
     return batch.accountDay(at, account)
 }
 
-export function accumulateDay(batch: BatchData, block: Block, at: Date, header: RuntimeCtx, delta: Omit<DayDelta, 'tsFirst' | 'tsLast' | 'difficultyClose' | 'blocks' | 'rewards' | 'minerFees' | 'header'>): void {
+export function accumulateDay(
+    batch: BatchData,
+    block: Block,
+    at: Date,
+    header: RuntimeCtx,
+    delta: Omit<
+        DayDelta,
+        | 'tsFirst'
+        | 'tsLast'
+        | 'difficultyClose'
+        | 'blocks'
+        | 'rewards'
+        | 'minerFees'
+        | 'weightNormalRefTime'
+        | 'weightOperationalRefTime'
+        | 'weightMandatoryRefTime'
+        | 'blockSize'
+        | 'header'
+    >
+): void {
     const day = at.toISOString().slice(0, 10)
     let d = batch.dayDeltas.get(day)
     if (d == null) {
@@ -132,6 +151,13 @@ export function accumulateDay(batch: BatchData, block: Block, at: Date, header: 
             tip: 0n,
             evmFees: 0n,
             substrateFees: 0n,
+            weightNormalRefTime: 0n,
+            weightOperationalRefTime: 0n,
+            weightMandatoryRefTime: 0n,
+            weightMaxRefTime: 0n,
+            blockSize: 0n,
+            blockSizeMax: 0n,
+            evmGasUsed: 0n,
             referendaNew: 0,
             rewards: 0n,
             minerFees: 0n,
@@ -153,6 +179,13 @@ export function accumulateDay(batch: BatchData, block: Block, at: Date, header: 
     d.tip += delta.tip
     d.evmFees += delta.evmFees
     d.substrateFees += delta.substrateFees
+    d.weightNormalRefTime += block.weightNormalRefTime
+    d.weightOperationalRefTime += block.weightOperationalRefTime
+    d.weightMandatoryRefTime += block.weightMandatoryRefTime
+    d.weightMaxRefTime += delta.weightMaxRefTime
+    d.blockSize += BigInt(block.size)
+    d.blockSizeMax += delta.blockSizeMax
+    d.evmGasUsed += delta.evmGasUsed
     d.referendaNew += delta.referendaNew
     d.rewards += block.reward
     d.minerFees += block.minerFees
@@ -306,6 +339,13 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
                 tip: 0n,
                 evmFees: 0n,
                 substrateFees: 0n,
+                weightNormalRefTime: 0n,
+                weightOperationalRefTime: 0n,
+                weightMandatoryRefTime: 0n,
+                weightMaxRefTime: 0n,
+                blockSize: 0n,
+                blockSizeMax: 0n,
+                evmGasUsed: 0n,
             })
         }
         row.blocks += delta.blocks
@@ -333,6 +373,13 @@ export async function finalizeStats(ctx: {store: any}, batch: BatchData, newlyAc
         row.tip += delta.tip
         row.evmFees += delta.evmFees
         row.substrateFees += delta.substrateFees
+        row.weightNormalRefTime += delta.weightNormalRefTime
+        row.weightOperationalRefTime += delta.weightOperationalRefTime
+        row.weightMandatoryRefTime += delta.weightMandatoryRefTime
+        row.weightMaxRefTime += delta.weightMaxRefTime
+        row.blockSize += delta.blockSize
+        row.blockSizeMax += delta.blockSizeMax
+        row.evmGasUsed += delta.evmGasUsed
         cumExtrinsicsSigned = row.cumExtrinsicsSigned
         cumTransfers = row.cumTransfers
         cumTransferVolume = row.cumTransferVolume

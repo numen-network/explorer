@@ -114,6 +114,14 @@ function percentAxis(values: number[], splitNumber?: number): object {
     }
 }
 
+function percentBarAxis(splitNumber?: number): object {
+    return {
+        ...valAxis(false),
+        ...(splitNumber != null ? {splitNumber} : {}),
+        axisLabel: {color: SUB, fontSize: 11, textMargin: [0, 8], formatter: (v: number) => `${fmtTick(v)}%`},
+    }
+}
+
 // echarts shrinks the plot from these offsets until every axis label and its
 // text margin fit on the canvas, the bottom offset staying clear for the
 // controls under a chart. a y label's side margin is its gap to the edge
@@ -868,7 +876,7 @@ export function SeriesChart({
         grid: plotGrid({left: room, right: room, top: 20, bottom: 58}),
         dataZoom: [{type: 'inside'}, zoomRail(values.length > 1)],
         xAxis: catAxis(labels),
-        yAxis: (percent ? percentAxis(values) : {...(valAxis(kind === 'line' && !flat) as object), ...(integer ? {minInterval: 1} : {})}) as never,
+        yAxis: (percent ? (kind === 'bar' ? percentBarAxis() : percentAxis(values)) : {...(valAxis(kind === 'line' && !flat) as object), ...(integer ? {minInterval: 1} : {})}) as never,
         series: [
             kind === 'bar'
                 ? {name, type: 'bar' as const, barMaxWidth: 24, itemStyle: {color: ACCENT_SOFT, borderRadius: [3, 3, 0, 0]}, data: values}
@@ -892,6 +900,7 @@ export interface StackedPart {
     color: string
     values: number[]
     planck?: string[]
+    tips?: string[]
     shares: string[]
 }
 
@@ -927,10 +936,12 @@ export function StackedSeriesChart({
     totalName,
     totalPlanck,
     totalValues,
+    totalTips,
     parts,
     decimals,
     symbol,
     integer = false,
+    percent = false,
     mode = 'bar',
     showShares = true,
     height = 420,
@@ -940,10 +951,12 @@ export function StackedSeriesChart({
     totalName: string
     totalPlanck?: string[]
     totalValues?: number[]
+    totalTips?: string[]
     parts: StackedPart[]
     decimals?: number
     symbol?: string
     integer?: boolean
+    percent?: boolean
     mode?: 'bar' | 'area' | 'lines'
     showShares?: boolean
     height?: number
@@ -991,7 +1004,7 @@ export function StackedSeriesChart({
                                 {totalName}
                             </span>
                             <span className="font-semibold">
-                                {isAmount ? <Approx planck={totalPlanck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(totalValues?.[i] ?? 0)}
+                                {isAmount ? <Approx planck={totalPlanck[i]} decimals={decimals} symbol={symbol} /> : totalTips ? totalTips[i] : fmtInt(totalValues?.[i] ?? 0)}
                             </span>
                         </div>
                         {parts.map(p => (
@@ -1001,7 +1014,7 @@ export function StackedSeriesChart({
                                     {p.name}
                                 </span>
                                 <span className="ml-auto font-semibold whitespace-nowrap">
-                                    {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(p.values[i])}
+                                    {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> : p.tips ? p.tips[i] : fmtInt(p.values[i])}
                                     {showShares && (
                                         <>
                                             {' '}
@@ -1022,7 +1035,7 @@ export function StackedSeriesChart({
         grid: plotGrid({left: room, right: room, top: 20, bottom: 86}),
         dataZoom: [{type: 'inside'}, zoomRail(labels.length > 1)],
         xAxis: catAxis(labels),
-        yAxis: {...(valAxis(false) as object), ...(integer ? {minInterval: 1} : {})} as never,
+        yAxis: (percent ? percentBarAxis() : {...(valAxis(false) as object), ...(integer ? {minInterval: 1} : {})}) as never,
         series:
             mode === 'area'
                 ? parts.map(p => ({
@@ -1478,6 +1491,7 @@ export function ThumbChart({
     planck,
     parts,
     partsKind = 'bar',
+    showShares = true,
     overlay,
     signed = false,
     decimals,
@@ -1495,6 +1509,7 @@ export function ThumbChart({
     planck?: string[]
     parts?: StackedPart[]
     partsKind?: 'bar' | 'area' | 'lines'
+    showShares?: boolean
     overlay?: OverlaySeries
     signed?: boolean
     decimals?: number
@@ -1525,7 +1540,7 @@ export function ThumbChart({
                             <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
                                 <span className="text-muted-foreground">{name}</span>
                                 <span className="font-semibold">
-                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(values[i])}
+                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} /> : tips ? tips[i] : fmtInt(values[i])}
                                 </span>
                             </div>
                             {parts.map(p => (
@@ -1535,8 +1550,13 @@ export function ThumbChart({
                                         {p.name}
                                     </span>
                                     <span className="ml-auto font-semibold whitespace-nowrap">
-                                        {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> : fmtInt(p.values[i])}{' '}
-                                        <span className="font-normal text-muted-foreground">({p.shares[i]})</span>
+                                        {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> : p.tips ? p.tips[i] : fmtInt(p.values[i])}
+                                        {showShares && (
+                                            <>
+                                                {' '}
+                                                <span className="font-normal text-muted-foreground">({p.shares[i]})</span>
+                                            </>
+                                        )}
                                     </span>
                                 </div>
                             ))}
@@ -1590,7 +1610,9 @@ export function ThumbChart({
         grid: plotGrid({left: room, right: room, top: 8, bottom: 0}),
         xAxis: catAxis(labels),
         yAxis: (percent
-            ? percentAxis(values, 2)
+            ? kind === 'line' && !parts
+                ? percentAxis(values, 2)
+                : percentBarAxis(2)
             : {
                   ...(valAxis(kind === 'line' && !parts && !overlay && !flat) as object),
                   splitNumber: 2,

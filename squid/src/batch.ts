@@ -84,6 +84,13 @@ export interface DayDelta {
     tip: bigint
     evmFees: bigint
     substrateFees: bigint
+    weightNormalRefTime: bigint
+    weightOperationalRefTime: bigint
+    weightMandatoryRefTime: bigint
+    weightMaxRefTime: bigint
+    blockSize: bigint
+    blockSizeMax: bigint
+    evmGasUsed: bigint
     referendaNew: number
     rewards: bigint
     minerFees: bigint

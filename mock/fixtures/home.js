@@ -65,6 +65,13 @@ export function chainDays(head = HEAD) {
                 : frontier
                   ? String(BigInt(Math.round((0.1 + 0.02 * (1 + swing(d, 10))) * 1_000_000)) * 10n ** 12n)
                   : String(BigInt(Math.round((1000 + 25 * (1 + swing(d, 10))) * 1_000)) * 10n ** 15n)
+        const weightMaxRefTime = String(BigInt(blocks) * 2_000_000_000_000n)
+        const weightMandatoryRefTime = String(BigInt(blocks) * 4_728_115_504n)
+        const weightNormalRefTime = String(BigInt(Math.round(blocks * (28_000_000_000 + 18_000_000_000 * (1 + swing(d, 11))) * (d % 17 === 0 ? 3.5 : 1))))
+        const weightOperationalRefTime = String(BigInt(Math.round(blocks * (2_200_000_000 + 1_400_000_000 * (1 + swing(d, 12))))))
+        const blockSizeMax = String(BigInt(blocks) * 5_242_880n)
+        const blockSize = String(BigInt(blocks) * BigInt(4_200 + Math.round(1_800 * (1 + swing(d, 14)))) + BigInt(extrinsicsSigned) * 600n + BigInt(evmTxs) * 1_000n)
+        const evmGasUsed = String(BigInt(evmTxs) * BigInt(52_000 + Math.round(28_000 * (1 + swing(d, 13)))))
         const date = new Date(first + d * DAY).toISOString()
         return {
             id: date.slice(0, 10),
@@ -103,6 +110,13 @@ export function chainDays(head = HEAD) {
             tip: String(tipBig),
             evmFees: String(evmFeesBig),
             substrateFees: String(substrateFeesBig),
+            weightNormalRefTime,
+            weightOperationalRefTime,
+            weightMandatoryRefTime,
+            weightMaxRefTime,
+            blockSize,
+            blockSizeMax,
+            evmGasUsed,
         }
     })
 }

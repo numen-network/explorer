@@ -1273,6 +1273,20 @@ type DailyStat @entity {
   evmFees: BigInt!
   "fees paid by Substrate extrinsics that day, tips included"
   substrateFees: BigInt!
+  "Normal dispatch class ref_time weight summed across that day's blocks"
+  weightNormalRefTime: BigInt!
+  "Operational dispatch class ref_time weight summed across that day's blocks"
+  weightOperationalRefTime: BigInt!
+  "Mandatory dispatch class ref_time weight summed across that day's blocks"
+  weightMandatoryRefTime: BigInt!
+  "System.BlockWeights.maxBlock.refTime summed across that day's blocks"
+  weightMaxRefTime: BigInt!
+  "encoded block size in bytes summed across that day's blocks"
+  blockSize: BigInt!
+  "System.BlockLength maximum block length in bytes summed across that day's blocks"
+  blockSizeMax: BigInt!
+  "gasUsed summed across Ethereum transactions that day"
+  evmGasUsed: BigInt!
 }
 
 type HourlyStat @entity {

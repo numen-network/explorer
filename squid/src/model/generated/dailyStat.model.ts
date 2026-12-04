@@ -168,4 +168,46 @@ export class DailyStat {
      */
     @BigIntColumn_({nullable: false})
     substrateFees!: bigint
+
+    /**
+     * Normal dispatch class ref_time weight summed across that day's blocks
+     */
+    @BigIntColumn_({nullable: false})
+    weightNormalRefTime!: bigint
+
+    /**
+     * Operational dispatch class ref_time weight summed across that day's blocks
+     */
+    @BigIntColumn_({nullable: false})
+    weightOperationalRefTime!: bigint
+
+    /**
+     * Mandatory dispatch class ref_time weight summed across that day's blocks
+     */
+    @BigIntColumn_({nullable: false})
+    weightMandatoryRefTime!: bigint
+
+    /**
+     * System.BlockWeights.maxBlock.refTime summed across that day's blocks
+     */
+    @BigIntColumn_({nullable: false})
+    weightMaxRefTime!: bigint
+
+    /**
+     * encoded block size in bytes summed across that day's blocks
+     */
+    @BigIntColumn_({nullable: false})
+    blockSize!: bigint
+
+    /**
+     * System.BlockLength maximum block length in bytes summed across that day's blocks
+     */
+    @BigIntColumn_({nullable: false})
+    blockSizeMax!: bigint
+
+    /**
+     * gasUsed summed across Ethereum transactions that day
+     */
+    @BigIntColumn_({nullable: false})
+    evmGasUsed!: bigint
 }
