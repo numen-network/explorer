@@ -181,10 +181,18 @@ export const loadPublishedContractsOrder = createLoader(publishedContractsOrder)
 export const NFT_INVENTORY_ORDERS = ['asc', 'desc'] as const
 export type NftInventoryOrder = (typeof NFT_INVENTORY_ORDERS)[number]
 
+export const NFT_INVENTORY_VIEWS = ['grid', 'list'] as const
+export type NftInventoryView = (typeof NFT_INVENTORY_VIEWS)[number]
+
+export const nftInventoryViewFilter = {
+    view: parseAsStringLiteral(NFT_INVENTORY_VIEWS).withDefault('grid'),
+}
+
 // highest token ID first unless the url asks for ascending order
 export const nftInventoryFilters = {
     ...searchFilter,
     order: parseAsStringLiteral(NFT_INVENTORY_ORDERS).withDefault('desc'),
+    ...nftInventoryViewFilter,
 }
 
 export const loadNftInventoryFilters = createLoader(nftInventoryFilters)

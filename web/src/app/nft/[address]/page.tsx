@@ -7,6 +7,7 @@ import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import HolderDistribution from '@/components/HolderDistribution'
 import {BlockLink, EvmAddrLink, EvmTxLink} from '@/components/links'
+import NftInventoryPanel from '@/components/NftInventoryPanel'
 import {NftTransfersTable} from '@/components/NftTransfersTable'
 import Pager from '@/components/Pager'
 import SearchBox from '@/components/SearchBox'
@@ -46,8 +47,9 @@ import {
     proxyUpgradeable,
     utcYesterdayWindows,
 } from '@/lib/nft'
+import {nftMetadataConfig} from '@/lib/nftMetadata'
 import {paging} from '@/lib/paging'
-import {NftHoldersTable, NftInventoryTable} from './tables'
+import {NftHoldersTable} from './tables'
 
 export const dynamic = 'force-dynamic'
 
@@ -58,13 +60,6 @@ export async function generateMetadata(props: PageProps<'/nft/[address]'>) {
 
 function holdersHref(address: string, q: string) {
     const qs = new URLSearchParams({tab: 'holders'})
-    if (q) qs.set('q', q)
-    return `/nft/${address}?${qs}`
-}
-
-function inventoryHref(address: string, order: NftInventoryOrder, q: string) {
-    const qs = new URLSearchParams({tab: 'inventory'})
-    if (order === 'asc') qs.set('order', 'asc')
     if (q) qs.set('q', q)
     return `/nft/${address}?${qs}`
 }
@@ -189,28 +184,21 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
             : invQuery
               ? 'No matching token IDs.'
               : 'No token IDs held.'
-    const nextOrder: NftInventoryOrder = invFilters.order === 'desc' ? 'asc' : 'desc'
+    const {rpcUrl, ipfsGateway} = nftMetadataConfig()
 
     const inventory = (
-        <>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm text-muted-foreground">
-                    A total of <span className="font-medium text-foreground">{fmtInt(invTotal)}</span> {invTotal === 1 ? 'token ID' : 'token IDs'}
-                </p>
-                <SearchBox placeholder={is721 ? 'Search by Token Holder / Token ID' : 'Search by Token ID'} className="w-full sm:w-80" />
-            </div>
-            <Card size="flush">
-                <NftInventoryTable
-                    rows={invRows}
-                    collection={address}
-                    standard={col.standard}
-                    order={invFilters.order}
-                    sortHref={inventoryHref(address, nextOrder, invQuery)}
-                    empty={invEmpty}
-                />
-            </Card>
-            <Pager paging={pg} total={invTotal} href={inventoryHref(address, invFilters.order, invQuery)} />
-        </>
+        <NftInventoryPanel
+            collection={address}
+            standard={col.standard}
+            rows={invRows}
+            total={invTotal}
+            paging={pg}
+            order={invFilters.order}
+            query={invQuery}
+            empty={invEmpty}
+            rpcUrl={rpcUrl}
+            ipfsGateway={ipfsGateway}
+        />
     )
 
     const panels: Panel[] = [

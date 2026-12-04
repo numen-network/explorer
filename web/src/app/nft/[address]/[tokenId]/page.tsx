@@ -4,6 +4,7 @@ import ContractPanel from '@/components/ContractPanel'
 import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import {BlockLink, EvmAddrLink, EvmTxLink} from '@/components/links'
+import NftItemMediaSection from '@/components/NftItemMediaSection'
 import {NftTransfersTable} from '@/components/NftTransfersTable'
 import Pager from '@/components/Pager'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
@@ -34,6 +35,7 @@ import {
     proxyUpgradeable,
     shortTokenId,
 } from '@/lib/nft'
+import {nftMetadataConfig} from '@/lib/nftMetadata'
 import {paging} from '@/lib/paging'
 import {NftItemInventoryTable} from './tables'
 
@@ -98,6 +100,7 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
     const labelContracts = [col.id, ...fetchedLabels.contracts]
 
     const baseHref = `/nft/${address}/${tokenId}`
+    const {rpcUrl, ipfsGateway} = nftMetadataConfig()
     const transfers = (
         <>
             <Card size="flush">
@@ -154,7 +157,14 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
                     </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+                <NftItemMediaSection
+                    contract={col.id}
+                    tokenId={item.tokenId}
+                    standard={col.standard}
+                    collectionName={col.name ?? 'NFT Collection'}
+                    rpcUrl={rpcUrl}
+                    ipfsGateway={ipfsGateway}
+                >
                     <DetailCard title="Overview" className="sm:[--detail-label:9rem]">
                         <DetailRow label="Token ID" tip={nftTokenIdTip(col.standard)}>
                             {item.tokenId}
@@ -220,7 +230,7 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
                             </DetailRow>
                         )}
                     </DetailCard>
-                </div>
+                </NftItemMediaSection>
 
                 <div className="mt-7">
                     <TabNav aria-label="NFT" items={tabs.items} />

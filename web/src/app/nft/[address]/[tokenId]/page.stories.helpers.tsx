@@ -2,6 +2,7 @@ import type {RequestHandler} from 'msw'
 import type {NftBalanceRow, NftCollectionRow, NftTokenRow, NftTransferRow, TokenContractDeploy, TokenRow} from '@/lib/gql'
 import {at, headUnder, paged} from '../../../../../../mock/fixtures.js'
 import {NFT_LONG_ID, nftCollection, nftToken} from '../../../../../../mock/fixtures/evm.js'
+import {nftEmptyRpc} from '../../../../../.storybook/nftMetadata'
 import {pageStory} from '../../../../../.storybook/page'
 
 export const nftItemPage = (
@@ -58,7 +59,7 @@ export const nftItemPage = (
                 (where?.id_in ?? []).some(id => id.toLowerCase() === col.id.toLowerCase()) ? [col] : [],
             evmTransactions: created,
         },
-        {params: {address: col.id, tokenId: item.tokenId}, searchParams, msw}
+        {params: {address: col.id, tokenId: item.tokenId}, searchParams, msw: [...msw, nftEmptyRpc]}
     )
 }
 

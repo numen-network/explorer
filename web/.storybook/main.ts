@@ -19,6 +19,7 @@ const config: StorybookConfig = {
                 MOCK_SDL: JSON.stringify(sdl),
                 'process.env.DISCUSSIONS_URL': JSON.stringify(DISCUSSIONS_URL),
                 'process.env.PUBLIC_RPC_URL': JSON.stringify(PUBLIC_RPC_URL),
+                'process.env.IPFS_GATEWAY': JSON.stringify('https://ipfs.io/ipfs/'),
             },
             // bundled up front, a dependency found halfway through a test run reloads every test file
             optimizeDeps: {

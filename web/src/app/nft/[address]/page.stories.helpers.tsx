@@ -4,6 +4,7 @@ import {HOLDER_DIST_LIMIT} from '@/lib/holderDistribution'
 import {DAY_MS} from '@/lib/nft'
 import {at, block, HEAD, headUnder, paged} from '../../../../../mock/fixtures.js'
 import {nftCollection} from '../../../../../mock/fixtures/evm.js'
+import {nftEmptyRpc} from '../../../../.storybook/nftMetadata'
 import {pageStory} from '../../../../.storybook/page'
 
 export const nftCollectionPage = (
@@ -105,7 +106,7 @@ export const nftCollectionPage = (
                 (where?.id_in ?? []).some(id => id.toLowerCase() === col.id.toLowerCase()) ? [col] : [],
             evmTransactions: created,
         },
-        {params: {address: col.id}, searchParams, msw}
+        {params: {address: col.id}, searchParams, msw: [...msw, nftEmptyRpc]}
     )
 }
 

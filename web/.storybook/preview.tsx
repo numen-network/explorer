@@ -10,6 +10,7 @@ import {TooltipProvider} from '../src/components/ui/tooltip'
 import {WellKnownProvider} from '../src/components/wellKnown'
 import {addRuntimes, runtimePrecompiles} from '../src/lib/runtime'
 import {clearFourByteCache} from '../src/lib/fourbyte'
+import {clearNftMetadataCache} from '../src/lib/nftMetadata'
 import {clearSourcifyAbiCache, clearSourcifyContractsCache} from '../src/lib/sourcify'
 import {ss58Encode} from '../src/lib/ss58'
 import {HEAD, chainInfo} from '../../mock/fixtures.js'
@@ -185,6 +186,7 @@ const preview: Preview = {
         clearSourcifyAbiCache()
         clearSourcifyContractsCache()
         clearFourByteCache()
+        clearNftMetadataCache()
     },
     decorators: [
         // the mocked next router never moves the url, so the url state runs on
