@@ -23,7 +23,7 @@ import {
 export default {title: 'Pages/Contracts/Calls', ...pageMeta(ContractsPage), decorators: [wellKnown]}
 
 export const Empty: StoryObj = {
-    ...windowStory([], []),
+    ...windowStory([], [], {tab: 'calls'}),
     play: async ({canvas}) => {
         await expect(canvas.getByText('No contract calls in this window.')).toBeVisible()
         await expect(canvas.getByText('window boundaries are UTC days')).toBeVisible()
@@ -33,7 +33,8 @@ export const Empty: StoryObj = {
 export const One: StoryObj = {
     ...windowStory(
         [contractDay(WTMR.id, '2026-11-20', {calls: 18, callers: 4, gasUsed: '980000', fees: numn(3.2)})],
-        callerDays(WTMR.id, '2026-11-20', [1, 2, 3, 4])
+        callerDays(WTMR.id, '2026-11-20', [1, 2, 3, 4]),
+        {tab: 'calls'}
     ),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('Top Contracts by Calls')).toBeVisible()
@@ -70,10 +71,11 @@ const CALL_CALLERS = [
 ]
 
 export const Many: StoryObj = {
-    ...windowStory(CALL_DAYS, CALL_CALLERS),
+    ...windowStory(CALL_DAYS, CALL_CALLERS, {tab: 'calls'}),
     play: async ({canvas, canvasElement}) => {
-        const [ring, table] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        expectFits(ring, table)
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const [ring, table] = cards.slice(-2)
+        expectFits(...cards)
         await expect(canvas.getByText('All other contracts')).toBeVisible()
         expect(columnTexts(table, 'Calls')[0]).toBe('120')
         expect(columnTexts(table, 'Calling Accounts')[0]).toBe('5')
@@ -88,7 +90,7 @@ export const Many: StoryObj = {
 }
 
 export const Week: StoryObj = {
-    ...windowStory(CALL_DAYS, CALL_CALLERS, {w: '7d'}),
+    ...windowStory(CALL_DAYS, CALL_CALLERS, {tab: 'calls', w: '7d'}),
     play: async ({canvasElement}) => {
         await expect(canvasElement.querySelector('nav[aria-label="Window"] [aria-current="page"]')?.textContent).toBe('7D')
         expect(columnTexts(canvasElement, 'Calls')[0]).toBe('300')
@@ -122,11 +124,13 @@ export const ExtremeNumbers: StoryObj = {
             contractDay(HYPERLANE_BRIDGE, '2026-11-20', {calls: 999_999, callers: 50_000, gasUsed: '999999999999', fees: MAX_U128}),
             contractDay(plainContract(1), '2026-11-20', {calls: 1, callers: 1, gasUsed: '21000', fees: PLANCK}),
         ],
-        [...callerDays(HYPERLANE_BRIDGE, '2026-11-20', [1, 2]), ...callerDays(plainContract(1), '2026-11-20', [3])]
+        [...callerDays(HYPERLANE_BRIDGE, '2026-11-20', [1, 2]), ...callerDays(plainContract(1), '2026-11-20', [3])],
+        {tab: 'calls'}
     ),
     play: async ({canvasElement}) => {
-        const [ring, table] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        expectFits(ring, table)
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const [, table] = cards.slice(-2)
+        expectFits(...cards)
         expect(columnTexts(table, 'Percentage')).toEqual(['99.99%', '<0.01%'])
     },
 }

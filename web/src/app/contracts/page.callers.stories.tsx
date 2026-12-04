@@ -68,8 +68,9 @@ const OVERLAP_CALLERS = [
 export const Many: StoryObj = {
     ...windowStory(OVERLAP_DAYS, OVERLAP_CALLERS, {tab: 'callers'}),
     play: async ({canvas, canvasElement}) => {
-        const [bar, table] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        expectFits(bar, table)
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const [, table] = cards.slice(-2)
+        expectFits(...cards)
         await expect(canvas.getByText('Top Contracts by Calling Accounts')).toBeVisible()
         await expect(canvas.queryByText('All other contracts')).not.toBeInTheDocument()
         expect(columnTexts(table, 'Calling Accounts').slice(0, 3)).toEqual(['4', '3', '3'])

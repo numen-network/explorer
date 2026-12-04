@@ -8,7 +8,7 @@ import {base} from '../../mock/fixtures.js'
 import {discussions} from './discussions'
 import {fourbyte} from './fourbyte'
 import {graphqlData} from './graphql'
-import {sourcifyUnverified} from './sourcify'
+import {sourcifyContractsEmpty, sourcifyUnverified} from './sourcify'
 
 interface PageProps {
     params: Promise<object>
@@ -54,7 +54,7 @@ export const pageStory = (
     {params = {}, searchParams = {}, redirect, msw = []}: {params?: object; searchParams?: object; redirect?: string; msw?: RequestHandler[]} = {}
 ): StoryObj => ({
     // a story's own handlers come before the default fallbacks, so one that names a response wins
-    parameters: {params, searchParams, redirect, msw: [graphqlData({...base, ...data}), ...msw, discussions({}), sourcifyUnverified, fourbyte()]},
+    parameters: {params, searchParams, redirect, msw: [graphqlData({...base, ...data}), ...msw, discussions({}), sourcifyContractsEmpty, sourcifyUnverified, fourbyte()]},
 })
 
 // the page a list ends on at the default page size

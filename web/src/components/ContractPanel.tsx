@@ -8,9 +8,7 @@ import {EvmAddrLink, EvmTxLink, Jump} from '@/components/links'
 import {Badge} from '@/components/ui/badge'
 import type {ContractData} from '@/lib/contract'
 import {fmtInt} from '@/lib/format'
-import {sourcifyRepoUrl, type SourcifyContract} from '@/lib/sourcify'
-
-const VERIFY_GUIDE = 'https://docs.sourcify.dev/docs/how-to-verify/'
+import {SOURCIFY_VERIFY_GUIDE, sourcifyRepoUrl, type SourcifyContract} from '@/lib/sourcify'
 
 const MATCH: Record<string, {label: string; variant: 'pos' | 'primary'}> = {
     exact_match: {label: 'Exact match', variant: 'pos'},
@@ -100,7 +98,7 @@ function CodeContent({address, data}: {address: string; data: ContractData}) {
                     <DetailRow label="Status">
                         <Badge variant="idle">Not verified</Badge>
                         <span className="ml-3">
-                            <ExtLink href={VERIFY_GUIDE}>How to verify</ExtLink>
+                            <ExtLink href={SOURCIFY_VERIFY_GUIDE}>How to verify</ExtLink>
                         </span>
                     </DetailRow>
                     <Creation creation={data.creation} />

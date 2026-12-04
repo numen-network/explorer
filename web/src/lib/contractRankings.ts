@@ -1,14 +1,17 @@
 import {RANK_SHADES, type RankWindow} from './rankings'
 
-export const CONTRACT_TABS = ['calls', 'callers', 'fees', 'gas'] as const
+export const CONTRACT_RANK_TABS = ['calls', 'callers', 'fees', 'gas'] as const
+export type ContractRankTab = (typeof CONTRACT_RANK_TABS)[number]
+
+export const CONTRACT_TABS = ['contracts', ...CONTRACT_RANK_TABS] as const
 export type ContractTab = (typeof CONTRACT_TABS)[number]
 
-export const contractTabOf = (v: unknown): ContractTab => (CONTRACT_TABS.includes(v as ContractTab) ? (v as ContractTab) : 'calls')
+export const contractTabOf = (v: unknown): ContractTab => (CONTRACT_TABS.includes(v as ContractTab) ? (v as ContractTab) : 'contracts')
 
 // default tab and window stay out of the url so links stay short
 export function contractsHref(tab: ContractTab, opts: {w?: RankWindow} = {}): string {
     const qs = new URLSearchParams({
-        ...(tab !== 'calls' && {tab}),
+        ...(tab !== 'contracts' && {tab}),
         ...(opts.w && opts.w !== '1d' && {w: opts.w}),
     }).toString()
     return qs ? `/contracts?${qs}` : '/contracts'
@@ -47,7 +50,7 @@ export interface ContractWindowResult {
 
 const cmpBigDesc = (a: bigint, b: bigint) => (a > b ? -1 : a < b ? 1 : 0)
 
-export function rankContractWindow(days: ContractDayInput[], callerDays: ContractCallerDayInput[], tab: ContractTab): ContractWindowResult {
+export function rankContractWindow(days: ContractDayInput[], callerDays: ContractCallerDayInput[], tab: ContractRankTab): ContractWindowResult {
     const byContract = new Map<string, {calls: number; failedCalls: number; fees: bigint; gasUsed: bigint}>()
     let totalCalls = 0
     let totalFees = 0n

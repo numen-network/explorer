@@ -27,7 +27,36 @@ export async function sourcifyContract(chainId: number, address: string): Promis
     return {status: 'verified', contract: await res.json()}
 }
 
+export interface SourcifyVerifiedEntry {
+    address: string
+    match: string
+    verifiedAt: string
+    matchId: string
+}
+
+export type SourcifyVerifiedList = {status: 'ok'; entries: SourcifyVerifiedEntry[]} | {status: 'unavailable'; reason: string}
+
+export interface SourcifyContractSummary {
+    name: string | null
+    fullyQualifiedName: string | null
+    compiler: string | null
+    compilerVersion: string | null
+    license: string | null
+    optimizer: {enabled?: boolean; runs?: number} | null
+    hasConstructorArgs: boolean
+    hasLibraries: boolean
+}
+
 export const sourcifyRepoUrl = (chainId: number, address: string) => `https://repo.sourcify.dev/${chainId}/${address}`
+export const SOURCIFY_VERIFY_GUIDE = 'https://docs.sourcify.dev/docs/how-to-verify/'
+
+const LIST_TIMEOUT_MS = 8_000
+const LIST_TTL_MS = 5 * 60 * 1000
+const SOURCIFY_LIST_PAGE_LIMIT = 200
+const MAX_LIST_PAGES = 50
+const SUMMARY_TIMEOUT_MS = 4_000
+const SUMMARY_TTL_MS = 24 * 60 * 60 * 1000
+const MAX_SUMMARY_ENTRIES = 1_000
 
 const ABI_TIMEOUT_MS = 3_000
 const VERIFIED_TTL_MS = 60 * 60 * 1000
@@ -40,10 +69,160 @@ interface CachedAbi {
     expiresAt: number
 }
 
+interface CachedVerifiedList {
+    entries: SourcifyVerifiedEntry[]
+    expiresAt: number
+}
+
+interface CachedSummary {
+    summary: SourcifyContractSummary
+    expiresAt: number
+}
+
 const abiCache = new Map<string, CachedAbi>()
+const verifiedListCache = new Map<number, CachedVerifiedList>()
+const summaryCache = new Map<string, CachedSummary>()
 
 export function clearSourcifyAbiCache() {
     abiCache.clear()
+}
+
+export function clearSourcifyContractsCache() {
+    verifiedListCache.clear()
+    summaryCache.clear()
+}
+
+export function shortCompilerVersion(version: string | null | undefined): string | null {
+    if (!version) return null
+    return version.match(/\d+(?:\.\d+)*/)?.[0] ?? version
+}
+
+function setCachedSummary(key: string, entry: CachedSummary) {
+    summaryCache.delete(key)
+    if (summaryCache.size >= MAX_SUMMARY_ENTRIES) {
+        const oldest = summaryCache.keys().next().value
+        if (oldest !== undefined) summaryCache.delete(oldest)
+    }
+    summaryCache.set(key, entry)
+}
+
+interface RawVerifiedListResponse {
+    results?: {address: string; match: string | null; verifiedAt?: string; matchId?: string}[]
+    message?: string
+}
+
+export async function sourcifyVerifiedContracts(chainId: number): Promise<SourcifyVerifiedList> {
+    const hit = verifiedListCache.get(chainId)
+    if (hit && hit.expiresAt > Date.now()) return {status: 'ok', entries: hit.entries}
+
+    const byAddr = new Map<string, SourcifyVerifiedEntry>()
+    let afterMatchId: string | undefined
+
+    for (let page = 0; page < MAX_LIST_PAGES; page++) {
+        const qs = new URLSearchParams({sort: 'desc', limit: String(SOURCIFY_LIST_PAGE_LIMIT)})
+        if (afterMatchId) qs.set('afterMatchId', afterMatchId)
+        const url = `${SOURCIFY}/v2/contracts/${chainId}?${qs}`
+        const res = await fetch(url, {cache: 'no-store', signal: AbortSignal.timeout(LIST_TIMEOUT_MS)}).catch((e: Error) => e)
+        if (res instanceof Error) return {status: 'unavailable', reason: res.message}
+        if (!res.ok) {
+            const err = (await res.json().catch(() => null)) as {message?: string} | null
+            return {status: 'unavailable', reason: err?.message ?? `HTTP ${res.status}`}
+        }
+        const json = (await res.json().catch(() => null)) as RawVerifiedListResponse | null
+        const results = json?.results
+        if (!Array.isArray(results)) return {status: 'unavailable', reason: 'Unexpected Sourcify response'}
+        for (const item of results) {
+            if (!item.address || !item.match) continue
+            const addr = item.address.toLowerCase()
+            if (!byAddr.has(addr)) {
+                byAddr.set(addr, {
+                    address: addr,
+                    match: item.match,
+                    verifiedAt: item.verifiedAt ?? '',
+                    matchId: item.matchId ?? '',
+                })
+            }
+        }
+        if (results.length < SOURCIFY_LIST_PAGE_LIMIT) break
+        const nextCursor = results[results.length - 1]?.matchId
+        if (!nextCursor || nextCursor === afterMatchId) break
+        afterMatchId = nextCursor
+    }
+
+    const entries = [...byAddr.values()]
+    verifiedListCache.set(chainId, {entries, expiresAt: Date.now() + LIST_TTL_MS})
+    return {status: 'ok', entries}
+}
+
+interface RawSummaryResponse {
+    compilation?: {
+        compiler?: string
+        compilerVersion?: string
+        name?: string
+        fullyQualifiedName?: string
+        compilerSettings?: {
+            optimizer?: {enabled?: boolean; runs?: number}
+            libraries?: Record<string, unknown>
+        }
+    }
+    metadata?: {
+        sources?: Record<string, {license?: string}>
+    } | null
+    creationBytecode?: {
+        transformationValues?: {
+            constructorArguments?: string
+        }
+    } | null
+}
+
+export async function sourcifyContractSummary(chainId: number, address: string, matchId = ''): Promise<SourcifyContractSummary | null> {
+    const key = `${chainId}:${address.toLowerCase()}:${matchId}`
+    const hit = summaryCache.get(key)
+    if (hit && hit.expiresAt > Date.now()) return hit.summary
+
+    const url = `${SOURCIFY}/v2/contract/${chainId}/${address}?fields=compilation,metadata,creationBytecode.transformationValues`
+    const res = await fetch(url, {cache: 'no-store', signal: AbortSignal.timeout(SUMMARY_TIMEOUT_MS)}).catch(() => null)
+    if (!res || !res.ok) return null
+    const json = (await res.json().catch(() => null)) as RawSummaryResponse | null
+    if (!json?.compilation) return null
+
+    const fqn = json.compilation.fullyQualifiedName ?? null
+    const colon = fqn ? fqn.lastIndexOf(':') : -1
+    const target = colon > 0 ? fqn!.slice(0, colon) : null
+    const name = json.compilation.name || (colon >= 0 ? fqn!.slice(colon + 1) : null) || null
+    const license = (target ? json.metadata?.sources?.[target]?.license : null) ?? null
+    const libs = json.compilation.compilerSettings?.libraries
+    const summary: SourcifyContractSummary = {
+        name,
+        fullyQualifiedName: fqn,
+        compiler: json.compilation.compiler ?? null,
+        compilerVersion: json.compilation.compilerVersion ?? null,
+        license: license || null,
+        optimizer: json.compilation.compilerSettings?.optimizer ?? null,
+        hasConstructorArgs: Boolean(json.creationBytecode?.transformationValues?.constructorArguments),
+        hasLibraries: Boolean(libs && Object.keys(libs).length > 0),
+    }
+    setCachedSummary(key, {summary, expiresAt: Date.now() + SUMMARY_TTL_MS})
+    return summary
+}
+
+export async function sourcifyContractSummaries(
+    chainId: number,
+    items: readonly {address: string; matchId?: string}[],
+    concurrency = 8
+): Promise<Map<string, SourcifyContractSummary>> {
+    const out = new Map<string, SourcifyContractSummary>()
+    if (items.length === 0) return out
+    let next = 0
+    const workers = Array.from({length: Math.min(concurrency, items.length)}, async () => {
+        while (next < items.length) {
+            const item = items[next++]
+            const summary = await sourcifyContractSummary(chainId, item.address, item.matchId ?? '')
+            if (summary) out.set(item.address.toLowerCase(), summary)
+        }
+    })
+    await Promise.all(workers)
+    return out
 }
 
 function setCachedAbi(key: string, entry: CachedAbi) {

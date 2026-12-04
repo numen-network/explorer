@@ -66,8 +66,9 @@ const FEE_CALLERS = [
 export const Many: StoryObj = {
     ...windowStory(FEE_DAYS, FEE_CALLERS, {tab: 'fees'}),
     play: async ({canvas, canvasElement}) => {
-        const [ring, table] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        expectFits(ring, table)
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const [, table] = cards.slice(-2)
+        expectFits(...cards)
         await expect(canvas.getByText('Top Contracts by NUMN Fees')).toBeVisible()
         await expect(canvas.getByText('All other contracts')).toBeVisible()
         expect(columnTexts(table, 'Fees')[0]).toBe('12 NUMN')
@@ -103,8 +104,9 @@ export const ExtremeNumbers: StoryObj = {
         {tab: 'fees'}
     ),
     play: async ({canvasElement}) => {
-        const [ring, table] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        expectFits(ring, table)
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const [, table] = cards.slice(-2)
+        expectFits(...cards)
         expect(columnTexts(table, 'Percentage')).toEqual(['99.99%', '<0.01%'])
     },
 }

@@ -1,7 +1,7 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
 import {expectTimesFit} from '../../.storybook/fit'
-import {TimeCell, TimeModeButton} from './TimeCell'
+import {TimeCell, TimeModeButton, TimeZoneToggle} from './TimeCell'
 
 const meta = {title: 'Components/TimeCell'} satisfies Meta
 export default meta
@@ -58,6 +58,40 @@ const inTimezone = (local: boolean): Story => ({
 export const TableColumnUtc: Story = {...inTimezone(false), render: () => <Column />}
 
 export const TableColumnLocal: Story = {...inTimezone(true), render: () => <Column />}
+
+// compact timezone toggle for named columns like Deployed On shares the same mode store
+export const CompactToggle: Story = {
+    ...inTimezone(false),
+    render: () => (
+        <table className="text-sm">
+            <thead>
+                <tr>
+                    <th className="pb-2 text-left font-normal">
+                        <span className="inline-flex items-center gap-1.5">
+                            Deployed On
+                            <TimeZoneToggle />
+                        </span>
+                    </th>
+                </tr>
+            </thead>
+            <tbody className="text-muted-foreground">
+                <tr>
+                    <td className="py-1.5">
+                        <TimeCell iso={TIMES[0]} />
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    ),
+    play: async context => {
+        await inTimezone(false).play!(context)
+        const toggle = context.canvas.getByRole('button', {name: 'Switch timezone'})
+        await expect(toggle).toHaveTextContent('(UTC)')
+        await context.userEvent.click(toggle)
+        await expect(toggle).toHaveTextContent('(Local)')
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    },
+}
 
 export const StandaloneUtc: Story = {...inTimezone(false), render: () => <Standalone />}
 

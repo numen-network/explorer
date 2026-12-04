@@ -1,4 +1,4 @@
-import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, VALIDATOR_STATES, type ActionKind, type ActionMove, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type ReferendumSort, type SchedulerResult, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
+import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, VALIDATOR_STATES, type ActionKind, type ActionMove, type ContractSort, type ContractStatus, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type ReferendumSort, type SchedulerResult, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
 import {decisionOf, weigh, type Decision, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
@@ -512,6 +512,185 @@ export function contractWindowDays(since: string) {
         }`,
         {since}
     )
+}
+
+export interface ContractListRow {
+    id: string
+    deployer: string | null
+    deployBlock: number | null
+    deployTimestamp: string | null
+    calls: number
+    lastCallBlock: number | null
+    lastCallTimestamp: string | null
+}
+
+export interface ContractOverview {
+    total: number
+    yesterdayDeployed: number | null
+    verifiedTotal: number | null
+    verifiedYesterday: number | null
+}
+
+const CONTRACT_LIST_FIELDS = 'id deployer deployBlock deployTimestamp calls lastCallBlock lastCallTimestamp'
+
+export async function contractsOverview(
+    yesterdayId: string | null,
+    verifiedIds: string[] | null,
+    yesterdayVerifiedIds: string[] | null
+): Promise<ContractOverview> {
+    const vars: string[] = []
+    const fields = ['total: contractsConnection(orderBy: id_ASC) { totalCount }']
+    const values: Record<string, unknown> = {}
+
+    if (yesterdayId != null) {
+        vars.push('$yesterdayId: String!')
+        fields.push('yesterday: dailyStats(where: {id_eq: $yesterdayId}, limit: 1) { contractsDeployed }')
+        values.yesterdayId = yesterdayId
+    }
+    const queryVerified = verifiedIds != null && verifiedIds.length > 0
+    if (queryVerified) {
+        vars.push('$verifiedIds: [String!]!')
+        fields.push('verifiedTotal: contractsConnection(where: {id_in: $verifiedIds}, orderBy: id_ASC) { totalCount }')
+        values.verifiedIds = verifiedIds
+    }
+    const queryVerifiedYesterday = yesterdayVerifiedIds != null && yesterdayVerifiedIds.length > 0
+    if (queryVerifiedYesterday) {
+        vars.push('$yesterdayVerifiedIds: [String!]!')
+        fields.push('verifiedYesterday: contractsConnection(where: {id_in: $yesterdayVerifiedIds}, orderBy: id_ASC) { totalCount }')
+        values.yesterdayVerifiedIds = yesterdayVerifiedIds
+    }
+
+    const sig = vars.length > 0 ? `(${vars.join(', ')})` : ''
+    const raw = await gql<{
+        total: {totalCount: number}
+        yesterday?: {contractsDeployed: number}[]
+        verifiedTotal?: {totalCount: number}
+        verifiedYesterday?: {totalCount: number}
+    }>(`query ${sig} {\n            ${fields.join('\n            ')}\n        }`, values)
+
+    return {
+        total: raw.total.totalCount,
+        yesterdayDeployed: yesterdayId == null ? null : (raw.yesterday?.[0]?.contractsDeployed ?? 0),
+        verifiedTotal: verifiedIds == null ? null : queryVerified ? (raw.verifiedTotal?.totalCount ?? 0) : 0,
+        verifiedYesterday: verifiedIds == null || yesterdayId == null ? null : queryVerifiedYesterday ? (raw.verifiedYesterday?.totalCount ?? 0) : 0,
+    }
+}
+
+export function contractsSearchTokenIds(q: string): Promise<string[]> {
+    return gql<{tokens: {id: string}[]}>(
+        `query ($q: String!) {
+            tokens(where: {OR: [{name_containsInsensitive: $q}, {symbol_containsInsensitive: $q}, {token0Symbol_containsInsensitive: $q}, {token1Symbol_containsInsensitive: $q}]}, orderBy: id_ASC, limit: 200) { id }
+        }`,
+        {q}
+    ).then(r => r.tokens.map(t => t.id))
+}
+
+function contractListOrder(sort: ContractSort): string {
+    const dir = sort.dir.toUpperCase()
+    switch (sort.by) {
+        case 'calls':
+            return `[calls_${dir}, deployBlock_DESC_NULLS_LAST, id_ASC]`
+        case 'deployed':
+            return `[deployBlock_${dir}_NULLS_LAST, id_ASC]`
+        case 'active':
+            return `[lastCallBlock_${dir}_NULLS_LAST, id_ASC]`
+    }
+}
+
+const andWhere = (parts: (string | null)[]) => {
+    const kept = parts.filter((p): p is string => p != null)
+    if (kept.length === 0) return '{}'
+    if (kept.length === 1) return kept[0]
+    return `{AND: [${kept.join(', ')}]}`
+}
+
+export async function contractsListPage({
+    status,
+    q,
+    matchedIds,
+    verifiedIds,
+    sort,
+    limit,
+    offset,
+}: {
+    status: ContractStatus | null
+    q: string
+    matchedIds: string[]
+    verifiedIds: string[] | null
+    sort: ContractSort
+    limit: number
+    offset: number
+}): Promise<{rows: ContractListRow[]; total: number; all: number; verified: number | null}> {
+    const searchPart = q
+        ? `{OR: [{id_containsInsensitive: $q}, {deployer_containsInsensitive: $q}${matchedIds.length > 0 ? ', {id_in: $matchedIds}' : ''}]}`
+        : null
+    const hasVerified = verifiedIds != null && verifiedIds.length > 0
+
+    // verified filter with an empty verified set matches nothing, still count all matching contracts for the chips
+    if (status === 'verified' && verifiedIds != null && !hasVerified) {
+        const vars: string[] = []
+        const values: Record<string, unknown> = {}
+        if (q) {
+            vars.push('$q: String!')
+            values.q = q
+            if (matchedIds.length > 0) {
+                vars.push('$matchedIds: [String!]!')
+                values.matchedIds = matchedIds
+            }
+        }
+        const sig = vars.length > 0 ? `(${vars.join(', ')})` : ''
+        const raw = await gql<{all: {totalCount: number}}>(
+            `query ${sig} { all: contractsConnection(where: ${andWhere([searchPart])}, orderBy: id_ASC) { totalCount } }`,
+            values
+        )
+        return {rows: [], total: 0, all: raw.all.totalCount, verified: 0}
+    }
+
+    const statusPart =
+        status === 'verified' && hasVerified
+            ? '{id_in: $verifiedIds}'
+            : status === 'unverified' && hasVerified
+              ? '{id_not_in: $verifiedIds}'
+              : null
+    const where = andWhere([searchPart, statusPart])
+    const allWhere = andWhere([searchPart])
+    const verifiedWhere = andWhere([searchPart, '{id_in: $verifiedIds}'])
+
+    const vars = ['$limit: Int!', '$offset: Int!']
+    const values: Record<string, unknown> = {limit, offset}
+    if (q) {
+        vars.push('$q: String!')
+        values.q = q
+        if (matchedIds.length > 0) {
+            vars.push('$matchedIds: [String!]!')
+            values.matchedIds = matchedIds
+        }
+    }
+    if (hasVerified) {
+        vars.push('$verifiedIds: [String!]!')
+        values.verifiedIds = verifiedIds
+    }
+
+    const fields = [
+        `contracts(where: ${where}, orderBy: ${contractListOrder(sort)}, limit: $limit, offset: $offset) { ${CONTRACT_LIST_FIELDS} }`,
+        `conn: contractsConnection(where: ${where}, orderBy: id_ASC) { totalCount }`,
+        `all: contractsConnection(where: ${allWhere}, orderBy: id_ASC) { totalCount }`,
+    ]
+    if (hasVerified) fields.push(`verified: contractsConnection(where: ${verifiedWhere}, orderBy: id_ASC) { totalCount }`)
+
+    const raw = await gql<{
+        contracts: ContractListRow[]
+        conn: {totalCount: number}
+        all: {totalCount: number}
+        verified?: {totalCount: number}
+    }>(`query (${vars.join(', ')}) {\n            ${fields.join('\n            ')}\n        }`, values)
+
+    return {
+        rows: raw.contracts,
+        total: raw.conn.totalCount,
+        all: raw.all.totalCount,
+        verified: verifiedIds == null ? null : hasVerified ? (raw.verified?.totalCount ?? 0) : 0,
+    }
 }
 
 export interface EvmLabels {

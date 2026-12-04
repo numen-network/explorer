@@ -66,8 +66,9 @@ const GAS_CALLERS = [
 export const Many: StoryObj = {
     ...windowStory(GAS_DAYS, GAS_CALLERS, {tab: 'gas'}),
     play: async ({canvas, canvasElement}) => {
-        const [ring, table] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        expectFits(ring, table)
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const [, table] = cards.slice(-2)
+        expectFits(...cards)
         await expect(canvas.getByText('Top Contracts by Gas Used')).toBeVisible()
         await expect(canvas.getByText('All other contracts')).toBeVisible()
         expect(columnTexts(table, 'Gas Used')).toEqual(['6,400,000', '4,800,000', '3,200,000', '1,900,000', '1,100,000', '800,000'])

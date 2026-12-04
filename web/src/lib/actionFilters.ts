@@ -147,6 +147,27 @@ export const contractViewFilters = {
     func: parseAsString.withDefault(''),
 }
 
+export const CONTRACT_STATUSES = ['verified', 'unverified'] as const
+export type ContractStatus = (typeof CONTRACT_STATUSES)[number]
+
+export const CONTRACT_SORTS = ['calls', 'deployed', 'active'] as const
+export type ContractSortBy = (typeof CONTRACT_SORTS)[number]
+export interface ContractSort {
+    by: ContractSortBy
+    dir: 'asc' | 'desc'
+}
+
+// the contracts list's verification filter, search and sort as the url carries them;
+// calls descending is the default order so it stays out of the url
+export const contractsListFilters = {
+    ...searchFilter,
+    status: parseAsStringLiteral(CONTRACT_STATUSES),
+    sort: parseAsStringLiteral(CONTRACT_SORTS).withDefault('calls'),
+    order: parseAsStringLiteral(['asc', 'desc'] as const).withDefault('desc'),
+}
+
+export const loadContractsListFilters = createLoader(contractsListFilters)
+
 // strips leading # and thousand commas so pasted heights like #187,929 match
 export function parseBlockFilter(raw: string): {height: number | null; invalid: boolean} {
     const trimmed = raw.trim()

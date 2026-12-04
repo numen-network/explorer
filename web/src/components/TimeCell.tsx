@@ -47,6 +47,21 @@ export function TimeModeButton() {
     )
 }
 
+// compact timezone toggle for named timestamp columns like Deployed On
+export function TimeZoneToggle() {
+    const m = useTimeMode(s => s.mode)
+    const setMode = useTimeMode(s => s.setLocal)
+    useEffect(loadPref, [])
+    return (
+        <Tip text="Switch timezone">
+            <Toggle size="sm" pressed={m === 'local'} onPressedChange={setMode} aria-label="Switch timezone" className={`${QUIET} font-medium text-primary hover:text-primary hover:underline data-pressed:text-primary`}>
+                <span suppressHydrationWarning>({m === 'utc' ? 'UTC' : 'Local'})</span>
+                <ArrowLeftRight />
+            </Toggle>
+        </Tip>
+    )
+}
+
 // table cells sit under a TimeModeButton header that already names the
 // timezone, standalone rows carry the suffix themselves
 export function TimeCell({iso, cycle = false}: {iso: string | null; cycle?: boolean}) {

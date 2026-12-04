@@ -10,7 +10,7 @@ import {TooltipProvider} from '../src/components/ui/tooltip'
 import {WellKnownProvider} from '../src/components/wellKnown'
 import {addRuntimes, runtimePrecompiles} from '../src/lib/runtime'
 import {clearFourByteCache} from '../src/lib/fourbyte'
-import {clearSourcifyAbiCache} from '../src/lib/sourcify'
+import {clearSourcifyAbiCache, clearSourcifyContractsCache} from '../src/lib/sourcify'
 import {ss58Encode} from '../src/lib/ss58'
 import {HEAD, chainInfo} from '../../mock/fixtures.js'
 import {specVersions} from './specVersions'
@@ -59,7 +59,7 @@ const preview: Preview = {
                         'Tokens',
                         ['Tabs', 'Tokens', 'LP'],
                         'Contracts',
-                        ['Tabs', 'Calls', 'Callers', 'Fees', 'Gas'],
+                        ['Overview', 'Tabs', 'Contracts', 'Calls', 'Callers', 'Fees', 'Gas'],
                         'Governance',
                         ['Overview', 'Tabs', 'Referenda', 'Treasury spends', 'Tracks', 'Voters', 'Delegates', 'Delegators', 'Statistics', 'Prime', 'Key changes', 'Preimages', 'Scheduler', 'Executed'],
                         'Validators',
@@ -179,6 +179,7 @@ const preview: Preview = {
         useFaceOrder.setState(useFaceOrder.getInitialState())
         useCurveToggles.setState(useCurveToggles.getInitialState())
         clearSourcifyAbiCache()
+        clearSourcifyContractsCache()
         clearFourByteCache()
     },
     decorators: [
