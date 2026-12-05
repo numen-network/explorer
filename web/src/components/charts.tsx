@@ -1193,6 +1193,8 @@ export function OverlaySeriesChart({
     symbol,
     integer = false,
     signed = false,
+    extraTips,
+    note,
     height = 420,
 }: {
     labels: string[]
@@ -1206,6 +1208,8 @@ export function OverlaySeriesChart({
     symbol?: string
     integer?: boolean
     signed?: boolean
+    extraTips?: TipExtraRow[][]
+    note?: string
     height?: number
 }) {
     const room = catRoom(labels)
@@ -1214,7 +1218,7 @@ export function OverlaySeriesChart({
     const overlayIsAmount = overlay.planck != null && decimals != null && symbol != null
     const dual = Boolean(overlay.dualAxis)
     const leftAxis = {...(valAxis(false) as object), ...(integer ? {minInterval: 1} : {})}
-    const rightAxis = {...(valAxis(false) as object), ...(integer ? {minInterval: 1} : {}), splitLine: {show: false}}
+    const rightAxis = {...(valAxis(false) as object), ...(integer ? {minInterval: 1} : {}), ...(!signed ? {alignTicks: true} : {}), splitLine: {show: false}}
     const ref = useChart(
         {
             tooltip: {
@@ -1226,6 +1230,7 @@ export function OverlaySeriesChart({
                     const raw = planck != null ? BigInt(planck[i]) : null
                     const barColor = signed && raw != null ? (raw < 0n ? BAR_NEG : BAR_POS) : ACCENT_SOFT
                     const valTone = signed && raw != null ? (raw > 0n ? 'text-good' : raw < 0n ? 'text-destructive' : '') : ''
+                    const extras = extraTips?.[i]
                     return chartTip(
                         <>
                             <div className={sub ? '' : 'mb-1'}>{sub ? labels[i] : `${labels[i]} (UTC)`}</div>
@@ -1248,6 +1253,22 @@ export function OverlaySeriesChart({
                                     {overlayIsAmount ? <Approx planck={overlay.planck![i]} decimals={decimals} symbol={symbol} /> : (overlay.tips?.[i] ?? fmtInt(overlay.values[i]))}
                                 </span>
                             </div>
+                            {extras && extras.length > 0 && (
+                                <div className="mt-1 space-y-0.5 pl-3.5">
+                                    {extras.map(row => (
+                                        <div key={row.label} className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
+                                            <span className="text-muted-foreground">{row.label}</span>
+                                            <span className={cn('ml-auto font-semibold whitespace-nowrap', row.tone && EXTRA_TONE[row.tone])}>
+                                                {row.planck != null && decimals != null ? (
+                                                    <Approx planck={row.planck} decimals={decimals} symbol={symbol} move={row.move} />
+                                                ) : (
+                                                    row.value
+                                                )}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </>
                     )
                 },
@@ -1292,7 +1313,16 @@ export function OverlaySeriesChart({
         undefined,
         true
     )
-    return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+    const indent = usePlotLeft(ref, note != null)
+    if (note == null) return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+    return (
+        <>
+            <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+            <div className="mt-2 text-xs text-dim" style={{paddingLeft: indent ?? 0, visibility: indent == null ? 'hidden' : undefined}}>
+                {note}
+            </div>
+        </>
+    )
 }
 
 // paired opposing flows around a zero baseline, positive bars above and
@@ -2119,8 +2149,27 @@ export interface RingSlice {
 }
 
 // a ring of shares with the whole written in its hole
-export function RingChart({slices, total, unit}: {slices: RingSlice[]; total: string; unit: string}) {
+export function RingChart({
+    slices,
+    total,
+    unit,
+    sizeClassName = 'size-42',
+    activeIndex,
+    onHoverIndex,
+}: {
+    slices: RingSlice[]
+    total: string
+    unit: string
+    sizeClassName?: string
+    activeIndex?: number | null
+    onHoverIndex?: (index: number | null) => void
+}) {
     const chartTip = useChartTip()
+    const interactive = activeIndex !== undefined || onHoverIndex != null
+    const onHoverRef = useRef(onHoverIndex)
+    onHoverRef.current = onHoverIndex
+    const slicesRef = useRef(slices)
+    slicesRef.current = slices
     const ref = useChart({
         tooltip: {
             ...TOOLTIP,
@@ -2144,7 +2193,8 @@ export function RingChart({slices, total, unit}: {slices: RingSlice[]; total: st
                 type: 'pie',
                 radius: ['78%', '100%'],
                 label: {show: false},
-                emphasis: {scale: false},
+                emphasis: interactive ? {scale: false, focus: 'self'} : {scale: false},
+                ...(interactive ? {blur: {itemStyle: {opacity: 0.32}}} : {}),
                 data: slices.map(s => ({
                     name: s.label,
                     value: s.value,
@@ -2154,8 +2204,35 @@ export function RingChart({slices, total, unit}: {slices: RingSlice[]; total: st
             },
         ],
     })
+    useEffect(() => {
+        if (!onHoverIndex || !ref.current) return
+        const chart = echarts.getInstanceByDom(ref.current)
+        if (!chart) return
+        const over = (params: {dataIndex?: number}) => {
+            const idx = params.dataIndex
+            if (idx == null || slicesRef.current[idx]?.silent) return
+            onHoverRef.current?.(idx)
+        }
+        const out = () => onHoverRef.current?.(null)
+        chart.on('mouseover', over)
+        chart.on('globalout', out)
+        return () => {
+            if (chart.isDisposed()) return
+            chart.off('mouseover', over)
+            chart.off('globalout', out)
+        }
+    }, [ref, Boolean(onHoverIndex)])
+    useEffect(() => {
+        if (activeIndex === undefined || !ref.current) return
+        const chart = echarts.getInstanceByDom(ref.current)
+        if (!chart || chart.isDisposed()) return
+        chart.dispatchAction({type: 'downplay', seriesIndex: 0})
+        if (activeIndex != null && !slicesRef.current[activeIndex]?.silent) {
+            chart.dispatchAction({type: 'highlight', seriesIndex: 0, dataIndex: activeIndex})
+        }
+    }, [ref, activeIndex])
     return (
-        <div className="relative size-42 shrink-0">
+        <div className={cn('relative shrink-0', sizeClassName)}>
             <div ref={ref} className="size-full" />
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                 <span className="text-[17px] font-semibold">{total}</span>

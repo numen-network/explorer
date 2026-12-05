@@ -1,9 +1,12 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
-import {account, chainInfo, rows} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, holding, nftCollection, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {parseAbi, toFunctionSelector} from 'viem'
+import {account, at, chainInfo, HEAD, rows} from '../../../../../mock/fixtures.js'
+import {bytecode, calldata, contractCallerDayRows, contractDayRows, contractMethodDayRows, evmAddress, evmTx, exit, EXIT, holding, nftCollection, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectDotsBetweenFacts, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
+import {fourbyte} from '../../../../.storybook/fourbyte'
 import {pageMeta} from '../../../../.storybook/page'
+import {sourcify, sourcifyUnverified} from '../../../../.storybook/sourcify'
 import {evmMappedAccount} from '@/lib/evm'
 import {shortHash} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
@@ -44,6 +47,8 @@ export const EoaActive: StoryObj = {
         expect(overviewValue(canvasElement, 'First Seen').textContent).toContain('2026-09-29 20:55:45 (UTC)')
         expect(overviewValue(canvasElement, 'Latest Activity').textContent).toContain('#681,335')
         expect(overviewValue(canvasElement, 'Latest Activity').textContent).toContain('2026-12-01 17:46:54 (UTC)')
+        expect(within(card).queryByText('Active Days')).toBeNull()
+        expect(canvasElement.querySelector('[data-slot="calling-overview"]')).toBeNull()
         expectTimesFit(card)
         await userEvent.hover(canvas.getByLabelText('The number of transactions related to this address, including transactions initiated, received, or created by it.'))
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('including transactions initiated, received, or created by it.')
@@ -99,6 +104,7 @@ export const ContractDeployed: StoryObj = {
             deployBlock: deploy.block.height,
             deployTimestamp: FIXED_DEPLOY_TS,
             deployTx: {id: deploy.id},
+            activeDays: 42,
             lastCallBlock: 999_990,
             lastCallTimestamp: FIXED_LAST_TS,
         },
@@ -118,6 +124,7 @@ export const ContractDeployed: StoryObj = {
         const txLink = within(dep).getByRole('link', {name: 'Transaction Details'})
         expect(txLink).toHaveAttribute('href', `/tx/${deploy.id}`)
         expect(within(card).queryByText('First Seen')).toBeNull()
+        expect(overviewValue(canvasElement, 'Active Days').textContent).toBe('42')
         expect(overviewValue(canvasElement, 'Latest Activity').textContent).toContain('#999,990')
         expect(overviewValue(canvasElement, 'Latest Activity').textContent).toContain('2026-12-01 17:46:54 (UTC)')
         expectDotsBetweenFacts(dep)
@@ -335,4 +342,114 @@ export const PaddedUnderRevive: StoryObj = {
         expect(canvas.queryByText('Numen only')).toBeNull()
         expect(mapping(canvasElement)).toBe(`Mapped substrate account${ss58Encode(alice + 'ee'.repeat(12), chainInfo.ss58)}both ways, balances live there`)
     },
+}
+
+const HEAD_ISO = at(HEAD)
+const OVERVIEW_DAYS = contractDayRows(contract, 30)
+const customAbi = parseAbi([
+    'function claimReward(uint256 epoch)',
+    'function claimReward(uint256 epoch, address to)',
+])
+const claimV1 = toFunctionSelector(customAbi[0]).toLowerCase()
+const claimV2 = toFunctionSelector(customAbi[1]).toLowerCase()
+const fourByteSel = '0x12345678'
+const rawSel = '0xdeadbeef'
+
+// calling overview with >5 methods (including Sourcify overloads, 4byte, builtin, raw selector, Fallback and Others) and top 5 accounts
+export const CallingOverviewRich: StoryObj = {
+    ...addressPage(
+        contract,
+        {
+            created: [deploy],
+            headTimestamp: HEAD_ISO,
+            contractInfo: {
+                id: contract,
+                deployer: alice,
+                deployBlock: deploy.block.height,
+                deployTimestamp: FIXED_DEPLOY_TS,
+                deployTx: {id: deploy.id},
+                activeDays: OVERVIEW_DAYS.length,
+                lastCallBlock: 999_990,
+                lastCallTimestamp: FIXED_LAST_TS,
+            },
+            contractMethodDays: [
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.transfer, calls: 420, failedCalls: 5},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: claimV1, calls: 210, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: claimV2, calls: 150, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: fourByteSel, calls: 90, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: null, calls: 60, failedCalls: 2},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.approve, calls: 40, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: rawSel, calls: 30, failedCalls: 0},
+            ],
+            contractCallerDays: contractCallerDayRows(contract, OVERVIEW_DAYS.slice(-5), 8),
+        },
+        {},
+        [
+            sourcify({body: {match: 'exact_match', abi: customAbi}}),
+            fourbyte({functions: {[fourByteSel]: [{name: 'batchExecute(bytes[])'}]}}),
+        ]
+    ),
+    play: all(cardsFit, async ({canvasElement, userEvent}) => {
+        const card = canvasElement.querySelector<HTMLElement>('[data-slot="calling-overview"]')!
+        expect(card).not.toBeNull()
+        expect(within(card).getByText('Calling Overview')).toBeVisible()
+        expect(within(card).getByText('Only data within 30 days is counted')).toBeVisible()
+
+        const methodRows = within(within(card).getByRole('list', {name: 'Methods Distribution'})).getAllByRole('listitem')
+        expect(methodRows).toHaveLength(6)
+        expect(methodRows[0].textContent).toContain('transfer')
+        expect(methodRows[1].textContent).toContain(`claimReward (${claimV1})`)
+        expect(methodRows[2].textContent).toContain(`claimReward (${claimV2})`)
+        expect(methodRows[3].textContent).toContain('batchExecute')
+        expect(methodRows[4].textContent).toContain('Fallback')
+        expect(methodRows[5].textContent).toContain('Others')
+
+        await userEvent.hover(methodRows[1])
+        expect(methodRows[1].dataset.active).toBe('true')
+        await userEvent.unhover(methodRows[1])
+
+        const callerRows = within(within(card).getByRole('list', {name: 'TOP 5 Accounts'})).getAllByRole('listitem')
+        expect(callerRows).toHaveLength(5)
+        expect(within(card).getByText('Calling Accounts').parentElement!.textContent).toContain('8')
+    }),
+}
+
+// calling overview with fewer than 5 distinct methods omits the Others row
+export const CallingOverviewFewMethods: StoryObj = {
+    ...addressPage(
+        contract,
+        {
+            created: [deploy],
+            headTimestamp: HEAD_ISO,
+            contractMethodDays: contractMethodDayRows(contract, OVERVIEW_DAYS.slice(-3), [SELECTOR.transfer, SELECTOR.approve, rawSel]),
+            contractCallerDays: contractCallerDayRows(contract, OVERVIEW_DAYS.slice(-3), 2),
+        },
+        {},
+        [sourcifyUnverified, fourbyte()]
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const card = canvasElement.querySelector<HTMLElement>('[data-slot="calling-overview"]')!
+        const methodRows = within(within(card).getByRole('list', {name: 'Methods Distribution'})).getAllByRole('listitem')
+        expect(methodRows).toHaveLength(3)
+        expect(within(card).queryByText('Others')).toBeNull()
+        expect(methodRows[2].textContent).toContain(rawSel)
+        const callerRows = within(within(card).getByRole('list', {name: 'TOP 5 Accounts'})).getAllByRole('listitem')
+        expect(callerRows).toHaveLength(2)
+        expect(within(card).getByText('Calling Accounts').parentElement!.textContent).toContain('2')
+    }),
+}
+
+// calling overview with no calls in the last 30 days shows No Data in both sections
+export const CallingOverviewEmpty: StoryObj = {
+    ...addressPage(contract, {
+        created: [deploy],
+        headTimestamp: HEAD_ISO,
+        contractMethodDays: [],
+        contractCallerDays: [],
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const card = canvasElement.querySelector<HTMLElement>('[data-slot="calling-overview"]')!
+        expect(within(card).getAllByText('No Data')).toHaveLength(2)
+        expect(within(card).getByText('Calling Accounts').parentElement!.textContent).toContain('0')
+    }),
 }

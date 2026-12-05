@@ -3430,6 +3430,7 @@ export interface EvmContractInfo {
     deployBlock: number | null
     deployTimestamp: string | null
     deployTx: {id: string} | null
+    activeDays: number
     lastCallBlock: number | null
     lastCallTimestamp: string | null
 }
@@ -3459,7 +3460,7 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
             holdingCount: tokenHoldersConnection(where: {address_eq: $a, ${HELD}}, orderBy: id_ASC) { totalCount }
             logCount: evmLogsConnection(where: {address_eq: $a}, orderBy: id_ASC) { totalCount }
             publishedCount: contractsConnection(where: {deployer_eq: $a}, orderBy: id_ASC) { totalCount }
-            contract: contractById(id: $a) { id deployer deployBlock deployTimestamp deployTx { id } lastCallBlock lastCallTimestamp }
+            contract: contractById(id: $a) { id deployer deployBlock deployTimestamp deployTx { id } activeDays lastCallBlock lastCallTimestamp }
             asToken: tokenById(id: $a) { ${TOKEN_FIELDS} }
             asNft: nftCollectionById(id: $a) { ${NFT_COLLECTION_FIELDS} }
             mapped: accounts(where: {evmAddress_eq: $a}, limit: 1) { id balance }
@@ -3467,6 +3468,79 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
             evmAddress: evmAddressById(id: $a) { id txCount firstSeenBlock lastActiveBlock isContract creator deployTx { id block { height } } }
         }`,
         {a: address, fallback: fallbackAccount, limit: page.limit, offset: page.offset}
+    )
+}
+
+export interface ContractMethodDayRow {
+    day: string
+    selector: string | null
+    calls: number
+    failedCalls: number
+}
+
+export interface ContractCallerCountRow {
+    day: string
+    caller: string
+    calls: number
+}
+
+export interface ContractDayStatRow {
+    day: string
+    calls: number
+    failedCalls: number
+    callers: number
+    gasUsed: string
+    fees: string
+}
+
+export interface ContractDayCallerRow {
+    caller: string
+    calls: number
+}
+
+const CONTRACT_DAY_STAT_FIELDS = 'day calls failedCalls callers gasUsed fees'
+
+export function contractCallingOverview(address: string, since: string, until: string) {
+    return gql<{
+        methods: ContractMethodDayRow[]
+        callers: ContractCallerCountRow[]
+    }>(
+        `query ($id: String!, $since: String!, $until: String!) {
+            methods: contractMethodDays(where: {contract_eq: $id, day_gte: $since, day_lte: $until}, orderBy: id_ASC) { day selector calls failedCalls }
+            callers: contractCallerDays(where: {contract_eq: $id, day_gte: $since, day_lte: $until}, orderBy: id_ASC) { day caller calls }
+        }`,
+        {id: address, since, until}
+    )
+}
+
+export function contractDayStats(address: string, since: string, until: string) {
+    return gql<{
+        days: ContractDayStatRow[]
+        latest: ContractDayStatRow[]
+        prior: ContractDayStatRow[]
+    }>(
+        `query ($id: String!, $since: String!, $until: String!) {
+            days: contractDayStats(where: {contract_eq: $id, day_gte: $since, day_lte: $until}, orderBy: day_ASC) { ${CONTRACT_DAY_STAT_FIELDS} }
+            latest: contractDayStats(where: {contract_eq: $id, day_lte: $until}, orderBy: day_DESC, limit: 1) { ${CONTRACT_DAY_STAT_FIELDS} }
+            prior: contractDayStats(where: {contract_eq: $id, day_lt: $since}, orderBy: day_DESC, limit: 1) { ${CONTRACT_DAY_STAT_FIELDS} }
+        }`,
+        {id: address, since, until}
+    )
+}
+
+export function contractDayCallers(address: string, day: string, page: Slice) {
+    const where = '{contract_eq: $id, day_eq: $day}'
+    return gql<{
+        rows: ContractDayCallerRow[]
+        conn: {totalCount: number}
+        dayStat: {calls: number}[]
+    }>(
+        `query ($id: String!, $day: String!, $limit: Int!, $offset: Int!) {
+            rows: contractCallerDays(where: ${where}, orderBy: [calls_DESC, caller_ASC], limit: $limit, offset: $offset) { caller calls }
+            conn: contractCallerDaysConnection(where: ${where}, orderBy: id_ASC) { totalCount }
+            dayStat: contractDayStats(where: ${where}, limit: 1) { calls }
+        }`,
+        {id: address, day, limit: page.limit, offset: page.offset}
     )
 }
 

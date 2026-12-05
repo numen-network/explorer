@@ -30,6 +30,7 @@ export const EveryTab: StoryObj = {
             ['holdings', '1', null],
             ['contract', null, null],
             ['events', '1', null],
+            ['analysis', null, null],
             ['contracts', '1', null],
         ])
     },
@@ -65,6 +66,15 @@ export const EoaNoEventsTab: StoryObj = {
     ...addressPage(alice, {txs: TXS}, {tab: 'events'}),
     play: async ({canvasElement}) => {
         expect(nav(canvasElement).queryByRole('link', {name: /^Events/})).toBeNull()
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
+    },
+}
+
+// an account has no analysis tab, so a link to one opens the first tab
+export const EoaNoAnalysisTab: StoryObj = {
+    ...addressPage(alice, {txs: TXS}, {tab: 'analysis'}),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).queryByRole('link', {name: /^Analysis/})).toBeNull()
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
     },
 }

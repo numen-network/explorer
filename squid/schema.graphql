@@ -1578,6 +1578,8 @@ type Contract @entity @index(fields: ["calls", "id"]) @index(fields: ["callers",
   failedCalls: Int!
   "distinct H160 callers that have called this contract since genesis"
   callers: Int!
+  "UTC days with at least one call to this contract"
+  activeDays: Int!
   gasUsed: BigInt!
   fees: BigInt!
   lastCallBlock: Int @index
@@ -1610,11 +1612,23 @@ type ContractCaller @entity @index(fields: ["contract", "calls"]) @index(fields:
 }
 
 "one caller's calls to one contract on one UTC day"
-type ContractCallerDay @entity @index(fields: ["day", "contract"]) @index(fields: ["contract", "day"]) {
+type ContractCallerDay @entity @index(fields: ["day", "contract"]) @index(fields: ["contract", "day", "calls"]) {
   "the UTC day, the contract address and the caller H160 joined by dashes"
   id: ID!
   day: String! @index
   contract: String!
   caller: String!
   calls: Int!
+}
+
+"one contract's calls to one 4-byte method selector on one UTC day, selector is null for calldata shorter than 4 bytes"
+type ContractMethodDay @entity @index(fields: ["contract", "day"]) {
+  "the UTC day, the contract address and the 4-byte selector (or empty) joined by dashes"
+  id: ID!
+  day: String! @index
+  contract: String!
+  "0x-prefixed lowercase 4-byte selector, null when calldata has fewer than 4 bytes"
+  selector: String
+  calls: Int!
+  failedCalls: Int!
 }

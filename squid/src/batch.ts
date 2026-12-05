@@ -9,6 +9,7 @@ import {
     ContractCaller,
     ContractCallerDay,
     ContractDayStat,
+    ContractMethodDay,
     EventKind,
     Bounty,
     ChildBounty,
@@ -184,6 +185,7 @@ export class BatchData {
     contractDays: ContractDayStat[] = []
     contractCallers: ContractCaller[] = []
     contractCallerDays: ContractCallerDay[] = []
+    contractMethodDays: ContractMethodDay[] = []
     govEvents: GovEvent[] = []
     referenda = new Map<number, Referendum>()
     // the block each referendum's tally was last read at

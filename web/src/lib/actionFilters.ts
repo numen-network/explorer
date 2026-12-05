@@ -126,6 +126,9 @@ export const governanceFiltersUrl = createSerializer(governanceFilters)
 
 const PG_INT_MAX = 2_147_483_647
 
+// the single UTC day inspected in a breakdown table
+export const dayFilter = {day: parseAsString.withDefault('')}
+
 // the contract event list's event topic and block height as the url carries them
 export const contractEventsFilters = {
     event: parseAsString.withDefault(''),

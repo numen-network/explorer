@@ -1,6 +1,6 @@
 import type {RequestHandler} from 'msw'
 import {evmMappedAccount} from '@/lib/evm'
-import {at, headUnder, paged} from '../../../../../mock/fixtures.js'
+import {at, block, HEAD, headUnder, paged} from '../../../../../mock/fixtures.js'
 import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, matchEvmLog, matchTokenTransfer, SELECTOR, token, UINT256_MAX, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {pageStory} from '../../../../.storybook/page'
 
@@ -18,6 +18,28 @@ export interface PublishedContractMock {
     token?: {id: string} | null
     txCount?: number
     balance?: string
+}
+
+interface ContractDayMock {
+    day: string
+    calls: number
+    failedCalls: number
+    callers: number
+    gasUsed: string
+    fees: string
+}
+
+interface ContractMethodDayMock {
+    day: string
+    selector: string | null
+    calls: number
+    failedCalls: number
+}
+
+interface ContractCallerDayMock {
+    day: string
+    caller: string
+    calls: number
 }
 
 interface AddressData {
@@ -42,6 +64,13 @@ interface AddressData {
     contracts?: string[]
     // fixed timestamps keyed by block height, overrides the relative at(height) fallback
     blockTimes?: Record<number, string | null>
+    // fixed head timestamp for deterministic UTC date windows in Analysis stories
+    headTimestamp?: string
+    // daily contract analytics fixtures
+    contractDays?: ContractDayMock[]
+    priorContractDay?: ContractDayMock | null
+    contractMethodDays?: ContractMethodDayMock[]
+    contractCallerDays?: ContractCallerDayMock[]
     // the runtime of the newest indexed block
     specVersion?: number
 }
@@ -53,11 +82,38 @@ type ContractArgs = {orderBy?: string | string[]; limit?: number; offset?: numbe
 type AccountArgs = {where?: {evmAddress_eq?: string; evmAddress_in?: string[]; id_in?: string[]}}
 type BlockArgs = {where?: {height_eq?: number; height_in?: number[]; timestamp_in?: unknown}}
 
+type ContractDayArgs = {where?: {day_gte?: string; day_lte?: string; day_lt?: string; day_eq?: string}; orderBy?: string | string[]; limit?: number}
+type ContractMethodDayArgs = {where?: {day_gte?: string; day_lte?: string}}
+type ContractCallerDayArgs = {where?: {day_gte?: string; day_lte?: string; day_eq?: string}; orderBy?: string | string[]; limit?: number; offset?: number}
+
 // the page asks evmTransactions for the address's own list, and ContractPanel asks it again without OR for the create tx.
 // the index keeps rows for tokens the address doesn't hold, only a query asking for a balance above zero leaves them out
 export const addressPage = (
     address: string,
-    {txs = [], transfers = [], transferCount, holdings = [], notHeld = [], logs = [], created = [], published = [], contractInfo, asToken = null, asNft = null, mapped = [], fallback = null, evmAddress: evm = null, contracts = [], blockTimes, specVersion}: AddressData = {},
+    {
+        txs = [],
+        transfers = [],
+        transferCount,
+        holdings = [],
+        notHeld = [],
+        logs = [],
+        created = [],
+        published = [],
+        contractInfo,
+        asToken = null,
+        asNft = null,
+        mapped = [],
+        fallback = null,
+        evmAddress: evm = null,
+        contracts = [],
+        blockTimes,
+        headTimestamp,
+        contractDays = [],
+        priorContractDay = null,
+        contractMethodDays = [],
+        contractCallerDays = [],
+        specVersion,
+    }: AddressData = {},
     searchParams = {},
     msw: RequestHandler[] = []
 ) => {
@@ -102,10 +158,52 @@ export const addressPage = (
               deployBlock: firstCreated.block?.height ?? null,
               deployTimestamp: firstCreated.timestamp ?? null,
               deployTx: firstCreated.id ? {id: firstCreated.id} : null,
+              activeDays: contractDays.filter(d => d.calls > 0).length,
               lastCallBlock: null,
               lastCallTimestamp: null,
           }
         : null
+    const resolvedContract =
+        contractInfo !== undefined
+            ? contractInfo != null
+                ? {activeDays: contractDays.filter(d => d.calls > 0).length, ...contractInfo}
+                : null
+            : inferredContract
+    const allContractDays = priorContractDay ? [priorContractDay, ...contractDays] : [...contractDays]
+    const filterContractDays = (args?: ContractDayArgs) => {
+        const w = args?.where
+        if (w?.day_lt != null) {
+            const earlier = allContractDays.filter(d => d.day < w.day_lt!).sort((a, b) => (b.day < a.day ? -1 : b.day > a.day ? 1 : 0))
+            return args?.limit != null ? earlier.slice(0, args.limit) : earlier
+        }
+        let rows = allContractDays.filter(
+            d =>
+                (w?.day_eq == null || d.day === w.day_eq) &&
+                (!w?.day_gte || d.day >= w.day_gte) &&
+                (!w?.day_lte || d.day <= w.day_lte)
+        )
+        const order = Array.isArray(args?.orderBy) ? args.orderBy[0] : args?.orderBy
+        rows = rows.sort((a, b) => (order === 'day_DESC' ? (b.day < a.day ? -1 : b.day > a.day ? 1 : 0) : a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+        return args?.limit != null ? rows.slice(0, args.limit) : rows
+    }
+    const filterMethodDays = (args?: ContractMethodDayArgs) => {
+        const w = args?.where
+        return contractMethodDays.filter(d => (!w?.day_gte || d.day >= w.day_gte) && (!w?.day_lte || d.day <= w.day_lte))
+    }
+    const filterCallerDays = (args?: ContractCallerDayArgs) => {
+        const w = args?.where
+        const rows = contractCallerDays.filter(
+            d =>
+                (w?.day_eq == null || d.day === w.day_eq) &&
+                (!w?.day_gte || d.day >= w.day_gte) &&
+                (!w?.day_lte || d.day <= w.day_lte)
+        )
+        const order = Array.isArray(args?.orderBy) ? args.orderBy : args?.orderBy ? [args.orderBy] : []
+        if (order[0] === 'calls_DESC') {
+            rows.sort((a, b) => b.calls - a.calls || (a.caller < b.caller ? -1 : a.caller > b.caller ? 1 : 0))
+        }
+        return args?.limit != null ? paged(rows)({limit: args.limit, offset: args.offset ?? 0}) : rows
+    }
     const headBlocks = headUnder(specVersion).blocks
     return pageStory(
         {
@@ -119,7 +217,11 @@ export const addressPage = (
             evmLogsConnection: (args: {where?: Record<string, unknown>}) => ({totalCount: matchingLogs(args.where).length}),
             contracts: orderedPublished,
             contractsConnection: {totalCount: published.length},
-            contractById: contractInfo !== undefined ? contractInfo : inferredContract,
+            contractById: resolvedContract,
+            contractDayStats: filterContractDays,
+            contractMethodDays: filterMethodDays,
+            contractCallerDays: filterCallerDays,
+            contractCallerDaysConnection: (args?: ContractCallerDayArgs) => ({totalCount: filterCallerDays({where: args?.where}).length}),
             tokenById: asToken,
             nftCollectionById: asNft,
             tokens: ({where}: {where?: {id_in?: string[]}} = {}) =>
@@ -160,10 +262,15 @@ export const addressPage = (
                 }
                 return []
             },
-            blocks: (args?: BlockArgs) =>
-                args?.where?.height_in != null
-                    ? args.where.height_in.map(h => ({height: h, timestamp: blockTimes && h in blockTimes ? blockTimes[h] : h === 0 ? null : at(h)}))
-                    : headBlocks(args),
+            blocks: (args?: BlockArgs) => {
+                if (args?.where?.height_in != null) {
+                    return args.where.height_in.map(h => ({height: h, timestamp: blockTimes && h in blockTimes ? blockTimes[h] : h === 0 ? null : at(h)}))
+                }
+                if (headTimestamp != null && args?.where?.height_eq !== 0 && args?.where?.timestamp_in == null) {
+                    return [{height: HEAD, timestamp: headTimestamp, specVersion: specVersion ?? block(HEAD).specVersion}]
+                }
+                return headBlocks(args)
+            },
         },
         {params: {address}, searchParams, msw}
     )

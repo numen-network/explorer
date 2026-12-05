@@ -197,7 +197,7 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         else substrateFees += total
         if (ext.signature != null) signed += 1
     }
-    const contractTotals = await collectBlockContracts(batch, b, era, timestamp, evmBefore, rpc)
+    const contractTotals = await collectBlockContracts(batch, b, era, timestamp, evmBefore, h => evmStateAt(rpc, h))
     const limits = blockLimits(h)
     accumulateDay(batch, block, timestamp, h, {
         extrinsicsSigned: signed,
@@ -648,6 +648,7 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.upsert(batch.contractDays)
     await ctx.store.upsert(batch.contractCallers)
     await ctx.store.upsert(batch.contractCallerDays)
+    await ctx.store.upsert(batch.contractMethodDays)
     await ctx.store.upsert([...batch.preimages.values()])
     await ctx.store.upsert([...batch.runtimeCodes.values()])
     await ctx.store.upsert([...batch.referenda.values()])

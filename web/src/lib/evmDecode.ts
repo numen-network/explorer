@@ -163,6 +163,50 @@ export async function decodeEvmTxMethods(
     return out
 }
 
+export interface ResolvedContractMethod {
+    selector: string
+    name: string | null
+    signature: string | null
+    source: AbiSource | null
+}
+
+// resolves display labels for a contract's 4-byte selectors using its verified
+// ABI, built-in functions, and one batched 4byte lookup for the rest
+export async function resolveContractMethods(
+    selfAbi: readonly unknown[] | null,
+    selectors: readonly string[]
+): Promise<Map<string, ResolvedContractMethod>> {
+    const out = new Map<string, ResolvedContractMethod>()
+    const unresolved: string[] = []
+
+    for (const raw of selectors) {
+        const selector = raw.toLowerCase()
+        if (out.has(selector)) continue
+        const fromAbi = selfAbi ? findFunctionInAbi(selfAbi, selector) : null
+        if (fromAbi) {
+            out.set(selector, {selector, name: fromAbi.name, signature: formatFunctionSignature(fromAbi), source: 'sourcify'})
+            continue
+        }
+        const built = builtinFunction(selector)
+        if (built) {
+            out.set(selector, {selector, name: built.name, signature: formatFunctionSignature(built), source: 'builtin'})
+            continue
+        }
+        unresolved.push(selector)
+    }
+
+    if (unresolved.length > 0) {
+        const fb = await lookupFourByte({functions: unresolved})
+        for (const selector of unresolved) {
+            const first = fb.functions[selector]?.[0] ?? null
+            const name = first ? eventNameFromSignature(first) : null
+            out.set(selector, {selector, name, signature: first, source: name ? '4byte' : null})
+        }
+    }
+
+    return out
+}
+
 export interface ResolvedEventType {
     topic0: string
     name: string | null

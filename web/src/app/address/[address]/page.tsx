@@ -1,6 +1,8 @@
 import type {ReactNode} from 'react'
 import Link from 'next/link'
 import {notFound} from 'next/navigation'
+import CallingOverviewCard from '@/components/CallingOverviewCard'
+import ContractAnalysis from '@/components/ContractAnalysis'
 import {ContractMark} from '@/components/ContractMark'
 import ContractPanel from '@/components/ContractPanel'
 import CopyBtn from '@/components/CopyBtn'
@@ -23,13 +25,15 @@ import {EvmLabelsProvider} from '@/components/wellKnown'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {datedOrGenesis, wellKnownAccount} from '@/lib/config'
 import {contractData} from '@/lib/contract'
+import {aggregateMethodDistribution, aggregateTopCallers, callingOverviewWindow} from '@/lib/contractAnalysis'
 import {evmMappedAccount, isH160, isRevivePaddedAccount} from '@/lib/evm'
-import {decodeEvmTxMethods} from '@/lib/evmDecode'
+import {decodeEvmTxMethods, resolveContractMethods} from '@/lib/evmDecode'
 import {resolveEvmLabel, uniqueEvmAddresses} from '@/lib/evmLabels'
-import {blockTimes, evmAddressData, evmLabels} from '@/lib/gql'
+import {blockTimes, contractCallingOverview, evmAddressData, evmLabels} from '@/lib/gql'
 import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
 import {paging} from '@/lib/paging'
 import {loadRuntimes, runsRevive, runtimePrecompiles} from '@/lib/runtime'
+import {sourcifyAbi} from '@/lib/sourcify'
 import {ss58Encode} from '@/lib/ss58'
 import {EvmTxsTable} from './tables'
 import ContractEventsPanel from './ContractEventsPanel'
@@ -44,6 +48,7 @@ const CONTRACT_BALANCE_TIP = "Balance held by this contract's mapped substrate a
 const ACCOUNT_BALANCE_TIP = 'Balance of the mapped substrate account'
 const CONTRACT_ACTIVITY_TIP = 'Latest block in which this contract was called'
 const ACCOUNT_ACTIVITY_TIP = 'Latest block in which this address sent an EVM transaction'
+const ACTIVE_DAYS_TIP = 'Total days with contract calls, based on UTC time'
 
 function BlockAt({height, iso}: {height: number; iso: string | null}) {
     return (
@@ -109,22 +114,38 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
         !(tab === 'holdings' && data.holdingCount.totalCount > 0) &&
         !(tab === 'contract' && isContract) &&
         !(tab === 'events' && isContract) &&
+        !(tab === 'analysis' && isContract) &&
         !(tab === 'contracts' && hasPublished)
+    const overviewWin = isContract ? callingOverviewWindow(head) : null
     const baseLabelIds = uniqueEvmAddresses(
         [deployer, ...(showTxs ? data.txs.flatMap(t => [t.from, t.to, t.contractAddress]) : [])],
         [data.asToken?.id]
     )
-    const [contract, methods, times, baseLabels] = await Promise.all([
+    const [contract, methods, times, baseLabels, overviewData] = await Promise.all([
         isContract && tab === 'contract' ? contractData(address, data.asToken?.implementations ?? data.asNft?.implementations ?? []) : Promise.resolve(null),
         showTxs ? decodeEvmTxMethods(chain.evmChainId, address, isContract, data.txs) : Promise.resolve({}),
         blockTimes(missingHeights),
         evmLabels(baseLabelIds),
+        overviewWin ? contractCallingOverview(address, overviewWin.since, overviewWin.until) : Promise.resolve({methods: [], callers: []}),
     ])
+    const overviewSelectors = [...new Set(overviewData.methods.flatMap(r => (r.selector ? [r.selector] : [])))]
+    const resolvedMethods =
+        overviewSelectors.length > 0
+            ? await resolveContractMethods(
+                  contract?.lookup.status === 'verified' ? contract.lookup.contract.abi : await sourcifyAbi(chain.evmChainId, address),
+                  overviewSelectors
+              )
+            : new Map()
+    const methodDist = aggregateMethodDistribution(overviewData.methods, resolvedMethods)
+    const topCallers = aggregateTopCallers(overviewData.callers, methodDist.totalCalls)
     const verifiedImpls =
         contract?.lookup.status === 'verified' && contract.lookup.contract.proxyResolution?.isProxy
             ? contract.lookup.contract.proxyResolution.implementations.map(i => i.address)
             : []
-    const implIds = uniqueEvmAddresses([...(contract?.proxyRead?.implementations ?? []), ...verifiedImpls], [data.asToken?.id, ...baseLabelIds])
+    const implIds = uniqueEvmAddresses(
+        [...(contract?.proxyRead?.implementations ?? []), ...verifiedImpls, ...topCallers.items.map(c => c.caller)],
+        [data.asToken?.id, ...baseLabelIds]
+    )
     const implLabels = await evmLabels(implIds)
     const labelTokens = [...(data.asToken ? [data.asToken] : []), ...baseLabels.tokens, ...implLabels.tokens]
     const labelContracts = [...baseLabels.contracts, ...implLabels.contracts, ...(isContract ? [address] : []), ...data.holdings.map(h => h.token.id)]
@@ -196,6 +217,11 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
             count: data.logCount.totalCount,
             body: () => <ContractEventsPanel address={address} chain={chain} totalLogCount={data.logCount.totalCount} sp={sp} />,
         })
+        panels.push({
+            slug: 'analysis',
+            label: 'Analysis',
+            body: () => <ContractAnalysis address={address} chain={chain} head={head} sp={sp} />,
+        })
     }
     if (hasPublished) {
         panels.push({
@@ -259,7 +285,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                 </div>
             </div>
 
-            <div className="mt-4">
+            <div className={isContract ? 'mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2' : 'mt-4'}>
                 <DetailCard title="Overview" className="sm:[--detail-label:12rem]">
                     <DetailRow label={`${chain.symbol} Balance`} tip={isContract ? CONTRACT_BALANCE_TIP : ACCOUNT_BALANCE_TIP}>
                         {fmtBalance(mappedAccount?.balance ?? '0', chain.decimals, chain.symbol)}
@@ -276,6 +302,11 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                             '0'
                         )}
                     </DetailRow>
+                    {isContract && (
+                        <DetailRow label="Active Days" tip={ACTIVE_DAYS_TIP}>
+                            {fmtInt(contractInfo?.activeDays ?? 0)}
+                        </DetailRow>
+                    )}
                     {hasDeployment && (
                         <DetailRow label="Deployment Information" tip={DEPLOY_INFO_TIP}>
                             <DotRow className="gap-y-1">{deploymentParts}</DotRow>
@@ -286,6 +317,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                         {lastActiveBlock != null ? <BlockAt height={lastActiveBlock} iso={lastActiveTime} /> : NONE}
                     </DetailRow>
                 </DetailCard>
+                {isContract && <CallingOverviewCard address={address} methods={methodDist} topCallers={topCallers} />}
             </div>
 
             <div className="mt-7">

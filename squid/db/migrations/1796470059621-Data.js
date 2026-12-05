@@ -1,5 +1,5 @@
-module.exports = class Data1796404579229 {
-    name = 'Data1796404579229'
+module.exports = class Data1796470059621 {
+    name = 'Data1796470059621'
 
     async up(db) {
         await db.query(`CREATE TABLE "runtime_version" ("id" character varying NOT NULL, "spec_version" integer NOT NULL, "spec_name" text NOT NULL, "impl_name" text NOT NULL, "impl_version" integer NOT NULL, "transaction_version" integer NOT NULL, "first_block" integer NOT NULL, "metadata" bytea NOT NULL, CONSTRAINT "PK_22d250b0d7733ed68a3700308a5" PRIMARY KEY ("id"))`)
@@ -333,7 +333,7 @@ module.exports = class Data1796404579229 {
         await db.query(`CREATE INDEX "idx_account_day_account_day_ad028897" ON "account_day" ("account_id", "day") `)
         await db.query(`CREATE TABLE "active_account_period" ("id" character varying NOT NULL, "granularity" text NOT NULL, "period" text NOT NULL, "accounts_active" integer NOT NULL, CONSTRAINT "PK_1876d4ec03e3aca4d1f82c5aa62" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_active_account_period_granularity_period_046dca19" ON "active_account_period" ("granularity", "period") `)
-        await db.query(`CREATE TABLE "contract" ("id" character varying NOT NULL, "deployer" text, "deploy_block" integer, "deploy_timestamp" TIMESTAMP WITH TIME ZONE, "calls" integer NOT NULL, "failed_calls" integer NOT NULL, "callers" integer NOT NULL, "gas_used" numeric NOT NULL, "fees" numeric NOT NULL, "last_call_block" integer, "last_call_timestamp" TIMESTAMP WITH TIME ZONE, "deploy_tx_id" character varying, CONSTRAINT "PK_17c3a89f58a2997276084e706e8" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE TABLE "contract" ("id" character varying NOT NULL, "deployer" text, "deploy_block" integer, "deploy_timestamp" TIMESTAMP WITH TIME ZONE, "calls" integer NOT NULL, "failed_calls" integer NOT NULL, "callers" integer NOT NULL, "active_days" integer NOT NULL, "gas_used" numeric NOT NULL, "fees" numeric NOT NULL, "last_call_block" integer, "last_call_timestamp" TIMESTAMP WITH TIME ZONE, "deploy_tx_id" character varying, CONSTRAINT "PK_17c3a89f58a2997276084e706e8" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_contract_deployer_c0680a11" ON "contract" ("deployer") `)
         await db.query(`CREATE INDEX "idx_contract_deploy_tx_25178898" ON "contract" ("deploy_tx_id") `)
         await db.query(`CREATE INDEX "idx_contract_deploy_block_caa3fda1" ON "contract" ("deploy_block") `)
@@ -349,8 +349,11 @@ module.exports = class Data1796404579229 {
         await db.query(`CREATE INDEX "idx_contract_caller_caller_7ccf318d" ON "contract_caller" ("caller") `)
         await db.query(`CREATE INDEX "idx_contract_caller_contract_calls_614d5f66" ON "contract_caller" ("contract", "calls") `)
         await db.query(`CREATE TABLE "contract_caller_day" ("id" character varying NOT NULL, "day" text NOT NULL, "contract" text NOT NULL, "caller" text NOT NULL, "calls" integer NOT NULL, CONSTRAINT "PK_07e4c0edeb0326b69ec092084c7" PRIMARY KEY ("id"))`)
-        await db.query(`CREATE INDEX "idx_contract_caller_day_contract_day_0c956bcf" ON "contract_caller_day" ("contract", "day") `)
+        await db.query(`CREATE INDEX "idx_contract_caller_day_contract_day_calls_cc5ca68a" ON "contract_caller_day" ("contract", "day", "calls") `)
         await db.query(`CREATE INDEX "idx_contract_caller_day_day_contract_c871d772" ON "contract_caller_day" ("day", "contract") `)
+        await db.query(`CREATE TABLE "contract_method_day" ("id" character varying NOT NULL, "day" text NOT NULL, "contract" text NOT NULL, "selector" text, "calls" integer NOT NULL, "failed_calls" integer NOT NULL, CONSTRAINT "PK_d014feb64d921ba13362d2182f1" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE INDEX "idx_contract_method_day_day_26a5ac56" ON "contract_method_day" ("day") `)
+        await db.query(`CREATE INDEX "idx_contract_method_day_contract_day_0a1ebce4" ON "contract_method_day" ("contract", "day") `)
         await db.query(`ALTER TABLE "track_params" ADD CONSTRAINT "FK_7d7f8f87f5fad231c9ab9bf7daa" FOREIGN KEY ("track_id") REFERENCES "track"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
         await db.query(`ALTER TABLE "track_params" ADD CONSTRAINT "FK_3a3174d625c5eaabe1bf80c86e2" FOREIGN KEY ("runtime_id") REFERENCES "runtime_version"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
         await db.query(`ALTER TABLE "delegate_track" ADD CONSTRAINT "FK_0d60023177c5bc10dc271c43c00" FOREIGN KEY ("delegate_id") REFERENCES "delegate"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
@@ -602,8 +605,11 @@ module.exports = class Data1796404579229 {
         await db.query(`ALTER TABLE "delegate_track" DROP CONSTRAINT "FK_0d60023177c5bc10dc271c43c00"`)
         await db.query(`ALTER TABLE "track_params" DROP CONSTRAINT "FK_3a3174d625c5eaabe1bf80c86e2"`)
         await db.query(`ALTER TABLE "track_params" DROP CONSTRAINT "FK_7d7f8f87f5fad231c9ab9bf7daa"`)
+        await db.query(`DROP INDEX "public"."idx_contract_method_day_contract_day_0a1ebce4"`)
+        await db.query(`DROP INDEX "public"."idx_contract_method_day_day_26a5ac56"`)
+        await db.query(`DROP TABLE "contract_method_day"`)
         await db.query(`DROP INDEX "public"."idx_contract_caller_day_day_contract_c871d772"`)
-        await db.query(`DROP INDEX "public"."idx_contract_caller_day_contract_day_0c956bcf"`)
+        await db.query(`DROP INDEX "public"."idx_contract_caller_day_contract_day_calls_cc5ca68a"`)
         await db.query(`DROP TABLE "contract_caller_day"`)
         await db.query(`DROP INDEX "public"."idx_contract_caller_contract_calls_614d5f66"`)
         await db.query(`DROP INDEX "public"."idx_contract_caller_caller_7ccf318d"`)

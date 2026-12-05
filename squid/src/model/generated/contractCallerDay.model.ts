@@ -4,7 +4,7 @@ import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, I
  * one caller's calls to one contract on one UTC day
  */
 @Index_("idx_contract_caller_day_day_contract_c871d772", ["day", "contract"], {unique: false})
-@Index_("idx_contract_caller_day_contract_day_0c956bcf", ["contract", "day"], {unique: false})
+@Index_("idx_contract_caller_day_contract_day_calls_cc5ca68a", ["contract", "day", "calls"], {unique: false})
 @Entity_()
 export class ContractCallerDay {
     constructor(props?: Partial<ContractCallerDay>) {

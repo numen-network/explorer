@@ -50,6 +50,12 @@ export class Contract {
     @IntColumn_({nullable: false})
     callers!: number
 
+    /**
+     * UTC days with at least one call to this contract
+     */
+    @IntColumn_({nullable: false})
+    activeDays!: number
+
     @BigIntColumn_({nullable: false})
     gasUsed!: bigint
 

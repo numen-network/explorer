@@ -1,10 +1,9 @@
-import type {RpcClient} from '@subsquid/rpc-client'
 import type {Block as BlockData} from '@subsquid/substrate-processor'
 import {In} from 'typeorm'
 import {BatchData} from './batch'
 import {isContractCode, type EvmEra} from './evm'
-import {evmStateAt} from './evmState'
-import {Contract, ContractCaller, ContractCallerDay, ContractDayStat, EvmTransaction, Extrinsic} from './model'
+import type {EvmState} from './evmState'
+import {Contract, ContractCaller, ContractCallerDay, ContractDayStat, ContractMethodDay, EvmTransaction, Extrinsic} from './model'
 import {originOf, type Ctx, type Fields} from './processor'
 import {toAddress} from './revive'
 import {events} from './types'
@@ -21,6 +20,7 @@ export interface ContractDeployEvent {
 export interface ContractCallEvent {
     contract: string
     caller: string | null
+    selector: string | null
     failed: boolean
     gasUsed: bigint
     fee: bigint
@@ -38,6 +38,11 @@ export interface BlockContractTotals {
 
 const extrinsicFee = (x: Extrinsic): bigint => x.minerFee + x.treasuryFee + (x.tip ?? 0n)
 
+export function calldataSelector(raw: unknown): string | null {
+    if (typeof raw !== 'string' || !raw.startsWith('0x') || raw.length < 10) return null
+    return raw.slice(0, 10).toLowerCase()
+}
+
 function soleCallInExtrinsic(extrinsic: Extrinsic, addressLen: number): boolean {
     if (addressLen === 0) return true
     const leaves = extrinsic.leafCalls as {count?: number}[] | null | undefined
@@ -52,7 +57,7 @@ export async function collectBlockContracts(
     era: EvmEra,
     at: Date,
     evmBefore: number,
-    rpc: RpcClient
+    stateAt: (header: BlockData<Fields>['header']) => Promise<EvmState>
 ): Promise<BlockContractTotals> {
     const day = at.toISOString().slice(0, 10)
     const blockTxs = batch.evmTxs.slice(evmBefore)
@@ -105,10 +110,17 @@ export async function collectBlockContracts(
         if (dep.deployer != null) batch.touchEvm(dep.deployer, dep.block, 0)
     }
 
-    const candidates: {contract: string; caller: string | null; failed: boolean; gasUsed: bigint; fee: bigint}[] = []
+    const candidates: {contract: string; caller: string | null; selector: string | null; failed: boolean; gasUsed: bigint; fee: bigint}[] = []
     for (const tx of blockTxs) {
         if (tx.to == null) continue
-        candidates.push({contract: tx.to, caller: tx.from, failed: !tx.success, gasUsed: tx.gasUsed, fee: extrinsicFee(tx.extrinsic)})
+        candidates.push({
+            contract: tx.to,
+            caller: tx.from,
+            selector: calldataSelector(tx.inputSelector),
+            failed: !tx.success,
+            gasUsed: tx.gasUsed,
+            fee: extrinsicFee(tx.extrinsic),
+        })
     }
     for (const call of b.calls) {
         if (era === 'revive' && (call.name === 'Revive.call' || call.name === 'Revive.eth_call')) {
@@ -125,6 +137,7 @@ export async function collectBlockContracts(
             candidates.push({
                 contract,
                 caller,
+                selector: calldataSelector(call.args?.data),
                 failed: !call.success,
                 gasUsed: 0n,
                 fee,
@@ -142,6 +155,7 @@ export async function collectBlockContracts(
             candidates.push({
                 contract,
                 caller,
+                selector: calldataSelector(call.args?.input),
                 failed: !call.success,
                 gasUsed: 0n,
                 fee,
@@ -153,7 +167,7 @@ export async function collectBlockContracts(
     let gasUsed = 0n
     let fees = 0n
     if (candidates.length > 0) {
-        const state = await evmStateAt(rpc, b.header)
+        const state = await stateAt(b.header)
         const targets = [...new Set(candidates.map(c => c.contract))]
         const codes = await Promise.all(targets.map(addr => state.code(addr)))
         const hasCode = new Map(targets.map((addr, i) => [addr, isContractCode(codes[i])]))
@@ -179,6 +193,7 @@ function emptyContract(id: string): Contract {
         calls: 0,
         failedCalls: 0,
         callers: 0,
+        activeDays: 0,
         gasUsed: 0n,
         fees: 0n,
         lastCallBlock: null,
@@ -194,6 +209,7 @@ export async function finalizeContracts(ctx: Ctx, batch: BatchData): Promise<Map
     const dayIds = [...new Set(batch.contractCalls.map(c => `${c.day}-${c.contract}`))]
     const pairIds = [...new Set(batch.contractCalls.flatMap(c => (c.caller != null ? [`${c.contract}-${c.caller}`] : [])))]
     const callerDayIds = [...new Set(batch.contractCalls.flatMap(c => (c.caller != null ? [`${c.day}-${c.contract}-${c.caller}`] : [])))]
+    const methodDayIds = [...new Set(batch.contractCalls.map(c => `${c.day}-${c.contract}-${c.selector ?? ''}`))]
     const callerAddrs = [...new Set(batch.contractCalls.flatMap(c => (c.caller != null ? [c.caller] : [])))]
 
     // load deployTx relation so upserting a batch containing both new and existing
@@ -203,12 +219,14 @@ export async function finalizeContracts(ctx: Ctx, batch: BatchData): Promise<Map
     const storedDays = dayIds.length > 0 ? await ctx.store.findBy(ContractDayStat, {id: In(dayIds)}) : []
     const storedPairs = pairIds.length > 0 ? await ctx.store.findBy(ContractCaller, {id: In(pairIds)}) : []
     const storedCallerDays = callerDayIds.length > 0 ? await ctx.store.findBy(ContractCallerDay, {id: In(callerDayIds)}) : []
+    const storedMethodDays = methodDayIds.length > 0 ? await ctx.store.findBy(ContractMethodDay, {id: In(methodDayIds)}) : []
     const priorCallerRows = callerAddrs.length > 0 ? await ctx.store.findBy(ContractCaller, {caller: In(callerAddrs)}) : []
 
     const contracts = new Map(storedContracts.map(r => [r.id, r]))
     const contractDays = new Map(storedDays.map(r => [r.id, r]))
     const contractCallers = new Map(storedPairs.map(r => [r.id, r]))
     const contractCallerDays = new Map(storedCallerDays.map(r => [r.id, r]))
+    const contractMethodDays = new Map(storedMethodDays.map(r => [r.id, r]))
     const seenNetworkCallers = new Set(priorCallerRows.map(r => r.caller))
 
     const getContract = (id: string): Contract => {
@@ -244,11 +262,21 @@ export async function finalizeContracts(ctx: Ctx, batch: BatchData): Promise<Map
         if (dayRow == null) {
             dayRow = new ContractDayStat({id: dayId, day: c.day, contract: c.contract, calls: 0, failedCalls: 0, callers: 0, gasUsed: 0n, fees: 0n})
             contractDays.set(dayId, dayRow)
+            row.activeDays += 1
         }
         dayRow.calls += 1
         if (c.failed) dayRow.failedCalls += 1
         dayRow.gasUsed += c.gasUsed
         dayRow.fees += c.fee
+
+        const mdId = `${c.day}-${c.contract}-${c.selector ?? ''}`
+        let md = contractMethodDays.get(mdId)
+        if (md == null) {
+            md = new ContractMethodDay({id: mdId, day: c.day, contract: c.contract, selector: c.selector, calls: 0, failedCalls: 0})
+            contractMethodDays.set(mdId, md)
+        }
+        md.calls += 1
+        if (c.failed) md.failedCalls += 1
 
         if (c.caller != null) {
             const pairId = `${c.contract}-${c.caller}`
@@ -281,5 +309,6 @@ export async function finalizeContracts(ctx: Ctx, batch: BatchData): Promise<Map
     batch.contractDays = [...contractDays.values()]
     batch.contractCallers = [...contractCallers.values()]
     batch.contractCallerDays = [...contractCallerDays.values()]
+    batch.contractMethodDays = [...contractMethodDays.values()]
     return newNetworkCallers
 }

@@ -5,7 +5,7 @@ import {encodeErrorResult, type AbiFunction, type Hex} from 'viem'
 import ContractTabs from '@/components/ContractTabs'
 import {appendZeroes, extractAbiErrors, extractReadFunctions, parseParamValue} from '@/lib/evmRead'
 import {DEFAULT_SETTINGS, LONG, NOT_VERIFIED, NST, NST_PARTIAL, PROXIED, READ_RICH, UNSUPPORTED_CHAIN, VAULT, VAULT_FILES, VYPER} from '../../../../../mock/fixtures/sourcify.js'
-import {expectFits} from '../../../../.storybook/fit'
+import {expectFits, tabPanel} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import {encodeReturn, encodeRevert, ethCall, ethCallDown} from '../../../../.storybook/rpc'
 import {sourcify, sourcifyByAddress, sourcifyDown} from '../../../../.storybook/sourcify'
@@ -487,7 +487,7 @@ export const ReadSearch: StoryObj = {
         // empty result shows No Data
         await userEvent.clear(input)
         await userEvent.type(input, 'zzz_no_such_method')
-        expect(canvas.getByText('No Data')).toBeVisible()
+        expect(within(tabPanel(canvasElement, 'Address')).getByText('No Data')).toBeVisible()
     },
 }
 
@@ -545,8 +545,8 @@ export const ReadAsProxyUnverifiedImpl: StoryObj = {
 
 export const ReadNoFunctions: StoryObj = {
     ...contractTab(sourcify({body: VAULT}), {searchParams: {tab: 'contract', view: 'read'}}),
-    play: async ({canvas}) => {
-        expect(canvas.getByText('No Data')).toBeVisible()
+    play: async ({canvas, canvasElement}) => {
+        expect(within(tabPanel(canvasElement, 'Address')).getByText('No Data')).toBeVisible()
         expect(canvas.queryByRole('button', {name: 'Expand'})).toBeNull()
     },
 }

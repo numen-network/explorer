@@ -416,3 +416,106 @@ export function tokenDayRows(tok, count, {quiet = true, nullSupply = false} = {}
     }
     return out
 }
+
+// sparse daily contract stats oldest first, head day last. every fifth day is
+// quiet and writes no row so zero-filling is exercised
+export function contractDayRows(addr, count, {quiet = true, failEvery = 3} = {}) {
+    const out = []
+    for (let i = 0; i < count; i++) {
+        const back = count - 1 - i
+        if (quiet && back > 0 && back % 5 === 3) continue
+        const k = i + 1
+        const calls = 28 + ((k * 43) % 150)
+        const failedCalls = failEvery > 0 && k % failEvery === 0 ? Math.max(1, Math.floor(calls * 0.06)) : 0
+        const callers = Math.max(4, Math.min(calls, Math.round(calls * 0.36)))
+        const gasUsed = BigInt(calls) * BigInt(48_000 + ((k * 7_919) % 36_000))
+        const fees = gasUsed * (1000n * GWEI)
+        const day = dayBefore(back)
+        out.push({
+            id: `${day}-${addr}`,
+            day,
+            contract: addr,
+            calls,
+            failedCalls,
+            callers,
+            gasUsed: gasUsed.toString(),
+            fees: fees.toString(),
+        })
+    }
+    return out
+}
+
+export const CONTRACT_METHOD_SELECTORS = [
+    SELECTOR.transfer,
+    SELECTOR.approve,
+    SELECTOR.transferFrom,
+    '0x38ed1739', // swapExactTokensForTokens
+    '0xe8e33700', // addLiquidity
+    '0xbaa2abde', // removeLiquidity
+    '0x2e1a7d4d', // withdraw
+    null, // Fallback
+]
+
+function partitionCalls(total, weights) {
+    const sum = weights.reduce((a, b) => a + b, 0)
+    const parts = weights.map(w => Math.max(1, Math.floor((total * w) / sum)))
+    let diff = total - parts.reduce((a, b) => a + b, 0)
+    for (let i = 0; diff > 0; i = (i + 1) % parts.length) {
+        parts[i] += 1
+        diff -= 1
+    }
+    for (let i = parts.length - 1; diff < 0; i = (i - 1 + parts.length) % parts.length) {
+        if (parts[i] > 1) {
+            parts[i] -= 1
+            diff += 1
+        }
+    }
+    return parts
+}
+
+// 30d method rows for Calling Overview, partitioning each day's exact call count
+export function contractMethodDayRows(addr, days, selectors = CONTRACT_METHOD_SELECTORS) {
+    const out = []
+    for (let dIdx = 0; dIdx < days.length; dIdx++) {
+        const {day, calls: dayCalls, failedCalls: dayFailed = 0} = days[dIdx]
+        if (dayCalls <= 0 || selectors.length === 0) continue
+        const count = Math.min(selectors.length, dayCalls)
+        const weights = Array.from({length: count}, (_, i) => Math.max(1, Math.round(64 / (i + 1.15)) + ((dIdx * 3 + i) % 5)))
+        const shares = partitionCalls(dayCalls, weights)
+        for (let i = 0; i < count; i++) {
+            const selector = selectors[i]
+            out.push({
+                id: `${day}-${addr}-${selector ?? ''}`,
+                day,
+                contract: addr,
+                selector,
+                calls: shares[i],
+                failedCalls: i === 0 ? Math.min(dayFailed, shares[i]) : 0,
+            })
+        }
+    }
+    return out
+}
+
+// per-day caller rows for Calling Overview and Details, partitioning each day's exact call count
+export function contractCallerDayRows(addr, days, callerCount = 8) {
+    const out = []
+    for (let dIdx = 0; dIdx < days.length; dIdx++) {
+        const {day, calls: dayCalls} = days[dIdx]
+        if (dayCalls <= 0 || callerCount <= 0) continue
+        const count = Math.min(callerCount, dayCalls)
+        const weights = Array.from({length: count}, (_, i) => Math.max(1, Math.round(55 / (i + 1)) + ((dIdx * 2 + i) % 4)))
+        const shares = partitionCalls(dayCalls, weights)
+        for (let i = 0; i < count; i++) {
+            const caller = evmAddress(200 + i)
+            out.push({
+                id: `${day}-${addr}-${caller}`,
+                day,
+                contract: addr,
+                caller,
+                calls: shares[i],
+            })
+        }
+    }
+    return out
+}
