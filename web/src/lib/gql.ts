@@ -3130,23 +3130,75 @@ export function nftCollectionTransfers(address: string, page: Slice) {
     )
 }
 
-export function nftCollectionHolders(address: string, standard: string, page: Slice, query = '') {
-    const q = query.trim().toLowerCase()
-    const active = standard === 'ERC721' ? '{OR: [{balance_gt: 0}, {tokenTypeCount_gt: 0}]}' : '{tokenTypeCount_gt: 0}'
-    const parts = ['{collection: {id_eq: $id}}', active]
-    if (q) parts.push('{address_containsInsensitive: $q}')
-    const where = `{AND: [${parts.join(', ')}]}`
+const nftHolderActive = (standard: string) => (standard === 'ERC721' ? '{OR: [{balance_gt: 0}, {tokenTypeCount_gt: 0}]}' : '{tokenTypeCount_gt: 0}')
+
+export function nftCollectionHolders(address: string, standard: string, page: Slice) {
+    const where = `{AND: [{collection: {id_eq: $id}}, ${nftHolderActive(standard)}]}`
     const orderBy =
         standard === 'ERC721'
             ? '[balance_DESC_NULLS_LAST, tokenTypeCount_DESC, lastTransferTimestamp_DESC, id_ASC]'
             : '[tokenTypeCount_DESC, lastTransferTimestamp_DESC, id_ASC]'
     return gql<{nftHolders: NftHolderRow[]; conn: {totalCount: number}}>(
-        `query ($id: String!, $limit: Int!, $offset: Int!${q ? ', $q: String!' : ''}) {
+        `query ($id: String!, $limit: Int!, $offset: Int!) {
             nftHolders(where: ${where}, orderBy: ${orderBy}, limit: $limit, offset: $offset) { ${NFT_HOLDER_FIELDS} }
             conn: nftHoldersConnection(where: ${where}, orderBy: id_ASC) { totalCount }
         }`,
-        {id: address, limit: page.limit, offset: page.offset, ...(q ? {q} : {})}
+        {id: address, limit: page.limit, offset: page.offset}
     )
+}
+
+export async function nftHolderLookup(
+    collection: string,
+    standard: string,
+    holderAddress: string
+): Promise<{holder: NftHolderRow; rank: number} | null> {
+    const id = `${collection}-${holderAddress}`
+    const {nftHolderById: row} = await gql<{nftHolderById: NftHolderRow | null}>(
+        `query ($id: String!) {
+            nftHolderById(id: $id) { ${NFT_HOLDER_FIELDS} }
+        }`,
+        {id}
+    )
+    if (!row) return null
+    const is721 = standard === 'ERC721'
+    const held = is721 ? (row.balance != null && BigInt(row.balance) > 0n) || row.tokenTypeCount > 0 : row.tokenTypeCount > 0
+    if (!held) return null
+    const decls = ['$col: String!', '$tc: Int!', '$ts: DateTime!', '$id: String!']
+    const vars: Record<string, unknown> = {col: collection, tc: row.tokenTypeCount, ts: row.lastTransferTimestamp, id: row.id}
+    let aheadCond: string
+    if (!is721) {
+        aheadCond = `{OR: [
+            {tokenTypeCount_gt: $tc},
+            {tokenTypeCount_eq: $tc, lastTransferTimestamp_gt: $ts},
+            {tokenTypeCount_eq: $tc, lastTransferTimestamp_eq: $ts, id_lt: $id}
+        ]}`
+    } else if (row.balance != null) {
+        decls.push('$bal: BigInt!')
+        vars.bal = row.balance
+        aheadCond = `{OR: [
+            {balance_gt: $bal},
+            {balance_eq: $bal, tokenTypeCount_gt: $tc},
+            {balance_eq: $bal, tokenTypeCount_eq: $tc, lastTransferTimestamp_gt: $ts},
+            {balance_eq: $bal, tokenTypeCount_eq: $tc, lastTransferTimestamp_eq: $ts, id_lt: $id}
+        ]}`
+    } else {
+        aheadCond = `{OR: [
+            {balance_isNull: false},
+            {balance_isNull: true, tokenTypeCount_gt: $tc},
+            {balance_isNull: true, tokenTypeCount_eq: $tc, lastTransferTimestamp_gt: $ts},
+            {balance_isNull: true, tokenTypeCount_eq: $tc, lastTransferTimestamp_eq: $ts, id_lt: $id}
+        ]}`
+    }
+    const {ahead} = await gql<{ahead: {totalCount: number}}>(
+        `query (${decls.join(', ')}) {
+            ahead: nftHoldersConnection(
+                where: {AND: [{collection: {id_eq: $col}}, ${nftHolderActive(standard)}, ${aheadCond}]}
+                orderBy: id_ASC
+            ) { totalCount }
+        }`,
+        vars
+    )
+    return {holder: row, rank: ahead.totalCount + 1}
 }
 
 export function nftCollectionHolderBalances(address: string) {
@@ -3245,7 +3297,19 @@ export interface TokenContractDeploy {
     deployTx: {id: string} | null
 }
 
-export function tokenDetail(address: string, page: Slice, hideRisky = false, dayWindow: TokenYesterdayWindow | null = null) {
+export interface TokenHolderRow {
+    id: string
+    address: string
+    balance: string
+}
+
+export function tokenDetail(
+    address: string,
+    page: Slice,
+    hideRisky = false,
+    dayWindow: TokenYesterdayWindow | null = null,
+    includeHolders = true
+) {
     const ofToken = '{token: {id_eq: $id}}'
     const where = hideRisky ? `{AND: [${ofToken}, ${NOT_POISONING}]}` : ofToken
     const dayDecls = dayWindow ? ', $prevDayStart: DateTime!, $yesterdayStart: DateTime!, $todayStart: DateTime!' : ''
@@ -3256,7 +3320,7 @@ export function tokenDetail(address: string, page: Slice, hideRisky = false, day
     return gql<{
         tokenById: TokenRow | null
         contract: TokenContractDeploy | null
-        tokenHolders: {id: string; address: string; balance: string}[]
+        tokenHolders?: TokenHolderRow[]
         tokenTransfers: TokenTransferRow[]
         tokenTransferCount?: {totalCount: number}
         poolCount: {totalCount: number}
@@ -3266,7 +3330,7 @@ export function tokenDetail(address: string, page: Slice, hideRisky = false, day
         `query ($id: String!, $limit: Int!, $offset: Int!${dayDecls}) {
             tokenById(id: $id) { ${TOKEN_FIELDS} }
             contract: contractById(id: $id) { deployer deployBlock deployTimestamp deployTx { id } }
-            tokenHolders(where: {token: {id_eq: $id}, ${HELD}}, orderBy: ${HOLDER_ORDER}, limit: $limit, offset: $offset) { id address balance }
+            ${includeHolders ? `tokenHolders(where: {token: {id_eq: $id}, ${HELD}}, orderBy: ${HOLDER_ORDER}, limit: $limit, offset: $offset) { id address balance }` : ''}
             tokenTransfers(where: ${where}, orderBy: ${TOKEN_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }
             ${hideRisky ? `tokenTransferCount: tokenTransfersConnection(where: ${where}, orderBy: id_ASC) { totalCount }` : ''}
             poolCount: tokensConnection(where: ${POOL_OF_TOKEN}, orderBy: id_ASC) { totalCount }
@@ -3274,6 +3338,30 @@ export function tokenDetail(address: string, page: Slice, hideRisky = false, day
         }`,
         {id: address, limit: page.limit, offset: page.offset, ...(dayWindow ?? {})}
     )
+}
+
+export async function tokenHolderLookup(token: string, holderAddress: string): Promise<{holder: TokenHolderRow; rank: number} | null> {
+    const id = `${token}-${holderAddress}`
+    const {tokenHolderById: row} = await gql<{tokenHolderById: {id: string; address: string; balance: string | null} | null}>(
+        `query ($id: String!) {
+            tokenHolderById(id: $id) { id address balance }
+        }`,
+        {id}
+    )
+    if (!row || row.balance == null || BigInt(row.balance) <= 0n) return null
+    const {ahead} = await gql<{ahead: {totalCount: number}}>(
+        `query ($token: String!, $bal: BigInt!, $id: String!) {
+            ahead: tokenHoldersConnection(
+                where: {
+                    token: {id_eq: $token}
+                    OR: [{balance_gt: $bal}, {balance_eq: $bal, id_lt: $id}]
+                }
+                orderBy: id_ASC
+            ) { totalCount }
+        }`,
+        {token, bal: row.balance, id: row.id}
+    )
+    return {holder: {id: row.id, address: row.address, balance: row.balance}, rank: ahead.totalCount + 1}
 }
 
 export function tokenPools(address: string, page: Slice) {

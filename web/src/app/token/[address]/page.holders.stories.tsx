@@ -36,8 +36,10 @@ const ringSlices = (root: HTMLElement) => {
 export const Many: StoryObj = {
     ...tokenPage(WTMR, {holders: WTMR_TOP.slice(0, 20), topHolders: WTMR_TOP}),
     play: async context => {
-        const {canvasElement} = context
+        const {canvas, canvasElement} = context
         expectAddressForm(canvasElement.querySelector('[data-slot=table-container]')!)
+        await expect(canvasElement).toHaveTextContent('A total of 1,204 holders')
+        await expect(canvas.getByRole('textbox', {name: 'Search Address'})).toBeVisible()
         const tallies = WTMR_TOP.slice(0, 20).map((h, i) => activity(h.address, i))
         expect(columnTexts(canvasElement, 'Transactions')).toEqual(tallies.map(a => fmtInt(a.txCount)))
         expect(columnTexts(canvasElement, 'First seen')).toEqual(tallies.map(a => `#${fmtInt(a.firstSeenBlock)}`))
@@ -71,8 +73,10 @@ export const One: StoryObj = {
 
 export const Empty: StoryObj = {
     ...tokenPage(burnt),
-    play: async ({canvas}) => {
+    play: async ({canvas, canvasElement}) => {
         expect(canvas.queryByText(TITLE)).toBeNull()
+        await expect(canvasElement).toHaveTextContent('A total of 0 holders')
+        await expect(canvas.getByText('No Data')).toBeVisible()
     },
 }
 
@@ -187,5 +191,88 @@ export const ContractHolders: StoryObj = {
 
         await userEvent.hover(scMark)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('Smart contract account')
+    },
+}
+
+// looking up a holder by exact address shows its global rank, balance, share and activity
+const rank42 = WTMR_TOP[41]
+
+export const LookupFound: StoryObj = {
+    ...tokenPage(
+        WTMR,
+        {
+            holders: [rank42],
+            topHolders: WTMR_TOP,
+            tallies: [activity(rank42.address, 41)],
+        },
+        {tab: 'holders', q: rank42.address}
+    ),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvasElement).toHaveTextContent('A total of 1 holder')
+        await expect(canvas.getByRole('textbox', {name: 'Search Address'})).toHaveValue(rank42.address)
+        await expect(canvas.getByText(TITLE)).toBeVisible()
+        expect(columnTexts(canvasElement, '#')).toEqual(['42'])
+        expect(columnTexts(canvasElement, 'Balance')).toEqual(['3,571.4 wWTMR'])
+        expect(columnTexts(canvasElement, 'Share')).toEqual(['0.28%'])
+        expect(columnTexts(canvasElement, 'Transactions')).toEqual([fmtInt(activity(rank42.address, 41).txCount)])
+        const pageLinks = [...canvasElement.querySelectorAll<HTMLAnchorElement>('[data-slot=pagination] a[href]')]
+        expect(pageLinks.length).toBeGreaterThan(0)
+        for (const a of pageLinks) {
+            expect(Object.fromEntries(new URL(a.href).searchParams)).toMatchObject({tab: 'holders', q: rank42.address})
+        }
+    },
+}
+
+// tied balances break by id_ASC so the second holder still receives rank #2
+const tieToken = token(9, {totalSupply: units(1_000, 18), holderCount: 2})
+const tieAddrs = [evmAddress(80), evmAddress(81)].sort()
+const tieHolders = tieAddrs.map(addr => holder(tieToken, addr, units(500, 18)))
+
+export const LookupTieRank: StoryObj = {
+    ...tokenPage(
+        tieToken,
+        {
+            holders: [tieHolders[1]],
+            topHolders: tieHolders,
+            tallies: [activity(tieAddrs[1], 2)],
+        },
+        {tab: 'holders', q: tieAddrs[1]}
+    ),
+    play: async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, '#')).toEqual(['2'])
+        expect(columnTexts(canvasElement, 'Share')).toEqual(['50.00%'])
+    },
+}
+
+// valid address with zero balance on chain is not an active holder
+const zeroAddr = evmAddress(99)
+
+export const LookupNotFound: StoryObj = {
+    ...tokenPage(
+        WTMR,
+        {
+            holders: [],
+            topHolders: WTMR_TOP,
+            holderLookup: holder(WTMR, zeroAddr, '0'),
+        },
+        {tab: 'holders', q: zeroAddr}
+    ),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvasElement).toHaveTextContent('A total of 0 holders')
+        await expect(canvas.getByRole('textbox', {name: 'Search Address'})).toHaveValue(zeroAddr)
+        expect(canvas.queryByRole('alert')).toBeNull()
+        await expect(canvas.getByText('No Data')).toBeVisible()
+    },
+}
+
+export const LookupInvalidAddress: StoryObj = {
+    ...tokenPage(WTMR, {holders: [], topHolders: WTMR_TOP}, {tab: 'holders', q: '0xdeadbeef'}),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvasElement).toHaveTextContent('A total of 0 holders')
+        const input = canvas.getByRole('textbox', {name: 'Search Address'})
+        await expect(input).toHaveValue('0xdeadbeef')
+        await expect(input).toHaveAttribute('aria-invalid', 'true')
+        await expect(canvas.getByRole('alert')).toHaveTextContent('Please enter a valid address.')
+        await expect(canvas.getByText('No Data')).toBeVisible()
     },
 }

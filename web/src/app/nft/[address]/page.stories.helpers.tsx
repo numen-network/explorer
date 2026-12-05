@@ -7,6 +7,35 @@ import {nftCollection} from '../../../../../mock/fixtures/evm.js'
 import {nftEmptyRpc} from '../../../../.storybook/nftMetadata'
 import {pageStory} from '../../../../.storybook/page'
 
+interface NftHolderWhere {
+    AND?: NftHolderWhere[]
+    OR?: NftHolderWhere[]
+    collection?: {id_eq?: string}
+    id_lt?: string
+    balance_gt?: string
+    balance_eq?: string
+    balance_isNull?: boolean
+    tokenTypeCount_gt?: number
+    tokenTypeCount_eq?: number
+    lastTransferTimestamp_gt?: string
+    lastTransferTimestamp_eq?: string
+}
+
+function matchNftHolder(row: NftHolderRow, where?: NftHolderWhere): boolean {
+    if (!where) return true
+    if (where.AND) return where.AND.every(w => matchNftHolder(row, w))
+    if (where.OR) return where.OR.some(w => matchNftHolder(row, w))
+    if (where.balance_isNull != null && (row.balance == null) !== where.balance_isNull) return false
+    if (where.balance_gt != null && (row.balance == null || BigInt(row.balance) <= BigInt(where.balance_gt))) return false
+    if (where.balance_eq != null && (row.balance == null || BigInt(row.balance) !== BigInt(where.balance_eq))) return false
+    if (where.tokenTypeCount_gt != null && row.tokenTypeCount <= where.tokenTypeCount_gt) return false
+    if (where.tokenTypeCount_eq != null && row.tokenTypeCount !== where.tokenTypeCount_eq) return false
+    if (where.lastTransferTimestamp_gt != null && row.lastTransferTimestamp <= where.lastTransferTimestamp_gt) return false
+    if (where.lastTransferTimestamp_eq != null && row.lastTransferTimestamp !== where.lastTransferTimestamp_eq) return false
+    if (where.id_lt != null && row.id >= where.id_lt) return false
+    return true
+}
+
 export const nftCollectionPage = (
     col: NftCollectionRow,
     {
@@ -14,6 +43,7 @@ export const nftCollectionPage = (
         transferCount = transfers.length,
         holders = [],
         topHolders = holders,
+        holderLookup,
         tokens = [],
         yesterdayTransfers = 0,
         dayBeforeTransfers = 0,
@@ -29,6 +59,7 @@ export const nftCollectionPage = (
         transferCount?: number
         holders?: NftHolderRow[]
         topHolders?: NftHolderRow[]
+        holderLookup?: NftHolderRow | null
         tokens?: NftTokenRow[]
         yesterdayTransfers?: number
         dayBeforeTransfers?: number
@@ -47,10 +78,7 @@ export const nftCollectionPage = (
     const headBlocks = headUnder().blocks
     let servedTodayStart: string | null = null
 
-    const matchHolders = (where?: {address_containsInsensitive?: string; AND?: {address_containsInsensitive?: string}[]}) => {
-        const q = (where?.address_containsInsensitive ?? where?.AND?.find(c => c.address_containsInsensitive != null)?.address_containsInsensitive)?.toLowerCase()
-        return q ? holders.filter(h => h.address.toLowerCase().includes(q)) : holders
-    }
+    const matchHolders = (where?: NftHolderWhere) => holders.filter(h => matchNftHolder(h, where))
 
     const matchTokens = (where?: {owner_eq?: string; tokenId_eq?: string}) =>
         tokens.filter(t => {
@@ -82,9 +110,10 @@ export const nftCollectionPage = (
                 }
                 return {totalCount: transferCount}
             },
-            nftHolders: (args: {where?: {address_containsInsensitive?: string; AND?: {address_containsInsensitive?: string}[]}; limit: number; offset?: number}) =>
+            nftHolders: (args: {where?: NftHolderWhere; limit: number; offset?: number}) =>
                 args.limit === HOLDER_DIST_LIMIT ? topHolders : paged(matchHolders(args.where))(args),
-            nftHoldersConnection: ({where}: {where?: {address_containsInsensitive?: string; AND?: {address_containsInsensitive?: string}[]}} = {}) => ({totalCount: matchHolders(where).length}),
+            nftHolderById: ({id}: {id: string}) => (holderLookup !== undefined ? (holderLookup?.id === id ? holderLookup : null) : (holders.find(h => h.id === id) ?? null)),
+            nftHoldersConnection: ({where}: {where?: NftHolderWhere} = {}) => ({totalCount: matchHolders(where).length}),
             nftTokens: (args: {where?: {owner_eq?: string; tokenId_eq?: string}; orderBy?: string[]; limit: number; offset?: number}) => {
                 const rows = [...matchTokens(args.where)]
                 const asc = args.orderBy?.[0] === 'tokenId_ASC'

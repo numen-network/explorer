@@ -6,11 +6,11 @@ import ContractPanel from '@/components/ContractPanel'
 import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import HolderDistribution from '@/components/HolderDistribution'
+import HolderSearchInput from '@/components/HolderSearchInput'
 import {BlockLink, EvmAddrLink, EvmTxLink} from '@/components/links'
 import NftInventoryPanel from '@/components/NftInventoryPanel'
 import {NftTransfersTable} from '@/components/NftTransfersTable'
 import Pager from '@/components/Pager'
-import SearchBox from '@/components/SearchBox'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import TokenIcon from '@/components/TokenIcon'
@@ -35,6 +35,7 @@ import {
     nftCollectionHolders,
     nftCollectionInventory,
     nftCollectionTransfers,
+    nftHolderLookup,
 } from '@/lib/gql'
 import {
     NFT_HOLDERS_TIP,
@@ -96,13 +97,15 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
     const effectiveSupply = is721 ? (col.totalSupply ?? (col.tokenCount > 0 ? String(col.tokenCount) : null)) : null
 
     const holderQuery = activeTab === 'holders' ? loadSearch(sp).q.trim() : ''
+    const holderLookupAddr = holderQuery && isH160(holderQuery) ? holderQuery.toLowerCase() : null
     const invFilters = activeTab === 'inventory' ? loadNftInventoryFilters(sp) : {q: '', order: 'desc' as NftInventoryOrder}
     const invQuery = invFilters.q.trim()
     const invSearch = activeTab === 'inventory' ? parseNftInventorySearch(invQuery, col.standard) : {kind: 'empty' as const}
 
-    const [transfersData, holdersData, topHolders, inventoryData, contract, fetchedBlockTime] = await Promise.all([
+    const [transfersData, holdersData, holderLookup, topHolders, inventoryData, contract, fetchedBlockTime] = await Promise.all([
         activeTab === 'transfers' ? nftCollectionTransfers(address, {limit: pg.size, offset: pg.offset}) : null,
-        activeTab === 'holders' ? nftCollectionHolders(address, col.standard, {limit: pg.size, offset: pg.offset}, holderQuery) : null,
+        activeTab === 'holders' && !holderQuery ? nftCollectionHolders(address, col.standard, {limit: pg.size, offset: pg.offset}) : null,
+        holderLookupAddr ? nftHolderLookup(address, col.standard, holderLookupAddr) : null,
         activeTab === 'holders' && is721 && col.holderCount > 0 && effectiveSupply != null && BigInt(effectiveSupply) > 0n
             ? nftCollectionHolderBalances(address)
             : null,
@@ -118,6 +121,13 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
         knownTime == null ? blockTime(shownBlock) : null,
     ])
 
+    const holderRows = holderQuery
+        ? holderLookup
+            ? [{...holderLookup.holder, rank: holderLookup.rank}]
+            : []
+        : (holdersData?.nftHolders ?? [])
+    const holderTotal = holderQuery ? holderRows.length : (holdersData?.conn.totalCount ?? col.holderCount)
+
     const shownTime = datedOrGenesis(knownTime ?? fetchedBlockTime, shownBlock, chain.evmChainId)
     const verifiedImpls =
         contract?.lookup.status === 'verified' && contract.lookup.contract.proxyResolution?.isProxy
@@ -130,7 +140,7 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
             ...impls,
             ...verifiedImpls,
             ...(transfersData?.nftTransfers.flatMap(t => [t.from, t.to]) ?? []),
-            ...(holdersData?.nftHolders.map(h => h.address) ?? []),
+            ...holderRows.map(h => h.address),
             ...(inventoryData?.nftTokens.map(t => t.owner) ?? []),
         ],
         [col.id]
@@ -151,8 +161,6 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
         </>
     )
 
-    const holderRows = holdersData?.nftHolders ?? []
-    const holderTotal = holdersData?.conn.totalCount ?? col.holderCount
     const holders = (
         <div className="flex flex-col gap-3">
             {topHolders && effectiveSupply && (
@@ -164,14 +172,16 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
                 />
             )}
             <div>
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm text-muted-foreground">
-                        A total of <span className="font-medium text-foreground">{fmtInt(holderTotal)}</span> {holderTotal === 1 ? 'token holder' : 'token holders'}
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                    <p className="flex min-h-8 items-center text-sm text-muted-foreground">
+                        <span>
+                            A total of <span className="font-medium text-foreground">{fmtInt(holderTotal)}</span> {holderTotal === 1 ? 'holder' : 'holders'}
+                        </span>
                     </p>
-                    <SearchBox placeholder="Search by Token Holder" className="w-full sm:w-80" />
+                    <HolderSearchInput placeholder="Search by Token Holder" />
                 </div>
                 <Card size="flush">
-                    <NftHoldersTable rows={holderRows} offset={pg.offset} standard={col.standard} supply={effectiveSupply} filtered={holderQuery !== ''} />
+                    <NftHoldersTable rows={holderRows} offset={pg.offset} standard={col.standard} supply={effectiveSupply} />
                 </Card>
                 <Pager paging={pg} total={holderTotal} href={holdersHref(address, holderQuery)} />
             </div>

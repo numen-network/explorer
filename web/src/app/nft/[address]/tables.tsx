@@ -17,7 +17,11 @@ import type {NftHolderRow, NftTokenRow} from '@/lib/gql'
 import {NFT_HOLDER_TIP, NFT_ID_TYPE_TIP, NFT_LATEST_TXN_TIME_TIP, NFT_RECENT_TRANSFERS_TIP, NFT_TOKEN_HOLDERS_TIP} from '@/lib/nft'
 import type {NftMetadataResult} from '@/lib/nftMetadata'
 
-const hcol = columnsFor<NftHolderRow>()
+export interface NftHolderTableRow extends NftHolderRow {
+    rank?: number
+}
+
+const hcol = columnsFor<NftHolderTableRow>()
 const icol = columnsFor<NftTokenRow>()
 
 export function NftHoldersTable({
@@ -25,18 +29,16 @@ export function NftHoldersTable({
     offset,
     standard,
     supply,
-    filtered = false,
 }: {
-    rows: NftHolderRow[]
+    rows: NftHolderTableRow[]
     offset: number
     standard: string
     supply: string | null
-    filtered?: boolean
 }) {
     const is721 = standard === 'ERC721'
     const columns = useMemo(() => {
         const base = [
-            hcol.display({id: 'rank', header: '#', meta: {cellClassName: 'font-mono text-muted-foreground'}, cell: ({row}) => offset + row.index + 1}),
+            hcol.display({id: 'rank', header: '#', meta: {cellClassName: 'font-mono text-muted-foreground'}, cell: ({row}) => fmtInt(row.original.rank ?? offset + row.index + 1)}),
             hcol.display({id: 'holder', header: 'Holders', meta: {className: 'w-full'}, cell: ({row}) => <EvmAddrLink addr={row.original.address} full />}),
         ]
         if (is721) {
@@ -86,7 +88,7 @@ export function NftHoldersTable({
         return hcol.columns(base)
     }, [offset, is721, supply])
 
-    return <DataTable columns={columns} rows={rows} empty={filtered ? 'No matching token holders.' : 'No token holders yet.'} getRowId={h => h.id} />
+    return <DataTable columns={columns} rows={rows} empty="No Data" getRowId={h => h.id} />
 }
 
 export function NftInventoryTable({

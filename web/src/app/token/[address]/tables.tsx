@@ -18,6 +18,7 @@ export interface Holder {
     id: string
     address: string
     balance: string
+    rank?: number
     activity: EvmActivity
 }
 
@@ -27,7 +28,7 @@ export function HoldersTable({rows, offset, supply, decimals, symbol}: {rows: Ho
     const columns = useMemo(
         () =>
             hcol.columns([
-                hcol.display({id: 'rank', header: '#', meta: {cellClassName: 'font-mono text-muted-foreground'}, cell: ({row}) => offset + row.index + 1}),
+                hcol.display({id: 'rank', header: '#', meta: {cellClassName: 'font-mono text-muted-foreground'}, cell: ({row}) => fmtInt(row.original.rank ?? offset + row.index + 1)}),
                 hcol.display({id: 'address', header: 'Address', meta: {className: 'w-full'}, cell: ({row}) => <EvmAddrLink addr={row.original.address} full />}),
                 hcol.display({id: 'balance', header: 'Balance', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => <Approx planck={row.original.balance} decimals={decimals} symbol={symbol} />}),
                 hcol.display({id: 'share', header: 'Share', meta: {align: 'right'}, cell: ({row}) => <ShareBar part={row.original.balance} whole={supply} />}),
@@ -37,7 +38,7 @@ export function HoldersTable({rows, offset, supply, decimals, symbol}: {rows: Ho
             ]),
         [offset, supply, decimals, symbol]
     )
-    return <DataTable columns={columns} rows={rows} getRowId={h => h.id} />
+    return <DataTable columns={columns} rows={rows} empty="No Data" getRowId={h => h.id} />
 }
 
 export interface PoolRow {

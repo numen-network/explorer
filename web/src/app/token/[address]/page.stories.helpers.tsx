@@ -7,6 +7,29 @@ import {pageStory} from '../../../../.storybook/page'
 
 const DAY_MS = 86_400_000
 
+interface TokenHolderWhere {
+    AND?: TokenHolderWhere[]
+    OR?: TokenHolderWhere[]
+    token?: {id_eq?: string}
+    id_lt?: string
+    balance_gt?: string
+    balance_eq?: string
+}
+
+function matchTokenHolder(row: {id?: string; balance?: string | null}, where?: TokenHolderWhere): boolean {
+    if (!where) return true
+    if (where.AND) return where.AND.every(w => matchTokenHolder(row, w))
+    if (where.OR) return where.OR.some(w => matchTokenHolder(row, w))
+    if (where.balance_gt != null) {
+        if (row.balance == null || BigInt(row.balance) <= BigInt(where.balance_gt)) return false
+    }
+    if (where.balance_eq != null) {
+        if (row.balance == null || BigInt(row.balance) !== BigInt(where.balance_eq)) return false
+    }
+    if (where.id_lt != null && (row.id == null || row.id >= where.id_lt)) return false
+    return true
+}
+
 // the index answers the activity lookup in an order of its own, so the tallies
 // go in reversed and the page has to match them up by address
 export const tokenPage = (
@@ -14,6 +37,7 @@ export const tokenPage = (
     {
         holders = [],
         topHolders = holders,
+        holderLookup,
         transfers = [],
         transferCount = transfers.length,
         yesterdayTransfers = 0,
@@ -32,8 +56,9 @@ export const tokenPage = (
         priorDay = null,
         msw = [],
     }: {
-        holders?: {address: string; balance?: string}[]
-        topHolders?: {balance?: string}[]
+        holders?: {id?: string; address: string; balance?: string | null}[]
+        topHolders?: {id?: string; address?: string; balance?: string | null}[]
+        holderLookup?: {id: string; address: string; balance: string | null} | null
         transfers?: object[]
         transferCount?: number
         yesterdayTransfers?: number
@@ -61,6 +86,7 @@ export const tokenPage = (
         ...contracts.map(c => c.toLowerCase()),
         ...[tok, ...pools, ...knownTokens].map(t => t.id.toLowerCase()),
     ])
+    const holderPool = [...new Map([...topHolders, ...holders].filter(h => h.id != null).map(h => [h.id!, h])).values()]
     const headBlocks = headUnder().blocks
     let servedTodayStart: string | null = null
     return pageStory(
@@ -80,6 +106,10 @@ export const tokenPage = (
             tokenById: tok,
             contractById: contractInfo,
             tokenHolders: ({limit}: {limit?: number} = {}) => (limit === HOLDER_DIST_LIMIT ? topHolders : holders),
+            tokenHolderById: ({id}: {id: string}) => (holderLookup !== undefined ? (holderLookup?.id === id ? holderLookup : null) : (holderPool.find(h => h.id === id) ?? null)),
+            tokenHoldersConnection: ({where}: {where?: TokenHolderWhere} = {}) => ({
+                totalCount: holderPool.filter(h => h.balance != null && BigInt(h.balance) > 0n && matchTokenHolder(h, where)).length,
+            }),
             evmAddresses: ({where}: {where?: {id_in?: string[]; isContract_eq?: boolean}} = {}) => {
                 if (where?.isContract_eq) {
                     const ids = where.id_in ?? [...contractSet]

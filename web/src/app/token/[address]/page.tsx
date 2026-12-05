@@ -6,6 +6,7 @@ import ContractPanel from '@/components/ContractPanel'
 import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import HolderDistribution from '@/components/HolderDistribution'
+import HolderSearchInput from '@/components/HolderSearchInput'
 import Pager from '@/components/Pager'
 import {FilterChip} from '@/components/pills'
 import {PoolRateText, RATE_TIP, ReserveAmount} from '@/components/PoolRate'
@@ -22,13 +23,14 @@ import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {EvmLabelsProvider} from '@/components/wellKnown'
 import YesterdayTransfers from '@/components/YesterdayTransfers'
+import {loadSearch} from '@/lib/actionFilters'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {datedOrGenesis, tokenProfile} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
-import {blockTime, evmActivity, evmLabels, nftCollectionById, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenPools, type TokenRow} from '@/lib/gql'
+import {blockTime, evmActivity, evmLabels, nftCollectionById, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenHolderLookup, tokenPools, type TokenHolderRow, type TokenRow} from '@/lib/gql'
 import {
     NFT_HOLDERS_TIP as HOLDERS_TIP,
     NFT_ISSUER_TIP as ISSUER_TIP,
@@ -107,17 +109,24 @@ export async function generateMetadata(props: PageProps<'/token/[address]'>) {
     return {title: `Token ${shortHash(address)}`}
 }
 
+function holdersHref(address: string, q: string) {
+    const qs = new URLSearchParams({tab: 'holders'})
+    if (q) qs.set('q', q)
+    return `/token/${address}?${qs}`
+}
+
 async function TokenPage(props: PageProps<'/token/[address]'>) {
     const {address: raw} = await props.params
     const sp = await props.searchParams
     const tab = String(sp.tab ?? '')
     const hide = tab === 'transfers' && sp.hide === 'risky' ? 'risky' : ''
+    const rawHolderQuery = tab === 'transfers' || tab === 'contract' || tab === 'analysis' ? '' : loadSearch(sp).q.trim()
     const pg = paging(sp)
     if (!isH160(raw)) notFound()
     const address = raw.toLowerCase()
     const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
     const dayWindow = utcYesterdayWindows(head.timestamp)
-    const data = await tokenDetail(address, {limit: pg.size, offset: pg.offset}, !!hide, dayWindow)
+    const data = await tokenDetail(address, {limit: pg.size, offset: pg.offset}, !!hide, dayWindow, rawHolderQuery === '')
     const token = data.tokenById
     if (!token) {
         const nft = await nftCollectionById(address)
@@ -140,9 +149,12 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const poolCount = data.poolCount.totalCount
     const showPools = pair == null || poolCount > 0
     const activeTab = tab === 'transfers' || tab === 'contract' || tab === 'analysis' || (tab === 'pools' && showPools) ? tab : 'holders'
+    const holderQuery = activeTab === 'holders' ? rawHolderQuery : ''
+    const lookupAddr = holderQuery && isH160(holderQuery) ? holderQuery.toLowerCase() : null
     // every holder took part in a transfer, so the index tallied each one's activity
-    const [{evmAddresses}, contract, topHolders, poolData, fetchedBlockTime] = await Promise.all([
-        evmActivity(data.tokenHolders.map(h => h.address)),
+    const [unfilteredActivity, holderLookup, contract, topHolders, poolData, fetchedBlockTime] = await Promise.all([
+        !holderQuery ? evmActivity((data.tokenHolders ?? []).map(h => h.address)) : null,
+        lookupAddr ? tokenHolderLookup(address, lookupAddr) : null,
         activeTab === 'contract' ? contractData(address, impls) : null,
         activeTab === 'holders' && token.holderCount > 0 && token.totalSupply != null && BigInt(token.totalSupply) > 0n
             ? tokenHolderBalances(address)
@@ -150,6 +162,12 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
         activeTab === 'pools' && poolCount > 0 ? tokenPools(address, {limit: pg.size, offset: pg.offset}) : null,
         knownTime == null ? blockTime(shownBlock) : null,
     ])
+    const shownHolders: Array<TokenHolderRow & {rank?: number}> = holderQuery
+        ? holderLookup
+            ? [{...holderLookup.holder, rank: holderLookup.rank}]
+            : []
+        : (data.tokenHolders ?? [])
+    const holderTotal = holderQuery ? shownHolders.length : token.holderCount
     const shownTime = datedOrGenesis(knownTime ?? fetchedBlockTime, shownBlock, chain.evmChainId)
     const poolRows = poolData?.tokens ?? []
     const verifiedImpls =
@@ -163,14 +181,19 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
             ...verifiedImpls,
             pair?.token0,
             pair?.token1,
-            ...data.tokenHolders.map(h => h.address),
+            ...shownHolders.map(h => h.address),
             ...data.tokenTransfers.flatMap(t => [t.from, t.to]),
             ...poolRows.flatMap(p => [p.token0, p.token1]),
         ],
         [token.id]
     )
     const swapIds = [...(pair ? [token.id] : []), ...poolRows.map(p => p.id)]
-    const [fetchedLabels, swapCounts] = await Promise.all([evmLabels(labelIds), pairSwapCounts(swapIds)])
+    const [lookupActivity, fetchedLabels, swapCounts] = await Promise.all([
+        holderLookup ? evmActivity([holderLookup.holder.address]) : null,
+        evmLabels(labelIds),
+        pairSwapCounts(swapIds),
+    ])
+    const evmAddresses = (unfilteredActivity ?? lookupActivity)?.evmAddresses ?? []
     const labelTokens = [token, ...poolRows, ...fetchedLabels.tokens]
     const labelContracts = [token.id, ...poolRows.map(p => p.id), ...evmAddresses.filter(a => a.isContract).map(a => a.id), ...fetchedLabels.contracts]
     const knownTokenIds = new Set(labelTokens.map(t => t.id.toLowerCase()))
@@ -192,10 +215,18 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
                 />
             )}
             <div>
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                    <p className="flex min-h-8 items-center text-sm text-muted-foreground">
+                        <span>
+                            A total of <span className="font-medium text-foreground">{fmtInt(holderTotal)}</span> {holderTotal === 1 ? 'holder' : 'holders'}
+                        </span>
+                    </p>
+                    <HolderSearchInput placeholder="Search Address" />
+                </div>
                 <Card size="flush">
-                    <HoldersTable rows={data.tokenHolders.map(h => ({...h, activity: activity.get(h.address)!}))} offset={pg.offset} supply={token.totalSupply} decimals={dec} symbol={symbol} />
+                    <HoldersTable rows={shownHolders.map(h => ({...h, activity: activity.get(h.address)!}))} offset={pg.offset} supply={token.totalSupply} decimals={dec} symbol={symbol} />
                 </Card>
-                <Pager paging={pg} total={token.holderCount} href={`/token/${address}?tab=holders`} />
+                <Pager paging={pg} total={holderTotal} href={holdersHref(address, holderQuery)} />
             </div>
         </div>
     )
