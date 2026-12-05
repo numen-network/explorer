@@ -44,6 +44,7 @@ import {
 } from '@/lib/nft'
 import {paging} from '@/lib/paging'
 import {isPairToken, pairSides, poolRate} from '@/lib/poolRatio'
+import {sourcifyIsVerified} from '@/lib/sourcify'
 import {hasTokenLinks, TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
 import {HoldersTable, PoolsTable, type PoolRow} from './tables'
 import {withHeads} from '@/components/withHeads'
@@ -152,16 +153,18 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const holderQuery = activeTab === 'holders' ? rawHolderQuery : ''
     const lookupAddr = holderQuery && isH160(holderQuery) ? holderQuery.toLowerCase() : null
     // every holder took part in a transfer, so the index tallied each one's activity
-    const [unfilteredActivity, holderLookup, contract, topHolders, poolData, fetchedBlockTime] = await Promise.all([
+    const [unfilteredActivity, holderLookup, contract, checkedVerified, topHolders, poolData, fetchedBlockTime] = await Promise.all([
         !holderQuery ? evmActivity((data.tokenHolders ?? []).map(h => h.address)) : null,
         lookupAddr ? tokenHolderLookup(address, lookupAddr) : null,
         activeTab === 'contract' ? contractData(address, impls) : null,
+        activeTab !== 'contract' ? sourcifyIsVerified(chain.evmChainId, address) : false,
         activeTab === 'holders' && token.holderCount > 0 && token.totalSupply != null && BigInt(token.totalSupply) > 0n
             ? tokenHolderBalances(address)
             : null,
         activeTab === 'pools' && poolCount > 0 ? tokenPools(address, {limit: pg.size, offset: pg.offset}) : null,
         knownTime == null ? blockTime(shownBlock) : null,
     ])
+    const contractVerified = activeTab === 'contract' ? contract?.lookup.status === 'verified' : checkedVerified
     const shownHolders: Array<TokenHolderRow & {rank?: number}> = holderQuery
         ? holderLookup
             ? [{...holderLookup.holder, rank: holderLookup.rank}]
@@ -263,7 +266,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
         {slug: 'transfers', label: 'Transfers', count: token.transferCount, body: () => transfers},
     ]
     if (showPools) panels.push({slug: 'pools', label: 'Pools', count: poolCount, body: () => pools})
-    panels.push({slug: 'contract', label: 'Contract', body: () => contract && <ContractPanel address={address} data={contract} />})
+    panels.push({slug: 'contract', label: 'Contract', verified: contractVerified, body: () => contract && <ContractPanel address={address} data={contract} />})
     panels.push({slug: 'analysis', label: 'Analysis', body: () => <TokenAnalysis address={address} decimals={dec} symbol={symbol} head={head} sp={sp} />})
     const tabs = panelTabs(panels, tab, s => `/token/${address}?tab=${s}`)
 

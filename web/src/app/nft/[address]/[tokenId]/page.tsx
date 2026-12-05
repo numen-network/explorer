@@ -39,6 +39,7 @@ import {
 } from '@/lib/nft'
 import {nftMetadataConfig} from '@/lib/nftMetadata'
 import {paging} from '@/lib/paging'
+import {sourcifyIsVerified} from '@/lib/sourcify'
 import {hasTokenLinks, TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
 import {NftItemInventoryTable} from './tables'
 
@@ -78,10 +79,12 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
     const kind = col.proxyType
     const impls = col.implementations ?? []
 
-    const [contract, fetchedBlockTime] = await Promise.all([
+    const [contract, checkedVerified, fetchedBlockTime] = await Promise.all([
         activeTab === 'contract' ? contractData(address, impls) : null,
+        activeTab !== 'contract' ? sourcifyIsVerified(chain.evmChainId, address) : false,
         knownTime == null ? blockTime(shownBlock) : null,
     ])
+    const contractVerified = activeTab === 'contract' ? contract?.lookup.status === 'verified' : checkedVerified
     const shownTime = datedOrGenesis(knownTime ?? fetchedBlockTime, shownBlock, chain.evmChainId)
     const verifiedImpls =
         contract?.lookup.status === 'verified' && contract.lookup.contract.proxyResolution?.isProxy
@@ -133,7 +136,7 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
     const panels: Panel[] = [
         {slug: 'transfers', label: 'Transfers', count: item.transferCount, body: () => transfers},
         {slug: 'inventory', label: 'Inventory', count: item.holderCount, body: () => inventory},
-        {slug: 'contract', label: 'Contract', body: () => contract && <ContractPanel address={address} data={contract} />},
+        {slug: 'contract', label: 'Contract', verified: contractVerified, body: () => contract && <ContractPanel address={address} data={contract} />},
     ]
     const tabs = panelTabs(panels, activeTab, s => `${baseHref}?tab=${s}`)
 

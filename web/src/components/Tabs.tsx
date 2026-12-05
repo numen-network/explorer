@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import type {ReactNode} from 'react'
+import {ShieldCheck} from 'lucide-react'
 import {cn} from 'cn'
 import TabScroller from '@/components/TabScroller'
 import {Badge} from '@/components/ui/badge'
@@ -11,6 +12,7 @@ const LINK = 'relative inline-flex flex-none items-center justify-center gap-1.5
 export interface TabItem {
     label: string
     count?: number
+    verified?: boolean
     href: string
     active: boolean
 }
@@ -32,6 +34,13 @@ function Caption({item}: {item: TabItem}) {
     return (
         <>
             <Label text={item.label} active={item.active} />
+            {item.verified && (
+                <ShieldCheck
+                    aria-hidden
+                    data-slot="verified"
+                    className="size-3.5 shrink-0 text-good [&_path:first-child]:fill-good [&_path:last-child]:stroke-card"
+                />
+            )}
             {item.count != null && (
                 <Badge variant="secondary" className="rounded-full px-2 text-muted-foreground">
                     {fmtInt(item.count)}
@@ -76,6 +85,7 @@ export interface Panel {
     label: string
     group?: string
     count?: number
+    verified?: boolean
     body: () => ReactNode
 }
 
@@ -94,12 +104,15 @@ export function panelTabs(panels: Panel[], at: string | undefined, href: (slug: 
         return {
             label: g,
             count: counted.length > 0 ? counted.reduce((n, p) => n + p.count!, 0) : undefined,
+            verified: members.some(p => p.verified) || undefined,
             href: href(members[0].slug),
             active: (active.group ?? active.label) === g,
         }
     })
     const sub = active.group
-        ? panels.filter(p => p.group === active.group).map((p): TabItem => ({label: p.label, count: p.count, href: href(p.slug), active: p === active}))
+        ? panels
+              .filter(p => p.group === active.group)
+              .map((p): TabItem => ({label: p.label, count: p.count, verified: p.verified, href: href(p.slug), active: p === active}))
         : undefined
     return {active, items, sub}
 }

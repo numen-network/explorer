@@ -1,6 +1,5 @@
 import type {ReactNode} from 'react'
 import BytesToggle from '@/components/BytesToggle'
-import CodeCard from '@/components/CodeCard'
 import ConstructorArgumentsCard from '@/components/ConstructorArgumentsCard'
 import ContractTabs from '@/components/ContractTabs'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
@@ -10,6 +9,8 @@ import {Badge} from '@/components/ui/badge'
 import type {ContractData} from '@/lib/contract'
 import {fmtInt} from '@/lib/format'
 import {SOURCIFY_VERIFY_GUIDE, sourcifyRepoUrl, type SourcifyContract} from '@/lib/sourcify'
+
+const LICENSE_TIP = 'The source code license of the contract'
 
 const MATCH: Record<string, {label: string; variant: 'pos' | 'primary'}> = {
     exact_match: {label: 'Exact match', variant: 'pos'},
@@ -59,33 +60,30 @@ function Verified({contract: c, address, data}: {contract: SourcifyContract; add
     const comp = c.compilation
     const match = MATCH[c.match]
     return (
-        <div className="flex flex-col gap-4">
-            <DetailCard>
-                <DetailRow label="Status">
-                    <Badge variant={match?.variant ?? 'secondary'}>{match?.label ?? c.match}</Badge>
+        <DetailCard>
+            <DetailRow label="Status">
+                <Badge variant={match?.variant ?? 'secondary'}>{match?.label ?? c.match}</Badge>
+            </DetailRow>
+            <DetailRow label="Compiler">{`${comp.compiler} ${comp.compilerVersion}`}</DetailRow>
+            <DetailRow label="Optimizer">{optimizer(comp.compilerSettings)}</DetailRow>
+            <DetailRow label="EVM version">{comp.compilerSettings.evmVersion ?? NONE}</DetailRow>
+            <DetailRow label="License" tip={LICENSE_TIP}>
+                {data.license ?? NONE}
+            </DetailRow>
+            <DetailRow label="Contract">{comp.fullyQualifiedName}</DetailRow>
+            {c.proxyResolution?.isProxy && (
+                <DetailRow label="Implementation">
+                    <Implementations proxy={c.proxyResolution} />
                 </DetailRow>
-                <DetailRow label="Compiler">{`${comp.compiler} ${comp.compilerVersion}`}</DetailRow>
-                <DetailRow label="Optimizer">{optimizer(comp.compilerSettings)}</DetailRow>
-                <DetailRow label="EVM version">{comp.compilerSettings.evmVersion ?? NONE}</DetailRow>
-                <DetailRow label="Contract">{comp.fullyQualifiedName}</DetailRow>
-                {c.proxyResolution?.isProxy && (
-                    <DetailRow label="Implementation">
-                        <Implementations proxy={c.proxyResolution} />
-                    </DetailRow>
-                )}
-                <DetailRow label="Verified">
-                    <TimeCell iso={c.verifiedAt} cycle />
-                </DetailRow>
-                <DetailRow label="Verifier">
-                    <ExtLink href={sourcifyRepoUrl(data.chainId, address)}>Sourcify</ExtLink>
-                </DetailRow>
-                <Creation creation={data.creation} />
-            </DetailCard>
-            {data.files.map(f => (
-                <CodeCard key={f.title} file={f} />
-            ))}
-            {data.constructorArgs && <ConstructorArgumentsCard args={data.constructorArgs} />}
-        </div>
+            )}
+            <DetailRow label="Verified">
+                <TimeCell iso={c.verifiedAt} cycle />
+            </DetailRow>
+            <DetailRow label="Verifier">
+                <ExtLink href={sourcifyRepoUrl(data.chainId, address)}>Sourcify</ExtLink>
+            </DetailRow>
+            <Creation creation={data.creation} />
+        </DetailCard>
     )
 }
 
@@ -127,11 +125,14 @@ export default function ContractPanel({address, data}: {address: string; data: C
         <ContractTabs
             address={address}
             verified={verified}
+            sources={data.sources}
+            abi={data.abi}
             readFunctions={data.readFunctions}
             readErrors={data.readErrors}
             proxyRead={data.proxyRead}
             rpcUrl={data.rpcUrl}
             codeContent={codeContent}
+            codeFooter={data.constructorArgs && <ConstructorArgumentsCard args={data.constructorArgs} />}
         />
     )
 }

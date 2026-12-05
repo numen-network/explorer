@@ -34,7 +34,7 @@ import {blockTimes, contractCallingOverview, evmAddressData, evmLabels} from '@/
 import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
 import {paging} from '@/lib/paging'
 import {loadRuntimes, runsRevive, runtimePrecompiles} from '@/lib/runtime'
-import {sourcifyAbi} from '@/lib/sourcify'
+import {sourcifyAbi, sourcifyIsVerified} from '@/lib/sourcify'
 import {ss58Encode} from '@/lib/ss58'
 import {OFFICIAL_WEBSITE_TIP, safeWebUrl} from '@/lib/tokenProfile'
 import {EvmTxsTable} from './tables'
@@ -126,13 +126,15 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
         [deployer, ...(showTxs ? data.txs.flatMap(t => [t.from, t.to, t.contractAddress]) : [])],
         [data.asToken?.id]
     )
-    const [contract, methods, times, baseLabels, overviewData] = await Promise.all([
+    const [contract, checkedVerified, methods, times, baseLabels, overviewData] = await Promise.all([
         isContract && tab === 'contract' ? contractData(address, data.asToken?.implementations ?? data.asNft?.implementations ?? []) : Promise.resolve(null),
+        isContract && tab !== 'contract' ? sourcifyIsVerified(chain.evmChainId, address) : Promise.resolve(false),
         showTxs ? decodeEvmTxMethods(chain.evmChainId, address, isContract, data.txs) : Promise.resolve({}),
         blockTimes(missingHeights),
         evmLabels(baseLabelIds),
         overviewWin ? contractCallingOverview(address, overviewWin.since, overviewWin.until) : Promise.resolve({methods: [], callers: []}),
     ])
+    const contractVerified = tab === 'contract' ? contract?.lookup.status === 'verified' : checkedVerified
     const overviewSelectors = [...new Set(overviewData.methods.flatMap(r => (r.selector ? [r.selector] : [])))]
     const resolvedMethods =
         overviewSelectors.length > 0
@@ -220,7 +222,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     ]
     if (data.holdingCount.totalCount > 0) panels.push({slug: 'holdings', label: 'Tokens', count: data.holdingCount.totalCount, body: () => holdings})
     if (isContract) {
-        panels.push({slug: 'contract', label: 'Contract', body: () => contract && <ContractPanel address={address} data={contract} />})
+        panels.push({slug: 'contract', label: 'Contract', verified: contractVerified, body: () => contract && <ContractPanel address={address} data={contract} />})
         panels.push({
             slug: 'events',
             label: 'Events',

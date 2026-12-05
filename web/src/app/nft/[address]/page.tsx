@@ -52,6 +52,7 @@ import {
 } from '@/lib/nft'
 import {nftMetadataConfig} from '@/lib/nftMetadata'
 import {paging} from '@/lib/paging'
+import {sourcifyIsVerified} from '@/lib/sourcify'
 import {hasTokenLinks, TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
 import {NftHoldersTable} from './tables'
 
@@ -102,7 +103,7 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
     const invQuery = invFilters.q.trim()
     const invSearch = activeTab === 'inventory' ? parseNftInventorySearch(invQuery, col.standard) : {kind: 'empty' as const}
 
-    const [transfersData, holdersData, holderLookup, topHolders, inventoryData, contract, fetchedBlockTime] = await Promise.all([
+    const [transfersData, holdersData, holderLookup, topHolders, inventoryData, contract, checkedVerified, fetchedBlockTime] = await Promise.all([
         activeTab === 'transfers' ? nftCollectionTransfers(address, {limit: pg.size, offset: pg.offset}) : null,
         activeTab === 'holders' && !holderQuery ? nftCollectionHolders(address, col.standard, {limit: pg.size, offset: pg.offset}) : null,
         holderLookupAddr ? nftHolderLookup(address, col.standard, holderLookupAddr) : null,
@@ -118,8 +119,10 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
               )
             : null,
         activeTab === 'contract' ? contractData(address, impls) : null,
+        activeTab !== 'contract' ? sourcifyIsVerified(chain.evmChainId, address) : false,
         knownTime == null ? blockTime(shownBlock) : null,
     ])
+    const contractVerified = activeTab === 'contract' ? contract?.lookup.status === 'verified' : checkedVerified
 
     const holderRows = holderQuery
         ? holderLookup
@@ -220,7 +223,7 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
         {slug: 'transfers', label: 'Transfers', count: col.transferCount, body: () => transfers},
         {slug: 'holders', label: 'Holders', count: col.holderCount, body: () => holders},
         {slug: 'inventory', label: 'Inventory', count: col.tokenCount, body: () => inventory},
-        {slug: 'contract', label: 'Contract', body: () => contract && <ContractPanel address={address} data={contract} />},
+        {slug: 'contract', label: 'Contract', verified: contractVerified, body: () => contract && <ContractPanel address={address} data={contract} />},
     ]
     const tabs = panelTabs(panels, activeTab, s => `/nft/${address}?tab=${s}`)
 

@@ -11,6 +11,9 @@ export interface SourcifyContract {
         compilerSettings: {optimizer?: {enabled?: boolean; runs?: number}; evmVersion?: string}
     }
     sources: Record<string, {content: string}>
+    metadata?: {
+        sources?: Record<string, {license?: string}>
+    } | null
     abi: unknown[] | null
     proxyResolution: {isProxy: boolean; proxyType: string | null; implementations: {address: string; name?: string}[]} | null
     creationBytecode?: {
@@ -24,12 +27,18 @@ export type SourcifyLookup = {status: 'verified'; contract: SourcifyContract} | 
 
 // a 404 is Sourcify's answer for a contract nobody verified, any other failure leaves the question open
 export async function sourcifyContract(chainId: number, address: string): Promise<SourcifyLookup> {
-    const url = `${SOURCIFY}/v2/contract/${chainId}/${address}?fields=compilation,sources,abi,proxyResolution,creationBytecode.transformationValues`
+    const key = `${chainId}:${address.toLowerCase()}`
+    const url = `${SOURCIFY}/v2/contract/${chainId}/${address}?fields=compilation,sources,metadata,abi,proxyResolution,creationBytecode.transformationValues`
     const res = await fetch(url, {cache: 'no-store', signal: AbortSignal.timeout(10_000)}).catch((e: Error) => e)
     if (res instanceof Error) return {status: 'unavailable', reason: res.message}
-    if (res.status === 404) return {status: 'unverified'}
+    if (res.status === 404) {
+        setCachedVerified(key, {verified: false, expiresAt: Date.now() + UNVERIFIED_TTL_MS})
+        return {status: 'unverified'}
+    }
     if (!res.ok) return {status: 'unavailable', reason: (await res.json().catch(() => null))?.message ?? `HTTP ${res.status}`}
-    return {status: 'verified', contract: await res.json()}
+    const contract: SourcifyContract = await res.json()
+    setCachedVerified(key, {verified: true, expiresAt: Date.now() + VERIFIED_TTL_MS})
+    return {status: 'verified', contract}
 }
 
 export interface SourcifyVerifiedEntry {
@@ -84,17 +93,53 @@ interface CachedSummary {
     expiresAt: number
 }
 
+interface CachedVerified {
+    verified: boolean
+    expiresAt: number
+}
+
 const abiCache = new Map<string, CachedAbi>()
 const verifiedListCache = new Map<number, CachedVerifiedList>()
 const summaryCache = new Map<string, CachedSummary>()
+const verifiedCache = new Map<string, CachedVerified>()
 
 export function clearSourcifyAbiCache() {
     abiCache.clear()
+    verifiedCache.clear()
 }
 
 export function clearSourcifyContractsCache() {
     verifiedListCache.clear()
     summaryCache.clear()
+    verifiedCache.clear()
+}
+
+function setCachedVerified(key: string, entry: CachedVerified) {
+    verifiedCache.delete(key)
+    if (verifiedCache.size >= MAX_CACHE_ENTRIES) {
+        const oldest = verifiedCache.keys().next().value
+        if (oldest !== undefined) verifiedCache.delete(oldest)
+    }
+    verifiedCache.set(key, entry)
+}
+
+export async function sourcifyIsVerified(chainId: number, address: string): Promise<boolean> {
+    const key = `${chainId}:${address.toLowerCase()}`
+    const hit = verifiedCache.get(key)
+    if (hit && hit.expiresAt > Date.now()) return hit.verified
+
+    const url = `${SOURCIFY}/v2/contract/${chainId}/${address}`
+    const res = await fetch(url, {cache: 'no-store', signal: AbortSignal.timeout(ABI_TIMEOUT_MS)}).catch(() => null)
+    if (!res) return false
+    if (res.status === 404) {
+        setCachedVerified(key, {verified: false, expiresAt: Date.now() + UNVERIFIED_TTL_MS})
+        return false
+    }
+    if (!res.ok) return false
+    const json = (await res.json().catch(() => null)) as {match?: string | null} | null
+    const verified = Boolean(json?.match)
+    setCachedVerified(key, {verified, expiresAt: Date.now() + (verified ? VERIFIED_TTL_MS : UNVERIFIED_TTL_MS)})
+    return verified
 }
 
 export function shortCompilerVersion(version: string | null | undefined): string | null {

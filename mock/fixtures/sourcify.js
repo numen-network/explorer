@@ -80,6 +80,7 @@ export const NST = {
         fullyQualifiedName: 'project/contracts/Token.sol:Token',
     },
     sources: {'project/contracts/Token.sol': {content: TOKEN_SOL}},
+    metadata: {sources: {'project/contracts/Token.sol': {license: 'MIT'}}},
     abi: [
         {
             type: 'constructor',
@@ -327,8 +328,8 @@ export const NST = {
     },
 }
 
-// a match on the bytecode but not the metadata hash, with no ABI
-export const NST_PARTIAL = {...NST, match: 'match', creationMatch: null, runtimeMatch: 'match', abi: null, creationBytecode: null}
+// a match on the bytecode but not the metadata hash, with no ABI or metadata
+export const NST_PARTIAL = {...NST, match: 'match', creationMatch: null, runtimeMatch: 'match', metadata: null, abi: null, creationBytecode: null}
 
 // built with solc's defaults, the optimizer off and no EVM version named
 export const DEFAULT_SETTINGS = {...NST, compilation: {...NST.compilation, compilerSettings: {optimizer: {enabled: false, runs: 200}, remappings: []}}}
@@ -347,7 +348,7 @@ interface IERC20 {
 
 const LIBRARY_PATH = 'contracts/libraries/transfers/SafeTransferWithRevertReasons.sol'
 
-const VAULT_SOL = `// SPDX-License-Identifier: MIT
+const VAULT_SOL = `// SPDX-License-Identifier: GPL-3.0
 pragma solidity ^0.8.20;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -410,6 +411,13 @@ export const VAULT = {
         'contracts/Vault.sol': {content: VAULT_SOL},
         [LIBRARY_PATH]: {content: SAFE_TRANSFER_SOL},
     },
+    metadata: {
+        sources: {
+            'contracts/Vault.sol': {license: 'GPL-3.0'},
+            '@openzeppelin/contracts/token/ERC20/IERC20.sol': {license: 'MIT'},
+            [LIBRARY_PATH]: {license: 'MIT'},
+        },
+    },
     abi: [
         {inputs: [{internalType: 'contract IERC20', name: 'asset_', type: 'address'}], stateMutability: 'nonpayable', type: 'constructor'},
         {inputs: [uint256('amount')], name: 'deposit', outputs: [], stateMutability: 'nonpayable', type: 'function'},
@@ -422,7 +430,12 @@ export const VAULT = {
     },
 }
 
-export const VAULT_FILES = ['contracts/Vault.sol', '@openzeppelin/contracts/token/ERC20/IERC20.sol', LIBRARY_PATH, 'ABI']
+export const VAULT_FILES = [
+    'File 1 (of 3): contracts/Vault.sol',
+    'File 2 (of 3): @openzeppelin/contracts/token/ERC20/IERC20.sol',
+    `File 3 (of 3): ${LIBRARY_PATH}`,
+    'Contract ABI',
+]
 
 // a token behind an EIP-1967 proxy, Sourcify names the implementation in checksum case
 export const PROXIED = {
@@ -466,6 +479,7 @@ export const VYPER = {
         fullyQualifiedName: 'contracts/token.vy:token',
     },
     sources: {'contracts/token.vy': {content: TOKEN_VY}},
+    metadata: null,
 }
 
 // over a thousand lines, past the card's height and into a four digit gutter

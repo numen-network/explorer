@@ -1,8 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {NUMN, pair, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {NST} from '../../../../../mock/fixtures/sourcify.js'
 import {tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
+import {sourcify} from '../../../../.storybook/sourcify'
 import TokenPage from './page'
 import {orbit, tokenPage} from './page.stories.helpers'
 
@@ -41,5 +43,15 @@ export const LpWithPools: StoryObj = {
     ...tokenPage(lpPair, {pools: [metaPool]}),
     play: async ({canvasElement}) => {
         expect(tabCount(canvasElement, 'pools')).toBe('1')
+    },
+}
+
+// a verified token contract shows the checkmark on the Contract tab while on Holders
+export const VerifiedContractTab: StoryObj = {
+    ...tokenPage(orbit, {msw: [sourcify({body: NST})]}),
+    play: async ({canvas}) => {
+        const nav = canvas.getByRole('navigation', {name: 'Token'})
+        expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Holders/)
+        expect(within(nav).getByRole('link', {name: 'Contract'}).querySelector('[data-slot=verified]')).toBeVisible()
     },
 }

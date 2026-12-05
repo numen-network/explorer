@@ -1,8 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import type {RequestHandler} from 'msw'
-import {expect, waitFor, within} from 'storybook/test'
+import {expect, spyOn, waitFor, within} from 'storybook/test'
 import {encodeErrorResult, type AbiFunction, type Hex} from 'viem'
 import ContractTabs from '@/components/ContractTabs'
+import {extractSpdxLicense, findCodeMatches, highlightCodeHtml, parseFileAnchor, parseSolidityOutline} from '@/lib/codeNav'
 import {decodeConstructorArgs} from '@/lib/evmAbi'
 import {appendZeroes, extractAbiErrors, extractReadFunctions, parseParamValue} from '@/lib/evmRead'
 import {
@@ -103,19 +104,26 @@ const cardOf = (root: HTMLElement, view: 'read' | 'proxyread', selector: Hex) =>
 
 const rowValue = (root: HTMLElement, label: string) => within(root).getByText(label, {selector: 'div'}).nextElementSibling!.textContent
 const codeBoxes = (root: Element) => [...root.querySelectorAll<HTMLElement>('.source-code')]
-const codeTitles = (root: Element) => codeBoxes(root).map(box => box.previousElementSibling!.firstElementChild!.textContent)
+const codeTitles = (root: Element) => [...root.querySelectorAll<HTMLElement>('[data-slot=code-title]')].map(el => el.textContent)
 const codeLines = (root: Element) => codeBoxes(root).map(box => box.querySelectorAll('.line').length)
+const contractTabLink = (root: HTMLElement) => within(within(root).getByRole('navigation', {name: 'Address'})).getByRole('link', {name: 'Contract'})
 
 export const Verified: StoryObj = {
     ...contractTab(sourcify({body: NST})),
     play: async ({canvas, canvasElement}) => {
+        expect(contractTabLink(canvasElement).querySelector('[data-slot=verified]')).toBeVisible()
         expect(rowValue(canvasElement, 'Status')).toBe('Exact match')
         expect(rowValue(canvasElement, 'Compiler')).toBe('solc 0.8.24+commit.e11b9ed9')
         expect(rowValue(canvasElement, 'Optimizer')).toBe('200 runs')
         expect(rowValue(canvasElement, 'EVM version')).toBe('cancun')
+        expect(rowValue(canvasElement, 'License')).toBe('MIT')
+        expect(canvas.getByLabelText('The source code license of the contract')).toBeVisible()
         expect(rowValue(canvasElement, 'Contract')).toBe('project/contracts/Token.sol:Token')
         expect(rowValue(canvasElement, 'Creation code')).toBe('2,048 bytes')
-        expect(codeTitles(canvasElement)).toEqual(['project/contracts/Token.sol', 'ABI'])
+        expect(canvas.getByRole('heading', {name: 'Contract Code'})).toBeVisible()
+        expect(canvasElement.querySelector('#F1')).toBeVisible()
+        expect(canvasElement.querySelector('#abi-container')).toBeVisible()
+        expect(codeTitles(canvasElement)).toEqual(['File 1 (of 1): project/contracts/Token.sol', 'Contract ABI'])
         // the file's closing newline gets no line number of its own
         expect(codeLines(canvasElement)[0]).toBe(56)
         expect(canvas.getByText('Constructor Arguments')).toBeVisible()
@@ -129,8 +137,10 @@ export const Verified: StoryObj = {
 export const PartialMatch: StoryObj = {
     ...contractTab(sourcify({body: NST_PARTIAL})),
     play: async ({canvas, canvasElement}) => {
+        expect(contractTabLink(canvasElement).querySelector('[data-slot=verified]')).toBeVisible()
         expect(rowValue(canvasElement, 'Status')).toBe('Match')
-        expect(codeTitles(canvasElement)).toEqual(['project/contracts/Token.sol'])
+        expect(rowValue(canvasElement, 'License')).toBe('MIT')
+        expect(codeTitles(canvasElement)).toEqual(['File 1 (of 1): project/contracts/Token.sol'])
         expect(canvas.queryByText('Constructor Arguments')).toBeNull()
     },
 }
@@ -199,7 +209,143 @@ export const NoConstructorArguments: StoryObj = {
 export const ManyFiles: StoryObj = {
     ...contractTab(sourcify({body: VAULT})),
     play: async ({canvasElement}) => {
+        expect(rowValue(canvasElement, 'License')).toBe('GPL-3.0')
         expect(codeTitles(canvasElement)).toEqual(VAULT_FILES)
+        expect(canvasElement.querySelector('#F1')).toBeVisible()
+        expect(canvasElement.querySelector('#F2')).toBeVisible()
+        expect(canvasElement.querySelector('#F3')).toBeVisible()
+        expect(canvasElement.querySelector('#abi-container')).toBeVisible()
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+    },
+}
+
+export const CodeSearch: StoryObj = {
+    ...contractTab(sourcify({body: VAULT})),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        expect(extractSpdxLicense('/* SPDX-License-Identifier: Apache-2.0 */\npragma solidity ^0.8.0;')).toBe('Apache-2.0')
+        expect(extractSpdxLicense('# @license BSD-3-Clause\n# pragma version ^0.4.0')).toBe('BSD-3-Clause')
+        expect(extractSpdxLicense('pragma solidity ^0.8.0;')).toBeNull()
+        expect(parseFileAnchor('#F2', '')).toEqual({fileIndex: 1, line: null})
+        expect(parseFileAnchor('#F2L14', '')).toEqual({fileIndex: 1, line: 14})
+        expect(parseFileAnchor('', '?tab=contract&file=F3L5')).toEqual({fileIndex: 2, line: 5})
+        expect(parseFileAnchor('#F0', '')).toBeNull()
+        expect(parseFileAnchor('#other', '')).toBeNull()
+
+        const sampleHtml = '<pre><code><span class="line"><span style="color:#1">a &#x3C; b &#x26;&#x26; </span><span style="color:#2">safe</span></span></code></pre>'
+        const sampleMatches = findCodeMatches([{code: 'a < b && safe'}], '&& safe').matches
+        expect(sampleMatches).toHaveLength(1)
+        const highlighted = highlightCodeHtml(sampleHtml, sampleMatches, 0)
+        expect(highlighted).toContain('<mark data-match-idx="0" data-match-active="true"')
+        expect(highlighted).toContain('&amp;&amp; </mark></span><span style="color:#2"><mark data-match-idx="0" data-match-active="true"')
+        expect(findCodeMatches([{code: 'aaaa'}], 'a', 2)).toEqual({
+            matches: [
+                {fileIndex: 0, line: 1, start: 0, end: 1, globalIdx: 0},
+                {fileIndex: 0, line: 1, start: 1, end: 2, globalIdx: 1},
+            ],
+            truncated: true,
+        })
+
+        expect(canvas.getByLabelText('Press Enter / Down arrow key to find next and Up arrow key for previous')).toBeVisible()
+        const input = canvas.getByPlaceholderText('Search code')
+        const prevBtn = canvas.getByRole('button', {name: 'Previous match'})
+        const nextBtn = canvas.getByRole('button', {name: 'Next match'})
+        expect(prevBtn).toBeDisabled()
+        expect(nextBtn).toBeDisabled()
+
+        await userEvent.type(input, 'transfer')
+        const searchCount = () => canvasElement.querySelector<HTMLElement>('[data-slot=search-count]')
+        expect(searchCount()).toHaveTextContent('0/16')
+        expect(within(canvasElement.querySelector<HTMLElement>('#F1')!).getByText('6 matches')).toBeVisible()
+        expect(within(canvasElement.querySelector<HTMLElement>('#F2')!).getByText('3 matches')).toBeVisible()
+        expect(within(canvasElement.querySelector<HTMLElement>('#F3')!).getByText('7 matches')).toBeVisible()
+        expect(canvasElement.querySelector('mark[data-match-active="true"]')).toBeNull()
+
+        await userEvent.keyboard('{Enter}')
+        expect(searchCount()).toHaveTextContent('1/16')
+        expect(canvasElement.querySelector('#F1 mark[data-match-active="true"]')).toBeVisible()
+
+        await userEvent.keyboard('{ArrowDown}')
+        expect(searchCount()).toHaveTextContent('2/16')
+
+        await userEvent.keyboard('{ArrowUp}')
+        expect(searchCount()).toHaveTextContent('1/16')
+
+        await userEvent.keyboard('{ArrowUp}')
+        expect(searchCount()).toHaveTextContent('16/16')
+        expect(canvasElement.querySelector('#F3 mark[data-match-active="true"]')).toBeVisible()
+
+        await userEvent.click(nextBtn)
+        expect(searchCount()).toHaveTextContent('1/16')
+        expect(canvasElement.querySelector('#F1 mark[data-match-active="true"]')).toBeVisible()
+
+        await userEvent.clear(input)
+        await userEvent.type(input, 'zzz_no_such_symbol')
+        expect(searchCount()).toHaveTextContent('0/0')
+        expect(prevBtn).toBeDisabled()
+        expect(nextBtn).toBeDisabled()
+        expect(canvasElement.querySelectorAll('mark')).toHaveLength(0)
+
+        await userEvent.click(canvas.getByRole('button', {name: 'Clear search'}))
+        expect(input).toHaveValue('')
+        expect(searchCount()).toBeNull()
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+    },
+}
+
+export const CodeNavigation: StoryObj = {
+    ...contractTab(sourcify({body: VAULT})),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const prevHash = window.location.hash
+        const writeText = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+        try {
+            await userEvent.click(canvas.getByRole('button', {name: 'Outline'}))
+            const body = within(document.body)
+            const file3Item = await body.findByRole('menuitem', {name: /3\.\s*contracts\/libraries\/transfers\/SafeTransferWithRevertReasons\.sol/})
+            await waitFor(() => expect(file3Item).toBeVisible())
+            expect(body.getByRole('menuitem', {name: /1\.\s*contracts\/Vault\.sol/})).toBeVisible()
+            expect(body.getByRole('menuitem', {name: /2\.\s*@openzeppelin\/contracts\/token\/ERC20\/IERC20\.sol/})).toBeVisible()
+            await userEvent.click(file3Item)
+            expect(window.location.hash).toBe('#F3')
+            expect(canvasElement.querySelector('#F3')!.className).toContain('border-primary')
+
+            await userEvent.click(canvas.getByRole('button', {name: 'Copy permalink for File 2'}))
+            expect(window.location.hash).toBe('#F2')
+            expect(writeText).toHaveBeenCalledTimes(1)
+            const copiedUrl = new URL(writeText.mock.calls[0][0])
+            expect(copiedUrl.searchParams.get('tab')).toBe('contract')
+            expect(copiedUrl.hash).toBe('#F2')
+
+            const file1Box = canvasElement.querySelector<HTMLElement>('#F1 .source-code')!
+            expect(file1Box.className).toContain('max-h-112')
+            await userEvent.click(canvas.getByRole('button', {name: 'Toggle Fullscreen for File 1'}))
+            expect(file1Box.className).not.toContain('max-h-112')
+            await userEvent.click(canvas.getByRole('button', {name: 'Cancel Fullscreen for File 1'}))
+            expect(file1Box.className).toContain('max-h-112')
+            expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+        } finally {
+            writeText.mockRestore()
+            window.history.replaceState(null, '', prevHash || `${window.location.pathname}${window.location.search}`)
+        }
+    },
+}
+
+export const SingleFileOutline: StoryObj = {
+    ...contractTab(sourcify({body: NST})),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const parsed = parseSolidityOutline('// contract Fake {}\n/* function fake() {} */\ncontract Real {\n    function ping() external {}\n}')
+        expect(parsed.map(e => [e.kind, e.text, e.line])).toEqual([
+            ['contract', 'contract Real', 3],
+            ['function', 'function ping() external', 4],
+        ])
+
+        await userEvent.click(canvas.getByRole('button', {name: 'Outline'}))
+        const body = within(document.body)
+        const tokenItem = await body.findByRole('menuitem', {name: 'contract Token'})
+        await waitFor(() => expect(tokenItem).toBeVisible())
+        const transferItem = body.getByRole('menuitem', {name: /- function transfer\(/})
+        expect(transferItem).toBeVisible()
+        await userEvent.click(transferItem)
+        expect(canvasElement.querySelector('#F1')!.className).toContain('border-primary')
         expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
     },
 }
@@ -224,10 +370,12 @@ export const Proxy: StoryObj = {
 
 export const Vyper: StoryObj = {
     ...contractTab(sourcify({body: VYPER})),
-    play: async ({canvasElement}) => {
+    play: async ({canvas, canvasElement}) => {
         expect(rowValue(canvasElement, 'Compiler')).toBe('vyper 0.4.0+commit.e9db8d9f')
         expect(rowValue(canvasElement, 'Optimizer')).toBe('—')
-        expect(codeTitles(canvasElement)).toEqual(['contracts/token.vy', 'ABI'])
+        expect(rowValue(canvasElement, 'License')).toBe('—')
+        expect(codeTitles(canvasElement)).toEqual(['File 1 (of 1): contracts/token.vy', 'Contract ABI'])
+        expect(canvas.queryByRole('button', {name: 'Outline'})).toBeNull()
     },
 }
 
@@ -245,6 +393,7 @@ export const LongSource: StoryObj = {
 export const Unverified: StoryObj = {
     ...contractTab(sourcify({status: 404, body: NOT_VERIFIED})),
     play: async ({canvas, canvasElement}) => {
+        expect(contractTabLink(canvasElement).querySelector('[data-slot=verified]')).toBeNull()
         expect(canvas.getByText('Not verified')).toBeVisible()
         expect(canvas.getByRole('link', {name: /How to verify/})).toHaveAttribute('href', 'https://docs.sourcify.dev/docs/how-to-verify/')
         expect(rowValue(canvasElement, 'Creation code')).toBe('2,048 bytes')
@@ -272,6 +421,7 @@ export const ChainUnsupported: StoryObj = {
 export const SourcifyDown: StoryObj = {
     ...contractTab(sourcifyDown),
     play: async ({canvas, canvasElement}) => {
+        expect(contractTabLink(canvasElement).querySelector('[data-slot=verified]')).toBeNull()
         expect(canvas.getByText('Unavailable')).toBeVisible()
         expect(rowValue(canvasElement, 'Creation code')).toBe('2,048 bytes')
     },

@@ -1,7 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
+import {NST} from '../../../../../../mock/fixtures/sourcify.js'
 import {tabCount} from '../../../../../.storybook/fit'
 import {pageMeta} from '../../../../../.storybook/page'
+import {sourcify} from '../../../../../.storybook/sourcify'
 import NftItemPage from './page'
 import {badgeLong, badges, nftItemPage} from './page.stories.helpers'
 
@@ -23,5 +25,14 @@ export const InventoryOpen: StoryObj = {
     ...nftItemPage(badges, badgeLong, {}, {tab: 'inventory'}),
     play: async ({canvasElement}) => {
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Inventory/)
+    },
+}
+
+export const VerifiedContractTab: StoryObj = {
+    ...nftItemPage(badges, badgeLong, {msw: [sourcify({body: NST})]}),
+    play: async ({canvasElement}) => {
+        const strip = nav(canvasElement)
+        expect(strip.getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transfers/)
+        expect(strip.getByRole('link', {name: 'Contract'}).querySelector('[data-slot=verified]')).toBeVisible()
     },
 }

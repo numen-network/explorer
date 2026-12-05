@@ -49,6 +49,23 @@ export const LineWithoutCounts: Story = {
     play: all(linkStrip('Governance', 'Referenda'), async ({canvasElement}) => expect(canvasElement.querySelector('[data-slot=badge]')).toBeNull()),
 }
 
+const VERIFIED_CONTRACT_TABS: TabItem[] = [
+    {label: 'Transactions', count: 12, href: '?tab=txs', active: false},
+    {label: 'Contract', verified: true, href: '?tab=contract', active: true},
+    {label: 'Events', count: 3, href: '?tab=events', active: false},
+]
+
+export const LineWithVerified: Story = {
+    render: () => <TabNav aria-label="Address" items={VERIFIED_CONTRACT_TABS} />,
+    play: all(linkStrip('Address', 'Contract'), async ({canvas}) => {
+        const nav = within(canvas.getByRole('navigation', {name: 'Address'}))
+        const contractTab = nav.getByRole('link', {name: 'Contract'})
+        expect(contractTab.querySelector('[data-slot=verified]')).toBeVisible()
+        expect(nav.getByRole('link', {name: /^Transactions/}).querySelector('[data-slot=verified]')).toBeNull()
+        expect(nav.getByRole('link', {name: /^Events/}).querySelector('[data-slot=verified]')).toBeNull()
+    }),
+}
+
 // a strip as narrow as a phone's
 export const LineOverflowing: Story = {
     render: () => (

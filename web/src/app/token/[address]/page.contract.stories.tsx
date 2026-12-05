@@ -22,9 +22,13 @@ const IMPL_ADDR = evmAddress(99).toLowerCase()
 export const Verified: StoryObj = {
     ...tokenPage(WTMR, {created: [wtmrDeploy], msw: [sourcify({body: NST})]}, {tab: 'contract'}),
     play: async ({canvasElement}) => {
+        const nav = within(canvasElement).getByRole('navigation', {name: 'Token'})
+        expect(within(nav).getByRole('link', {name: 'Contract'}).querySelector('[data-slot=verified]')).toBeVisible()
         const panel = tabPanel(canvasElement, 'Token')
         expect(within(panel).getByText('Exact match')).toBeVisible()
+        expect(within(panel).getByText('License', {selector: 'div'}).nextElementSibling).toHaveTextContent('MIT')
         expect(within(panel).getByText('Creation code', {selector: 'div'}).nextElementSibling).toHaveTextContent('3,072 bytes')
+        expect(within(panel).getByRole('heading', {name: 'Contract Code'})).toBeVisible()
         expect(within(panel).getByText('Constructor Arguments')).toBeVisible()
         expect(within(panel).getByText('Decoded View')).toBeVisible()
         expect(within(panel).getByText('1000000000000000000000000')).toBeVisible()

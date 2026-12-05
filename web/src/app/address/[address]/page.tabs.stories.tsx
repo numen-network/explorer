@@ -1,8 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {evmAddress, evmLog, evmTx, holding, NOT_HELD, token, tokenTransfer, TOPIC, topicOf, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {NST} from '../../../../../mock/fixtures/sourcify.js'
 import {tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
+import {sourcify} from '../../../../.storybook/sourcify'
 import EvmAddressPage from './page'
 import {addressPage, alice, contract, deploy, everyTx} from './page.stories.helpers'
 
@@ -116,5 +118,16 @@ export const PrecompileWithLogsShowsEventsTab: StoryObj = {
         expect(nav(canvasElement).queryByRole('link', {name: /^Contract/})).not.toBeNull()
         expect(tabCount(canvasElement, 'events')).toBe('1')
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Events/)
+    },
+}
+
+// a verified contract shows the checkmark on the Contract tab even when opened on Transactions
+export const VerifiedContractTab: StoryObj = {
+    ...addressPage(contract, {txs: [deploy], created: [deploy]}, {}, [sourcify({body: NST})]),
+    play: async ({canvasElement}) => {
+        const strip = nav(canvasElement)
+        expect(strip.getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
+        const contractTab = strip.getByRole('link', {name: 'Contract'})
+        expect(contractTab.querySelector('[data-slot=verified]')).toBeVisible()
     },
 }
