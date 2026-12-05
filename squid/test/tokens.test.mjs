@@ -4,7 +4,7 @@ import {BatchData} from '../lib/batch.js'
 import {TRANSFER_TOPIC, ZERO_ADDRESS} from '../lib/evm.js'
 import {recordLog} from '../lib/evmLogs.js'
 import {finalizeTokens} from '../lib/tokens.js'
-import {Block, EvmLog, Token, TokenDayStat, TokenHolder, TokenTransferAccountDay} from '../lib/model/index.js'
+import {Block, EvmLog, EvmTransaction, Token, TokenDayStat, TokenHolder, TokenTransferAccountDay} from '../lib/model/index.js'
 
 const NATIVE = '0x0000000000000000000000000000000000000802'
 const TOKEN = '0x1111111111111111111111111111111111111111'
@@ -261,4 +261,68 @@ test('token reverting on totalSupply records null supply without dropping transf
     assert.equal(batch.tokenDays[0].transferVolume, 42n)
     assert.equal(batch.tokenDays[0].holderCount, 1)
     assert.equal(batch.tokenDays[0].transferAccounts, 1)
+})
+
+test('new token anchors firstBlock to earlier deployTx block and keeps it across later batches', async () => {
+    const store = makeMemoryStore()
+    const deployBlock = new Block({id: 'block-99', height: 99, timestamp: new Date('2026-09-01T11:59:00.000Z')})
+    const deployTx = new EvmTransaction({id: '0x' + 'a'.repeat(64), block: deployBlock})
+    const createTxs = async (_ctx, _batch, ids) => new Map(ids.map(id => [id, deployTx]))
+
+    const b1 = new BatchData()
+    const blk1 = bookBlock(b1, 100, '2026-09-01T12:00:00.000Z')
+    addTransfer(b1, blk1.block, blk1.at, 0, ZERO_ADDRESS, ALICE, 500n)
+    const state1 = makeTokenState({supply: 500n, balances: {[ALICE]: 500n}})
+    await finalizeTokens({store}, b1, blk1.header, async () => state1, async () => state1, createTxs)
+    store.persist(b1)
+
+    const token1 = store.tables.get(Token).get(TOKEN)
+    assert.equal(token1.deployTx.id, deployTx.id)
+    assert.equal(token1.firstBlock, 99)
+
+    const b2 = new BatchData()
+    const blk2 = bookBlock(b2, 105, '2026-09-01T12:05:00.000Z')
+    addTransfer(b2, blk2.block, blk2.at, 0, ALICE, BOB, 200n)
+    const state2 = makeTokenState({supply: 500n, balances: {[ALICE]: 300n, [BOB]: 200n}})
+    await finalizeTokens({store}, b2, blk2.header, async () => state2, async () => state2, noCreateTxs)
+    store.persist(b2)
+
+    const token2 = store.tables.get(Token).get(TOKEN)
+    assert.equal(token2.deployTx.id, deployTx.id)
+    assert.equal(token2.firstBlock, 99)
+    assert.equal(token2.transferCount, 2)
+})
+
+test('new token falls back to first transfer block when deployTx is absent, lacks block, or is not earlier', async () => {
+    const cases = [
+        {deployTx: null, expectedTxId: null},
+        {deployTx: new EvmTransaction({id: '0x' + '1'.repeat(64)}), expectedTxId: '0x' + '1'.repeat(64)},
+        {
+            deployTx: new EvmTransaction({
+                id: '0x' + '2'.repeat(64),
+                block: new Block({id: 'block-100', height: 100, timestamp: new Date('2026-09-01T12:00:00.000Z')}),
+            }),
+            expectedTxId: '0x' + '2'.repeat(64),
+        },
+        {
+            deployTx: new EvmTransaction({
+                id: '0x' + '3'.repeat(64),
+                block: new Block({id: 'block-101', height: 101, timestamp: new Date('2026-09-01T12:01:00.000Z')}),
+            }),
+            expectedTxId: '0x' + '3'.repeat(64),
+        },
+    ]
+
+    for (const {deployTx, expectedTxId} of cases) {
+        const store = makeMemoryStore()
+        const batch = new BatchData()
+        const {block, header, at} = bookBlock(batch, 100, '2026-09-01T12:00:00.000Z')
+        addTransfer(batch, block, at, 0, ZERO_ADDRESS, ALICE, 100n)
+        const state = makeTokenState({supply: 100n, balances: {[ALICE]: 100n}})
+        const createTxs = deployTx ? async (_ctx, _batch, ids) => new Map(ids.map(id => [id, deployTx])) : noCreateTxs
+        await finalizeTokens({store}, batch, header, async () => state, async () => state, createTxs)
+
+        assert.equal(batch.tokens[0].firstBlock, 100)
+        assert.equal(batch.tokens[0].deployTx?.id ?? null, expectedTxId)
+    }
 })

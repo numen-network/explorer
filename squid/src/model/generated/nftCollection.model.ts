@@ -68,7 +68,7 @@ export class NftCollection {
     deployTx!: Relation_<EvmTransaction> | undefined | null
 
     /**
-     * block the first NFT transfer landed in
+     * block the collection was first seen, its create tx block when known or else the block of its first transfer
      */
     @Index_("idx_nft_collection_first_block_21b110a7")
     @IntColumn_({nullable: false})

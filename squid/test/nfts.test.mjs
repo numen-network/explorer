@@ -345,3 +345,85 @@ test('finalizeNfts tracks ERC1155 TransferBatch, holder ID Type counts and full 
     assert.equal(store.tables.get(NftHolder).get(`${COL1155}-${ALICE}`).tokenTypeCount, 1)
     assert.equal(store.tables.get(NftHolder).get(`${COL1155}-${BOB}`).tokenTypeCount, 1)
 })
+
+test('finalizeNfts anchors collection firstBlock to earlier deployTx block without changing token firstBlock', async () => {
+    const store = makeMemoryStore()
+    let owner = ALICE
+    const state = makeState({
+        call(to, data) {
+            if (to !== COL721) return null
+            if (data === '0x06fdde03') return encodeString('Genesis Stones')
+            if (data === '0x95d89b41') return encodeString('GST')
+            if (data === '0x18160ddd') return '0x' + word(1n)
+            if (data.startsWith('0x6352211e')) return topicAddr(owner)
+            if (data.startsWith('0x70a08231')) {
+                const a = '0x' + data.slice(34)
+                return '0x' + word(a === owner ? 1n : 0n)
+            }
+            return null
+        },
+    })
+    const deployTx = new EvmTransaction({id: '0x' + 'a'.repeat(64), block: makeBlock(99, '2026-12-01T00:00:00Z')})
+    const createTxs = async (_ctx, _batch, ids) => new Map(ids.map(id => [id, deployTx]))
+
+    const b1 = new BatchData()
+    const blk1 = makeBlock(100, '2026-12-01T00:01:00Z')
+    recordLog(b1, {address: COL721, topics: [TRANSFER_TOPIC, topicAddr(ZERO_ADDRESS), topicAddr(ALICE), topicUint(0)], data: '0x'}, {id: '100-0', logIndex: 0, transaction: null, extrinsic: null, sender: ALICE, block: blk1, at: blk1.timestamp, nativeFacade: NATIVE})
+    await finalizeNfts({store}, b1, async () => state, createTxs)
+    store.persist(b1)
+
+    const col1 = store.tables.get(NftCollection).get(COL721)
+    assert.equal(col1.deployTx.id, deployTx.id)
+    assert.equal(col1.firstBlock, 99)
+    assert.equal(store.tables.get(NftToken).get(`${COL721}-0`).firstBlock, 100)
+
+    owner = BOB
+    const b2 = new BatchData()
+    const blk2 = makeBlock(105, '2026-12-01T00:06:00Z')
+    recordLog(b2, {address: COL721, topics: [TRANSFER_TOPIC, topicAddr(ALICE), topicAddr(BOB), topicUint(0)], data: '0x'}, {id: '105-0', logIndex: 0, transaction: null, extrinsic: null, sender: ALICE, block: blk2, at: blk2.timestamp, nativeFacade: NATIVE})
+    await finalizeNfts({store}, b2, async () => state, async () => new Map())
+    store.persist(b2)
+
+    const col2 = store.tables.get(NftCollection).get(COL721)
+    assert.equal(col2.deployTx.id, deployTx.id)
+    assert.equal(col2.firstBlock, 99)
+    assert.equal(col2.transferCount, 2)
+    assert.equal(store.tables.get(NftToken).get(`${COL721}-0`).firstBlock, 100)
+})
+
+test('finalizeNfts falls back to first transfer block when deployTx is absent, lacks block, or is not earlier', async () => {
+    const state = makeState({
+        call(to, data) {
+            if (to !== COL721) return null
+            if (data === '0x06fdde03') return encodeString('Genesis Stones')
+            if (data === '0x95d89b41') return encodeString('GST')
+            if (data === '0x18160ddd') return '0x' + word(1n)
+            if (data.startsWith('0x6352211e')) return topicAddr(ALICE)
+            if (data.startsWith('0x70a08231')) {
+                const a = '0x' + data.slice(34)
+                return '0x' + word(a === ALICE ? 1n : 0n)
+            }
+            return null
+        },
+    })
+    const cases = [
+        {deployTx: null, expectedTxId: null},
+        {deployTx: new EvmTransaction({id: '0x' + '1'.repeat(64)}), expectedTxId: '0x' + '1'.repeat(64)},
+        {deployTx: new EvmTransaction({id: '0x' + '2'.repeat(64), block: makeBlock(100, '2026-12-01T00:01:00Z')}), expectedTxId: '0x' + '2'.repeat(64)},
+        {deployTx: new EvmTransaction({id: '0x' + '3'.repeat(64), block: makeBlock(101, '2026-12-01T00:02:00Z')}), expectedTxId: '0x' + '3'.repeat(64)},
+    ]
+
+    for (const {deployTx, expectedTxId} of cases) {
+        const store = makeMemoryStore()
+        const b = new BatchData()
+        const blk = makeBlock(100, '2026-12-01T00:01:00Z')
+        recordLog(b, {address: COL721, topics: [TRANSFER_TOPIC, topicAddr(ZERO_ADDRESS), topicAddr(ALICE), topicUint(0)], data: '0x'}, {id: '100-0', logIndex: 0, transaction: null, extrinsic: null, sender: ALICE, block: blk, at: blk.timestamp, nativeFacade: NATIVE})
+        const createTxs = deployTx ? async (_ctx, _batch, ids) => new Map(ids.map(id => [id, deployTx])) : async () => new Map()
+        await finalizeNfts({store}, b, async () => state, createTxs)
+        store.persist(b)
+
+        const col = store.tables.get(NftCollection).get(COL721)
+        assert.equal(col.firstBlock, 100)
+        assert.equal(col.deployTx?.id ?? null, expectedTxId)
+    }
+})

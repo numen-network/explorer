@@ -43,7 +43,7 @@ export class Token {
     deployTx!: Relation_<EvmTransaction> | undefined | null
 
     /**
-     * block the first transfer landed in, the earliest the token can be known without a create tx
+     * block the token was first seen, its create tx block when known or else the block of its first transfer
      */
     @Index_("idx_token_first_block_8a7e4637")
     @IntColumn_({nullable: false})

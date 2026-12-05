@@ -55,7 +55,7 @@ export const WTMR = {
     holderCount: 1_204,
     transferCount: 48_311,
     deployTx: deployTx(412_000),
-    firstBlock: 412_007,
+    firstBlock: 412_000,
     ...NO_PAIR,
     ...NO_PROXY,
 }
@@ -77,14 +77,15 @@ const KINDS = [
 export function token(n, traits = {}) {
     const kind = KINDS[n % KINDS.length]
     const transferCount = Math.round(30_000 / (n + 1))
+    const deployHeight = 420_000 + n * 9_000
     return {
         id: evmAddress(1000 + n),
         ...kind,
         totalSupply: units(21_000_000, kind.decimals),
         holderCount: Math.ceil(transferCount / 7),
         transferCount,
-        deployTx: deployTx(420_000 + n * 9_000, evmAddress(n % 7)),
-        firstBlock: 420_000 + n * 9_000 + 4,
+        deployTx: deployTx(deployHeight, evmAddress(n % 7)),
+        firstBlock: deployHeight,
         ...NO_PAIR,
         ...NO_PROXY,
         ...traits,
@@ -305,7 +306,7 @@ export function nftCollection(n, standard = 'ERC721', traits = {}) {
         holderCount,
         transferCount,
         deployTx: deployTx(deployHeight, evmAddress(n % 5)),
-        firstBlock: deployHeight + 4,
+        firstBlock: deployHeight,
         ...NO_PROXY,
         ...traits,
     }

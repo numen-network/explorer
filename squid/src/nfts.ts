@@ -102,6 +102,7 @@ export async function finalizeNfts(
     for (const q of batch.nftQueue) {
         let collection = collections.get(q.collection)
         if (collection == null) {
+            const deployTx = created.get(q.collection) ?? null
             collection = new NftCollection({
                 id: q.collection,
                 standard: q.standard,
@@ -111,8 +112,8 @@ export async function finalizeNfts(
                 tokenCount: 0,
                 holderCount: 0,
                 transferCount: 0,
-                deployTx: created.get(q.collection) ?? null,
-                firstBlock: q.block.height,
+                deployTx,
+                firstBlock: Math.min(deployTx?.block?.height ?? q.block.height, q.block.height),
                 proxyType: null,
                 implementations: null,
             })

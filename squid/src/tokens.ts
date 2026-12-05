@@ -51,13 +51,14 @@ export async function finalizeTokens(
     for (const q of batch.erc20Queue) {
         let token = tokens.get(q.token)
         if (token == null) {
+            const deployTx = created.get(q.token) ?? null
             token = new Token({
                 id: q.token,
                 ...pairs.get(q.token)!,
                 holderCount: 0,
                 transferCount: 0,
-                deployTx: created.get(q.token) ?? null,
-                firstBlock: q.block.height,
+                deployTx,
+                firstBlock: Math.min(deployTx?.block?.height ?? q.block.height, q.block.height),
             })
             tokens.set(q.token, token)
         }

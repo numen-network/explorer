@@ -132,7 +132,7 @@ export const NoDeployTx: StoryObj = {
         expect(within(basic).queryByText('Issuing Time')).toBeNull()
         expect(within(basic).queryByText('Creation Tx')).toBeNull()
         const firstSeen = rowValue(canvasElement, 'Basic Info', 'First Seen')
-        expect(within(firstSeen).getByRole('link', {name: '#420,004'})).toHaveAttribute('href', '/block/420004')
+        expect(within(firstSeen).getByRole('link', {name: '#420,000'})).toHaveAttribute('href', '/block/420000')
         expect(firstSeen.textContent).toContain('2026-09-29 20:55:45 (UTC)')
         expectTimesFit(basic)
     }),

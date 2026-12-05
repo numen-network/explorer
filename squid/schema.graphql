@@ -290,7 +290,7 @@ type Token @entity {
   transferCount: Int!
   "the create tx, absent for factory built contracts and for deployments older than the index range"
   deployTx: EvmTransaction
-  "block the first transfer landed in, the earliest the token can be known without a create tx"
+  "block the token was first seen, its create tx block when known or else the block of its first transfer"
   firstBlock: Int! @index
   "the first of the two tokens a Uniswap V2 style pair pools, as its token0() answered, absent for any other token"
   token0: String @index
@@ -394,7 +394,7 @@ type NftCollection @entity @index(fields: ["standard", "holderCount", "transferC
   transferCount: Int! @index
   "the create tx, absent for factory built contracts and for deployments older than the index range"
   deployTx: EvmTransaction
-  "block the first NFT transfer landed in"
+  "block the collection was first seen, its create tx block when known or else the block of its first transfer"
   firstBlock: Int! @index
   "proxy kind evm-proxy-detection recognized at the last block that moved the collection, absent when it is no proxy"
   proxyType: String

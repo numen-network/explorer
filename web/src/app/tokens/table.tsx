@@ -100,7 +100,7 @@ export function TokensTable({rows}: {rows: TokenRow[]}) {
                     id: 'first',
                     header: 'First seen',
                     meta: {align: 'right'},
-                    cell: ({row}) => <BlockLink height={row.original.deployTx?.block.height ?? row.original.firstBlock} />,
+                    cell: ({row}) => <BlockLink height={row.original.firstBlock} />,
                 }),
             ]),
         []
@@ -143,7 +143,7 @@ export function NftCollectionsTable({rows, standard}: {rows: NftCollectionRow[];
                     id: 'first',
                     header: 'First seen',
                     meta: {align: 'right'},
-                    cell: ({row}) => <BlockLink height={row.original.deployTx?.block.height ?? row.original.firstBlock} />,
+                    cell: ({row}) => <BlockLink height={row.original.firstBlock} />,
                 }),
             ]),
         []
