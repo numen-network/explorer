@@ -123,7 +123,10 @@ async function SearchPage(props: PageProps<'/search'>) {
         )),
         ...nftCollections.map(c => (
             <Item key={`nft-${c.id}`} className={ROW} render={<Link href={`/nft/${c.id}`} />}>
-                <span className="font-medium">{c.name ?? 'Unknown'}</span>
+                <span className="font-medium">
+                    <TokenIcon addr={c.id} />
+                    {c.name ?? 'Unknown'}
+                </span>
                 {c.symbol && <span className="text-xs text-muted-foreground">{c.symbol}</span>}
                 <Badge variant="idle" className="font-normal">
                     {c.standard}

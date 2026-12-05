@@ -4,6 +4,8 @@ import {expect, screen, within} from 'storybook/test'
 import type {IdentityRef} from '@/lib/identity'
 import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, person} from '../../../mock/fixtures.js'
+import {evmAddress} from '../../../mock/fixtures/evm.js'
+import {withNetworkConfig} from '../../.storybook/networkConfig'
 import AccountLink from './AccountLink'
 import {EvmAddrLink} from './links'
 import {WellKnownProvider} from './wellKnown'
@@ -95,3 +97,48 @@ export const NetworkAccountsScopedToMainnet: Story = {
         for (const link of testnet.getAllByRole('link')) await expect(link).not.toHaveTextContent('Hyperlane Bridge')
     },
 }
+
+const ROUTER_EVM = evmAddress(901)
+const ROUTER_HEX = ROUTER_EVM + 'ee'.repeat(12)
+
+export const ContractWithoutEmoji: Story = withNetworkConfig(
+    {
+        render: () => (
+            <WellKnownProvider treasury={TREASURY} prime="" evmChainId={32026}>
+                <Grid>
+                    <span className="text-xs text-muted-foreground">SS58 mapped</span>
+                    <AccountLink addr={ss58(ROUTER_HEX)} />
+                    <AccountLink addr={ss58(ROUTER_HEX)} full />
+                    <AccountLink addr={ss58(ROUTER_HEX)} plain />
+                    <span className="text-xs text-muted-foreground">EVM contract</span>
+                    <EvmAddrLink addr={ROUTER_EVM} contract />
+                    <EvmAddrLink addr={ROUTER_EVM} full contract />
+                    <EvmAddrLink addr={ROUTER_EVM} plain contract />
+                </Grid>
+            </WellKnownProvider>
+        ),
+        play: async ({canvas, userEvent}) => {
+            const links = canvas.getAllByRole('link')
+            await expect(links[0]).toHaveTextContent('NumenDEX Router')
+            expect(links[0].querySelector('[aria-hidden]')).toBeNull()
+            await expect(links[3]).toHaveTextContent('NumenDEX Router')
+            expect(links[3].querySelector('[aria-hidden]')).toBeNull()
+            await userEvent.hover(links[3])
+            const tip = await screen.findByRole('tooltip')
+            expect(tip).toHaveTextContent('NumenDEX Router')
+            expect(tip).toHaveTextContent('Automated market maker router for token swaps')
+            expect(tip).toHaveTextContent(ROUTER_EVM)
+            await userEvent.unhover(links[3])
+        },
+    },
+    {
+        accounts: {
+            [ROUTER_EVM]: {
+                label: 'NumenDEX Router',
+                project: 'NumenDEX',
+                website: 'https://dex.numen-network.org',
+                description: 'Automated market maker router for token swaps',
+            },
+        },
+    }
+)

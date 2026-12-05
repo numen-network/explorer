@@ -8,6 +8,7 @@ import HashText from '@/components/HashText'
 import {BlockLink, EvmAddrLink, EvmTxLink, ExtrinsicLink} from '@/components/links'
 import NftTokenId from '@/components/NftTokenId'
 import {TimeCell, TimeModeButton} from '@/components/TimeCell'
+import TokenIcon from '@/components/TokenIcon'
 import {Badge} from '@/components/ui/badge'
 import {fmtInt} from '@/lib/format'
 import type {NftTransferRow} from '@/lib/gql'
@@ -55,6 +56,7 @@ export function NftTransfersTable({
                     return (
                         <span className="inline-flex items-center gap-1.5">
                             <Link href={`/nft/${c.id}`} className="text-primary hover:underline">
+                                <TokenIcon addr={c.id} />
                                 {c.symbol ?? c.name ?? <HashText hash={c.id} />}
                             </Link>
                             <Badge variant="idle" className="font-normal">

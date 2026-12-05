@@ -1,9 +1,12 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
+import wtmr from '@/assets/tokens/wtmr.svg'
 import {shortHash} from '@/lib/format'
 import type {TokenRow} from '@/lib/gql'
+import {TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
 import {evmAddress, holder, holders, NUMN, pair, proxy, token, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectFits, expectTimesFit} from '../../../../.storybook/fit'
+import {withNetworkConfig} from '../../../../.storybook/networkConfig'
 import {pageMeta} from '../../../../.storybook/page'
 import TokenPage from './page'
 import {tokenPage, orbit, bare, huge} from './page.stories.helpers'
@@ -371,3 +374,43 @@ export const ExtremeNumbers: StoryObj = {
         expectTimesFit(card(canvasElement, 'Basic Info'))
     }),
 }
+
+const ORBIT_DESC = 'USD-pegged stablecoin backed by audited on-chain reserves.'
+
+export const WithProfile: StoryObj = withNetworkConfig(
+    {
+        ...tokenPage(deployedOrbit, {holders: holders(orbit, 5), yesterdayTransfers: 12, dayBeforeTransfers: 10, poolCount: 2}),
+        play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+            const logo = heading(canvasElement).closest('.mt-6')!.querySelector('img')!
+            expect(logo.getBoundingClientRect().width).toBe(40)
+            await expect(canvas.getByText(ORBIT_DESC)).toBeVisible()
+
+            const linksVal = rowValue(canvasElement, 'Basic Info', 'Links')
+            const links = within(linksVal).getAllByRole('link')
+            expect(links.map(a => a.getAttribute('aria-label'))).toEqual(['Official Website', 'White Paper', 'Official Email', 'GitHub', 'X', 'Telegram'])
+
+            const linksTip = canvas.getByLabelText(TOKEN_LINKS_TIP)
+            await userEvent.hover(linksTip)
+            await expect(await screen.findByRole('tooltip')).toHaveTextContent(TOKEN_LINKS_TIP)
+            await userEvent.unhover(linksTip)
+
+            expectFits(heading(canvasElement), ...summaryCards(canvasElement))
+        }),
+    },
+    {
+        tokens: {
+            [orbit.id]: {
+                logo: wtmr.src,
+                description: ORBIT_DESC,
+                links: {
+                    website: 'https://orbit.example',
+                    whitePaper: 'https://orbit.example/whitepaper.pdf',
+                    email: 'team@orbit.example',
+                    github: 'https://github.com/orbit-usd',
+                    x: 'https://x.com/orbit_usd',
+                    telegram: 'https://t.me/orbit_usd',
+                },
+            },
+        },
+    }
+)

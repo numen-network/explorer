@@ -5,11 +5,13 @@ import {account, at, chainInfo, HEAD, rows} from '../../../../../mock/fixtures.j
 import {bytecode, calldata, contractCallerDayRows, contractDayRows, contractMethodDayRows, evmAddress, evmTx, exit, EXIT, holding, nftCollection, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectDotsBetweenFacts, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
+import {withNetworkConfig} from '../../../../.storybook/networkConfig'
 import {pageMeta} from '../../../../.storybook/page'
 import {sourcify, sourcifyUnverified} from '../../../../.storybook/sourcify'
 import {evmMappedAccount} from '@/lib/evm'
 import {shortHash} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
+import {OFFICIAL_WEBSITE_TIP, PROJECT_WEBSITE_TIP, PUBLIC_NAME_TIP} from '@/lib/tokenProfile'
 import EvmAddressPage from './page'
 import {addressPage, alice, bob, contract, deploy, factoryBuilt} from './page.stories.helpers'
 
@@ -153,14 +155,134 @@ export const WellKnownBridgeContract: StoryObj = {
         evmAddress: {id: BRIDGE_EVM, txCount: 1, firstSeenBlock: 637_180, lastActiveBlock: null, isContract: true, creator: BRIDGE_DEPLOYER, deployTx: {id: deploy.id, block: {height: 637_180}}},
         specVersion: REVIVE_SPEC,
     }),
-    play: all(cardsFit, async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
         const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
         await expect(header.getByText('Hyperlane Bridge')).toBeVisible()
+        const projectLink = header.getByRole('link', {name: /Hyperlane/})
+        expect(projectLink).toHaveAttribute('href', 'https://hyperlane.xyz/')
+        await userEvent.hover(projectLink)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(PROJECT_WEBSITE_TIP)
+        await userEvent.unhover(projectLink)
         await expect(header.getByText('Contract')).toBeVisible()
+        expect(within(overviewCard(canvasElement)).queryByText('Official Website')).toBeNull()
         expect(overviewValue(canvasElement, 'NUMN Balance').textContent).toBe('6,940,536.307730914544655083 NUMN')
         expect(overviewValue(canvasElement, 'Deployment Information').textContent).toContain('Hyperlane Deployer')
     }),
 }
+
+const ROUTER_DESC = 'Automated market maker router for swaps and liquidity routing on Numen.'
+
+// non-emoji well-known contract with Public Name, project website badge, and description
+export const KnownContractWithDescription: StoryObj = withNetworkConfig(
+    {
+        ...addressPage(contract, {
+            created: [deploy],
+            contractInfo: {
+                id: contract,
+                deployer: alice,
+                deployBlock: deploy.block.height,
+                deployTimestamp: FIXED_DEPLOY_TS,
+                deployTx: {id: deploy.id},
+                lastCallBlock: 999_990,
+                lastCallTimestamp: FIXED_LAST_TS,
+            },
+            evmAddress: {id: contract, txCount: 5, firstSeenBlock: deploy.block.height, lastActiveBlock: null, isContract: true, creator: alice, deployTx: {id: deploy.id, block: {height: deploy.block.height}}},
+        }),
+        play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+            const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+            const publicName = header.getByText('NumenDEX Router')
+            await expect(publicName).toBeVisible()
+            await userEvent.hover(publicName)
+            await expect(await screen.findByRole('tooltip')).toHaveTextContent(PUBLIC_NAME_TIP)
+            await userEvent.unhover(publicName)
+
+            const projectLink = header.getByRole('link', {name: /NumenDEX/})
+            expect(projectLink).toHaveAttribute('href', 'https://dex.numen-network.org/')
+            await expect(canvas.getByText(ROUTER_DESC)).toBeVisible()
+            expect(within(overviewCard(canvasElement)).queryByText('Official Website')).toBeNull()
+        }),
+    },
+    {
+        accounts: {
+            [contract]: {
+                label: 'NumenDEX Router',
+                project: 'NumenDEX',
+                website: 'https://dex.numen-network.org',
+                description: ROUTER_DESC,
+            },
+        },
+    }
+)
+
+// well-known contract with a project tag but no official website renders a plain badge
+export const KnownContractProjectNoWebsite: StoryObj = withNetworkConfig(
+    {
+        ...addressPage(contract, {
+            created: [deploy],
+            contractInfo: {
+                id: contract,
+                deployer: alice,
+                deployBlock: deploy.block.height,
+                deployTimestamp: FIXED_DEPLOY_TS,
+                deployTx: {id: deploy.id},
+                lastCallBlock: 999_990,
+                lastCallTimestamp: FIXED_LAST_TS,
+            },
+            evmAddress: {id: contract, txCount: 2, firstSeenBlock: deploy.block.height, lastActiveBlock: null, isContract: true, creator: alice, deployTx: {id: deploy.id, block: {height: deploy.block.height}}},
+        }),
+        play: all(cardsFit, async ({canvas, canvasElement}) => {
+            const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+            await expect(header.getByText('NumenDEX Factory')).toBeVisible()
+            await expect(header.getByText('NumenDEX')).toBeVisible()
+            expect(header.queryByRole('link', {name: /NumenDEX/})).toBeNull()
+            expect(within(overviewCard(canvasElement)).queryByText('Official Website')).toBeNull()
+        }),
+    },
+    {
+        accounts: {
+            [contract]: {
+                label: 'NumenDEX Factory',
+                project: 'NumenDEX',
+            },
+        },
+    }
+)
+
+// well-known contract with an official website but no project tag surfaces Official Website in Overview
+export const KnownContractWebsiteNoProject: StoryObj = withNetworkConfig(
+    {
+        ...addressPage(contract, {
+            created: [deploy],
+            contractInfo: {
+                id: contract,
+                deployer: alice,
+                deployBlock: deploy.block.height,
+                deployTimestamp: FIXED_DEPLOY_TS,
+                deployTx: {id: deploy.id},
+                lastCallBlock: 999_990,
+                lastCallTimestamp: FIXED_LAST_TS,
+            },
+            evmAddress: {id: contract, txCount: 2, firstSeenBlock: deploy.block.height, lastActiveBlock: null, isContract: true, creator: alice, deployTx: {id: deploy.id, block: {height: deploy.block.height}}},
+        }),
+        play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+            const siteVal = overviewValue(canvasElement, 'Official Website')
+            const siteLink = within(siteVal).getByRole('link', {name: /www\.multicall3\.com/})
+            expect(siteLink).toHaveAttribute('href', 'https://www.multicall3.com/')
+            const siteTip = canvas.getByLabelText(OFFICIAL_WEBSITE_TIP)
+            await userEvent.hover(siteTip)
+            await expect(await screen.findByRole('tooltip')).toHaveTextContent(OFFICIAL_WEBSITE_TIP)
+            await userEvent.unhover(siteTip)
+        }),
+    },
+    {
+        accounts: {
+            [contract]: {
+                label: 'Multicall3',
+                website: 'https://www.multicall3.com',
+            },
+        },
+    }
+)
 
 // factory-created contract under Frontier has deployBlock and timestamp without deployer or top-level deployTx
 export const ContractFactoryBuilt: StoryObj = {

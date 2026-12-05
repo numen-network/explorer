@@ -7,7 +7,7 @@ import {ContractMark} from '@/components/ContractMark'
 import HashText from '@/components/HashText'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
-import {CONFIG, wellKnownAccount, type WellKnown} from '@/lib/config'
+import {CONFIG, tokenIcon, tokenProfile, wellKnownAccount, type TokenProfile, type WellKnown} from '@/lib/config'
 import {RECEIPT_TOKEN_TIP, resolveEvmLabel, type EvmLabel, type EvmTokenRef} from '@/lib/evmLabels'
 
 const EMPTY_PRECOMPILES: Record<string, string> = {}
@@ -95,8 +95,12 @@ export function useWellKnown(addr: string): WellKnown | null {
     return wellKnownAccount(addr, evmChainId)
 }
 
+export function useTokenProfile(addr: string): TokenProfile | null {
+    return tokenProfile(addr, useContext(Ctx).evmChainId)
+}
+
 export function useTokenIcon(addr: string): string | undefined {
-    return CONFIG.networks[useContext(Ctx).evmChainId]?.tokenIcons[addr.toLowerCase()]
+    return tokenIcon(addr, useContext(Ctx).evmChainId)
 }
 
 export function useEvmLabel(addr: string): EvmLabel | null {
@@ -174,20 +178,41 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: 
         )
     }
     if (label.kind === 'wellKnown') {
+        const {known} = label
+        const tip =
+            known.description || known.label.length > 24 ? (
+                <span className="flex flex-col gap-0.5">
+                    <span className="font-medium">{known.label}</span>
+                    {known.description && <span>{known.description}</span>}
+                    <span className="font-mono opacity-80">{addr}</span>
+                </span>
+            ) : (
+                <span className="font-mono">{addr}</span>
+            )
         return (
-            <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-top">
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
                 {showContract && (
                     <>
                         <ContractMark />
                         {' '}
                     </>
                 )}
-                <Tip text={<span className="font-mono">{addr}</span>} align="start" sideOffset={14}>
-                    <AddrMark addr={addr} render={<Link href={`/address/${addr}`} className="flex min-w-0 items-center gap-1 hover:text-primary" />}>
-                        <span className="shrink-0" aria-hidden>
-                            {label.known.emoji}
-                        </span>
-                        <span className="truncate font-medium">{label.known.label}</span>
+                <Tip text={tip} align="start">
+                    <AddrMark
+                        addr={addr}
+                        className={
+                            full
+                                ? 'mx-0 inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5 font-sans text-xs leading-tight font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary in-[.bg-background]:bg-card'
+                                : 'mx-0 inline-flex max-w-52 min-w-0 items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5 font-sans text-xs leading-tight font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary in-[.bg-background]:bg-card'
+                        }
+                        render={<Link href={`/address/${addr}`} />}
+                    >
+                        {known.emoji && (
+                            <span className="shrink-0" aria-hidden>
+                                {known.emoji}
+                            </span>
+                        )}
+                        <span className="truncate">{known.label}</span>
                     </AddrMark>
                 </Tip>
             </span>

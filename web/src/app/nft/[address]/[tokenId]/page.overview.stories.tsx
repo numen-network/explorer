@@ -1,6 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {http, HttpResponse} from 'msw'
 import {expect, waitFor, within} from 'storybook/test'
+import wtmr from '@/assets/tokens/wtmr.svg'
 import NftItemMediaSection from '@/components/NftItemMediaSection'
 import {shortHash} from '@/lib/format'
 import type {NftCollectionRow} from '@/lib/gql'
@@ -13,6 +14,7 @@ import {
 } from '@/lib/nftMetadata'
 import {NFT_LONG_ID} from '../../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectFits, expectTimesFit} from '../../../../../.storybook/fit'
+import {withNetworkConfig} from '../../../../../.storybook/networkConfig'
 import {mockJsonUrl, nftUriRpc, svgDataUri, utf8Base64JsonUri} from '../../../../../.storybook/nftMetadata'
 import {pageMeta} from '../../../../../.storybook/page'
 import {encodeRevert} from '../../../../../.storybook/rpc'
@@ -287,3 +289,26 @@ export const RpcUnconfigured: StoryObj = {
         expect(normalizeNftMetadata([1, 2, 3])).toBeNull()
     },
 }
+
+export const WithCollectionProfile: StoryObj = withNetworkConfig(
+    {
+        ...nftItemPage(deployedStones, stone42, {msw: stone42Handlers}),
+        play: all(cardsFit, async ({canvas, canvasElement}) => {
+            const headingLink = within(canvas.getByRole('heading', {level: 1})).getByRole('link', {name: 'Numen Genesis Stones'})
+            expect(headingLink.querySelector('img')).not.toBeNull()
+            const linksVal = rowValue(canvasElement, 'Basic Info', 'Links')
+            expect(within(linksVal).getAllByRole('link').map(a => a.getAttribute('aria-label'))).toEqual(['Official Website', 'X'])
+        }),
+    },
+    {
+        tokens: {
+            [stones.id]: {
+                logo: wtmr.src,
+                links: {
+                    website: 'https://stones.example',
+                    x: 'https://x.com/numen_stones',
+                },
+            },
+        },
+    }
+)

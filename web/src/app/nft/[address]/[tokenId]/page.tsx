@@ -9,12 +9,14 @@ import {NftTransfersTable} from '@/components/NftTransfersTable'
 import Pager from '@/components/Pager'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
+import TokenIcon from '@/components/TokenIcon'
+import TokenLinks from '@/components/TokenLinks'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {EvmLabelsProvider} from '@/components/wellKnown'
 import {withHeads} from '@/components/withHeads'
 import {chainProps} from '@/lib/chain'
-import {datedOrGenesis} from '@/lib/config'
+import {datedOrGenesis, tokenProfile} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
@@ -37,6 +39,7 @@ import {
 } from '@/lib/nft'
 import {nftMetadataConfig} from '@/lib/nftMetadata'
 import {paging} from '@/lib/paging'
+import {hasTokenLinks, TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
 import {NftItemInventoryTable} from './tables'
 
 export const dynamic = 'force-dynamic'
@@ -101,6 +104,7 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
 
     const baseHref = `/nft/${address}/${tokenId}`
     const {rpcUrl, ipfsGateway} = nftMetadataConfig()
+    const profile = tokenProfile(address, chain.evmChainId)
     const transfers = (
         <>
             <Card size="flush">
@@ -139,6 +143,7 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <h1 className="text-lg font-semibold">
                             <Link href={`/nft/${col.id}`} className="text-primary hover:underline">
+                                <TokenIcon addr={col.id} />
                                 {col.name ?? 'NFT Collection'}
                             </Link>
                             {col.symbol && <span className="ml-1.5 text-sm font-normal text-muted-foreground">{col.symbol}</span>}
@@ -227,6 +232,11 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
                                         {PROXY_KIND[kind] ?? kind} · {proxyUpgradeable(kind)}
                                     </span>
                                 </span>
+                            </DetailRow>
+                        )}
+                        {hasTokenLinks(profile?.links) && (
+                            <DetailRow label="Links" tip={TOKEN_LINKS_TIP}>
+                                <TokenLinks links={profile?.links} />
                             </DetailRow>
                         )}
                     </DetailCard>

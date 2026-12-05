@@ -1,8 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
+import wtmr from '@/assets/tokens/wtmr.svg'
 import {shortHash} from '@/lib/format'
 import {token, UINT256_MAX, units, WTMR} from '../../../../mock/fixtures/evm.js'
 import {columnTexts} from '../../../.storybook/fit'
+import {withNetworkConfig} from '../../../.storybook/networkConfig'
 import {pageMeta} from '../../../.storybook/page'
 import TokensPage from './page'
 import {list} from './page.stories.helpers'
@@ -72,3 +74,41 @@ export const SupplyShortForms: StoryObj = {
     ...list([token(5), token(0, {totalSupply: units(52_513_000, 6)}), token(9, {name: 'Numen DEX LP', symbol: 'NLP', decimals: 18, totalSupply: '3162277660'})]),
     play: async ({canvas}) => expect(columnTexts(canvas.getByRole('table'), 'Total supply')).toEqual(['21M ORE', '≈52.51M oUSD', '≈0 NLP']),
 }
+
+const DESC_LONG = 'Wrapped governance token bridged from the canonical reserve vault on Numen mainnet'
+const DESC_SHORT = 'USD-pegged stablecoin backed by audited on-chain reserves'
+const PROFILE_SHORT = token(0)
+const PROFILE_PLAIN = token(1)
+
+export const WithProfiles: StoryObj = withNetworkConfig(
+    {
+        ...list([WTMR, PROFILE_SHORT, PROFILE_PLAIN]),
+        play: async ({canvas, userEvent}) => {
+            const rows = canvas.getByRole('table').querySelectorAll('tbody tr')
+            const longCell = rows[0].children[0] as HTMLElement
+            const shortCell = rows[1].children[0] as HTMLElement
+            const plainCell = rows[2].children[0] as HTMLElement
+
+            expect(longCell.querySelector('img')!.getBoundingClientRect().width).toBe(28)
+            const longDesc = within(longCell).getByText(DESC_LONG)
+            await userEvent.hover(longDesc)
+            await expect(await screen.findByRole('tooltip')).toHaveTextContent(DESC_LONG)
+            await userEvent.unhover(longDesc)
+            await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+            expect(shortCell.querySelector('img')).toBeNull()
+            const shortDesc = within(shortCell).getByText(DESC_SHORT)
+            await userEvent.hover(shortDesc)
+            await expect(await screen.findByRole('tooltip')).toHaveTextContent(DESC_SHORT)
+            await userEvent.unhover(shortDesc)
+
+            expect(plainCell.querySelector('p')).toBeNull()
+        },
+    },
+    {
+        tokens: {
+            [WTMR.id]: {logo: wtmr.src, description: DESC_LONG},
+            [PROFILE_SHORT.id]: {description: DESC_SHORT},
+        },
+    }
+)

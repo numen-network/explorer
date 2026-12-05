@@ -4,6 +4,7 @@ import {WTMR} from '../../../../mock/fixtures/evm.js'
 import {UNSUPPORTED_CHAIN} from '../../../../mock/fixtures/sourcify.js'
 import {SOURCIFY_VERIFY_GUIDE} from '@/lib/sourcify'
 import {columnTexts, expectFits, expectPagersFit, filterChips} from '../../../.storybook/fit'
+import {withNetworkConfig} from '../../../.storybook/networkConfig'
 import {pageMeta} from '../../../.storybook/page'
 import {sourcifyContractsDown, sourcifyContractsError} from '../../../.storybook/sourcify'
 import ContractsPage from './page'
@@ -340,6 +341,36 @@ export const SearchByAddress: StoryObj = {
         expect(columnTexts(table, 'Contract Name')).toEqual(['Mailbox'])
     },
 }
+
+const ROUTER_CONTRACT = plainContract(1)
+
+// searching by a known contract's project matches even when its label and compiled name differ
+export const SearchByProjectTag: StoryObj = withNetworkConfig(
+    {
+        ...contractsListStory(MANY_ROWS, {
+            factoryCreators: [FACTORY],
+            verified: MANY_VERIFIED,
+            searchParams: {q: 'OrbitSwap'},
+        }),
+        play: async ({canvasElement}) => {
+            const table = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')].at(-1)!
+            expect(filterChips(canvasElement, 'Status')).toEqual(['[All 1]', 'Verified 1'])
+            const row = table.querySelector('tbody tr')!
+            expect(within(row.children[0] as HTMLElement).getByRole('link')).toHaveTextContent('V2 Swap Router')
+            expect(columnTexts(table, 'Contract Name')).toEqual(['VeryLongProtocolGovernanceExecutorV2'])
+        },
+    },
+    {
+        accounts: {
+            [ROUTER_CONTRACT]: {
+                label: 'V2 Swap Router',
+                project: 'OrbitSwap',
+                website: 'https://orbitswap.example',
+                description: 'DEX router contract',
+            },
+        },
+    }
+)
 
 export const SearchEmpty: StoryObj = {
     ...contractsListStory(MANY_ROWS, {

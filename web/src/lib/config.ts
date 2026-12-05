@@ -1,9 +1,15 @@
 import {decode} from '@subsquid/ss58'
 import wtmr from '@/assets/tokens/wtmr.svg'
+import type {TokenProfile} from './tokenProfile'
+
+export type {TokenLinkKey, TokenLinks, TokenProfile} from './tokenProfile'
 
 export interface WellKnown {
-    emoji: string
     label: string
+    emoji?: string
+    project?: string
+    website?: string
+    description?: string
 }
 
 export interface ExternalRef {
@@ -15,8 +21,8 @@ export interface ExternalRef {
 interface Network {
     // genesis carries no timestamp, this is when the network launched
     genesisTime: string
-    // an ERC20 carries no logo on chain, so the one it shows is the explorer's to give
-    tokenIcons: Record<string, string>
+    // off-chain token profiles (ERC20, LP, ERC721, ERC1155) keyed by lowercase EVM address
+    tokens: Record<string, TokenProfile>
     // protocol contracts and bridge operators keyed by lowercase EVM address
     accounts: Record<string, WellKnown>
     // official contracts on other chains linked from Network info
@@ -24,6 +30,7 @@ interface Network {
 }
 
 const BRIDGE = '\u{1F309}'
+const HYPERLANE = {emoji: BRIDGE, project: 'Hyperlane', website: 'https://hyperlane.xyz'} as const
 const REVIVE_PAD = 'ee'.repeat(12)
 
 // every value the explorer shows that the chain does not hold, filled in by hand
@@ -47,15 +54,17 @@ export const CONFIG = {
     networks: {
         32026: {
             genesisTime: '2026-09-14T01:00:00Z',
-            tokenIcons: {'0xa1795b3c6f74866c7def1df390f9e2e403dca2e9': wtmr.src},
+            tokens: {
+                '0xa1795b3c6f74866c7def1df390f9e2e403dca2e9': {logo: wtmr.src},
+            },
             accounts: {
-                '0x0cd52bf83734f86bf3c1e74b702a816001299e96': {emoji: BRIDGE, label: 'Hyperlane Bridge'},
-                '0x31122dee12ef19c33ab9a6e6cfb5d505b83ed362': {emoji: BRIDGE, label: 'Hyperlane Fee'},
-                '0x945e0ed8322dee37052ef17f6ec81648e6f5e832': {emoji: BRIDGE, label: 'Hyperlane Mailbox'},
-                '0x35e3d979512ed11e348defdb0416b9e2c9fa5272': {emoji: BRIDGE, label: 'Hyperlane Hook'},
-                '0x769d423d869b70de443ffba95ca21d7dd00ea41f': {emoji: BRIDGE, label: 'Hyperlane Relayer'},
-                '0xadc527c355f37a8c8bf93e942657d955e610b112': {emoji: BRIDGE, label: 'Hyperlane Validator'},
-                '0xc72c05f9a8605f69a05c4f88c386454fc9522778': {emoji: BRIDGE, label: 'Hyperlane Deployer'},
+                '0x0cd52bf83734f86bf3c1e74b702a816001299e96': {...HYPERLANE, label: 'Hyperlane Bridge'},
+                '0x31122dee12ef19c33ab9a6e6cfb5d505b83ed362': {...HYPERLANE, label: 'Hyperlane Fee'},
+                '0x945e0ed8322dee37052ef17f6ec81648e6f5e832': {...HYPERLANE, label: 'Hyperlane Mailbox'},
+                '0x35e3d979512ed11e348defdb0416b9e2c9fa5272': {...HYPERLANE, label: 'Hyperlane Hook'},
+                '0x769d423d869b70de443ffba95ca21d7dd00ea41f': {...HYPERLANE, label: 'Hyperlane Relayer'},
+                '0xadc527c355f37a8c8bf93e942657d955e610b112': {...HYPERLANE, label: 'Hyperlane Validator'},
+                '0xc72c05f9a8605f69a05c4f88c386454fc9522778': {...HYPERLANE, label: 'Hyperlane Deployer'},
             },
             external: [
                 {
@@ -92,6 +101,14 @@ export function wellKnownAccount(id: string, evmChainId: number): WellKnown | nu
     if (!accounts) return null
     const key = toEvmKey(id)
     return key ? (accounts[key] ?? null) : null
+}
+
+export function tokenProfile(addr: string, evmChainId: number): TokenProfile | null {
+    return CONFIG.networks[evmChainId]?.tokens[addr.toLowerCase()] ?? null
+}
+
+export function tokenIcon(addr: string, evmChainId: number): string | undefined {
+    return tokenProfile(addr, evmChainId)?.logo
 }
 
 // a timestamp the index holds, or for genesis the network's genesis time

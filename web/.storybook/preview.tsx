@@ -14,6 +14,7 @@ import {clearNftMetadataCache} from '../src/lib/nftMetadata'
 import {clearSourcifyAbiCache, clearSourcifyContractsCache} from '../src/lib/sourcify'
 import {ss58Encode} from '../src/lib/ss58'
 import {HEAD, chainInfo} from '../../mock/fixtures.js'
+import {networkConfigLoader, restoreNetworkConfig} from './networkConfig'
 import {specVersions} from './specVersions'
 import {urlUpdates} from './url'
 import '../src/app/globals.css'
@@ -177,7 +178,7 @@ const preview: Preview = {
             },
         },
     },
-    loaders: [mswLoader()],
+    loaders: [networkConfigLoader, mswLoader()],
     beforeEach: () => {
         urlUpdates.mockClear()
         localStorage.clear()
@@ -187,6 +188,7 @@ const preview: Preview = {
         clearSourcifyContractsCache()
         clearFourByteCache()
         clearNftMetadataCache()
+        return () => restoreNetworkConfig()
     },
     decorators: [
         // the mocked next router never moves the url, so the url state runs on

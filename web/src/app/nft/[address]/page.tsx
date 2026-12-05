@@ -13,6 +13,8 @@ import Pager from '@/components/Pager'
 import SearchBox from '@/components/SearchBox'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
+import TokenIcon from '@/components/TokenIcon'
+import TokenLinks from '@/components/TokenLinks'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {EvmLabelsProvider} from '@/components/wellKnown'
@@ -20,7 +22,7 @@ import {withHeads} from '@/components/withHeads'
 import YesterdayTransfers from '@/components/YesterdayTransfers'
 import {loadNftInventoryFilters, loadSearch, type NftInventoryOrder} from '@/lib/actionFilters'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {datedOrGenesis} from '@/lib/config'
+import {datedOrGenesis, tokenProfile} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
@@ -49,6 +51,7 @@ import {
 } from '@/lib/nft'
 import {nftMetadataConfig} from '@/lib/nftMetadata'
 import {paging} from '@/lib/paging'
+import {hasTokenLinks, TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
 import {NftHoldersTable} from './tables'
 
 export const dynamic = 'force-dynamic'
@@ -137,6 +140,7 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
 
     const yesterdayTransfers = detail.yesterdayTransfers?.totalCount ?? null
     const dayBeforeTransfers = detail.dayBeforeTransfers?.totalCount ?? null
+    const profile = tokenProfile(address, chain.evmChainId)
 
     const transfers = (
         <>
@@ -212,28 +216,32 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
     return (
         <EvmLabelsProvider tokens={fetchedLabels.tokens} contracts={labelContracts}>
             <div>
-                <div className="mt-6">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <h1 className="text-lg font-semibold">
-                            {col.name ?? 'NFT Collection'}{' '}
-                            {col.symbol && <span className="text-sm font-normal text-muted-foreground">{col.symbol}</span>}
-                        </h1>
-                        <Badge variant="idle" className="font-normal">
-                            {col.standard}
-                        </Badge>
-                        {kind && (
+                <div className="mt-6 flex items-start gap-3.5">
+                    {profile?.logo && <TokenIcon addr={col.id} size="lg" />}
+                    <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <h1 className="text-lg font-semibold">
+                                {col.name ?? 'NFT Collection'}{' '}
+                                {col.symbol && <span className="text-sm font-normal text-muted-foreground">{col.symbol}</span>}
+                            </h1>
                             <Badge variant="idle" className="font-normal">
-                                Proxy
+                                {col.standard}
                             </Badge>
-                        )}
-                    </div>
-                    <div className="mt-1 font-mono text-[13px] break-all text-muted-foreground">
-                        <ContractMark size="lg" className="mr-1 align-[0.06em]" />
-                        {'\u00a0'}
-                        <AddrMark addr={col.id} render={<Link href={`/address/${col.id}`} className="text-primary hover:underline" />}>
-                            {col.id}
-                        </AddrMark>
-                        <CopyBtn text={col.id} />
+                            {kind && (
+                                <Badge variant="idle" className="font-normal">
+                                    Proxy
+                                </Badge>
+                            )}
+                        </div>
+                        <div className="mt-1 font-mono text-[13px] break-all text-muted-foreground">
+                            <ContractMark size="lg" className="mr-1 align-[0.06em]" />
+                            {'\u00a0'}
+                            <AddrMark addr={col.id} render={<Link href={`/address/${col.id}`} className="text-primary hover:underline" />}>
+                                {col.id}
+                            </AddrMark>
+                            <CopyBtn text={col.id} />
+                        </div>
+                        {profile?.description && <p className="mt-2 max-w-[72ch] text-sm leading-[22px] text-muted-foreground">{profile.description}</p>}
                     </div>
                 </div>
 
@@ -286,6 +294,11 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
                                         {PROXY_KIND[kind] ?? kind} · {proxyUpgradeable(kind)}
                                     </span>
                                 </span>
+                            </DetailRow>
+                        )}
+                        {hasTokenLinks(profile?.links) && (
+                            <DetailRow label="Links" tip={TOKEN_LINKS_TIP}>
+                                <TokenLinks links={profile?.links} />
                             </DetailRow>
                         )}
                     </DetailCard>

@@ -5,6 +5,7 @@ import CallingOverviewCard from '@/components/CallingOverviewCard'
 import ContractAnalysis from '@/components/ContractAnalysis'
 import {ContractMark} from '@/components/ContractMark'
 import ContractPanel from '@/components/ContractPanel'
+import ContractTags from '@/components/ContractTags'
 import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import DotRow from '@/components/DotRow'
@@ -23,7 +24,7 @@ import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {EvmLabelsProvider} from '@/components/wellKnown'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {datedOrGenesis, wellKnownAccount} from '@/lib/config'
+import {datedOrGenesis, tokenProfile, wellKnownAccount} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {aggregateMethodDistribution, aggregateTopCallers, callingOverviewWindow} from '@/lib/contractAnalysis'
 import {evmMappedAccount, isH160, isRevivePaddedAccount} from '@/lib/evm'
@@ -35,6 +36,7 @@ import {paging} from '@/lib/paging'
 import {loadRuntimes, runsRevive, runtimePrecompiles} from '@/lib/runtime'
 import {sourcifyAbi} from '@/lib/sourcify'
 import {ss58Encode} from '@/lib/ss58'
+import {OFFICIAL_WEBSITE_TIP, safeWebUrl} from '@/lib/tokenProfile'
 import {EvmTxsTable} from './tables'
 import ContractEventsPanel from './ContractEventsPanel'
 import PublishedContractsPanel from './PublishedContractsPanel'
@@ -86,6 +88,9 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     const contractInfo = data.contract
     const isContract = data.evmAddress?.isContract || contractInfo != null || data.asToken != null || data.asNft != null || data.logCount.totalCount > 0
     const known = wellKnownAccount(address, chain.evmChainId)
+    const profile = data.asToken || data.asNft ? tokenProfile(address, chain.evmChainId) : null
+    const knownSite = known && !known.project ? safeWebUrl(known.website) : null
+    const description = known?.description ?? profile?.description ?? null
     const headerLabel =
         !known && !data.asToken && !data.asNft
             ? resolveEvmLabel(address, {evmChainId: chain.evmChainId, nativeErc20: chain.nativeErc20, symbol: chain.symbol, precompiles: runtimePrecompiles()})
@@ -241,7 +246,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                     <div className="flex flex-wrap items-center gap-2.5">
                         <h1 className="text-lg font-semibold">{numenOnly ? '0x address' : 'EVM address'}</h1>
                         {numenOnly && <NumenOnlyBadge />}
-                        {known && <Badge variant="primary">{known.label}</Badge>}
+                        {known && <ContractTags known={known} />}
                         {headerLabel && headerLabel.kind !== 'wellKnown' && (
                             <Badge variant="idle" className="bg-card font-normal">
                                 {headerLabel.text}
@@ -258,6 +263,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                     {data.asNft && (
                         <>
                             <Link href={`/nft/${address}`} className="text-sm text-primary hover:underline">
+                                <TokenIcon addr={address} />
                                 {data.asNft.name ?? 'NFT Collection'} {data.asNft.symbol ? `(${data.asNft.symbol})` : ''} <Jump />
                             </Link>
                             <Badge variant="idle" className="font-normal">
@@ -283,6 +289,7 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                     </AddrMark>
                     <span className="ml-2 text-xs text-dim">{numenOnly ? 'balances live there' : `${revive ? 'both ways' : 'one way'}, balances live there`}</span>
                 </div>
+                {description && <p className="mt-2 max-w-[72ch] text-sm leading-[22px] text-muted-foreground">{description}</p>}
             </div>
 
             <div className={isContract ? 'mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2' : 'mt-4'}>
@@ -316,6 +323,13 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                     <DetailRow label="Latest Activity" tip={isContract ? CONTRACT_ACTIVITY_TIP : ACCOUNT_ACTIVITY_TIP}>
                         {lastActiveBlock != null ? <BlockAt height={lastActiveBlock} iso={lastActiveTime} /> : NONE}
                     </DetailRow>
+                    {knownSite && (
+                        <DetailRow label="Official Website" tip={OFFICIAL_WEBSITE_TIP}>
+                            <a href={knownSite} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                                {knownSite.replace(/\/$/, '')} <Jump />
+                            </a>
+                        </DetailRow>
+                    )}
                 </DetailCard>
                 {isContract && <CallingOverviewCard address={address} methods={methodDist} topCallers={topCallers} />}
             </div>

@@ -1,20 +1,68 @@
 'use client'
 
 import Link from 'next/link'
-import {useMemo} from 'react'
+import {useMemo, type ReactNode} from 'react'
 import Approx from '@/components/Approx'
 import {columnsFor, DataTable} from '@/components/DataTable'
 import {NONE} from '@/components/Detail'
 import HelpTip from '@/components/HelpTip'
 import {BlockLink, EvmAddrLink} from '@/components/links'
 import PairBadge from '@/components/PairBadge'
+import {Tip} from '@/components/Tip'
 import TokenIcon from '@/components/TokenIcon'
+import {useTokenProfile} from '@/components/wellKnown'
 import {fmtInt} from '@/lib/format'
 import type {NftCollectionRow, TokenRow} from '@/lib/gql'
 import {NFT_TOKEN_IDS_TIP} from '@/lib/nft'
 
 const col = columnsFor<TokenRow>()
 const nftCol = columnsFor<NftCollectionRow>()
+
+function TokenCell({
+    addr,
+    href,
+    name,
+    symbol,
+    extra,
+}: {
+    addr: string
+    href: string
+    name: string | null
+    symbol: string | null
+    extra?: ReactNode
+}) {
+    const profile = useTokenProfile(addr)
+    const desc = profile?.description
+    if (!desc) {
+        return (
+            <>
+                <Link href={href} className="text-primary hover:underline">
+                    <TokenIcon addr={addr} />
+                    <span className="font-medium">{name ?? 'Unknown'}</span>
+                    {symbol && <span className="ml-1.5 text-xs">{symbol}</span>}
+                </Link>
+                {extra}
+            </>
+        )
+    }
+    return (
+        <div className="flex min-w-0 items-center gap-2.5">
+            {profile.logo && <TokenIcon addr={addr} size="md" />}
+            <div className="min-w-0 flex-1">
+                <div>
+                    <Link href={href} className="text-primary hover:underline">
+                        <span className="font-medium">{name ?? 'Unknown'}</span>
+                        {symbol && <span className="ml-1.5 text-xs">{symbol}</span>}
+                    </Link>
+                    {extra}
+                </div>
+                <Tip text={desc} align="start">
+                    <p className="mt-0.5 max-w-[240px] truncate text-xs text-muted-foreground md:max-w-[280px] xl:max-w-md">{desc}</p>
+                </Tip>
+            </div>
+        </div>
+    )
+}
 
 export function TokensTable({rows}: {rows: TokenRow[]}) {
     const columns = useMemo(
@@ -25,14 +73,13 @@ export function TokensTable({rows}: {rows: TokenRow[]}) {
                     header: 'Token',
                     meta: {className: 'w-full'},
                     cell: ({row}) => (
-                        <>
-                            <Link href={`/token/${row.original.id}`} className="text-primary hover:underline">
-                                <TokenIcon addr={row.original.id} />
-                                <span className="font-medium">{row.original.name ?? 'Unknown'}</span>
-                                {row.original.symbol && <span className="ml-1.5 text-xs">{row.original.symbol}</span>}
-                            </Link>
-                            <PairBadge token={row.original} className="ml-2" />
-                        </>
+                        <TokenCell
+                            addr={row.original.id}
+                            href={`/token/${row.original.id}`}
+                            name={row.original.name}
+                            symbol={row.original.symbol}
+                            extra={<PairBadge token={row.original} className="ml-2" />}
+                        />
                     ),
                 }),
                 col.display({id: 'contract', header: 'Contract', cell: ({row}) => <EvmAddrLink addr={row.original.id} plain contract />}),
@@ -70,10 +117,12 @@ export function NftCollectionsTable({rows, standard}: {rows: NftCollectionRow[];
                     header: 'Token',
                     meta: {className: 'w-full'},
                     cell: ({row}) => (
-                        <Link href={`/nft/${row.original.id}`} className="text-primary hover:underline">
-                            <span className="font-medium">{row.original.name ?? 'Unknown'}</span>
-                            {row.original.symbol && <span className="ml-1.5 text-xs">{row.original.symbol}</span>}
-                        </Link>
+                        <TokenCell
+                            addr={row.original.id}
+                            href={`/nft/${row.original.id}`}
+                            name={row.original.name}
+                            symbol={row.original.symbol}
+                        />
                     ),
                 }),
                 nftCol.display({id: 'contract', header: 'Contract', cell: ({row}) => <EvmAddrLink addr={row.original.id} plain contract />}),

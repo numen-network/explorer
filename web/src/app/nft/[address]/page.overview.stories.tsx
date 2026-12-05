@@ -1,9 +1,12 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
+import wtmr from '@/assets/tokens/wtmr.svg'
 import {shortHash} from '@/lib/format'
 import type {NftCollectionRow} from '@/lib/gql'
+import {TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
 import {evmAddress, proxy} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectFits, expectTimesFit} from '../../../../.storybook/fit'
+import {withNetworkConfig} from '../../../../.storybook/networkConfig'
 import {pageMeta} from '../../../../.storybook/page'
 import NftCollectionPage from './page'
 import {badges, bare721, nftCollectionPage, stones} from './page.stories.helpers'
@@ -95,3 +98,37 @@ export const FactoryDeployed: StoryObj = {
         expectTimesFit(basic)
     }),
 }
+
+const STONES_DESC = 'On-chain 3D specimens scanned and verified with PoScan.'
+
+export const WithProfile: StoryObj = withNetworkConfig(
+    {
+        ...nftCollectionPage(deployedStones, {yesterdayTransfers: 12, dayBeforeTransfers: 10}),
+        play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+            const logo = canvas.getByRole('heading', {level: 1}).closest('.mt-6')!.querySelector('img')!
+            expect(logo.getBoundingClientRect().width).toBe(40)
+            await expect(canvas.getByText(STONES_DESC)).toBeVisible()
+
+            const linksVal = rowValue(canvasElement, 'Basic Info', 'Links')
+            expect(within(linksVal).getAllByRole('link').map(a => a.getAttribute('aria-label'))).toEqual(['Official Website', 'X', 'Discord'])
+
+            const linksTip = canvas.getByLabelText(TOKEN_LINKS_TIP)
+            await userEvent.hover(linksTip)
+            await expect(await screen.findByRole('tooltip')).toHaveTextContent(TOKEN_LINKS_TIP)
+            await userEvent.unhover(linksTip)
+        }),
+    },
+    {
+        tokens: {
+            [stones.id]: {
+                logo: wtmr.src,
+                description: STONES_DESC,
+                links: {
+                    website: 'https://stones.example',
+                    x: 'https://x.com/numen_stones',
+                    discord: 'https://discord.gg/stones',
+                },
+            },
+        },
+    }
+)

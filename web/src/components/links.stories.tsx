@@ -7,6 +7,7 @@ import {HEAD, chainInfo, hashOf, squidId} from '../../../mock/fixtures.js'
 import {evmTxHash} from '../../../mock/fixtures/blocks.js'
 import {evmAddress, NUMN, pair, token, WTMR} from '../../../mock/fixtures/evm.js'
 import {expectFits} from '../../.storybook/fit'
+import {withNetworkConfig} from '../../.storybook/networkConfig'
 import {BlockLink, EventLink, EvmAddrLink, EvmTxLink, ExtrinsicLink, Jump} from './links'
 import {EvmLabelsProvider, WellKnownProvider} from './wellKnown'
 
@@ -150,6 +151,61 @@ export const EvmAddressWellKnown: Story = {
         await expect(await screen.findByRole('tooltip')).toHaveTextContent(BRIDGE_EVM)
     },
 }
+
+const ROUTER_EVM = evmAddress(902)
+const LABEL_24_EVM = evmAddress(903)
+const LABEL_25_EVM = evmAddress(904)
+const LABEL_24 = 'Protocol Router Contract'
+const LABEL_25 = 'Protocol Router Contract2'
+
+export const EvmAddressWellKnownDescriptions: Story = withNetworkConfig(
+    {
+        render: () => (
+            <>
+                <Case label="with description">
+                    <EvmAddrLink addr={ROUTER_EVM} contract />
+                </Case>
+                <Case label="24-char label (at limit)">
+                    <EvmAddrLink addr={LABEL_24_EVM} />
+                </Case>
+                <Case label="25-char label (over limit)">
+                    <EvmAddrLink addr={LABEL_25_EVM} />
+                </Case>
+            </>
+        ),
+        play: async ({canvas, userEvent}) => {
+            const [router, atLimit, overLimit] = canvas.getAllByRole('link')
+
+            await userEvent.hover(router)
+            const routerTip = await screen.findByRole('tooltip')
+            expect(routerTip).toHaveTextContent('NumenDEX Router')
+            expect(routerTip).toHaveTextContent('AMM swap router handling multi-hop pools')
+            expect(routerTip).toHaveTextContent(ROUTER_EVM)
+            await userEvent.unhover(router)
+
+            await userEvent.hover(atLimit)
+            const atLimitTip = await screen.findByRole('tooltip')
+            expect(atLimitTip.textContent).toBe(LABEL_24_EVM)
+            await userEvent.unhover(atLimit)
+
+            await userEvent.hover(overLimit)
+            const overLimitTip = await screen.findByRole('tooltip')
+            expect(overLimitTip).toHaveTextContent(LABEL_25)
+            expect(overLimitTip).toHaveTextContent(LABEL_25_EVM)
+            await userEvent.unhover(overLimit)
+        },
+    },
+    {
+        accounts: {
+            [ROUTER_EVM]: {
+                label: 'NumenDEX Router',
+                description: 'AMM swap router handling multi-hop pools',
+            },
+            [LABEL_24_EVM]: {label: LABEL_24},
+            [LABEL_25_EVM]: {label: LABEL_25},
+        },
+    }
+)
 
 const DISPATCH_PRECOMPILE = '0x0000000000000000000000000000000008030000'
 const NDEX_TOKEN = token(0, {name: 'NumenDEX Token', symbol: 'NDEX'})

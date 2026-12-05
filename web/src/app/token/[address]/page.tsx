@@ -16,13 +16,14 @@ import {BlockLink, EvmAddrLink, EvmTxLink, Jump} from '@/components/links'
 import PairBadge from '@/components/PairBadge'
 import TokenAnalysis from '@/components/TokenAnalysis'
 import TokenIcon from '@/components/TokenIcon'
+import TokenLinks from '@/components/TokenLinks'
 import {TokenTransfersTable} from '@/components/TokenTransfersTable'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {EvmLabelsProvider} from '@/components/wellKnown'
 import YesterdayTransfers from '@/components/YesterdayTransfers'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {datedOrGenesis} from '@/lib/config'
+import {datedOrGenesis, tokenProfile} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
@@ -41,6 +42,7 @@ import {
 } from '@/lib/nft'
 import {paging} from '@/lib/paging'
 import {isPairToken, pairSides, poolRate} from '@/lib/poolRatio'
+import {hasTokenLinks, TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
 import {HoldersTable, PoolsTable, type PoolRow} from './tables'
 import {withHeads} from '@/components/withHeads'
 
@@ -176,6 +178,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     const activity = new Map(evmAddresses.map(a => [a.id, a]))
     const yesterdayTransfers = data.yesterdayTransfers?.totalCount ?? null
     const dayBeforeTransfers = data.dayBeforeTransfers?.totalCount ?? null
+    const profile = tokenProfile(address, chain.evmChainId)
 
     const holders = (
         <div className="flex flex-col gap-3">
@@ -235,24 +238,27 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
     return (
         <EvmLabelsProvider tokens={labelTokens} contracts={labelContracts}>
             <div>
-                <div className="mt-6">
-                <h1 className="text-lg font-semibold">
-                    <TokenIcon addr={token.id} />
-                    {token.name ?? 'Token'} {token.symbol && <span className="text-sm font-normal text-muted-foreground">{token.symbol}</span>}
-                    <PairBadge token={token} className="ml-2" />
-                    {kind && (
-                        <Badge variant="idle" className="ml-2 font-normal">
-                            Proxy
-                        </Badge>
-                    )}
-                </h1>
-                <div className="mt-1 font-mono text-[13px] break-all text-muted-foreground">
-                    <ContractMark size="lg" className="mr-1 align-[0.06em]" />
-                    {'\u00a0'}
-                    <AddrMark addr={token.id} render={<Link href={`/address/${token.id}`} className="text-primary hover:underline" />}>
-                        {token.id}
-                    </AddrMark>
-                    <CopyBtn text={token.id} />
+            <div className="mt-6 flex items-start gap-3.5">
+                {profile?.logo && <TokenIcon addr={token.id} size="lg" />}
+                <div className="min-w-0 flex-1">
+                    <h1 className="text-lg font-semibold">
+                        {token.name ?? 'Token'} {token.symbol && <span className="text-sm font-normal text-muted-foreground">{token.symbol}</span>}
+                        <PairBadge token={token} className="ml-2" />
+                        {kind && (
+                            <Badge variant="idle" className="ml-2 font-normal">
+                                Proxy
+                            </Badge>
+                        )}
+                    </h1>
+                    <div className="mt-1 font-mono text-[13px] break-all text-muted-foreground">
+                        <ContractMark size="lg" className="mr-1 align-[0.06em]" />
+                        {'\u00a0'}
+                        <AddrMark addr={token.id} render={<Link href={`/address/${token.id}`} className="text-primary hover:underline" />}>
+                            {token.id}
+                        </AddrMark>
+                        <CopyBtn text={token.id} />
+                    </div>
+                    {profile?.description && <p className="mt-2 max-w-[72ch] text-sm leading-[22px] text-muted-foreground">{profile.description}</p>}
                 </div>
             </div>
 
@@ -314,6 +320,11 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
                                     {PROXY_KIND[kind] ?? kind} · {upgradeable(kind)}
                                 </span>
                             </span>
+                        </DetailRow>
+                    )}
+                    {hasTokenLinks(profile?.links) && (
+                        <DetailRow label="Links" tip={TOKEN_LINKS_TIP}>
+                            <TokenLinks links={profile?.links} />
                         </DetailRow>
                     )}
                 </DetailCard>

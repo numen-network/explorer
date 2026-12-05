@@ -44,9 +44,11 @@ export default function AccountLink({addr, acc, className = '', full = false, pl
                 <AddrMark addr={addr} render={<Link href={`/account/${addr}`} className="flex min-w-0 items-center gap-1 hover:text-primary" />}>
                     {known && label ? (
                         <>
-                            <span className="shrink-0" aria-hidden>
-                                {known.emoji}
-                            </span>
+                            {known.emoji && (
+                                <span className="shrink-0" aria-hidden>
+                                    {known.emoji}
+                                </span>
+                            )}
                             <span className="truncate font-medium">{label}</span>
                         </>
                     ) : (
