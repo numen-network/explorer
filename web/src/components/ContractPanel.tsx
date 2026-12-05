@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react'
 import BytesToggle from '@/components/BytesToggle'
 import CodeCard from '@/components/CodeCard'
+import ConstructorArgumentsCard from '@/components/ConstructorArgumentsCard'
 import ContractTabs from '@/components/ContractTabs'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import {TimeCell} from '@/components/TimeCell'
@@ -83,6 +84,7 @@ function Verified({contract: c, address, data}: {contract: SourcifyContract; add
             {data.files.map(f => (
                 <CodeCard key={f.title} file={f} />
             ))}
+            {data.constructorArgs && <ConstructorArgumentsCard args={data.constructorArgs} />}
         </div>
     )
 }

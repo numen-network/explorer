@@ -3,8 +3,24 @@ import type {RequestHandler} from 'msw'
 import {expect, waitFor, within} from 'storybook/test'
 import {encodeErrorResult, type AbiFunction, type Hex} from 'viem'
 import ContractTabs from '@/components/ContractTabs'
+import {decodeConstructorArgs} from '@/lib/evmAbi'
 import {appendZeroes, extractAbiErrors, extractReadFunctions, parseParamValue} from '@/lib/evmRead'
-import {DEFAULT_SETTINGS, LONG, NOT_VERIFIED, NST, NST_PARTIAL, PROXIED, READ_RICH, UNSUPPORTED_CHAIN, VAULT, VAULT_FILES, VYPER} from '../../../../../mock/fixtures/sourcify.js'
+import {
+    CONSTRUCTOR_RAW_ONLY,
+    CONSTRUCTOR_RICH,
+    DEFAULT_SETTINGS,
+    LONG,
+    NO_CONSTRUCTOR_ARGS,
+    NOT_VERIFIED,
+    NST,
+    NST_PARTIAL,
+    PROXIED,
+    READ_RICH,
+    UNSUPPORTED_CHAIN,
+    VAULT,
+    VAULT_FILES,
+    VYPER,
+} from '../../../../../mock/fixtures/sourcify.js'
 import {expectFits, tabPanel} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import {encodeReturn, encodeRevert, ethCall, ethCallDown} from '../../../../.storybook/rpc'
@@ -21,8 +37,14 @@ const PROXY_IMPL = PROXIED.proxyResolution.implementations[0].address.toLowerCas
 // the deployed contract's Contract tab, with answer standing in for Sourcify
 const contractTab = (
     answer: RequestHandler | RequestHandler[],
-    {address = contract, created = [deploy], asToken = null, searchParams = CONTRACT_TAB}: {address?: string; created?: object[]; asToken?: object | null; searchParams?: Record<string, string>} = {}
-) => addressPage(address, {txs: created, created, asToken}, searchParams, Array.isArray(answer) ? answer : [answer])
+    {
+        address = contract,
+        created = [deploy],
+        asToken = null,
+        contracts = [],
+        searchParams = CONTRACT_TAB,
+    }: {address?: string; created?: object[]; asToken?: object | null; contracts?: string[]; searchParams?: Record<string, string>} = {}
+) => addressPage(address, {txs: created, created, asToken, contracts}, searchParams, Array.isArray(answer) ? answer : [answer])
 
 const readFnBy = (abi: readonly unknown[], predicate: (fn: ReturnType<typeof extractReadFunctions>[number]) => boolean) => {
     const found = extractReadFunctions(abi).find(predicate)
@@ -86,7 +108,7 @@ const codeLines = (root: Element) => codeBoxes(root).map(box => box.querySelecto
 
 export const Verified: StoryObj = {
     ...contractTab(sourcify({body: NST})),
-    play: async ({canvasElement}) => {
+    play: async ({canvas, canvasElement}) => {
         expect(rowValue(canvasElement, 'Status')).toBe('Exact match')
         expect(rowValue(canvasElement, 'Compiler')).toBe('solc 0.8.24+commit.e11b9ed9')
         expect(rowValue(canvasElement, 'Optimizer')).toBe('200 runs')
@@ -96,15 +118,81 @@ export const Verified: StoryObj = {
         expect(codeTitles(canvasElement)).toEqual(['project/contracts/Token.sol', 'ABI'])
         // the file's closing newline gets no line number of its own
         expect(codeLines(canvasElement)[0]).toBe(56)
+        expect(canvas.getByText('Constructor Arguments')).toBeVisible()
+        expect(canvas.getByText(NST.creationBytecode.transformationValues.constructorArguments)).toBeVisible()
+        expect(canvas.getByText('Decoded View')).toBeVisible()
+        expect(canvas.getByText('1000000000000000000000000')).toBeVisible()
         expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
     },
 }
 
 export const PartialMatch: StoryObj = {
     ...contractTab(sourcify({body: NST_PARTIAL})),
-    play: async ({canvasElement}) => {
+    play: async ({canvas, canvasElement}) => {
         expect(rowValue(canvasElement, 'Status')).toBe('Match')
         expect(codeTitles(canvasElement)).toEqual(['project/contracts/Token.sol'])
+        expect(canvas.queryByText('Constructor Arguments')).toBeNull()
+    },
+}
+
+export const ConstructorArguments: StoryObj = {
+    ...contractTab(sourcify({body: CONSTRUCTOR_RICH}), {contracts: [PROXY_IMPL]}),
+    play: async ({canvas, canvasElement}) => {
+        // verify decoding boundaries: bare hex without 0x, empty/malformed hex, truncated payload, and 0-arg constructor
+        const rawNoPrefix = NST.creationBytecode.transformationValues.constructorArguments.slice(2)
+        const decodedBare = decodeConstructorArgs(NST.abi, rawNoPrefix)
+        expect(decodedBare?.raw).toBe(`0x${rawNoPrefix}`)
+        expect(decodedBare?.params?.[0]).toMatchObject({index: 0, name: 'initialSupply', type: 'uint256', value: {kind: 'scalar', text: '1000000000000000000000000'}})
+        expect(decodeConstructorArgs(NST.abi, '0x')).toBeNull()
+        expect(decodeConstructorArgs(NST.abi, '   ')).toBeNull()
+        expect(decodeConstructorArgs(NST.abi, '0x123')).toBeNull()
+        expect(decodeConstructorArgs(NST.abi, '0xzzzz')).toBeNull()
+        expect(decodeConstructorArgs(NST.abi, '0x1234')).toEqual({raw: '0x1234', params: null})
+        expect(decodeConstructorArgs([{type: 'constructor', inputs: [], stateMutability: 'nonpayable'}], `0x${rawNoPrefix}`)).toEqual({
+            raw: `0x${rawNoPrefix}`,
+            params: null,
+        })
+
+        const card = canvas.getByText('Constructor Arguments').closest<HTMLElement>('[data-slot=card]')!
+        expect(card).toBeVisible()
+        expect(within(card).getByLabelText('The constructor arguments are ABI-Encoded and are the last bytes of the creation bytecode')).toBeVisible()
+        expect(within(card).getByText(CONSTRUCTOR_RICH.creationBytecode.transformationValues.constructorArguments)).toBeVisible()
+        expect(within(card).getByText('Decoded View')).toBeVisible()
+
+        // address arg resolves to a clickable link and picks up contract labels from evmLabels
+        const assetLink = within(card).getByRole('link', {name: PROXY_IMPL})
+        expect(assetLink).toHaveAttribute('href', `/address/${PROXY_IMPL}`)
+        expect(within(assetLink.parentElement!).getByText('SC')).toBeVisible()
+        expect(within(card).getByText('1000000000000000000000000')).toBeVisible()
+        expect(within(card).getByText('Numen Vault Token')).toBeVisible()
+        expect(within(card).getByText('true')).toBeVisible()
+        expect(within(card).getAllByRole('link', {name: alice.toLowerCase()})[0]).toHaveAttribute('href', `/address/${alice.toLowerCase()}`)
+        expect(within(card).getByRole('link', {name: bob.toLowerCase()})).toHaveAttribute('href', `/address/${bob.toLowerCase()}`)
+        expect(within(card).getByText('feeBps')).toBeVisible()
+        expect(within(card).getByText('30')).toBeVisible()
+        expect(within(card).getByText('(bytes32):')).toBeVisible()
+        expect(within(card).getByText(`0x${'ab'.repeat(32)}`)).toBeVisible()
+        expect(within(card).getByText('[]')).toBeVisible()
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+    },
+}
+
+export const ConstructorArgumentsRawOnly: StoryObj = {
+    ...contractTab(sourcify({body: CONSTRUCTOR_RAW_ONLY})),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('Constructor Arguments')).toBeVisible()
+        expect(canvas.getByText(CONSTRUCTOR_RAW_ONLY.creationBytecode.transformationValues.constructorArguments)).toBeVisible()
+        expect(canvas.queryByText('Decoded View')).toBeNull()
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+    },
+}
+
+export const NoConstructorArguments: StoryObj = {
+    ...contractTab(sourcify({body: NO_CONSTRUCTOR_ARGS})),
+    play: async ({canvas, canvasElement}) => {
+        expect(rowValue(canvasElement, 'Status')).toBe('Exact match')
+        expect(canvas.queryByText('Constructor Arguments')).toBeNull()
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
     },
 }
 

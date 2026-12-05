@@ -19,7 +19,7 @@ import {chainProps} from '@/lib/chain'
 import {datedOrGenesis, tokenProfile} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
-import {uniqueEvmAddresses} from '@/lib/evmLabels'
+import {collectDecodedParamAddresses, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtInt, shortHash} from '@/lib/format'
 import {blockTime, evmLabels, nftItemDetail} from '@/lib/gql'
 import {
@@ -94,6 +94,7 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
             item.owner,
             ...impls,
             ...verifiedImpls,
+            ...collectDecodedParamAddresses(contract?.constructorArgs?.params),
             ...data.nftTransfers.flatMap(t => [t.from, t.to]),
             ...data.nftBalances.map(b => b.owner),
         ],

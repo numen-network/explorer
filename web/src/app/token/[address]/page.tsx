@@ -28,7 +28,7 @@ import {chainDbHead, chainProps} from '@/lib/chain'
 import {datedOrGenesis, tokenProfile} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
-import {uniqueEvmAddresses} from '@/lib/evmLabels'
+import {collectDecodedParamAddresses, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
 import {blockTime, evmActivity, evmLabels, nftCollectionById, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenHolderLookup, tokenPools, type TokenHolderRow, type TokenRow} from '@/lib/gql'
 import {
@@ -179,6 +179,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
             deployer,
             ...impls,
             ...verifiedImpls,
+            ...collectDecodedParamAddresses(contract?.constructorArgs?.params),
             pair?.token0,
             pair?.token1,
             ...shownHolders.map(h => h.address),

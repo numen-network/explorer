@@ -1,4 +1,6 @@
 import {chainProps} from '@/lib/chain'
+import {decodeConstructorArgs} from '@/lib/evmAbi'
+import type {DecodedConstructorArgs} from '@/lib/evmCallData'
 import {extractAbiErrors, extractReadFunctions, type ReadAbiError, type ReadFunction} from '@/lib/evmRead'
 import {contractCreation} from '@/lib/gql'
 import {highlight} from '@/lib/highlight'
@@ -23,6 +25,7 @@ export interface ContractData {
     lookup: SourcifyLookup
     files: CodeFile[]
     creation: {id: string; input: string} | null
+    constructorArgs: DecodedConstructorArgs | null
     readFunctions: ReadFunction[]
     readErrors: ReadAbiError[]
     proxyRead: ProxyReadData | null
@@ -77,12 +80,16 @@ export async function contractData(address: string, fallbackImplementations: rea
         lookup.status === 'verified' ? codeFiles(lookup.contract) : Promise.resolve([]),
         resolveProxyRead(evmChainId, proxyImpls),
     ])
+    const rawConstructorArgs =
+        lookup.status === 'verified' ? lookup.contract.creationBytecode?.transformationValues?.constructorArguments : null
+    const constructorArgs = decodeConstructorArgs(ownAbi, rawConstructorArgs)
     const rpcUrl = process.env.PUBLIC_RPC_URL?.trim() || null
     return {
         chainId: evmChainId,
         lookup,
         files,
         creation,
+        constructorArgs,
         readFunctions: extractReadFunctions(ownAbi),
         readErrors: extractAbiErrors(ownAbi),
         proxyRead,

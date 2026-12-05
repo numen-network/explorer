@@ -29,7 +29,7 @@ import {contractData} from '@/lib/contract'
 import {aggregateMethodDistribution, aggregateTopCallers, callingOverviewWindow} from '@/lib/contractAnalysis'
 import {evmMappedAccount, isH160, isRevivePaddedAccount} from '@/lib/evm'
 import {decodeEvmTxMethods, resolveContractMethods} from '@/lib/evmDecode'
-import {resolveEvmLabel, uniqueEvmAddresses} from '@/lib/evmLabels'
+import {collectDecodedParamAddresses, resolveEvmLabel, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {blockTimes, contractCallingOverview, evmAddressData, evmLabels} from '@/lib/gql'
 import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
 import {paging} from '@/lib/paging'
@@ -148,7 +148,12 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
             ? contract.lookup.contract.proxyResolution.implementations.map(i => i.address)
             : []
     const implIds = uniqueEvmAddresses(
-        [...(contract?.proxyRead?.implementations ?? []), ...verifiedImpls, ...topCallers.items.map(c => c.caller)],
+        [
+            ...(contract?.proxyRead?.implementations ?? []),
+            ...verifiedImpls,
+            ...collectDecodedParamAddresses(contract?.constructorArgs?.params),
+            ...topCallers.items.map(c => c.caller),
+        ],
         [data.asToken?.id, ...baseLabelIds]
     )
     const implLabels = await evmLabels(implIds)

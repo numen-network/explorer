@@ -25,7 +25,7 @@ import {chainDbHead, chainProps} from '@/lib/chain'
 import {datedOrGenesis, tokenProfile} from '@/lib/config'
 import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
-import {uniqueEvmAddresses} from '@/lib/evmLabels'
+import {collectDecodedParamAddresses, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtInt, shortHash} from '@/lib/format'
 import {
     blockTime,
@@ -139,6 +139,7 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
             deployer,
             ...impls,
             ...verifiedImpls,
+            ...collectDecodedParamAddresses(contract?.constructorArgs?.params),
             ...(transfersData?.nftTransfers.flatMap(t => [t.from, t.to]) ?? []),
             ...holderRows.map(h => h.address),
             ...(inventoryData?.nftTokens.map(t => t.owner) ?? []),

@@ -1,6 +1,6 @@
 import {wellKnownAccount, type WellKnown} from './config'
 import {isH160} from './evm'
-import type {DecodedCall, DecodedEventLog, DecodedValue} from './evmCallData'
+import type {DecodedCall, DecodedEventLog, DecodedParam, DecodedValue} from './evmCallData'
 import {shortHash} from './format'
 import type {TokenHit, TokenPair} from './gql'
 
@@ -94,11 +94,15 @@ export function collectDecodedLogAddresses(logs: readonly DecodedEventLog[]): st
     return out
 }
 
-export function collectDecodedCallAddresses(call: DecodedCall | null): string[] {
-    if (!call) return []
+export function collectDecodedParamAddresses(params: readonly DecodedParam[] | null | undefined): string[] {
+    if (!params) return []
     const out: string[] = []
-    for (const param of call.params) pushDecodedValue(out, param.value)
+    for (const param of params) pushDecodedValue(out, param.value)
     return out
+}
+
+export function collectDecodedCallAddresses(call: DecodedCall | null): string[] {
+    return collectDecodedParamAddresses(call?.params)
 }
 
 export function uniqueEvmAddresses(addrs: Iterable<string | null | undefined>, skip?: Iterable<string | null | undefined>): string[] {

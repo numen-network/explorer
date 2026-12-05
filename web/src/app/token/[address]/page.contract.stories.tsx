@@ -25,6 +25,9 @@ export const Verified: StoryObj = {
         const panel = tabPanel(canvasElement, 'Token')
         expect(within(panel).getByText('Exact match')).toBeVisible()
         expect(within(panel).getByText('Creation code', {selector: 'div'}).nextElementSibling).toHaveTextContent('3,072 bytes')
+        expect(within(panel).getByText('Constructor Arguments')).toBeVisible()
+        expect(within(panel).getByText('Decoded View')).toBeVisible()
+        expect(within(panel).getByText('1000000000000000000000000')).toBeVisible()
         expectFits(...panel.querySelectorAll('[data-slot=card]'))
     },
 }

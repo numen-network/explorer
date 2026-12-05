@@ -320,10 +320,15 @@ export const NST = {
         proxyType: null,
         implementations: [],
     },
+    creationBytecode: {
+        transformationValues: {
+            constructorArguments: '0x00000000000000000000000000000000000000000000d3c21bcecceda1000000',
+        },
+    },
 }
 
 // a match on the bytecode but not the metadata hash, with no ABI
-export const NST_PARTIAL = {...NST, match: 'match', creationMatch: null, runtimeMatch: 'match', abi: null}
+export const NST_PARTIAL = {...NST, match: 'match', creationMatch: null, runtimeMatch: 'match', abi: null, creationBytecode: null}
 
 // built with solc's defaults, the optimizer off and no EVM version named
 export const DEFAULT_SETTINGS = {...NST, compilation: {...NST.compilation, compilerSettings: {optimizer: {enabled: false, runs: 200}, remappings: []}}}
@@ -410,6 +415,11 @@ export const VAULT = {
         {inputs: [uint256('amount')], name: 'deposit', outputs: [], stateMutability: 'nonpayable', type: 'function'},
         {inputs: [uint256('amount')], name: 'withdraw', outputs: [], stateMutability: 'nonpayable', type: 'function'},
     ],
+    creationBytecode: {
+        transformationValues: {
+            constructorArguments: '0x0000000000000000000000005fbdb2315678afecb367f032d93f642f64180aa3',
+        },
+    },
 }
 
 export const VAULT_FILES = ['contracts/Vault.sol', '@openzeppelin/contracts/token/ERC20/IERC20.sol', LIBRARY_PATH, 'ABI']
@@ -580,4 +590,68 @@ export const READ_RICH = {
             ],
         },
     ],
+}
+
+// verified contract with no constructor arguments (matching mainnet Storage)
+export const NO_CONSTRUCTOR_ARGS = {
+    ...NST,
+    abi: NST.abi.filter(item => item.type !== 'constructor'),
+    creationBytecode: {transformationValues: {}},
+}
+
+// verified creation bytecode with constructor arguments hex, but no ABI available to decode it
+export const CONSTRUCTOR_RAW_ONLY = {
+    ...NST_PARTIAL,
+    creationMatch: 'match',
+    creationBytecode: NST.creationBytecode,
+}
+
+// covers address, uint256, string, bool, address[], tuple, unnamed bytes32, and empty array constructor args
+export const CONSTRUCTOR_RICH = {
+    ...NST,
+    abi: [
+        {
+            type: 'constructor',
+            stateMutability: 'nonpayable',
+            inputs: [
+                {name: 'asset', type: 'address', internalType: 'address'},
+                {name: 'initialSupply', type: 'uint256', internalType: 'uint256'},
+                {name: 'name', type: 'string', internalType: 'string'},
+                {name: 'mintable', type: 'bool', internalType: 'bool'},
+                {name: 'guardians', type: 'address[]', internalType: 'address[]'},
+                {
+                    name: 'feeConfig',
+                    type: 'tuple',
+                    internalType: 'struct Vault.FeeConfig',
+                    components: [
+                        {name: 'recipient', type: 'address', internalType: 'address'},
+                        {name: 'feeBps', type: 'uint256', internalType: 'uint256'},
+                    ],
+                },
+                {name: '', type: 'bytes32', internalType: 'bytes32'},
+                {name: 'emptyList', type: 'uint256[]', internalType: 'uint256[]'},
+            ],
+        },
+        ...NST.abi.filter(item => item.type !== 'constructor'),
+    ],
+    creationBytecode: {
+        transformationValues: {
+            constructorArguments:
+                '0x0000000000000000000000005fbdb2315678afecb367f032d93f642f64180aa3' +
+                '00000000000000000000000000000000000000000000d3c21bcecceda1000000' +
+                '0000000000000000000000000000000000000000000000000000000000000120' +
+                '0000000000000000000000000000000000000000000000000000000000000001' +
+                '0000000000000000000000000000000000000000000000000000000000000160' +
+                '000000000000000000000000e1f9669ce2f9682fe3f969c2e4f96b55ddf96050' +
+                '000000000000000000000000000000000000000000000000000000000000001e' +
+                'abababababababababababababababababababababababababababababababab' +
+                '00000000000000000000000000000000000000000000000000000000000001c0' +
+                '0000000000000000000000000000000000000000000000000000000000000011' +
+                '4e756d656e205661756c7420546f6b656e000000000000000000000000000000' +
+                '0000000000000000000000000000000000000000000000000000000000000002' +
+                '000000000000000000000000e1f9669ce2f9682fe3f969c2e4f96b55ddf96050' +
+                '0000000000000000000000000682f7870582f5f40882faad0782f91a0282f13b' +
+                '0000000000000000000000000000000000000000000000000000000000000000',
+        },
+    },
 }

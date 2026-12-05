@@ -13,6 +13,7 @@ import {
 import type {
     AbiSource,
     DecodedCall,
+    DecodedConstructorArgs,
     DecodedDataParam,
     DecodedEventLog,
     DecodedEventParam,
@@ -157,6 +158,15 @@ function isHex(s: string): s is Hex {
     return /^0x([0-9a-fA-F]{2})*$/.test(s)
 }
 
+function normalizeNonEmptyHex(raw: string | null | undefined): Hex | null {
+    if (!raw) return null
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    const hex = trimmed.startsWith('0x') || trimmed.startsWith('0X') ? `0x${trimmed.slice(2)}` : `0x${trimmed}`
+    if (hex === '0x' || !isHex(hex)) return null
+    return hex
+}
+
 export function formatParamType(param: AbiParameter): string {
     if (param.type.startsWith('tuple') && 'components' in param && Array.isArray(param.components)) {
         const suffix = param.type.slice('tuple'.length)
@@ -290,6 +300,32 @@ export function decodeCallWithAbi(abi: readonly unknown[], input: string, source
     if (!isHex(input) || input.length < 10) return null
     const fn = findFunctionInAbi(abi, input.slice(0, 10))
     return fn ? decodeCallWithFunction(fn, input, source) : null
+}
+
+interface AbiConstructorItem {
+    type: 'constructor'
+    inputs?: readonly AbiParameter[]
+}
+
+export function decodeConstructorArgs(abi: readonly unknown[] | null | undefined, raw: string | null | undefined): DecodedConstructorArgs | null {
+    const hex = normalizeNonEmptyHex(raw)
+    if (!hex) return null
+    if (!Array.isArray(abi)) return {raw: hex, params: null}
+    const ctor = abi.find(
+        (item): item is AbiConstructorItem => Boolean(item) && typeof item === 'object' && (item as {type?: unknown}).type === 'constructor'
+    )
+    if (!ctor || !Array.isArray(ctor.inputs) || ctor.inputs.length === 0) return {raw: hex, params: null}
+    const decoded = decodeParamsStrict(ctor.inputs, hex, false)
+    if (!decoded) return {raw: hex, params: null}
+    return {
+        raw: hex,
+        params: ctor.inputs.map((p, i) => ({
+            index: i,
+            name: p.name ?? '',
+            type: formatParamType(p),
+            value: toDecodedValue(p, decoded[i]),
+        })),
+    }
 }
 
 export function decodeCallWithFourByte(signatures: readonly string[], input: string): DecodedCall | null {

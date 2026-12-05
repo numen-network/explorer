@@ -21,6 +21,11 @@ export interface DecodedCall {
     params: DecodedParam[]
 }
 
+export interface DecodedConstructorArgs {
+    raw: string
+    params: DecodedParam[] | null
+}
+
 export interface DecodedEventParam {
     name: string
     type: string
