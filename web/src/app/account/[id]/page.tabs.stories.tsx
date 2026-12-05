@@ -2,6 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {accountTransfers, delegatedFrom, delegatedVoteActionRows, delegatedVoteOut, delegationAction, delegationActionRows, delegationActionsOf, EVERY_PAYOUT, EVERY_REFUND, funds, HOLDING, identitySet, JJFU_OFFLINE, membership, MULTISIG_ENDS, multisigOp, NOT_HELD, proxyFor, seatEntries, seatTimeline, seatVerdicts, subject, SUBJECT_EVM, subRows, subUnder, tokenTransferRows, validatorLifecycle, validatorRow, vote, voteActionRows} from '../../../../../mock/fixtures/accounts.js'
 import {HEAD, identity, numn, PEOPLE} from '../../../../../mock/fixtures.js'
+import {evmAddress, tokenApproval, tokenApprovalEvent, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
@@ -20,6 +21,8 @@ export const EveryAccountTab: StoryObj = {
         transfers: accountTransfers(3),
         tokenTransfers: tokenTransferRows(2),
         holdings: [HOLDING],
+        approvals: [tokenApproval({token: WTMR.id, owner: SUBJECT_EVM, spender: evmAddress(20), amount: units(500, 1)})],
+        approvalEvents: [tokenApprovalEvent({token: WTMR.id, owner: SUBJECT_EVM, spender: evmAddress(20), amount: units(500, 1)})],
         registrar: 2,
         seatEvents: seatTimeline(),
         verdicts: seatVerdicts(),
@@ -37,6 +40,7 @@ export const EveryAccountTab: StoryObj = {
         expect(strip(canvasElement, 'Account', 'tab')).toEqual([
             ['transfers', '5', 'page'],
             ['holdings', '1', null],
+            ['approvals', '1', null],
             ['extrinsics', '4', null],
             ['locks', '1', null],
             ['vesting', '1', null],
@@ -149,6 +153,34 @@ export const NoTokensTab: StoryObj = {
 export const TokensCountHeldOnly: StoryObj = {
     ...story({account: mapped(), holdings: [HOLDING], notHeld: NOT_HELD}, {tab: 'holdings'}),
     play: async ({canvasElement}) => expect(tabCount(canvasElement, 'holdings')).toBe('1'),
+}
+
+// with no approval activity there is no Approvals tab, and a link to it opens Transfers
+export const NoApprovalsTab: StoryObj = {
+    ...story({account: mapped(), transfers: accountTransfers(2)}, {tab: 'approvals'}),
+    play: async ({canvasElement}) => {
+        expect(tabCount(canvasElement, 'approvals')).toBeNull()
+        expect(openTab(canvasElement, 'Account')).toHaveAccessibleName(/^Transfers/)
+    },
+}
+
+// an account whose approvals were all revoked still shows Approvals at zero so history stays reachable
+export const RevokedAllApprovalsShowsZeroTab: StoryObj = {
+    ...story(
+        {
+            account: mapped(),
+            approvals: [tokenApproval({token: WTMR.id, owner: SUBJECT_EVM, spender: evmAddress(20), amount: '0', active: false, eventCount: 2})],
+            approvalEvents: [
+                tokenApprovalEvent({token: WTMR.id, owner: SUBJECT_EVM, spender: evmAddress(20), amount: '0', height: HEAD - 5}),
+                tokenApprovalEvent({token: WTMR.id, owner: SUBJECT_EVM, spender: evmAddress(20), amount: units(500, 1), height: HEAD - 8}),
+            ],
+        },
+        {tab: 'approvals'}
+    ),
+    play: async ({canvasElement}) => {
+        expect(tabCount(canvasElement, 'approvals')).toBe('0')
+        expect(openTab(canvasElement, 'Account')).toHaveAccessibleName(/^Approvals/)
+    },
 }
 
 // an identity nobody judged has no Judgements tab

@@ -8,6 +8,8 @@ export const TOPIC = {
     transfer: '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
     transferSingle: '0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62',
     transferBatch: '0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb',
+    approval: '0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925',
+    approvalForAll: '0x17307eab39ab6107e8899845ad3d59bd9653f200f220920489ca2b5937696c31',
     deposit: '0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c',
     ownershipTransferred: '0x8be0079c531659141344cd1fd0a4f28419497f9722a3daafe3b4186f6b6457e0',
     swap: '0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822',
@@ -277,6 +279,94 @@ export function matchTokenTransfer(row, where) {
     if (where.to_eq != null && row.to !== where.to_eq) return false
     if (where.amount_gt != null && BigInt(row.amount) <= BigInt(where.amount_gt)) return false
     if (where.thirdParty_eq != null && Boolean(row.thirdParty) !== where.thirdParty_eq) return false
+    return true
+}
+
+export function tokenApproval(traits = {}) {
+    const kind = traits.kind ?? 'ERC20'
+    const tokenAddr = (traits.token ?? WTMR.id).toLowerCase()
+    const owner = (traits.owner ?? evmAddress(0)).toLowerCase()
+    const spender = (traits.spender ?? evmAddress(20)).toLowerCase()
+    const tokenId = kind === 'ERC721' ? String(traits.tokenId ?? '42') : null
+    const amount = kind === 'ERC20' ? (traits.amount === null ? null : String(traits.amount ?? units(1_250.5, 1))) : null
+    const approvedForAll = kind === 'ApprovalForAll' ? (traits.approvedForAll ?? true) : null
+    const lastBlock = traits.lastBlock ?? HEAD - 10
+    const lastLogIndex = traits.lastLogIndex ?? 0
+    const id =
+        kind === 'ERC20'
+            ? `erc20-${tokenAddr}-${owner}-${spender}`
+            : kind === 'ERC721'
+              ? `erc721-${tokenAddr}-${owner}-${spender}-${tokenId}`
+              : `all-${tokenAddr}-${owner}-${spender}`
+    return {
+        id,
+        kind,
+        token: tokenAddr,
+        owner,
+        spender,
+        tokenId,
+        amount,
+        approvedForAll,
+        active: traits.active ?? (kind === 'ERC20' ? amount != null && BigInt(amount) > 0n : kind === 'ApprovalForAll' ? approvedForAll === true : true),
+        eventCount: traits.eventCount ?? 1,
+        lastBlock,
+        lastTimestamp: traits.lastTimestamp ?? at(lastBlock),
+        lastLogIndex,
+        lastTransaction: traits.lastTransaction !== undefined ? traits.lastTransaction : {id: evmTxHash(lastBlock, lastLogIndex)},
+        lastExtrinsic: traits.lastExtrinsic !== undefined ? traits.lastExtrinsic : {id: squidId(lastBlock, lastLogIndex + 1)},
+        ...traits,
+        token: tokenAddr,
+        owner,
+        spender,
+    }
+}
+
+export function tokenApprovalEvent(traits = {}) {
+    const kind = traits.kind ?? 'ERC20'
+    const tokenAddr = (traits.token ?? WTMR.id).toLowerCase()
+    const owner = (traits.owner ?? evmAddress(0)).toLowerCase()
+    const spender = (traits.spender ?? evmAddress(20)).toLowerCase()
+    const tokenId = kind === 'ERC721' ? String(traits.tokenId ?? '42') : null
+    const amount = kind === 'ERC20' ? (traits.amount === null ? null : String(traits.amount ?? units(1_250.5, 1))) : null
+    const approvedForAll = kind === 'ApprovalForAll' ? (traits.approvedForAll ?? true) : null
+    const height = traits.height ?? traits.block?.height ?? HEAD - 10
+    const logIndex = traits.logIndex ?? 0
+    const txHash = evmTxHash(height, logIndex)
+    return {
+        id: traits.id ?? `${txHash}-${logIndex}`,
+        kind,
+        token: tokenAddr,
+        owner,
+        spender,
+        tokenId,
+        amount,
+        approvedForAll,
+        transaction: traits.transaction !== undefined ? traits.transaction : {id: txHash},
+        extrinsic: traits.extrinsic !== undefined ? traits.extrinsic : {id: squidId(height, logIndex + 1)},
+        block: traits.block ?? {height},
+        logIndex,
+        timestamp: traits.timestamp ?? at(height),
+    }
+}
+
+export function matchTokenApproval(row, where) {
+    if (!where) return true
+    if (where.AND) return where.AND.every(w => matchTokenApproval(row, w))
+    if (where.OR) return where.OR.some(w => matchTokenApproval(row, w))
+    if (where.owner_eq != null && row.owner !== where.owner_eq) return false
+    if (where.token_eq != null && row.token !== where.token_eq) return false
+    if (where.spender_eq != null && row.spender !== where.spender_eq) return false
+    if (where.active_eq != null && Boolean(row.active) !== where.active_eq) return false
+    return true
+}
+
+export function matchTokenApprovalEvent(row, where) {
+    if (!where) return true
+    if (where.AND) return where.AND.every(w => matchTokenApprovalEvent(row, w))
+    if (where.OR) return where.OR.some(w => matchTokenApprovalEvent(row, w))
+    if (where.owner_eq != null && row.owner !== where.owner_eq) return false
+    if (where.token_eq != null && row.token !== where.token_eq) return false
+    if (where.spender_eq != null && row.spender !== where.spender_eq) return false
     return true
 }
 

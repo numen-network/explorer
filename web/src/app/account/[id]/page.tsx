@@ -9,6 +9,7 @@ import {Card} from '@/components/ui/card'
 import {Empty, EmptyDescription, EmptyHeader, EmptyTitle} from '@/components/ui/empty'
 import {BlockLink} from '@/components/links'
 import NumenOnlyBadge from '@/components/NumenOnlyBadge'
+import Approvals from '@/components/account/Approvals'
 import BalanceBar from '@/components/account/BalanceBar'
 import Charts from '@/components/account/Charts'
 import Counterparties from '@/components/account/Counterparties'
@@ -100,7 +101,7 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
     const refIds = controlRefIds(s)
     const registrar = s.registrar[0]
     const [evm, lastActiveTime, refs, seat] = await Promise.all([
-        a.evmAddress ? evmCounts(a.evmAddress) : {transfers: 0, holdings: 0, contracts: 0, tokens: 0},
+        a.evmAddress ? evmCounts(a.evmAddress) : {transfers: 0, holdings: 0, approvals: 0, approvalEvents: 0, contracts: 0, tokens: 0},
         a.lastActiveBlock != null ? blockTime(a.lastActiveBlock) : null,
         refIds.length > 0 ? accountRefs(refIds).then(r => new Map(r.accounts.map(acc => [acc.id, acc]))) : new Map<string, AccountRef>(),
         registrar ? seatCounts(registrar.index) : null,
@@ -144,6 +145,9 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
     if (a.evmAddress) panels.push({slug: 'tokens', label: 'Tokens', group: 'Transfers', count: evm.transfers, body: () => <TokenTransfers {...ctx} evm={a.evmAddress!} />})
     if (s.nTransfers.totalCount + evm.transfers > 0) panels.push({slug: 'counterparties', label: 'Counterparties', group: 'Transfers', body: () => <Counterparties {...ctx} evm={a.evmAddress} native={s.nTransfers.totalCount > 0} />})
     if (evm.holdings > 0) panels.push({slug: 'holdings', label: 'Tokens', count: evm.holdings, body: () => <Holdings {...ctx} evm={a.evmAddress!} />})
+    if (a.evmAddress && (evm.approvals > 0 || evm.approvalEvents > 0)) {
+        panels.push({slug: 'approvals', label: 'Approvals', count: evm.approvals, body: () => <Approvals {...ctx} evm={a.evmAddress!} />})
+    }
     panels.push({slug: 'extrinsics', label: 'Extrinsics', count: s.nExtrinsics.totalCount, body: () => <Extrinsics {...ctx} />})
     if (locks.length > 0) panels.push({slug: 'locks', label: 'Locks', count: locks.length, body: () => <Locks rows={locks} chain={chain} />})
     if (vest.length > 0) panels.push({slug: 'vesting', label: 'Vesting', count: vest.length, body: () => <Vesting vest={vest} inLock={BigInt(a.locksJson?.find(l => l.id === 'vesting')?.amount ?? 0)} chain={chain} />})

@@ -1,6 +1,21 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {evmAddress, evmLog, evmTx, holding, NOT_HELD, token, tokenTransfer, TOPIC, topicOf, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {
+    evmAddress,
+    evmLog,
+    evmTx,
+    holding,
+    NOT_HELD,
+    token,
+    tokenApproval,
+    tokenApprovalEvent,
+    tokenTransfer,
+    TOPIC,
+    topicOf,
+    units,
+    WTMR,
+    ZERO_ADDRESS,
+} from '../../../../../mock/fixtures/evm.js'
 import {NST} from '../../../../../mock/fixtures/sourcify.js'
 import {tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
@@ -22,6 +37,8 @@ export const EveryTab: StoryObj = {
         transfers: [tokenTransfer(WTMR, 999_990, 0, {from: contract, to: alice})],
         created: [deploy],
         holdings: [holding(WTMR, units(1_234.5, 1))],
+        approvals: [tokenApproval({token: WTMR.id, owner: contract, spender: alice, amount: units(500, 1)})],
+        approvalEvents: [tokenApprovalEvent({token: WTMR.id, owner: contract, spender: alice, amount: units(500, 1)})],
         logs: [evmLog(deploy, 0, {address: contract, topics: [TOPIC.ownershipTransferred, topicOf(ZERO_ADDRESS), topicOf(alice)]})],
         published: PUBLISHED,
     }),
@@ -30,6 +47,7 @@ export const EveryTab: StoryObj = {
             ['txs', '1', 'page'],
             ['transfers', '1', null],
             ['holdings', '1', null],
+            ['approvals', '1', null],
             ['contract', null, null],
             ['events', '1', null],
             ['analysis', null, null],
@@ -118,6 +136,36 @@ export const PrecompileWithLogsShowsEventsTab: StoryObj = {
         expect(nav(canvasElement).queryByRole('link', {name: /^Contract/})).not.toBeNull()
         expect(tabCount(canvasElement, 'events')).toBe('1')
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Events/)
+    },
+}
+
+// an account that never approved anything has no Approvals tab, so a link to it opens Transactions
+export const EoaNoApprovalsTab: StoryObj = {
+    ...addressPage(alice, {txs: TXS}, {tab: 'approvals'}),
+    play: async ({canvasElement}) => {
+        expect(tabCount(canvasElement, 'approvals')).toBeNull()
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
+    },
+}
+
+// an address whose approvals were all revoked still shows the Approvals tab at zero so history stays reachable
+export const RevokedAllApprovalsShowsZeroTab: StoryObj = {
+    ...addressPage(
+        alice,
+        {
+            txs: TXS,
+            approvals: [tokenApproval({token: WTMR.id, owner: alice, spender: evmAddress(20), amount: '0', active: false, eventCount: 2})],
+            approvalEvents: [
+                tokenApprovalEvent({token: WTMR.id, owner: alice, spender: evmAddress(20), amount: '0', height: 999_990}),
+                tokenApprovalEvent({token: WTMR.id, owner: alice, spender: evmAddress(20), amount: units(500, 1), height: 999_985}),
+            ],
+        },
+        {tab: 'approvals'}
+    ),
+    play: async ({canvasElement}) => {
+        expect(tabCount(canvasElement, 'approvals')).toBe('0')
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Approvals/)
+        expect(within(canvasElement).getByText('No approval information found.')).toBeVisible()
     },
 }
 

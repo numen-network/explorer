@@ -1,7 +1,7 @@
 import data from '../data.js'
 import {account, acct, at, block, chainInfo, GENESIS_HASH, HEAD, HEAD_TIME, hashOf, headUnder, hex, identity, numn, ownVotes, paged, pagedActions, PEOPLE, person, rows, squidId, subData, subOf, transfer, weigh} from '../fixtures.js'
 import {mined, pick, timestampSet} from './blocks.js'
-import {holding, matchTokenTransfer} from './evm.js'
+import {holding, matchTokenApproval, matchTokenApprovalEvent, matchTokenTransfer} from './evm.js'
 
 // the account every account page story is about, and the H160 it maps from
 export const SUBJECT = account(77)
@@ -898,6 +898,11 @@ export function accountPage({
     tokenTransfers = [],
     holdings = [],
     notHeld = [],
+    approvals = [],
+    approvalEvents = [],
+    labelTokens = [],
+    labelNfts = [],
+    contracts = [],
     pure = null,
     refs = [],
     counterparties = counterpartyPage([]),
@@ -1032,6 +1037,16 @@ export function accountPage({
         tokenTransfers: args => paged(matchingTokenTransfers(args.where))(args),
         tokenHoldersConnection: ({where}) => count(counts.holdings ?? holderRows(where).length),
         tokenHolders: ({where}) => holderRows(where),
+        tokenApprovals: args => paged(approvals.filter(r => matchTokenApproval(r, args.where)))(args),
+        tokenApprovalsConnection: ({where}) => count(approvals.filter(r => matchTokenApproval(r, where)).length),
+        tokenApprovalEvents: args => paged(approvalEvents.filter(r => matchTokenApprovalEvent(r, args.where)))(args),
+        tokenApprovalEventsConnection: ({where}) => count(approvalEvents.filter(r => matchTokenApprovalEvent(r, where)).length),
+        tokens: ({where}) => (where?.id_in ? labelTokens.filter(t => where.id_in.includes(t.id.toLowerCase())) : []),
+        nftCollections: ({where}) => (where?.id_in ? labelNfts.filter(n => where.id_in.includes(n.id.toLowerCase())) : []),
+        evmAddresses: ({where}) =>
+            where?.isContract_eq
+                ? (where.id_in ?? []).filter(id => contracts.map(c => c.toLowerCase()).includes(id.toLowerCase())).map(id => ({id}))
+                : [],
         transferPairs: pairs,
         transferPairsConnection: pairsConnection,
         tokenTransferPairs: pairs,

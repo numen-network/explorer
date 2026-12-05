@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react'
 import Link from 'next/link'
 import {notFound} from 'next/navigation'
+import ApprovalsPanel from '@/components/ApprovalsPanel'
 import CallingOverviewCard from '@/components/CallingOverviewCard'
 import ContractAnalysis from '@/components/ContractAnalysis'
 import {ContractMark} from '@/components/ContractMark'
@@ -114,9 +115,11 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
     if (lastActiveBlock != null && !(isContract && contractInfo?.lastCallTimestamp != null)) missingHeights.push(lastActiveBlock)
 
     const hasPublished = data.publishedCount.totalCount > 0
+    const hasApprovals = data.approvalCount.totalCount > 0 || data.approvalEventCount.totalCount > 0
     const showTxs =
         tab !== 'transfers' &&
         !(tab === 'holdings' && data.holdingCount.totalCount > 0) &&
+        !(tab === 'approvals' && hasApprovals) &&
         !(tab === 'contract' && isContract) &&
         !(tab === 'events' && isContract) &&
         !(tab === 'analysis' && isContract) &&
@@ -221,6 +224,14 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
         {slug: 'transfers', label: 'Transfers', count: data.transferCount.totalCount, body: () => <TokenTransfersPanel evm={address} sp={sp} href={transfersHref} />},
     ]
     if (data.holdingCount.totalCount > 0) panels.push({slug: 'holdings', label: 'Tokens', count: data.holdingCount.totalCount, body: () => holdings})
+    if (hasApprovals) {
+        panels.push({
+            slug: 'approvals',
+            label: 'Approvals',
+            count: data.approvalCount.totalCount,
+            body: () => <ApprovalsPanel owner={address} chain={chain} basePath={`/address/${address}`} sp={sp} />,
+        })
+    }
     if (isContract) {
         panels.push({slug: 'contract', label: 'Contract', verified: contractVerified, body: () => contract && <ContractPanel address={address} data={contract} />})
         panels.push({

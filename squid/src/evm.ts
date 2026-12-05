@@ -8,6 +8,8 @@ import {decodeUtf8} from './utf8'
 export const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 export const TRANSFER_SINGLE_TOPIC = '0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62'
 export const TRANSFER_BATCH_TOPIC = '0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb'
+export const APPROVAL_TOPIC = '0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925'
+export const APPROVAL_FOR_ALL_TOPIC = '0x17307eab39ab6107e8899845ad3d59bd9653f200f220920489ca2b5937696c31'
 
 export const SYNC_TOPIC = '0x1c411e9a96e071241c2f21f7726b17ae89e3cab4c78be50e062b03a9fffbbad1'
 
@@ -131,6 +133,72 @@ export function asNftTransfers(log: EvmLogData, nativeFacade: string): DecodedNf
     return undefined
 }
 
+export type ApprovalKind = 'ERC20' | 'ERC721' | 'ApprovalForAll'
+
+export interface DecodedApproval {
+    kind: ApprovalKind
+    token: string
+    owner: string
+    spender: string
+    tokenId: bigint | null
+    amount: bigint | null
+    approvedForAll: boolean | null
+}
+
+// decodes ERC20 Approval (including the native ERC20 facade), 4-topic ERC721 Approval and ERC721/ERC1155 ApprovalForAll
+export function asApproval(log: EvmLogData): DecodedApproval | undefined {
+    if (log.topics.length < 3 || !log.topics.every(isWord)) return undefined
+    const topic0 = log.topics[0]
+    if (topic0 === APPROVAL_TOPIC) {
+        if (log.topics.length === 3 && log.data.length === 66) {
+            return {
+                kind: 'ERC20',
+                token: log.address,
+                owner: topicToAddress(log.topics[1]),
+                spender: topicToAddress(log.topics[2]),
+                tokenId: null,
+                amount: BigInt(log.data),
+                approvedForAll: null,
+            }
+        }
+        if (log.topics.length === 4 && log.data === '0x') {
+            return {
+                kind: 'ERC721',
+                token: log.address,
+                owner: topicToAddress(log.topics[1]),
+                spender: topicToAddress(log.topics[2]),
+                tokenId: BigInt(log.topics[3]),
+                amount: null,
+                approvedForAll: null,
+            }
+        }
+        return undefined
+    }
+    if (topic0 === APPROVAL_FOR_ALL_TOPIC && log.topics.length === 3 && log.data.length === 66) {
+        const flag = BigInt(log.data)
+        if (flag !== 0n && flag !== 1n) return undefined
+        return {
+            kind: 'ApprovalForAll',
+            token: log.address,
+            owner: topicToAddress(log.topics[1]),
+            spender: topicToAddress(log.topics[2]),
+            tokenId: null,
+            amount: null,
+            approvedForAll: flag === 1n,
+        }
+    }
+    return undefined
+}
+
+// matches any 3-topic Transfer including the native ERC20 facade, used to re-read spent allowances
+export function asErc20TransferOwner(log: EvmLogData): {token: string; owner: string} | undefined {
+    if (log.topics.length !== 3 || log.topics[0] !== TRANSFER_TOPIC) return undefined
+    if (log.data.length !== 66 || !log.topics.every(isWord)) return undefined
+    const owner = topicToAddress(log.topics[1])
+    if (owner === ZERO_ADDRESS) return undefined
+    return {token: log.address, owner}
+}
+
 export interface PairReserves {
     reserve0: bigint
     reserve1: bigint
@@ -154,7 +222,10 @@ const SELECTORS = {
     decimals: '0x313ce567',
     totalSupply: '0x18160ddd',
     balanceOf: '0x70a08231',
+    allowance: '0xdd62ed3e',
     ownerOf: '0x6352211e',
+    getApproved: '0x081812fc',
+    isApprovedForAll: '0xe985e9c5',
     erc1155BalanceOf: '0x00fdd58e',
     erc1155TotalSupply: '0xbd85b039',
     token0: '0x0dfe1681',
@@ -250,10 +321,23 @@ export async function fetchErc20Balance(state: EvmState, token: string, holder: 
     return abiDecodeUint(await state.call(token, SELECTORS.balanceOf + holder.slice(2).padStart(64, '0')))
 }
 
+export async function fetchErc20Allowance(state: EvmState, token: string, owner: string, spender: string): Promise<bigint | null> {
+    return abiDecodeUint(await state.call(token, SELECTORS.allowance + owner.slice(2).padStart(64, '0') + spender.slice(2).padStart(64, '0')))
+}
+
 const encodeUint256 = (v: bigint) => v.toString(16).padStart(64, '0')
 
 export async function fetchErc721Owner(state: EvmState, collection: string, tokenId: bigint): Promise<string | null> {
     return abiDecodeAddress(await state.call(collection, SELECTORS.ownerOf + encodeUint256(tokenId)))
+}
+
+export async function fetchErc721Approved(state: EvmState, collection: string, tokenId: bigint): Promise<string | null> {
+    return abiDecodeAddress(await state.call(collection, SELECTORS.getApproved + encodeUint256(tokenId)))
+}
+
+export async function fetchIsApprovedForAll(state: EvmState, collection: string, owner: string, operator: string): Promise<boolean | null> {
+    const v = abiDecodeUint(await state.call(collection, SELECTORS.isApprovedForAll + owner.slice(2).padStart(64, '0') + operator.slice(2).padStart(64, '0')))
+    return v === 0n ? false : v === 1n ? true : null
 }
 
 export async function fetchErc1155Balance(state: EvmState, collection: string, holder: string, tokenId: bigint): Promise<bigint | null> {

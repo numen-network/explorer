@@ -1,7 +1,23 @@
 import type {RequestHandler} from 'msw'
 import {evmMappedAccount} from '@/lib/evm'
 import {at, block, HEAD, headUnder, paged} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, matchEvmLog, matchTokenTransfer, SELECTOR, token, UINT256_MAX, units, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {
+    bytecode,
+    calldata,
+    evmAddress,
+    evmTx,
+    exit,
+    EXIT,
+    matchEvmLog,
+    matchTokenApproval,
+    matchTokenApprovalEvent,
+    matchTokenTransfer,
+    SELECTOR,
+    token,
+    UINT256_MAX,
+    units,
+    WTMR,
+} from '../../../../../mock/fixtures/evm.js'
 import {pageStory} from '../../../../.storybook/page'
 
 interface CreatedTx {
@@ -48,6 +64,10 @@ interface AddressData {
     transferCount?: number
     holdings?: object[]
     notHeld?: object[]
+    approvals?: object[]
+    approvalEvents?: object[]
+    tokens?: {id: string}[]
+    nfts?: {id: string}[]
     logs?: object[]
     created?: object[]
     published?: PublishedContractMock[]
@@ -96,6 +116,10 @@ export const addressPage = (
         transferCount,
         holdings = [],
         notHeld = [],
+        approvals = [],
+        approvalEvents = [],
+        tokens = [],
+        nfts = [],
         logs = [],
         created = [],
         published = [],
@@ -119,6 +143,8 @@ export const addressPage = (
 ) => {
     const holderRows = ({where}: HolderArgs) => (where.balance_gt === 0 ? holdings : [...holdings, ...notHeld])
     const matchingTransfers = (where?: Record<string, unknown>) => transfers.filter(t => matchTokenTransfer(t, where))
+    const matchingApprovals = (where?: Record<string, unknown>) => approvals.filter(a => matchTokenApproval(a, where))
+    const matchingApprovalEvents = (where?: Record<string, unknown>) => approvalEvents.filter(e => matchTokenApprovalEvent(e, where))
     const matchingLogs = (where?: Record<string, unknown>) => logs.filter(l => matchEvmLog(l, where))
     const orderedLogs = (args: LogArgs) => {
         const rows = matchingLogs(args.where) as {topic0?: string | null; block?: {height: number}; logIndex?: number}[]
@@ -143,7 +169,10 @@ export const addressPage = (
         return paged(rows.map(({id, deployBlock, deployTimestamp}) => ({id, deployBlock, deployTimestamp})))({limit: args.limit, offset: args.offset})
     }
     const publishedById = new Map(published.map(p => [p.id.toLowerCase(), p]))
-    const publishedTokenById = new Map(published.filter(p => p.token != null).map(p => [p.id.toLowerCase(), p.token!]))
+    const tokenById = new Map<string, {id: string}>()
+    for (const p of published) if (p.token != null) tokenById.set(p.id.toLowerCase(), p.token)
+    for (const t of tokens) tokenById.set(t.id.toLowerCase(), t)
+    const nftById = new Map(nfts.map(n => [n.id.toLowerCase(), n]))
     const publishedFallbackById = new Map<string, string>()
     for (const p of published) {
         if (p.balance == null) continue
@@ -213,6 +242,10 @@ export const addressPage = (
             tokenTransfersConnection: (args: {where?: Record<string, unknown>}) => ({totalCount: args.where?.OR && transferCount != null ? transferCount : matchingTransfers(args.where).length}),
             tokenHolders: (args: HolderArgs) => paged(holderRows(args))(args),
             tokenHoldersConnection: (args: HolderArgs) => ({totalCount: holderRows(args).length}),
+            tokenApprovals: (args: TransferArgs) => paged(matchingApprovals(args.where))(args),
+            tokenApprovalsConnection: (args: {where?: Record<string, unknown>}) => ({totalCount: matchingApprovals(args.where).length}),
+            tokenApprovalEvents: (args: TransferArgs) => paged(matchingApprovalEvents(args.where))(args),
+            tokenApprovalEventsConnection: (args: {where?: Record<string, unknown>}) => ({totalCount: matchingApprovalEvents(args.where).length}),
             evmLogs: orderedLogs,
             evmLogsConnection: (args: {where?: Record<string, unknown>}) => ({totalCount: matchingLogs(args.where).length}),
             contracts: orderedPublished,
@@ -225,7 +258,9 @@ export const addressPage = (
             tokenById: asToken,
             nftCollectionById: asNft,
             tokens: ({where}: {where?: {id_in?: string[]}} = {}) =>
-                (where?.id_in ?? []).map(id => publishedTokenById.get(id.toLowerCase())).filter((t): t is NonNullable<typeof t> => t != null),
+                (where?.id_in ?? []).map(id => tokenById.get(id.toLowerCase())).filter((t): t is NonNullable<typeof t> => t != null),
+            nftCollections: ({where}: {where?: {id_in?: string[]}} = {}) =>
+                (where?.id_in ?? []).map(id => nftById.get(id.toLowerCase())).filter((n): n is NonNullable<typeof n> => n != null),
             accounts: ({where}: AccountArgs = {}) => {
                 if (where?.evmAddress_in != null) {
                     return where.evmAddress_in

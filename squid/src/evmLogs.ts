@@ -1,5 +1,5 @@
 import {BatchData} from './batch'
-import {ZERO_ADDRESS, asErc20Transfer, asNftTransfers, asSync, type EvmLogData} from './evm'
+import {ZERO_ADDRESS, asApproval, asErc20Transfer, asErc20TransferOwner, asNftTransfers, asSync, type EvmLogData} from './evm'
 import {Block, EvmLog, EvmTransaction, Extrinsic} from './model'
 import {bookPair} from './pairs'
 
@@ -44,9 +44,17 @@ export function recordLog(batch: BatchData, log: EvmLogData, src: LogSource): vo
             for (const n of nfts) {
                 const id = n.batchIndex == null ? src.id : `${src.id}-${n.batchIndex}`
                 batch.nftQueue.push({...n, id, logIndex: src.logIndex, tx: src.transaction, extrinsic: src.extrinsic, block: src.block, timestamp: src.at})
+                if (n.standard === 'ERC721') batch.erc721MovedTokens.add(`${n.collection}-${n.tokenId}`)
                 for (const addr of [n.from, n.to, n.operator]) if (addr != null && addr !== ZERO_ADDRESS) batch.touchEvm(addr, src.block.height, 0)
             }
         }
+    }
+    const spent = asErc20TransferOwner(log)
+    if (spent != null) batch.erc20TransferFrom.add(`${spent.token}-${spent.owner}`)
+    const approval = asApproval(log)
+    if (approval != null) {
+        batch.approvalQueue.push({...approval, id: src.id, logIndex: src.logIndex, tx: src.transaction, extrinsic: src.extrinsic, block: src.block, timestamp: src.at})
+        for (const addr of [approval.owner, approval.spender]) if (addr !== ZERO_ADDRESS) batch.touchEvm(addr, src.block.height, 0)
     }
     const sync = asSync(log)
     if (sync != null) batch.reserves.set(log.address, sync)

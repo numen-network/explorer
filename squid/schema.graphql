@@ -482,6 +482,68 @@ type NftTransfer @entity
   timestamp: DateTime! @index
 }
 
+"current on-chain state of an ERC20 allowance, ERC721 token approval or ApprovalForAll grant"
+type TokenApproval @entity
+  @index(fields: ["owner", "active", "lastTimestamp", "lastLogIndex"])
+  @index(fields: ["owner", "token", "active"])
+  @index(fields: ["token", "owner", "kind", "active"])
+  @index(fields: ["token", "kind", "tokenId", "active"]) {
+  "erc20-token-owner-spender, erc721-token-owner-spender-tokenId, or all-token-owner-spender"
+  id: ID!
+  "ERC20, ERC721, or ApprovalForAll"
+  kind: String! @index
+  "lowercase H160 of the token, NFT collection or native ERC20 facade"
+  token: String! @index
+  owner: String! @index
+  spender: String! @index
+  "ERC721 single-token id, null for ERC20 and ApprovalForAll"
+  tokenId: BigInt
+  "what the contract answered to allowance(owner, spender) at the last block that touched it, null for non-ERC20 or when it answered nothing"
+  amount: BigInt
+  "what the contract answered to isApprovedForAll(owner, spender) at the last block that touched it, null for non-ApprovalForAll or when it answered nothing"
+  approvedForAll: Boolean
+  "whether the approval currently grants spending authority on chain"
+  active: Boolean! @index
+  "how many approval events have touched this slot"
+  eventCount: Int!
+  "last Approval or ApprovalForAll event that set or changed this slot"
+  lastBlock: Int!
+  lastTimestamp: DateTime! @index
+  lastLogIndex: Int!
+  "null when no Ethereum transaction raised the last approval event"
+  lastTransaction: EvmTransaction
+  "the extrinsic that raised the last approval event, null when no extrinsic did"
+  lastExtrinsic: Extrinsic
+}
+
+"one on-chain ERC20 Approval, ERC721 Approval or ERC721/ERC1155 ApprovalForAll event"
+type TokenApprovalEvent @entity
+  @index(fields: ["owner", "timestamp", "logIndex"])
+  @index(fields: ["owner", "token", "spender", "timestamp", "logIndex"])
+  @index(fields: ["token", "timestamp", "logIndex"]) {
+  "log id"
+  id: ID!
+  "ERC20, ERC721, or ApprovalForAll"
+  kind: String! @index
+  "lowercase H160 of the token, NFT collection or native ERC20 facade"
+  token: String! @index
+  owner: String! @index
+  spender: String! @index
+  "ERC721 single-token id, null for ERC20 and ApprovalForAll"
+  tokenId: BigInt
+  "logged uint256 value for ERC20 Approval, null for ERC721 and ApprovalForAll"
+  amount: BigInt
+  "logged bool for ApprovalForAll, null for ERC20 and ERC721"
+  approvedForAll: Boolean
+  "null for an event no Ethereum transaction raised"
+  transaction: EvmTransaction @index
+  "the extrinsic that raised it, null when no extrinsic did"
+  extrinsic: Extrinsic @index
+  block: Block! @index
+  logIndex: Int!
+  timestamp: DateTime! @index
+}
+
 "an EVM address seen in a transaction, log, contract deployment, call or token transfer"
 type EvmAddress @entity {
   id: ID!

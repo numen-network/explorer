@@ -200,6 +200,19 @@ export const nftInventoryFilters = {
 
 export const loadNftInventoryFilters = createLoader(nftInventoryFilters)
 
+export const APPROVALS_VIEWS = ['approvals', 'history'] as const
+export type ApprovalsView = (typeof APPROVALS_VIEWS)[number]
+
+// current approvals unless the url asks for history, with optional token and
+// spender filters carrying drill-down links from the current list
+export const approvalsFilters = {
+    view: parseAsStringLiteral(APPROVALS_VIEWS).withDefault('approvals'),
+    token: parseAsString.withDefault(''),
+    spender: parseAsString.withDefault(''),
+}
+
+export const loadApprovalsFilters = createLoader(approvalsFilters)
+
 // strips leading # and thousand commas so pasted heights like #187,929 match
 export function parseBlockFilter(raw: string): {height: number | null; invalid: boolean} {
     const trimmed = raw.trim()

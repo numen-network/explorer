@@ -16,6 +16,7 @@ import {evmEra, isContractCode} from './evm'
 import {evmStateAt, type EvmState} from './evmState'
 import {mapFrontierEvm, parseEvmBlockHash} from './frontier'
 import {mapReviveEvm, reviveBlockHash, reviveEvmAddresses} from './revive'
+import {finalizeApprovals} from './approvals'
 import {collectBlockContracts, finalizeContracts} from './contracts'
 import {finalizeNfts} from './nfts'
 import {finalizeTokens} from './tokens'
@@ -63,6 +64,7 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
     await fetchObjects(ctx, batch)
     await finalizeTokens(ctx, batch, lastHeader, getEvmState, h => evmStateAt(rpc, h), createTxs, OBJECT_FETCH_CONCURRENCY)
     await finalizeNfts(ctx, batch, getEvmState, createTxs)
+    await finalizeApprovals(ctx, batch, getEvmState, OBJECT_FETCH_CONCURRENCY)
     await finalizeReserves(ctx, batch)
     await finalizeTokenTransferPairs(ctx, batch)
     await finalizeEvmAddresses(ctx, batch, getEvmState)
@@ -643,6 +645,8 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.upsert(batch.nftBalances)
     await ctx.store.upsert(batch.nftHolders)
     await ctx.store.insert(batch.nftTransfers)
+    await ctx.store.upsert(batch.tokenApprovals)
+    await ctx.store.insert(batch.tokenApprovalEvents)
     await ctx.store.upsert([...batch.evmAddresses.values()])
     await ctx.store.upsert(batch.contracts)
     await ctx.store.upsert(batch.contractDays)

@@ -1448,16 +1448,27 @@ export async function blockTimes(heights: number[]): Promise<Map<number, string 
 }
 
 export async function evmCounts(address: string) {
-    const {transfers, holdings, contracts, tokens} = await gql<Record<'transfers' | 'holdings' | 'contracts' | 'tokens', {totalCount: number}>>(
+    const {transfers, holdings, approvals, approvalEvents, contracts, tokens} = await gql<
+        Record<'transfers' | 'holdings' | 'approvals' | 'approvalEvents' | 'contracts' | 'tokens', {totalCount: number}>
+    >(
         `query ($a: String!) {
             transfers: tokenTransfersConnection(orderBy: id_ASC, where: {OR: [{from_eq: $a}, {to_eq: $a}]}) { totalCount }
             holdings: tokenHoldersConnection(orderBy: id_ASC, where: {address_eq: $a, ${HELD}}) { totalCount }
+            approvals: tokenApprovalsConnection(orderBy: id_ASC, where: {owner_eq: $a, active_eq: true}) { totalCount }
+            approvalEvents: tokenApprovalEventsConnection(orderBy: id_ASC, where: {owner_eq: $a}) { totalCount }
             contracts: evmTransactionsConnection(orderBy: id_ASC, where: {from_eq: $a, contractAddress_isNull: false, success_eq: true}) { totalCount }
             tokens: tokensConnection(orderBy: id_ASC, where: {deployTx: {from_eq: $a}}) { totalCount }
         }`,
         {a: address}
     )
-    return {transfers: transfers.totalCount, holdings: holdings.totalCount, contracts: contracts.totalCount, tokens: tokens.totalCount}
+    return {
+        transfers: transfers.totalCount,
+        holdings: holdings.totalCount,
+        approvals: approvals.totalCount,
+        approvalEvents: approvalEvents.totalCount,
+        contracts: contracts.totalCount,
+        tokens: tokens.totalCount,
+    }
 }
 
 export interface AccountVoteRow extends VoteRow {
@@ -2577,6 +2588,112 @@ export function tokenHoldingsFor(address: string, limit: number, offset: number)
     )
 }
 
+export interface TokenApprovalRow {
+    id: string
+    kind: string
+    token: string
+    owner: string
+    spender: string
+    tokenId: string | null
+    amount: string | null
+    approvedForAll: boolean | null
+    active: boolean
+    eventCount: number
+    lastBlock: number
+    lastTimestamp: string
+    lastLogIndex: number
+    lastTransaction: {id: string} | null
+    lastExtrinsic: {id: string} | null
+}
+
+export interface TokenApprovalEventRow {
+    id: string
+    kind: string
+    token: string
+    owner: string
+    spender: string
+    tokenId: string | null
+    amount: string | null
+    approvedForAll: boolean | null
+    transaction: {id: string} | null
+    extrinsic: {id: string} | null
+    block: {height: number}
+    logIndex: number
+    timestamp: string
+}
+
+export interface ApprovalTokenInfo extends TokenHit {
+    decimals: number | null
+}
+
+export interface ApprovalNftInfo {
+    id: string
+    name: string | null
+    symbol: string | null
+    standard: string
+}
+
+export interface ApprovalMeta {
+    tokens: ApprovalTokenInfo[]
+    nfts: ApprovalNftInfo[]
+    contracts: string[]
+}
+
+const TOKEN_APPROVAL_FIELDS =
+    'id kind token owner spender tokenId amount approvedForAll active eventCount lastBlock lastTimestamp lastLogIndex lastTransaction { id } lastExtrinsic { id }'
+const TOKEN_APPROVAL_EVENT_FIELDS =
+    'id kind token owner spender tokenId amount approvedForAll logIndex timestamp transaction { id } extrinsic { id } block { height }'
+
+export function tokenApprovalsFor(owner: string, limit: number, offset: number) {
+    return gql<{rows: TokenApprovalRow[]; conn: {totalCount: number}}>(
+        `query ($a: String!, $limit: Int!, $offset: Int!) {
+            rows: tokenApprovals(where: {owner_eq: $a, active_eq: true}, orderBy: [lastTimestamp_DESC, lastLogIndex_DESC], limit: $limit, offset: $offset) { ${TOKEN_APPROVAL_FIELDS} }
+            conn: tokenApprovalsConnection(where: {owner_eq: $a, active_eq: true}, orderBy: id_ASC) { totalCount }
+        }`,
+        {a: owner, limit, offset}
+    )
+}
+
+export function tokenApprovalEventsFor(owner: string, filter: {token?: string; spender?: string}, limit: number, offset: number) {
+    const decls = ['$a: String!', '$limit: Int!', '$offset: Int!']
+    const parts = ['owner_eq: $a']
+    const vars: Record<string, unknown> = {a: owner, limit, offset}
+    if (filter.token) {
+        decls.push('$token: String!')
+        parts.push('token_eq: $token')
+        vars.token = filter.token
+    }
+    if (filter.spender) {
+        decls.push('$spender: String!')
+        parts.push('spender_eq: $spender')
+        vars.spender = filter.spender
+    }
+    const where = `{${parts.join(', ')}}`
+    return gql<{rows: TokenApprovalEventRow[]; conn: {totalCount: number}}>(
+        `query (${decls.join(', ')}) {
+            rows: tokenApprovalEvents(where: ${where}, orderBy: [timestamp_DESC, logIndex_DESC], limit: $limit, offset: $offset) { ${TOKEN_APPROVAL_EVENT_FIELDS} }
+            conn: tokenApprovalEventsConnection(where: ${where}, orderBy: id_ASC) { totalCount }
+        }`,
+        vars
+    )
+}
+
+export function approvalMeta(ids: string[]): Promise<ApprovalMeta> {
+    if (ids.length === 0) return Promise.resolve({tokens: [], nfts: [], contracts: []})
+    return gql<{tokens: ApprovalTokenInfo[]; nftCollections: ApprovalNftInfo[]; evmAddresses: {id: string}[]}>(
+        `query ($ids: [String!]!) {
+            tokens(where: {id_in: $ids}, orderBy: id_ASC) { id name symbol decimals ${PAIR_FIELDS} }
+            nftCollections(where: {id_in: $ids}, orderBy: id_ASC) { id name symbol standard }
+            evmAddresses(where: {id_in: $ids, isContract_eq: true}, orderBy: id_ASC) { id }
+        }`,
+        {ids}
+    ).then(r => ({
+        tokens: r.tokens,
+        nfts: r.nftCollections,
+        contracts: [...new Set([...r.evmAddresses.map(a => a.id), ...r.tokens.map(t => t.id), ...r.nftCollections.map(c => c.id)])],
+    }))
+}
+
 export interface CounterpartyRow {
     id: string
     amountIn: string
@@ -3531,6 +3648,8 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
         transferCount: {totalCount: number}
         holdings: HoldingRow[]
         holdingCount: {totalCount: number}
+        approvalCount: {totalCount: number}
+        approvalEventCount: {totalCount: number}
         logCount: {totalCount: number}
         publishedCount: {totalCount: number}
         contract: EvmContractInfo | null
@@ -3546,6 +3665,8 @@ export function evmAddressData(address: string, fallbackAccount: string, page: S
             transferCount: tokenTransfersConnection(where: {OR: [{from_eq: $a}, {to_eq: $a}]}, orderBy: id_ASC) { totalCount }
             holdings: tokenHolders(where: {address_eq: $a, ${HELD}}, orderBy: ${HOLDING_ORDER}, limit: $limit, offset: $offset) { ${HOLDING_FIELDS} }
             holdingCount: tokenHoldersConnection(where: {address_eq: $a, ${HELD}}, orderBy: id_ASC) { totalCount }
+            approvalCount: tokenApprovalsConnection(where: {owner_eq: $a, active_eq: true}, orderBy: id_ASC) { totalCount }
+            approvalEventCount: tokenApprovalEventsConnection(where: {owner_eq: $a}, orderBy: id_ASC) { totalCount }
             logCount: evmLogsConnection(where: {address_eq: $a}, orderBy: id_ASC) { totalCount }
             publishedCount: contractsConnection(where: {deployer_eq: $a}, orderBy: id_ASC) { totalCount }
             contract: contractById(id: $a) { id deployer deployBlock deployTimestamp deployTx { id } activeDays lastCallBlock lastCallTimestamp }

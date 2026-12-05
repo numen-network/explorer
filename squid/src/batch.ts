@@ -48,6 +48,8 @@ import {
     ScheduledTask,
     Session,
     Token,
+    TokenApproval,
+    TokenApprovalEvent,
     TokenDayStat,
     TokenHolder,
     TokenTransfer,
@@ -65,7 +67,7 @@ import {
     Vote,
     VotingAction,
 } from './model'
-import {DecodedErc20Transfer, DecodedNftTransfer, PairReserves} from './evm'
+import {DecodedApproval, DecodedErc20Transfer, DecodedNftTransfer, PairReserves} from './evm'
 import {ContractCallEvent, ContractDeployEvent} from './contracts'
 import {MsigEvent} from './multisig'
 import {BountyEvent} from './bounties'
@@ -178,6 +180,11 @@ export class BatchData {
     nftBalances: NftBalance[] = []
     nftHolders: NftHolder[] = []
     nftTransfers: NftTransfer[] = []
+    approvalQueue: Array<DecodedApproval & {id: string; logIndex: number; tx: EvmTransaction | null; extrinsic: Extrinsic | null; block: Block; timestamp: Date}> = []
+    erc20TransferFrom = new Set<string>()
+    erc721MovedTokens = new Set<string>()
+    tokenApprovals: TokenApproval[] = []
+    tokenApprovalEvents: TokenApprovalEvent[] = []
     evmAddresses = new Map<string, EvmAddress>()
     contractDeploys: ContractDeployEvent[] = []
     contractCalls: ContractCallEvent[] = []
