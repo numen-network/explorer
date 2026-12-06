@@ -15,7 +15,7 @@ import type {NftTransferRow} from '@/lib/gql'
 
 const col = columnsFor<NftTransferRow>()
 
-export type NftTransfersView = 'collection' | 'item' | 'block'
+export type NftTransfersView = 'collection' | 'item' | 'block' | 'list'
 
 export function NftTransfersTable({
     rows,
@@ -46,8 +46,8 @@ export function NftTransfersTable({
                 meta: {cellClassName: 'text-muted-foreground'},
                 cell: ({row}) => <TimeCell iso={row.original.timestamp} />,
             }),
-            from: col.display({id: 'from', header: 'From', meta: {className: 'w-1/2'}, cell: ({row}) => <EvmAddrLink addr={row.original.from} />}),
-            to: col.display({id: 'to', header: 'To', meta: {className: 'w-1/2'}, cell: ({row}) => <EvmAddrLink addr={row.original.to} />}),
+            from: col.display({id: 'from', header: 'From', meta: view === 'list' ? undefined : {className: 'w-1/2'}, cell: ({row}) => <EvmAddrLink addr={row.original.from} />}),
+            to: col.display({id: 'to', header: 'To', meta: view === 'list' ? undefined : {className: 'w-1/2'}, cell: ({row}) => <EvmAddrLink addr={row.original.to} />}),
             collection: col.display({
                 id: 'collection',
                 header: 'Collection',
@@ -59,9 +59,11 @@ export function NftTransfersTable({
                                 <TokenIcon addr={c.id} />
                                 {c.symbol ?? c.name ?? <HashText hash={c.id} />}
                             </Link>
-                            <Badge variant="idle" className="font-normal">
-                                {c.standard}
-                            </Badge>
+                            {view !== 'list' && (
+                                <Badge variant="idle" className="font-normal">
+                                    {c.standard}
+                                </Badge>
+                            )}
                         </span>
                     )
                 },
@@ -89,9 +91,13 @@ export function NftTransfersTable({
         const keys: (keyof typeof all)[] =
             view === 'block'
                 ? ['tx', 'from', 'to', 'collection', 'tokenId', 'amount']
-                : showAmount
-                  ? ['tx', 'block', 'time', 'from', 'to', 'tokenId', 'amount']
-                  : ['tx', 'block', 'time', 'from', 'to', 'tokenId']
+                : view === 'list'
+                  ? showAmount
+                      ? ['tx', 'block', 'time', 'from', 'to', 'tokenId', 'amount', 'collection']
+                      : ['tx', 'block', 'time', 'from', 'to', 'tokenId', 'collection']
+                  : showAmount
+                    ? ['tx', 'block', 'time', 'from', 'to', 'tokenId', 'amount']
+                    : ['tx', 'block', 'time', 'from', 'to', 'tokenId']
         return col.columns(keys.map(k => all[k]))
     }, [view, showAmount])
 

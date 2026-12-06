@@ -1864,14 +1864,125 @@ export function membershipsFor(idHex: string, limit: number, offset: number) {
     )
 }
 
-export function transfersPage(limit: number, offset: number, head: number) {
-    return gql<{transfers: TransferRow[]; conn: {totalCount: number}}>(
-        `query ($limit: Int!, $offset: Int!, $head: Int!) {
-            transfers(where: {block: {height_lte: $head}}, orderBy: ${TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }
-            conn: transfersConnection(where: {block: {height_lte: $head}}, orderBy: timestamp_DESC) { totalCount }
-        }`,
-        {limit, offset, head}
-    )
+export type TransfersTab = 'native' | 'erc20' | 'erc721' | 'erc1155'
+
+export interface TransfersOverview {
+    native: number
+    erc20: number
+    erc721: number
+    erc1155: number
+    total: number
+    yesterdayTotal: number | null
+    totalVolume: string
+    yesterdayVolume: string | null
+}
+
+export async function transfersPage(
+    tab: TransfersTab,
+    limit: number,
+    offset: number,
+    head: number,
+    headAt: string | null,
+    yesterday: {dayId: string; startIso: string; endIso: string} | null,
+    hideRisky = false
+): Promise<{
+    transfers: TransferRow[]
+    tokenTransfers: TokenTransferRow[]
+    nftTransfers: NftTransferRow[]
+    tabTotal: number
+    overview: TransfersOverview
+}> {
+    const vars = ['$limit: Int!', '$offset: Int!', '$head: Int!']
+    const fields = [
+        `nativeTotal: transfersConnection(where: {block: {height_lte: $head}}, orderBy: id_ASC) { totalCount }`,
+        `erc20Total: tokenTransfersConnection(where: {block: {height_lte: $head}}, orderBy: id_ASC) { totalCount }`,
+        `erc721Total: nftTransfersConnection(where: {standard_eq: "ERC721", block: {height_lte: $head}}, orderBy: id_ASC) { totalCount }`,
+        `erc1155Total: nftTransfersConnection(where: {standard_eq: "ERC1155", block: {height_lte: $head}}, orderBy: id_ASC) { totalCount }`,
+    ]
+    const values: Record<string, unknown> = {limit, offset, head}
+
+    if (headAt != null) {
+        vars.push('$headAt: DateTime!')
+        fields.push(`latestDaily: dailyStats(where: {tsFirst_lte: $headAt}, orderBy: date_DESC, limit: 1) { cumTransferVolume }`)
+        values.headAt = headAt
+    }
+
+    if (yesterday != null) {
+        vars.push('$yesterdayId: String!', '$yStart: DateTime!', '$yEnd: DateTime!')
+        const yWhere = 'timestamp_gte: $yStart, timestamp_lt: $yEnd, block: {height_lte: $head}'
+        fields.push(
+            `yesterdayDaily: dailyStats(where: {id_eq: $yesterdayId}, limit: 1) { transfers transferVolume }`,
+            `yesterdayErc20: tokenTransfersConnection(where: {${yWhere}}, orderBy: id_ASC) { totalCount }`,
+            `yesterdayNft: nftTransfersConnection(where: {${yWhere}}, orderBy: id_ASC) { totalCount }`
+        )
+        values.yesterdayId = yesterday.dayId
+        values.yStart = yesterday.startIso
+        values.yEnd = yesterday.endIso
+    }
+
+    if (tab === 'native') {
+        fields.push(`transfers(where: {block: {height_lte: $head}}, orderBy: ${TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }`)
+    } else if (tab === 'erc20') {
+        const erc20Where = hideRisky ? `{AND: [{block: {height_lte: $head}}, ${NOT_POISONING}]}` : '{block: {height_lte: $head}}'
+        fields.push(`tokenTransfers(where: ${erc20Where}, orderBy: ${TOKEN_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }`)
+        if (hideRisky) {
+            fields.push(`erc20Filtered: tokenTransfersConnection(where: ${erc20Where}, orderBy: id_ASC) { totalCount }`)
+        }
+    } else {
+        const standard = tab === 'erc721' ? 'ERC721' : 'ERC1155'
+        fields.push(`nftTransfers(where: {standard_eq: "${standard}", block: {height_lte: $head}}, orderBy: ${NFT_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${NFT_TRANSFER_FIELDS} }`)
+    }
+
+    const raw = await gql<{
+        nativeTotal: {totalCount: number}
+        erc20Total: {totalCount: number}
+        erc721Total: {totalCount: number}
+        erc1155Total: {totalCount: number}
+        erc20Filtered?: {totalCount: number}
+        latestDaily?: {cumTransferVolume: string}[]
+        yesterdayDaily?: {transfers: number; transferVolume: string}[]
+        yesterdayErc20?: {totalCount: number}
+        yesterdayNft?: {totalCount: number}
+        transfers?: TransferRow[]
+        tokenTransfers?: TokenTransferRow[]
+        nftTransfers?: NftTransferRow[]
+    }>(`query (${vars.join(', ')}) {\n            ${fields.join('\n            ')}\n        }`, values)
+
+    const native = raw.nativeTotal.totalCount
+    const erc20 = raw.erc20Total.totalCount
+    const erc721 = raw.erc721Total.totalCount
+    const erc1155 = raw.erc1155Total.totalCount
+    const yDay = raw.yesterdayDaily?.[0]
+    const yesterdayTotal =
+        yesterday == null ? null : (yDay?.transfers ?? 0) + (raw.yesterdayErc20?.totalCount ?? 0) + (raw.yesterdayNft?.totalCount ?? 0)
+
+    const tabTotal =
+        tab === 'native'
+            ? native
+            : tab === 'erc20'
+              ? hideRisky
+                  ? (raw.erc20Filtered?.totalCount ?? 0)
+                  : erc20
+              : tab === 'erc721'
+                ? erc721
+                : erc1155
+
+    return {
+        transfers: raw.transfers ?? [],
+        tokenTransfers: raw.tokenTransfers ?? [],
+        nftTransfers: raw.nftTransfers ?? [],
+        tabTotal,
+        overview: {
+            native,
+            erc20,
+            erc721,
+            erc1155,
+            total: native + erc20 + erc721 + erc1155,
+            yesterdayTotal,
+            totalVolume: raw.latestDaily?.[0]?.cumTransferVolume ?? '0',
+            yesterdayVolume: yesterday == null ? null : (yDay?.transferVolume ?? '0'),
+        },
+    }
 }
 
 export interface IdentityRow extends AccountRef {

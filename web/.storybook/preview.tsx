@@ -52,6 +52,7 @@ const preview: Preview = {
                         ['Daily transactions', 'Network status', 'Stats', 'Latest blocks', 'Tabs', 'Transfers', 'EVM txs', 'Referenda', 'Spends', 'Network info'],
                         'Blocks',
                         'Transfers',
+                        ['Overview', 'Tabs', 'Native', 'ERC20', 'ERC721', 'ERC1155'],
                         'Extrinsics',
                         'EVM Transactions',
                         ['Overview', 'List'],

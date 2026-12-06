@@ -15,12 +15,13 @@ import type {TokenTransferRow} from '@/lib/gql'
 
 const col = columnsFor<TokenTransferRow>()
 
-export type TokenTransfersView = 'account' | 'block' | 'token'
+export type TokenTransfersView = 'account' | 'block' | 'token' | 'list'
 
 const VIEW: Record<TokenTransfersView, string[]> = {
     account: ['tx', 'time', 'from', 'to', 'token', 'amount'],
     block: ['tx', 'from', 'to', 'token', 'amount'],
     token: ['tx', 'block', 'time', 'from', 'to', 'amount'],
+    list: ['tx', 'block', 'time', 'from', 'to', 'amount', 'token'],
 }
 
 export function TokenTransfersTable({rows, evm, view = 'account', symbol, filtered}: {rows: TokenTransferRow[]; evm?: string; view?: TokenTransfersView; symbol?: string; filtered?: boolean}) {
@@ -37,8 +38,8 @@ export function TokenTransfersTable({rows, evm, view = 'account', symbol, filter
             }),
             block: col.display({id: 'block', header: 'Block', cell: ({row}) => <BlockLink height={row.original.block.height} />}),
             time: col.display({id: 'time', header: () => <TimeModeButton />, meta: {cellClassName: 'text-muted-foreground'}, cell: ({row}) => <TimeCell iso={row.original.timestamp} />}),
-            from: col.display({id: 'from', header: 'From', meta: {className: 'w-1/2'}, cell: ({row}) => side(row.original.from)}),
-            to: col.display({id: 'to', header: 'To', meta: {className: 'w-1/2'}, cell: ({row}) => side(row.original.to)}),
+            from: col.display({id: 'from', header: 'From', meta: view === 'list' ? undefined : {className: 'w-1/2'}, cell: ({row}) => side(row.original.from)}),
+            to: col.display({id: 'to', header: 'To', meta: view === 'list' ? undefined : {className: 'w-1/2'}, cell: ({row}) => side(row.original.to)}),
             token: col.display({
                 id: 'token',
                 header: 'Token',
