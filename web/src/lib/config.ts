@@ -1,4 +1,4 @@
-import {decode} from '@subsquid/ss58'
+import {ss58TryDecode} from './ss58'
 import wtmr from '@/assets/tokens/wtmr.svg'
 import type {TokenProfile} from './tokenProfile'
 
@@ -84,14 +84,8 @@ export const CONFIG = {
 
 function toEvmKey(id: string): string | null {
     if (/^0x[0-9a-fA-F]{40}$/.test(id)) return id.toLowerCase()
-    let hex = id
-    if (!hex.startsWith('0x')) {
-        try {
-            hex = decode(id).bytes
-        } catch {
-            return null
-        }
-    }
+    const hex = id.startsWith('0x') ? id : ss58TryDecode(id)
+    if (!hex) return null
     const low = hex.toLowerCase()
     return low.length === 66 && low.endsWith(REVIVE_PAD) ? low.slice(0, 42) : null
 }

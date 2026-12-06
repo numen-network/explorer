@@ -56,7 +56,7 @@ export async function votesPanel({r, counts, snapshots, sp, pg, chain}: Props) {
     const index = r.index
     const at = String(sp.group ?? '')
     const q = loadSearch(sp).q.trim()
-    const search = await voteSearch(index, accountSearch(q, chain.ss58))
+    const search = await voteSearch(index, accountSearch(q))
     // split votes are rare, they only earn a list when the referendum has any
     const lists = LISTS.filter(([l]) => l !== 'split' || counts.split > 0)
     // with no list asked for, the first list holding a hit opens

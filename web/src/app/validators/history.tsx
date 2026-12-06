@@ -16,7 +16,7 @@ export default async function ValidatorHistory({sp, chain, head}: {sp: SearchPar
     const events = palletEvents(head.specVersion, 'Validator')
     const event = events.includes(String(sp.event)) ? String(sp.event) : ''
     const q = loadSearch(sp).q.trim()
-    const history = await validatorHistory(event, accountSearch(q, chain.ss58), pg.size, pg.offset)
+    const history = await validatorHistory(event, accountSearch(q), pg.size, pg.offset)
     const href = (e: string) => `/validators?${new URLSearchParams({tab: 'history', ...(e && {event: e}), ...(q && {q})})}`
     return (
         <>

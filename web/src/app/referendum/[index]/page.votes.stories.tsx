@@ -1,3 +1,4 @@
+import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor, within} from 'storybook/test'
 import {numn, PEOPLE} from '../../../../../mock/fixtures.js'
 import {anon, castVotes, CHAIN, delegation, delegationData, split, standard, voteData} from '../../../../../mock/fixtures/governance.js'
@@ -219,6 +220,33 @@ export const SearchKeepsListAsked = withPlay(searchAt({q: 'Spamlord', group: 'ay
 export const SearchNoMatch = withPlay(searchAt({q: 'nobody by this name'}, () => false), async ({canvas}) => {
     await expect(await accounts(canvas)).toEqual(['No matching aye votes.'])
 })
+
+// a foreign-prefix 32-byte ss58 search decodes to the account id rather than falling back to name search
+export const SearchVoterForeignSs58: StoryObj = (() => {
+    const {referendum, ...all} = castVotes(delegatedRef, searchVotes, fewAndMany)
+    type Where = {AND?: {OR: [{voter?: {id_eq?: string}}, {voter: {id_in: string[]}}]}[]; delegator?: {id_eq?: string}}
+    const hits = (where: Where) => {
+        const id = where.AND?.[0].OR[0].voter?.id_eq
+        return voteData(referendum.index, id ? searchVotes.filter(v => v.voter.id === id) : [])
+    }
+    return withPlay(
+        story(
+            referendum,
+            'votes',
+            {
+                ...all,
+                votes: (args: {where: Where}) => (args.where.AND ? hits(args.where) : all).votes(args),
+                votesConnection: (args: {where: Where}) => (args.where.AND ? hits(args.where) : all).votesConnection(args),
+                delegatedVotes: (args: {where: Where; limit: number; offset?: number}) => (args.where.delegator ? [] : all.delegatedVotes(args)),
+            },
+            [],
+            {q: ss58Encode(PEOPLE[3].id, 0)}
+        ),
+        async ({canvas}) => {
+            await expect(await accounts(canvas)).toEqual(['Redshift'])
+        }
+    )
+})()
 
 // each row names the block of its latest vote
 const castWhen: Play = async ({canvas}) => {

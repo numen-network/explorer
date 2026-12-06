@@ -15,9 +15,11 @@ export default async function DelegatedVotes({hex, addr, chain, sp, voting}: Tab
     const pg = paging(sp)
     const type = DELEGATED_VOTE_LISTS.find(l => l === sp.type) ?? ''
     const {delegate} = loadDelegateFilter(sp)
-    const page = await delegatedVotesFor(hex, type, ss58TryDecode(delegate, chain.ss58), pg.size, pg.offset)
+    const delegateHex = ss58TryDecode(delegate)
+    const page = await delegatedVotesFor(hex, type, delegateHex, pg.size, pg.offset)
     const delegates = new Map(page.delegates.map(d => [ss58Encode(d.voter.id, chain.ss58), d]))
-    const href = (f: {type?: string; delegate?: string}) => tabHref(addr, 'delegated-votes', {type, delegate, ...f})
+    const picked = delegateHex ? ss58Encode(delegateHex, chain.ss58) : ''
+    const href = (f: {type?: string; delegate?: string}) => tabHref(addr, 'delegated-votes', {type, delegate: picked, ...f})
     return (
         <>
             <VotingHead hex={hex} chain={chain} voting={voting} />
@@ -27,7 +29,7 @@ export default async function DelegatedVotes({hex, addr, chain, sp, voting}: Tab
                     label="Delegate"
                     values={[...delegates.keys()]}
                     labelOf={a => refName(delegates.get(a)!.voter.id, delegates.get(a)!.voter, chain)}
-                    value={delegate}
+                    value={picked}
                     counts={Object.fromEntries([...delegates].map(([a, d]) => [a, d.count]))}
                     allCount={page.delegates.reduce((n, d) => n + d.count, 0)}
                     href={d => href({delegate: d})}

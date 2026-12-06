@@ -4882,9 +4882,9 @@ export interface AccountSearch {
     name?: string
 }
 
-export function accountSearch(q: string, ss58: number): AccountSearch {
+export function accountSearch(q: string): AccountSearch {
     if (!q) return {}
-    const account = ss58TryDecode(q, ss58) ?? (isH256(q) ? q.toLowerCase() : null)
+    const account = ss58TryDecode(q) ?? (isH256(q) ? q.toLowerCase() : null)
     return account != null ? {account} : {name: q}
 }
 

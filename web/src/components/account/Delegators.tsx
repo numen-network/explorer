@@ -17,7 +17,7 @@ export default async function Delegators({hex, addr, chain, sp, delegate}: TabCt
     const track = trackIds.includes(String(sp.dtrack)) ? String(sp.dtrack) : ''
     const q = loadSearch(sp).q.trim()
     const {sort: by, order: dir} = loadDelegationSort(sp)
-    const dIn = await delegationsInPage(hex, trackIds, track, accountSearch(q, chain.ss58), {by, dir}, pg.size, pg.offset)
+    const dIn = await delegationsInPage(hex, trackIds, track, accountSearch(q), {by, dir}, pg.size, pg.offset)
     // the default order stays out of the url, and a new order starts over at the first page
     const sorted = (s: typeof by, o: typeof dir): Record<string, string> => (s === 'capital' && o === 'desc' ? {sort: '', order: ''} : {sort: s, order: o})
     const href = (dtrack: string) => tabHref(addr, 'delegators', {dtrack, q, ...sorted(by, dir)})

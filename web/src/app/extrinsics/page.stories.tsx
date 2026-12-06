@@ -1,3 +1,4 @@
+import {encode} from '@subsquid/ss58'
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, userEvent, within} from 'storybook/test'
 import {ss58Encode} from '@/lib/ss58'
@@ -182,6 +183,41 @@ export const FilterSigner: StoryObj = {
 }
 
 export const FilterSignerNotAnAddress = list(take(RECENT), {signer: 'nu6LoXD3Vkgm'})
+
+const ME_KINDS: Kind[] = [
+    ['Balances.transfer_keep_alive', 6, 0],
+    ['Identity.set_identity', 1, 0],
+    ['Utility.batch_all', 2, 0],
+]
+
+// a foreign-prefix 32-byte ss58 signer filters by account id and resolves to the canonical Numen link
+export const FilterSignerForeignSs58: StoryObj = {
+    ...pageStory(
+        {
+            callKinds,
+            extrinsics: ({where}: {where?: {signer?: {id_eq?: string}}}) => (where?.signer?.id_eq === ME.id ? take(MY_BLOCKS, x => x.signer?.id === ME.id) : []),
+            calls: [],
+            extrinsicsConnection: ({where}: {where?: Where & {signer?: {id_eq?: string}}}) => (where?.signer?.id_eq === ME.id ? counting(ME_KINDS)({where}) : {totalCount: 0}),
+            callsConnection: counting(ME_KINDS),
+        },
+        {searchParams: {signer: ss58Encode(ME.id, 42)}}
+    ),
+    play: async ctx => {
+        await cardsFit(ctx)
+        expect(ctx.canvas.queryByText('not an address')).toBeNull()
+        const form = ctx.canvas.getByLabelText('Signer').closest('form')!
+        expect(within(form).getByRole('link', {name: /^nu/})).toHaveAttribute('href', `/account/${ss58Encode(ME.id, chainInfo.ss58)}`)
+        expect(ctx.canvas.getByText('9 matching')).toBeInTheDocument()
+    },
+}
+
+// a valid-checksum non-32-byte ss58 string is rejected as a signer address
+export const FilterSignerNon32ByteSs58: StoryObj = {
+    ...list(take(RECENT), {signer: encode({prefix: chainInfo.ss58, bytes: new Uint8Array(33).fill(0x22)})}),
+    play: async ({canvas}) => {
+        expect(canvas.getByText('not an address')).toBeVisible()
+    },
+}
 
 export const FilterDateRange = list(take(SEPTEMBER), {after: '2026-09-01', before: '2026-09-30'}, [
     ['Balances.transfer_keep_alive', 41, 2],

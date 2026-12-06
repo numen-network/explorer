@@ -83,7 +83,8 @@ async function SearchPage(props: PageProps<'/search'>) {
         if (hit.acc) redirect(`/account/${ss58Encode(hex, chain.ss58)}`)
     }
 
-    if (ss58TryDecode(q, chain.ss58)) redirect(`/account/${q}`)
+    const account = ss58TryDecode(q)
+    if (account) redirect(`/account/${ss58Encode(account, chain.ss58)}`)
 
     const pg = paging(sp)
     const {accounts, accountCount, tokens, tokenCount, nftCollections, nftCollectionCount} = await searchNames(q, {limit: pg.size, offset: pg.offset})

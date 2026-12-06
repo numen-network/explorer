@@ -29,7 +29,7 @@ async function PeoplePage(props: PageProps<'/people'>) {
     const {q, suffix} = loadUsernameFilters(sp)
     const query = q.trim()
     const chain = await chainProps()
-    const search = accountSearch(query, chain.ss58)
+    const search = accountSearch(query)
     const [counts, identities, pending, usernames, authorities, registrars] = await Promise.all([
         peopleCounts(),
         tab === 'identities' ? identitiesPage(search, pg.size, pg.offset) : null,

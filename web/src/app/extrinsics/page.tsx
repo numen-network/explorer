@@ -13,6 +13,7 @@ import {Label} from '@/components/ui/label'
 import {withExtrinsicErrors} from '@/lib/args'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {isDay} from '@/lib/day'
+import {isH256} from '@/lib/evm'
 import {fmtInt} from '@/lib/format'
 import {callKinds, extrinsicsPage, type ExtrinsicFilter} from '@/lib/gql'
 import {paging} from '@/lib/paging'
@@ -22,8 +23,6 @@ import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
 export const metadata = {title: 'Extrinsics'}
-
-const HEX_ID = /^0x[0-9a-fA-F]{64}$/
 
 const str = (v: string | string[] | undefined) => (typeof v === 'string' ? v : '')
 
@@ -47,7 +46,7 @@ async function ExtrinsicsPage(props: PageProps<'/extrinsics'>) {
     const methods = pallet ? kinds.filter(k => k.pallet === pallet).map(k => k.method) : []
     const method = methods.includes(str(sp.method)) ? str(sp.method) : ''
     const rawSigner = str(sp.signer).trim()
-    const signer = !rawSigner ? '' : HEX_ID.test(rawSigner) ? rawSigner.toLowerCase() : (ss58TryDecode(rawSigner, chain.ss58) ?? '')
+    const signer = !rawSigner ? '' : isH256(rawSigner) ? rawSigner.toLowerCase() : (ss58TryDecode(rawSigner) ?? '')
     const result = str(sp.result) in RESULT_LABEL ? (str(sp.result) as 'success' | 'failed' | 'unapplied') : undefined
     const after = isDay(str(sp.after)) ? str(sp.after) : ''
     const before = isDay(str(sp.before)) ? str(sp.before) : ''

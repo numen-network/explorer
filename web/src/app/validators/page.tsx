@@ -28,7 +28,7 @@ async function ValidatorList({sp, chain, head, rules}: {sp: SearchParams; chain:
     const {q, status, sort: by, order: dir} = loadValidatorFilters(sp)
     const query = q.trim()
     const sort = by ? {by, dir} : null
-    const data = await validatorsPage(windowStart(head, OFFENCE_DAYS), status, accountSearch(query, chain.ss58), sort, pg.size, pg.offset)
+    const data = await validatorsPage(windowStart(head, OFFENCE_DAYS), status, accountSearch(query), sort, pg.size, pg.offset)
     // a new order or status starts over at the first page
     const href = (state: string, order: ValidatorSort | null = sort) => {
         const qs = new URLSearchParams({...(state && {status: state}), ...(query && {q: query}), ...(order && {sort: order.by, order: order.dir})}).toString()

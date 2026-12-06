@@ -46,7 +46,7 @@ import {chainDbHead, chainProps} from '@/lib/chain'
 import {shortAddr} from '@/components/AddressText'
 import {AddrMark} from '@/components/addrHot'
 import {votesPower} from '@/lib/conviction'
-import {isRevivePaddedAccount} from '@/lib/evm'
+import {isH256, isRevivePaddedAccount} from '@/lib/evm'
 import {fmtInt, fmtPct} from '@/lib/format'
 import {accountRefs, accountSummary, blockTime, evmCounts, seatCounts, type AccountRef} from '@/lib/gql'
 import {identityJudgements} from '@/lib/identity'
@@ -57,13 +57,13 @@ import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
 
-// a url names the account by its ss58 address or its 32 byte hex id
-const accountHex = (raw: string, ss58: number) => (/^0x[0-9a-fA-F]{64}$/.test(raw) ? raw.toLowerCase() : ss58TryDecode(raw, ss58))
+// a url names the account by an ss58 address of any prefix or its 32 byte hex id
+const accountHex = (raw: string) => (isH256(raw) ? raw.toLowerCase() : ss58TryDecode(raw))
 
 export async function generateMetadata(props: PageProps<'/account/[id]'>) {
     const {id} = await props.params
     const {ss58} = await chainProps()
-    const hex = accountHex(id, ss58)
+    const hex = accountHex(id)
     return {title: `Account ${shortAddr(hex ? ss58Encode(hex, ss58) : id)}`}
 }
 
@@ -88,7 +88,7 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
     const {id: raw} = await props.params
     const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
     const revive = runsRevive(head.specVersion)
-    const hex = accountHex(raw, chain.ss58)
+    const hex = accountHex(raw)
     if (!hex) notFound()
     const numenOnlyEvm = revive && !isRevivePaddedAccount(hex)
     const addr = ss58Encode(hex, chain.ss58)

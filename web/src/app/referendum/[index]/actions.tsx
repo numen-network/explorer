@@ -42,7 +42,7 @@ export async function actionsPanel({index, sp, pg, chain}: Props) {
     const q = filters.q.trim()
     const kind = filters.action ?? undefined
     const move = filters.impact ?? undefined
-    const {actions, conn} = await referendumActions(index, {kind, move, ...accountSearch(q, chain.ss58)}, {limit: pg.size, offset: pg.offset})
+    const {actions, conn} = await referendumActions(index, {kind, move, ...accountSearch(q)}, {limit: pg.size, offset: pg.offset})
     const changes = voteChanges(await ownVoteHistory([index], actions.map(a => a.voter.id)))
     return (
         <ActionList

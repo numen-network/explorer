@@ -89,3 +89,21 @@ export const DelegatePicked: StoryObj = {
     ...story({account: voting(numn(5_000)), delegatedVotesOut: byDelegate()}, {tab: 'delegated-votes', delegate: ss58Encode(person(1).id, chainInfo.ss58)}),
     play: async ({canvasElement}) => expect((await filterOptions(canvasElement, 'Delegate'))!.filter(o => o.startsWith('['))).toEqual(['[Orbit Labs 2]']),
 }
+
+// a foreign-prefix delegate query parameter filters by account id and selects the canonical option
+export const DelegatePickedForeignSs58: StoryObj = (() => {
+    const rows = byDelegate()
+    return {
+        ...pageStory(
+            {
+                ...build({account: voting(numn(5_000)), delegatedVotesOut: rows}),
+                delegatedVotes: ({where}: {where?: {voter?: {id_eq?: string}}}) => (where?.voter?.id_eq ? rows.filter(r => r.voter.id === where.voter!.id_eq) : rows),
+            },
+            {params: {id: SUBJECT}, searchParams: {tab: 'delegated-votes', delegate: ss58Encode(person(1).id, 42)}}
+        ),
+        play: async ({canvasElement}) => {
+            expect((await filterOptions(canvasElement, 'Delegate'))!.filter(o => o.startsWith('['))).toEqual(['[Orbit Labs 2]'])
+            expect(columnTexts(canvasElement, 'Delegate')).toEqual(['Orbit Labs', 'Orbit Labs'])
+        },
+    }
+})()

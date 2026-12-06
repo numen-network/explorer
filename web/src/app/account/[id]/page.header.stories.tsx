@@ -207,3 +207,17 @@ export const QrCodeWithUsername: StoryObj = {
         expect(within(popover).getByRole('img', {name: `QR code for ${ss58Encode(SUBJECT, chainInfo.ss58)}`})).toBeVisible()
     },
 }
+
+// a foreign-prefix ss58 url renders the account with its canonical Numen address and links
+export const ForeignSs58Url: StoryObj = {
+    ...pageStory(build({account: named(identity('Aurora Labs')), transfers: accountTransfers(3)}), {params: {id: ss58Encode(SUBJECT, 0)}}),
+    play: async ({canvasElement}) => {
+        const canonical = ss58Encode(SUBJECT, chainInfo.ss58)
+        expect(heading(canvasElement)).toBe('Aurora Labs')
+        expect(addressLine(canvasElement)).toBe(canonical)
+        const nav = within(canvasElement).getByRole('navigation', {name: 'Account'})
+        for (const a of within(nav).getAllByRole('link')) {
+            expect(a.getAttribute('href')).toMatch(new RegExp(`^/account/${canonical}\\?`))
+        }
+    },
+}
