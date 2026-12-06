@@ -5435,29 +5435,104 @@ export interface SearchBountyHit {
 const SEARCH_REFERENDUM_FIELDS = 'index title description status decidingSince confirmingSince inQueue timeline track { id name }'
 const SEARCH_BOUNTY_FIELDS = 'index description value status'
 
+export interface SearchExtrinsicHit {
+    id: string
+    indexInBlock: number
+    pallet: string
+    method: string
+    success: boolean
+    block: {height: number}
+}
+
 export function searchLookups(hex66: string) {
     return gql<{
-        byHash: {height: number}[]
-        ext: {id: string}[]
-        evm: {id: string}[]
+        byHash: {height: number; hash: string}[]
+        ext: SearchExtrinsicHit[]
+        evm: {id: string; success: boolean; block: {height: number}}[]
         proposalRefs: SearchReferendumHit[]
         textActions: {referendum: SearchReferendumHit}[]
         multisigs: {multisig: AccountRef}[]
         preimages: {id: string}[]
-        acc: {id: string} | null
+        acc: AccountRef | null
     }>(
         `query ($h: String!) {
-            byHash: blocks(where: {OR: [{hash_eq: $h}, {evmHash_eq: $h}]}, limit: 1) { height }
-            ext: extrinsics(where: {hash_eq: $h}, limit: 1) { id }
-            evm: evmTransactions(where: {id_eq: $h}, limit: 1) { id }
+            byHash: blocks(where: {OR: [{hash_eq: $h}, {evmHash_eq: $h}]}, limit: 1) { height hash }
+            ext: extrinsics(where: {hash_eq: $h}, limit: 1) { id indexInBlock pallet method success block { height } }
+            evm: evmTransactions(where: {id_eq: $h}, limit: 1) { id success block { height } }
             proposalRefs: referendums(where: {proposalHash_eq: $h}, orderBy: index_DESC, limit: 100) { ${SEARCH_REFERENDUM_FIELDS} }
             textActions: metadataActions(where: {hash_eq: $h}, orderBy: id_DESC, limit: 100) { referendum { ${SEARCH_REFERENDUM_FIELDS} } }
             multisigs: multisigOps(where: {callHash_eq: $h}, orderBy: [createdBlock_DESC, id_DESC], limit: 100) { multisig { ${ACCOUNT_REF} } }
             preimages: preimages(where: {hash_eq: $h}, limit: 1) { id }
-            acc: accountById(id: $h) { id }
+            acc: accountById(id: $h) { ${ACCOUNT_REF} }
         }`,
         {h: hex66}
     )
+}
+
+export function searchByNumber(n: number) {
+    return gql<{
+        blocks: {height: number; hash: string}[]
+        referendums: SearchReferendumHit[]
+        bounties: SearchBountyHit[]
+    }>(
+        `query ($n: Int!) {
+            blocks(where: {height_eq: $n}, limit: 1) { height hash }
+            referendums(where: {index_eq: $n}, limit: 1) { ${SEARCH_REFERENDUM_FIELDS} }
+            bounties(where: {index_eq: $n}, limit: 1) { ${SEARCH_BOUNTY_FIELDS} }
+        }`,
+        {n}
+    )
+}
+
+export function searchExtrinsicAt(height: number, index: number) {
+    return gql<{extrinsics: SearchExtrinsicHit[]}>(
+        `query ($h: Int!, $i: Int!) {
+            extrinsics(where: {block: {height_eq: $h}, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method success block { height } }
+        }`,
+        {h: height, i: index}
+    ).then(r => r.extrinsics[0] ?? null)
+}
+
+export function searchReferendumByIndex(index: number) {
+    return gql<{referendums: SearchReferendumHit[]}>(
+        `query ($i: Int!) {
+            referendums(where: {index_eq: $i}, limit: 1) { ${SEARCH_REFERENDUM_FIELDS} }
+        }`,
+        {i: index}
+    ).then(r => r.referendums[0] ?? null)
+}
+
+export function searchBountyByIndex(index: number) {
+    return gql<{bounties: SearchBountyHit[]}>(
+        `query ($i: Int!) {
+            bounties(where: {index_eq: $i}, limit: 1) { ${SEARCH_BOUNTY_FIELDS} }
+        }`,
+        {i: index}
+    ).then(r => r.bounties[0] ?? null)
+}
+
+export function searchEvmAddress(address: string) {
+    return gql<{
+        tokens: TokenHit[]
+        nftCollections: NftCollectionHit[]
+        evmAddresses: {id: string; isContract: boolean}[]
+    }>(
+        `query ($a: String!) {
+            tokens(where: {id_eq: $a}, limit: 1) { id name symbol ${PAIR_FIELDS} }
+            nftCollections(where: {id_eq: $a}, limit: 1) { id standard name symbol }
+            evmAddresses(where: {id_eq: $a}, limit: 1) { id isContract }
+        }`,
+        {a: address}
+    )
+}
+
+export function searchAccountById(hex66: string) {
+    return gql<{accountById: AccountRef | null}>(
+        `query ($id: String!) {
+            accountById(id: $id) { ${ACCOUNT_REF} }
+        }`,
+        {id: hex66}
+    ).then(r => r.accountById)
 }
 
 export function addressAssetKinds(address: string) {

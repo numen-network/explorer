@@ -1,20 +1,45 @@
 const MAX_INT32 = 2_147_483_647
 const REF_SHORTCUT = /^(?:#|(?:ref|referendum)(?:\s+#?|\s*#))\s*(\d+)$/i
 const BOUNTY_SHORTCUT = /^bounty(?:\s+#?|\s*#)\s*(\d+)$/i
+const EXTRINSIC_ID = /^(\d+)-(\d+)$/
 
-export function governanceShortcut(raw: string): string | null {
+export interface GovernanceShortcut {
+    kind: 'referendum' | 'bounty'
+    index: number
+}
+
+export function parseInt32(raw: string): number | null {
+    if (!/^\d+$/.test(raw)) return null
+    const n = Number(raw)
+    return Number.isSafeInteger(n) && n <= MAX_INT32 ? n : null
+}
+
+export function parseExtrinsicId(raw: string): {height: number; index: number} | null {
+    const m = EXTRINSIC_ID.exec(raw)
+    if (!m) return null
+    const height = parseInt32(m[1])
+    const index = parseInt32(m[2])
+    return height != null && index != null ? {height, index} : null
+}
+
+export function parseGovernanceShortcut(raw: string): GovernanceShortcut | null {
     const q = raw.trim()
     const ref = REF_SHORTCUT.exec(q)
     if (ref) {
-        const n = Number(ref[1])
-        return Number.isSafeInteger(n) && n <= MAX_INT32 ? `/referendum/${n}` : null
+        const index = parseInt32(ref[1])
+        return index != null ? {kind: 'referendum', index} : null
     }
     const bounty = BOUNTY_SHORTCUT.exec(q)
     if (bounty) {
-        const n = Number(bounty[1])
-        return Number.isSafeInteger(n) && n <= MAX_INT32 ? `/bounty/${n}` : null
+        const index = parseInt32(bounty[1])
+        return index != null ? {kind: 'bounty', index} : null
     }
     return null
+}
+
+export function governanceShortcut(raw: string): string | null {
+    const hit = parseGovernanceShortcut(raw)
+    return hit ? `/${hit.kind}/${hit.index}` : null
 }
 
 export interface TextRun {

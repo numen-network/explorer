@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import {redirect} from 'next/navigation'
-import {Fragment, type ReactNode} from 'react'
+import {type ReactNode} from 'react'
 import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {Empty, EmptyDescription} from '@/components/ui/empty'
@@ -8,6 +8,7 @@ import {Item} from '@/components/ui/item'
 import AddressText from '@/components/AddressText'
 import Approx from '@/components/Approx'
 import HashText from '@/components/HashText'
+import Highlighted from '@/components/Highlighted'
 import IdentityName from '@/components/IdentityName'
 import Pager from '@/components/Pager'
 import PairBadge from '@/components/PairBadge'
@@ -23,7 +24,7 @@ import {addressAssetKinds, searchLookups, searchNames, type AccountRef, type Nft
 import {identityLabel} from '@/lib/identity'
 import {paging, type Paging} from '@/lib/paging'
 import {phaseOf} from '@/lib/referendum'
-import {governanceShortcut, highlightRuns, matchSnippet} from '@/lib/search'
+import {governanceShortcut, matchSnippet} from '@/lib/search'
 import {ss58Encode, ss58TryDecode} from '@/lib/ss58'
 
 const ROW = 'gap-3 rounded-none border-0 border-t border-border first:border-t-0 px-5 py-3 [a]:hover:bg-background/60'
@@ -36,22 +37,6 @@ function uniqueBy<T, K>(items: T[], key: (item: T) => K): T[] {
         seen.add(k)
         return true
     })
-}
-
-function Highlighted({text, query}: {text: string; query: string}) {
-    return (
-        <>
-            {highlightRuns(text, query).map((run, i) =>
-                run.match ? (
-                    <mark key={i} className="rounded-[3px] bg-warn-soft px-0.5 text-foreground">
-                        {run.text}
-                    </mark>
-                ) : (
-                    <Fragment key={i}>{run.text}</Fragment>
-                )
-            )}
-        </>
-    )
 }
 
 function AccountNames({a}: {a: AccountRef}) {
