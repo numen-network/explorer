@@ -6,6 +6,7 @@ import Link from 'next/link'
 import {notFound} from 'next/navigation'
 import CopyBtn from '@/components/CopyBtn'
 import EditedHistory from '@/components/EditedHistory'
+import FeedButton from '@/components/FeedButton'
 import Foldable from '@/components/Foldable'
 import Markdown from '@/components/Markdown'
 import {addressesIn, referendaIn} from '@/lib/chainRefs'
@@ -713,7 +714,14 @@ async function ReferendumPage(props: PageProps<'/referendum/[index]'>) {
 
     return (
         <div>
-            <h1 className="mt-6 text-lg font-semibold">Referendum #{r.index}</h1>
+            <div className="mt-6 flex items-center justify-between gap-3">
+                <h1 className="text-lg font-semibold">Referendum #{r.index}</h1>
+                <FeedButton
+                    feeds={[
+                        {href: `/referendum/${r.index}/atom.xml`, title: `Referendum #${r.index}`, description: 'Timeline, text updates, and votes'},
+                    ]}
+                />
+            </div>
 
             {/* one flat grid, so a phone reads the card, then status and tally,
                 then the tab panels. the 1fr row soaks up the side pair's

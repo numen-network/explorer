@@ -1,5 +1,6 @@
 import {notFound} from 'next/navigation'
 import AccountLink from '@/components/AccountLink'
+import FeedButton from '@/components/FeedButton'
 import Pager from '@/components/Pager'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
@@ -128,6 +129,10 @@ async function BountyPage(props: PageProps<'/bounty/[id]'>) {
             <div className="mt-6 flex flex-wrap items-center gap-3">
                 <h1 className="text-lg font-semibold">Bounty #{b.index}</h1>
                 <Badge variant={bountyStatusTone(b.status)}>{camelLabel(b.status)}</Badge>
+                <FeedButton
+                    className="ml-auto"
+                    feeds={[{href: '/treasury/atom.xml', title: 'Treasury & Bounties', description: 'Treasury spends, bounties, and child bounties'}]}
+                />
             </div>
             {b.description && <p className="mt-1.5 max-w-3xl text-sm text-muted-foreground">{b.description}</p>}
 

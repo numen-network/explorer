@@ -1,3 +1,4 @@
+import type {Metadata} from 'next'
 import Link from 'next/link'
 import type {ReactNode} from 'react'
 import {FileText} from 'lucide-react'
@@ -8,6 +9,7 @@ import {PARTICIPATION_DAYS, participationFrom} from '@/components/account/shared
 import Approx from '@/components/Approx'
 import {NONE} from '@/components/Detail'
 import EmptyList from '@/components/EmptyList'
+import FeedButton, {type FeedItem} from '@/components/FeedButton'
 import Pager from '@/components/Pager'
 import StatTile, {type StatChip} from '@/components/StatTile'
 import SearchBox from '@/components/SearchBox'
@@ -26,7 +28,8 @@ import type {Curve} from '@/lib/curves'
 import {buildGovernanceStats} from '@/lib/governanceStats'
 import {primeCallViews} from '@/lib/primeCalls'
 import {activeIssuanceOf, EMPTY_TRACK_OCCUPANCY, needsNow, ONGOING_PHASES, PHASE_LABEL, phaseOf, REFERENDUM_STATUSES, REFERENDUM_TYPE_LABEL, REFERENDUM_TYPES, referendumCountdown, trackOccupancy, type Phase, type ReferendumType} from '@/lib/referendum'
-import {delegatesPage, delegatorsPage, executedTasksPage, firstBlockSince, governanceStats, governanceSummary, preimagesPage, primeCallsCount, primeCallsPage, primeKeyChangesPage, primeOverview, referendaPage, scheduledTasksPage, specVersionAt, tracksPage, treasurySpendDetails, treasurySpendsPage, votersPage} from '@/lib/gql'
+import {delegatesPage, delegatorsPage, executedTasksPage, firstBlockSince, governanceStats, governanceSummary, preimagesPage, primeCallsCount, primeCallsPage, primeKeyChangesPage, primeOverview, referendaPage, scheduledTasksPage, specVersionAt, trackList, tracksPage, treasurySpendDetails, treasurySpendsPage, votersPage} from '@/lib/gql'
+import {atomAlternates} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
 import {blockTimeAt, blocksConstant, callPallets, loadRuntimes} from '@/lib/runtime'
 import {scheduledTaskViews} from '@/lib/scheduler'
@@ -38,7 +41,41 @@ import {DelegatesTable, DelegateVotesMatrix, DelegatorsTable, PreimagesTable, Tr
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
-export const metadata = {title: 'Governance'}
+
+export async function generateMetadata(props: PageProps<'/governance'>): Promise<Metadata> {
+    const raw = loadGovernanceFilters(await props.searchParams)
+    if (raw.tab === 'treasury') {
+        return {
+            title: 'Governance',
+            ...atomAlternates([
+                {url: '/treasury/atom.xml', title: 'Treasury & Bounties'},
+                {url: '/governance/atom.xml', title: 'Governance'},
+            ]),
+        }
+    }
+    if (raw.track) {
+        try {
+            const {tracks} = await trackList()
+            const matched = tracks.find(t => t.id === raw.track)
+            if (matched) {
+                return {
+                    title: 'Governance',
+                    ...atomAlternates([
+                        {url: `/governance/track/${matched.id}/atom.xml`, title: `Governance · ${trackLabel(matched.name)}`},
+                        {url: '/governance/atom.xml', title: 'Governance'},
+                    ]),
+                }
+            }
+        } catch {}
+    }
+    return {
+        title: 'Governance',
+        ...atomAlternates([
+            {url: '/governance/atom.xml', title: 'Governance'},
+            {url: '/treasury/atom.xml', title: 'Treasury & Bounties'},
+        ]),
+    }
+}
 
 async function preimageViews(status: string, hash: string, limit: number, offset: number) {
     const page = await preimagesPage(status, hash, limit, offset)
@@ -561,10 +598,20 @@ async function GovernancePage(props: PageProps<'/governance'>) {
         </div>
     )
 
+    const govFeed: FeedItem = {href: '/governance/atom.xml', title: 'Governance', description: 'Referenda lifecycle events'}
+    const treasuryFeed: FeedItem = {href: '/treasury/atom.xml', title: 'Treasury & Bounties', description: 'Treasury spends, bounties, and child bounties'}
+    const headerFeeds: FeedItem[] =
+        tab === 'treasury'
+            ? [treasuryFeed, govFeed]
+            : selectedTrack
+              ? [{href: `/governance/track/${selectedTrack.id}/atom.xml`, title: trackLabel(selectedTrack.name), description: `Referenda lifecycle events in ${trackLabel(selectedTrack.name)}`}, govFeed]
+              : [govFeed, treasuryFeed]
+
     return (
         <div>
-            <div className="mt-6">
+            <div className="mt-6 flex items-center justify-between gap-3">
                 <h1 className="text-lg font-semibold">Governance</h1>
+                <FeedButton feeds={headerFeeds} />
             </div>
 
             <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 lg:grid-cols-4">

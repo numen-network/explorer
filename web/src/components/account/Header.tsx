@@ -2,6 +2,7 @@ import AccountFace from '@/components/AccountFace'
 import BioDialog from '@/components/BioDialog'
 import {AddrMark} from '@/components/addrHot'
 import CopyBtn from '@/components/CopyBtn'
+import FeedButton from '@/components/FeedButton'
 import {JudgementBadge, verdictOf} from '@/components/JudgementBadge'
 import QrButton from '@/components/QrButton'
 import Socials from '@/components/Socials'
@@ -45,6 +46,16 @@ export default function Header({a, addr, roles}: {a: IdentityRef & {id: string};
                     <span className="whitespace-nowrap">
                         <CopyBtn text={addr} />
                         <QrButton text={addr} label={a.username} />
+                        <FeedButton
+                            variant="inline"
+                            feeds={[
+                                {
+                                    href: `/account/${addr}/atom.xml`,
+                                    title: 'Account activity',
+                                    description: 'Transfers, token transfers, votes, delegations, referenda, treasury payouts, and multisig',
+                                },
+                            ]}
+                        />
                     </span>
                 </div>
                 {(short || full) && (

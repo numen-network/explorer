@@ -15,6 +15,7 @@ import {columnsFor, DataTable, expander} from '@/components/DataTable'
 import {NONE} from '@/components/Detail'
 import DownloadBtn from '@/components/DownloadBtn'
 import {emptyText} from '@/components/EmptyList'
+import FeedButton from '@/components/FeedButton'
 import HashText from '@/components/HashText'
 import HelpTip from '@/components/HelpTip'
 import {INLINE_ICON_BUTTON} from '@/components/inlineIconButton'
@@ -337,11 +338,22 @@ export function TracksTable({rows, ongoing, chain}: {rows: TrackRow[]; ongoing: 
                 id: 'track',
                 header: 'Track',
                 meta: {className: 'w-full', cellClassName: 'text-[13px] font-medium'},
-                cell: ({row}) => (
-                    <Link href={governanceFiltersUrl('/governance', {track: row.original.id})} className="text-primary hover:underline">
-                        {trackLabel(row.original.name)}
-                    </Link>
-                ),
+                cell: ({row}) => {
+                    const name = trackLabel(row.original.name)
+                    return (
+                        <span className="inline-flex items-center">
+                            <Link href={governanceFiltersUrl('/governance', {track: row.original.id})} className="text-primary hover:underline">
+                                {name}
+                            </Link>
+                            <FeedButton
+                                variant="inline"
+                                ariaLabel={`Atom feed for ${name}`}
+                                feeds={[{href: `/governance/track/${row.original.id}/atom.xml`, title: name, description: `Referenda lifecycle events in ${name}`}]}
+                                className="ml-1.5"
+                            />
+                        </span>
+                    )
+                },
             }),
             tcol.display({id: 'spend', header: 'Max spend', meta: num, cell: ({row}) => (row.original.maxSpend ? fmtBalance(row.original.maxSpend, chain.decimals, chain.symbol) : '—')}),
             tcol.display({

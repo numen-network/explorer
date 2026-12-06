@@ -11,6 +11,7 @@ import {TooltipProvider} from '@/components/ui/tooltip'
 import {WellKnownProvider} from '@/components/wellKnown'
 import {chainHeads, chainProps} from '@/lib/chain'
 import {primeState} from '@/lib/gql'
+import {siteUrl} from '@/lib/metadata'
 import {loadRuntimes, runtimePrecompiles} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import './globals.css'
@@ -18,7 +19,7 @@ import './globals.css'
 const inter = Inter({subsets: ['latin'], variable: '--font-inter'})
 
 export const metadata: Metadata = {
-    metadataBase: new URL(process.env.SITE_URL?.trim() || 'https://explorer.numen-network.org'),
+    metadataBase: new URL(siteUrl()),
     title: {default: 'Numen Explorer', template: '%s · Numen Explorer'},
     description: 'Block explorer for the Numen chain',
     openGraph: {

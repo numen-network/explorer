@@ -1,3 +1,4 @@
+import type {Metadata} from 'next'
 import Link from 'next/link'
 import {Fragment} from 'react'
 import Approx from '@/components/Approx'
@@ -35,6 +36,7 @@ import {evmFailure, evmMappedAccount} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {evmLabels, homeData, type HomeEvmTxRow, type BaselineRow, type DailyRow, type HourlyRow} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
+import {atomAlternates} from '@/lib/metadata'
 import {blocksConstant, loadRuntimes, runsRevive} from '@/lib/runtime'
 import {isBehind} from '@/lib/indexing'
 import {SPEND_KIND_LABEL, spendState} from '@/lib/spends'
@@ -43,6 +45,10 @@ import {deadlines, rowHidden, upcomingWindow} from '@/lib/upcoming'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
+export const metadata: Metadata = atomAlternates([
+    {url: '/governance/atom.xml', title: 'Governance'},
+    {url: '/treasury/atom.xml', title: 'Treasury & Bounties'},
+])
 
 // both lists hold five slots so the pair stays level however little data lands
 const ROW_H = 'sm:h-[66px]'

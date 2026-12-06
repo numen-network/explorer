@@ -25,6 +25,23 @@ import {ss58Encode} from '@/lib/ss58'
 const TITLE_MAX = 80
 const DESC_MAX = 160
 
+export interface AtomAlternate {
+    url: string
+    title: string
+}
+
+export function siteUrl(): string {
+    return (process.env.SITE_URL?.trim() || 'https://explorer.numen-network.org').replace(/\/+$/, '')
+}
+
+export function atomAlternates(feeds: AtomAlternate[]): Pick<Metadata, 'alternates'> {
+    return {
+        alternates: {
+            types: {'application/atom+xml': feeds},
+        },
+    }
+}
+
 // omitting description lets Next.js inherit the root layout description instead of clearing it to null
 export function pageMeta(title: string, description?: string | null): Metadata {
     const clean = description?.trim()
@@ -112,7 +129,14 @@ export function formatReferendumMeta(r: ReferendumMetaRow, chain: Pick<ChainProp
     const desc = body
         ? truncateText(joinParts(head, body), DESC_MAX)
         : joinParts(head, call)
-    return pageMeta(title, desc)
+    return {
+        ...pageMeta(title, desc),
+        ...atomAlternates([
+            {url: `/referendum/${r.index}/atom.xml`, title: `Referendum #${r.index}`},
+            {url: `/governance/track/${r.track.id}/atom.xml`, title: `Governance · ${trackLabel(r.track.name)}`},
+            {url: '/governance/atom.xml', title: 'Governance'},
+        ]),
+    }
 }
 
 export function formatBountyMeta(b: BountyMetaRow, chain: Pick<ChainProps, 'decimals' | 'symbol'>): Metadata {
@@ -120,7 +144,10 @@ export function formatBountyMeta(b: BountyMetaRow, chain: Pick<ChainProps, 'deci
     const title = raw ? `Bounty #${b.index}: ${truncateText(raw, TITLE_MAX)}` : `Bounty #${b.index}`
     const head = joinParts(camelLabel(b.status), fmtApprox(b.value, chain.decimals, chain.symbol))
     const desc = raw.length > TITLE_MAX ? truncateText(joinParts(head, raw), DESC_MAX) : head
-    return pageMeta(title, desc)
+    return {
+        ...pageMeta(title, desc),
+        ...atomAlternates([{url: '/treasury/atom.xml', title: 'Treasury & Bounties'}]),
+    }
 }
 
 export function formatAccountMeta(
@@ -135,7 +162,8 @@ export function formatAccountMeta(
         wellKnownAccount(hex, chain.evmChainId)?.label ??
         (hex === chain.treasuryAccount ? CONFIG.wellKnown.treasury.label : undefined)
     const title = name ? `${truncateText(name, TITLE_MAX - 14)} (${short})` : `Account ${short}`
-    if (!account) return pageMeta(title, `Not activated · ${addr}`)
+    const feeds = atomAlternates([{url: `/account/${addr}/atom.xml`, title}])
+    if (!account) return {...pageMeta(title, `Not activated · ${addr}`), ...feeds}
 
     const bio = splitBio(account.identityJson).short.trim()
     const stats = joinParts(
@@ -143,7 +171,7 @@ export function formatAccountMeta(
         account.minedBlocks > 0 ? `${fmtCount(account.minedBlocks, 'block')} mined` : null
     )
     const tail = bio ? truncateText(bio, Math.max(40, DESC_MAX - stats.length - 3)) : addr
-    return pageMeta(title, joinParts(stats, tail))
+    return {...pageMeta(title, joinParts(stats, tail)), ...feeds}
 }
 
 export function formatEvmAddressMeta(

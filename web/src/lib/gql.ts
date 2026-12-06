@@ -5754,7 +5754,7 @@ export interface ReferendumMetaRow extends RefPhaseFields {
     index: number
     title: string | null
     description: string | null
-    track: {name: string}
+    track: {id: string; name: string}
     proposalPallet: string | null
     proposalMethod: string | null
     proposalAmount: string | null
@@ -5765,7 +5765,7 @@ export function referendumMeta(index: number) {
         `query ($index: Int!) {
             referendums(where: {index_eq: $index}, limit: 1) {
                 index title description status decidingSince confirmingSince inQueue timeline
-                track { name }
+                track { id name }
                 proposalPallet proposalMethod proposalAmount
             }
         }`,
@@ -5840,4 +5840,450 @@ export function nftItemMeta(address: string, tokenId: string) {
         }`,
         {col: address, itemId: `${address}-${tokenId}`}
     )
+}
+
+export interface FeedReferendumRow {
+    id: string
+    index: number
+    title: string | null
+    description: string | null
+    status: string
+    proposalPallet: string | null
+    proposalMethod: string | null
+    proposalAmount: string | null
+    proposalPayouts: number | null
+    track: {id: string; index: number; name: string}
+    submitter: AccountRef | null
+    timeline: unknown
+}
+
+export interface FeedTrackInfo {
+    id: string
+    index: number
+    name: string
+}
+
+const FEED_REFERENDUM_FIELDS = `id index title description status proposalPallet proposalMethod proposalAmount proposalPayouts track { id index name } submitter { ${ACCOUNT_REF} } timeline`
+
+export async function governanceFeedData(limit: number, trackId?: string): Promise<{track: FeedTrackInfo | null; referendums: FeedReferendumRow[]}> {
+    if (trackId != null) {
+        const res = await gql<{tracks: FeedTrackInfo[]; referendums: FeedReferendumRow[]}>(
+            `query ($track: String!, $limit: Int!) {
+                tracks(where: {id_eq: $track}, limit: 1) { id index name }
+                referendums(where: {track: {id_eq: $track}}, orderBy: [lastActivityAt_DESC, index_DESC], limit: $limit) { ${FEED_REFERENDUM_FIELDS} }
+            }`,
+            {track: trackId, limit}
+        )
+        return {track: res.tracks[0] ?? null, referendums: res.referendums}
+    }
+    const res = await gql<{referendums: FeedReferendumRow[]}>(
+        `query ($limit: Int!) {
+            referendums(orderBy: [lastActivityAt_DESC, index_DESC], limit: $limit) { ${FEED_REFERENDUM_FIELDS} }
+        }`,
+        {limit}
+    )
+    return {track: null, referendums: res.referendums}
+}
+
+export interface FeedMetadataActionRow {
+    id: string
+    method: string
+    hash: string
+    title: string | null
+    description: string | null
+    block: number
+    timestamp: string
+}
+
+export interface FeedVotingActionRow extends VoteShape {
+    id: string
+    method: string
+    delegatedVotes: string
+    block: number
+    indexInBlock: number
+    timestamp: string
+    voter: AccountRef
+    delegator: AccountRef | null
+}
+
+export interface ReferendumFeedData {
+    referendum: FeedReferendumRow | null
+    metadataActions: FeedMetadataActionRow[]
+    votingActions: FeedVotingActionRow[]
+}
+
+export async function referendumFeedData(index: number, limit: number): Promise<ReferendumFeedData> {
+    const res = await gql<{
+        referendums: FeedReferendumRow[]
+        metadataActions: FeedMetadataActionRow[]
+        votingActions: FeedVotingActionRow[]
+    }>(
+        `query ($index: Int!, $limit: Int!) {
+            referendums(where: {index_eq: $index}, limit: 1) { ${FEED_REFERENDUM_FIELDS} }
+            metadataActions(where: {referendum: {index_eq: $index}}, orderBy: [block_DESC, id_DESC], limit: $limit) {
+                id method hash title description block timestamp
+            }
+            votingActions(where: {referendum: {index_eq: $index}}, orderBy: [block_DESC, indexInBlock_DESC], limit: $limit) {
+                id method kind aye conviction balance ayeAmount nayAmount abstainAmount votes delegatedVotes block indexInBlock timestamp
+                voter { ${ACCOUNT_REF} }
+                delegator { ${ACCOUNT_REF} }
+            }
+        }`,
+        {index, limit}
+    )
+    return {
+        referendum: res.referendums[0] ?? null,
+        metadataActions: res.metadataActions,
+        votingActions: res.votingActions,
+    }
+}
+
+export interface FeedTreasuryEventRow {
+    id: string
+    method: string
+    indexInBlock: number
+    args: Record<string, unknown> | null
+    block: {height: number; timestamp: string | null}
+    extrinsic: {id: string} | null
+    call: {origin: AccountRef | null} | null
+}
+
+export interface FeedTreasuryRemovalRow {
+    id: string
+    args: Record<string, unknown> | null
+    block: {height: number; timestamp: string | null}
+    extrinsic: {id: string} | null
+    origin: AccountRef | null
+}
+
+export interface FeedTreasurySpendInfo {
+    id: string
+    kind: string
+    amount: string
+    status: string
+    block: number
+    referendum: {index: number; title: string | null} | null
+    beneficiary: AccountRef
+}
+
+export interface FeedBountyRow {
+    id: string
+    index: number
+    description: string | null
+    value: string
+    payout: string | null
+    status: string
+    createdAt: number
+    updatedAt: number
+    timeline: unknown
+    proposer: AccountRef | null
+    curator: AccountRef | null
+    beneficiary: AccountRef | null
+    referendum: {index: number; title: string | null} | null
+}
+
+export interface FeedChildBountyEventRow {
+    id: string
+    method: string
+    indexInBlock: number
+    args: Record<string, unknown> | null
+    block: {height: number; timestamp: string | null}
+    extrinsic: {id: string} | null
+}
+
+export interface FeedChildBountyInfo {
+    id: string
+    childIndex: number
+    description: string | null
+    value: string
+    payout: string | null
+    status: string
+    parent: {index: number; description: string | null}
+    curator: AccountRef | null
+    beneficiary: AccountRef | null
+}
+
+export interface TreasuryFeedData {
+    treasuryEvents: FeedTreasuryEventRow[]
+    removals: FeedTreasuryRemovalRow[]
+    spendsById: Record<string, FeedTreasurySpendInfo>
+    bounties: FeedBountyRow[]
+    childBountyEvents: FeedChildBountyEventRow[]
+    childBountiesById: Record<string, FeedChildBountyInfo>
+}
+
+const TREASURY_FEED_METHODS = '["SpendApproved", "AssetSpendApproved", "Awarded", "Paid", "PaymentFailed", "SpendProcessed", "AssetSpendVoided"]'
+const CHILD_BOUNTY_FEED_METHODS = '["Added", "Awarded", "Claimed", "Canceled"]'
+
+function spendIdFromEvent(method: string, args: Record<string, unknown> | null): string | null {
+    if (!args) return null
+    if (method === 'SpendApproved' || method === 'Awarded') {
+        return args.proposalIndex != null ? `local-${args.proposalIndex}` : null
+    }
+    return args.index != null ? `spend-${args.index}` : null
+}
+
+export async function treasuryFeedData(limit: number): Promise<TreasuryFeedData> {
+    const raw = await gql<{
+        treasuryEvents: FeedTreasuryEventRow[]
+        removals: FeedTreasuryRemovalRow[]
+        bounties: FeedBountyRow[]
+        childBountyEvents: FeedChildBountyEventRow[]
+    }>(
+        `query ($limit: Int!) {
+            treasuryEvents: events(where: {pallet_eq: "Treasury", method_in: ${TREASURY_FEED_METHODS}}, orderBy: id_DESC, limit: $limit) {
+                id method indexInBlock args block { height timestamp } extrinsic { id } call { origin { ${ACCOUNT_REF} } }
+            }
+            removals: calls(where: {pallet_eq: "Treasury", method_eq: "remove_approval", success_eq: true}, orderBy: id_DESC, limit: $limit) {
+                id args block { height timestamp } extrinsic { id } origin { ${ACCOUNT_REF} }
+            }
+            bounties(orderBy: [updatedAt_DESC, index_DESC], limit: $limit) {
+                id index description value payout status createdAt updatedAt timeline
+                proposer { ${ACCOUNT_REF} } curator { ${ACCOUNT_REF} } beneficiary { ${ACCOUNT_REF} }
+                referendum { index title }
+            }
+            childBountyEvents: events(where: {pallet_eq: "ChildBounties", method_in: ${CHILD_BOUNTY_FEED_METHODS}}, orderBy: id_DESC, limit: $limit) {
+                id method indexInBlock args block { height timestamp } extrinsic { id }
+            }
+        }`,
+        {limit}
+    )
+
+    const spendIds = [
+        ...new Set([
+            ...raw.treasuryEvents.map(e => spendIdFromEvent(e.method, e.args)).filter((x): x is string => x != null),
+            ...raw.removals
+                .map(c => (c.args?.proposalId != null ? `local-${c.args.proposalId}` : null))
+                .filter((x): x is string => x != null),
+        ]),
+    ]
+    const childIds = [
+        ...new Set(
+            raw.childBountyEvents
+                .map(e => (e.args?.index != null && e.args?.childIndex != null ? `${e.args.index}-${e.args.childIndex}` : null))
+                .filter((x): x is string => x != null)
+        ),
+    ]
+
+    const spendsById: Record<string, FeedTreasurySpendInfo> = {}
+    const childBountiesById: Record<string, FeedChildBountyInfo> = {}
+    if (spendIds.length > 0 || childIds.length > 0) {
+        const parts: string[] = []
+        const vars: string[] = []
+        const values: Record<string, unknown> = {}
+        if (spendIds.length > 0) {
+            vars.push('$spendIds: [String!]')
+            values.spendIds = spendIds
+            parts.push(
+                `treasurySpends(where: {id_in: $spendIds}, limit: ${spendIds.length}) { id kind amount status block referendum { index title } beneficiary { ${ACCOUNT_REF} } }`
+            )
+        }
+        if (childIds.length > 0) {
+            vars.push('$childIds: [String!]')
+            values.childIds = childIds
+            parts.push(
+                `childBounties(where: {id_in: $childIds}, limit: ${childIds.length}) { id childIndex description value payout status parent { index description } curator { ${ACCOUNT_REF} } beneficiary { ${ACCOUNT_REF} } }`
+            )
+        }
+        const extra = await gql<{treasurySpends?: FeedTreasurySpendInfo[]; childBounties?: FeedChildBountyInfo[]}>(
+            `query (${vars.join(', ')}) { ${parts.join('\n')} }`,
+            values
+        )
+        for (const s of extra.treasurySpends ?? []) spendsById[s.id] = s
+        for (const c of extra.childBounties ?? []) childBountiesById[c.id] = c
+    }
+
+    return {...raw, spendsById, childBountiesById}
+}
+
+export interface FeedAccountTransferRow {
+    id: string
+    amount: string
+    timestamp: string
+    block: {height: number}
+    extrinsic: {id: string} | null
+    from: AccountRef
+    to: AccountRef
+}
+
+export interface FeedAccountTokenTransferRow {
+    id: string
+    from: string
+    to: string
+    amount: string
+    thirdParty: boolean
+    logIndex: number
+    timestamp: string
+    block: {height: number}
+    transaction: {id: string} | null
+    extrinsic: {id: string} | null
+    token: {id: string; name: string | null; symbol: string | null; decimals: number | null}
+}
+
+export interface FeedAccountVoteRow extends VoteShape {
+    id: string
+    method: string
+    delegatedVotes: string
+    block: number
+    indexInBlock: number
+    timestamp: string
+    referendum: {index: number; title: string | null}
+}
+
+export interface FeedAccountDelegationRow {
+    id: string
+    method: string
+    conviction: string | null
+    balance: string | null
+    block: number
+    indexInBlock: number
+    timestamp: string
+    track: {id: string; name: string}
+    who?: AccountRef
+    target?: AccountRef
+}
+
+export interface FeedAccountReferendumRow {
+    index: number
+    title: string | null
+    submittedAt: number
+    submittedTimestamp: string
+    track: {id: string; name: string}
+    proposalAmount: string | null
+    proposalPallet: string | null
+    proposalMethod: string | null
+}
+
+export interface FeedAccountPayoutRow {
+    id: string
+    source: string
+    role: string
+    amount: string
+    block: number
+    spend: {id: string} | null
+    bounty: {index: number; description: string | null} | null
+    childBounty: {id: string; childIndex: number; description: string | null; parent: {index: number}} | null
+}
+
+export interface FeedAccountMultisigRow {
+    id: string
+    multisig: AccountRef
+    callHash: string
+    status: string
+    threshold: number
+    timeline: unknown
+}
+
+export interface AccountFeedData {
+    account: (AccountRef & {evmAddress: string | null}) | null
+    transfers: FeedAccountTransferRow[]
+    tokenTransfers: FeedAccountTokenTransferRow[]
+    votingActions: FeedAccountVoteRow[]
+    delegOut: FeedAccountDelegationRow[]
+    delegIn: FeedAccountDelegationRow[]
+    referendums: FeedAccountReferendumRow[]
+    treasuryPayouts: FeedAccountPayoutRow[]
+    payoutBlockTimes: Record<number, string | null>
+    multisigOps: FeedAccountMultisigRow[]
+}
+
+const FEED_ACCOUNT_TRANSFER_FIELDS = `id amount timestamp block { height } extrinsic { id } from { ${ACCOUNT_REF} } to { ${ACCOUNT_REF} }`
+const FEED_TOKEN_TRANSFER_FIELDS = `id from to amount thirdParty logIndex timestamp block { height } transaction { id } extrinsic { id } token { id name symbol decimals }`
+
+export async function accountFeedData(idHex: string, limit: number): Promise<AccountFeedData> {
+    const base = await gql<{
+        accountById: (AccountRef & {evmAddress: string | null}) | null
+        transfersOut: FeedAccountTransferRow[]
+        transfersIn: FeedAccountTransferRow[]
+        votingActions: FeedAccountVoteRow[]
+        delegOut: FeedAccountDelegationRow[]
+        delegIn: FeedAccountDelegationRow[]
+        referendums: FeedAccountReferendumRow[]
+        treasuryPayouts: FeedAccountPayoutRow[]
+        msigAccount: FeedAccountMultisigRow[]
+        msigSigner: FeedAccountMultisigRow[]
+    }>(
+        `query ($id: String!, $limit: Int!) {
+            accountById(id: $id) { ${ACCOUNT_REF} evmAddress }
+            transfersOut: transfers(where: {from: {id_eq: $id}}, orderBy: ${TRANSFER_ORDER}, limit: $limit) { ${FEED_ACCOUNT_TRANSFER_FIELDS} }
+            transfersIn: transfers(where: {to: {id_eq: $id}}, orderBy: ${TRANSFER_ORDER}, limit: $limit) { ${FEED_ACCOUNT_TRANSFER_FIELDS} }
+            votingActions(where: ${OWN_VOTE_ACTIONS}, orderBy: [block_DESC, indexInBlock_DESC], limit: $limit) {
+                id method kind aye conviction balance ayeAmount nayAmount abstainAmount votes delegatedVotes block indexInBlock timestamp
+                referendum { index title }
+            }
+            delegOut: delegationActions(where: {who: {id_eq: $id}}, orderBy: [block_DESC, indexInBlock_DESC], limit: $limit) {
+                id method conviction balance block indexInBlock timestamp track { id name } target { ${ACCOUNT_REF} }
+            }
+            delegIn: delegationActions(where: {target: {id_eq: $id}}, orderBy: [block_DESC, indexInBlock_DESC], limit: $limit) {
+                id method conviction balance block indexInBlock timestamp track { id name } who { ${ACCOUNT_REF} }
+            }
+            referendums(where: {submitter: {id_eq: $id}}, orderBy: [submittedAt_DESC, index_DESC], limit: $limit) {
+                index title submittedAt submittedTimestamp track { id name } proposalAmount proposalPallet proposalMethod
+            }
+            treasuryPayouts(where: {account: {id_eq: $id}}, orderBy: id_DESC, limit: $limit) {
+                id source role amount block spend { id } bounty { index description } childBounty { id childIndex description parent { index } }
+            }
+            msigAccount: multisigOps(where: {multisig: {id_eq: $id}}, orderBy: [updatedBlock_DESC, id_DESC], limit: 20) {
+                id multisig { ${ACCOUNT_REF} } callHash status threshold timeline
+            }
+            msigSigner: multisigOps(where: {signatories_containsAny: [$id]}, orderBy: [updatedBlock_DESC, id_DESC], limit: 20) {
+                id multisig { ${ACCOUNT_REF} } callHash status threshold timeline
+            }
+        }`,
+        {id: idHex, limit}
+    )
+
+    const transferMap = new Map<string, FeedAccountTransferRow>()
+    for (const t of [...base.transfersOut, ...base.transfersIn]) transferMap.set(t.id, t)
+
+    const msigMap = new Map<string, FeedAccountMultisigRow>()
+    for (const m of [...base.msigAccount, ...base.msigSigner]) msigMap.set(m.id, m)
+
+    const evm = base.accountById?.evmAddress ?? null
+    const payoutHeights = [...new Set(base.treasuryPayouts.map(p => p.block))]
+    let tokenTransfers: FeedAccountTokenTransferRow[] = []
+    const payoutBlockTimes: Record<number, string | null> = {}
+
+    if (evm != null || payoutHeights.length > 0) {
+        const parts: string[] = []
+        const vars: string[] = []
+        const values: Record<string, unknown> = {}
+        if (evm != null) {
+            vars.push('$evm: String!', '$limit: Int!')
+            values.evm = evm
+            values.limit = limit
+            parts.push(
+                `tokenOut: tokenTransfers(where: {AND: [{from_eq: $evm}, ${NOT_POISONING}]}, orderBy: ${TOKEN_TRANSFER_ORDER}, limit: $limit) { ${FEED_TOKEN_TRANSFER_FIELDS} }`,
+                `tokenIn: tokenTransfers(where: {AND: [{to_eq: $evm}, ${NOT_POISONING}]}, orderBy: ${TOKEN_TRANSFER_ORDER}, limit: $limit) { ${FEED_TOKEN_TRANSFER_FIELDS} }`
+            )
+        }
+        if (payoutHeights.length > 0) {
+            vars.push('$heights: [Int!]')
+            values.heights = payoutHeights
+            parts.push(`blocks(where: {height_in: $heights}, limit: ${payoutHeights.length}) { height timestamp }`)
+        }
+        const extra = await gql<{
+            tokenOut?: FeedAccountTokenTransferRow[]
+            tokenIn?: FeedAccountTokenTransferRow[]
+            blocks?: {height: number; timestamp: string | null}[]
+        }>(`query (${vars.join(', ')}) { ${parts.join('\n')} }`, values)
+
+        const tokMap = new Map<string, FeedAccountTokenTransferRow>()
+        for (const t of [...(extra.tokenOut ?? []), ...(extra.tokenIn ?? [])]) tokMap.set(t.id, t)
+        tokenTransfers = [...tokMap.values()]
+        for (const b of extra.blocks ?? []) payoutBlockTimes[b.height] = b.timestamp
+    }
+
+    return {
+        account: base.accountById,
+        transfers: [...transferMap.values()],
+        tokenTransfers,
+        votingActions: base.votingActions,
+        delegOut: base.delegOut,
+        delegIn: base.delegIn,
+        referendums: base.referendums,
+        treasuryPayouts: base.treasuryPayouts,
+        payoutBlockTimes,
+        multisigOps: [...msigMap.values()],
+    }
 }
