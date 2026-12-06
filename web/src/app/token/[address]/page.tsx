@@ -30,7 +30,8 @@ import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {collectDecodedParamAddresses, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
-import {blockTime, evmActivity, evmLabels, nftCollectionById, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenHolderLookup, tokenPools, type TokenHolderRow, type TokenRow} from '@/lib/gql'
+import {blockTime, evmActivity, evmLabels, nftCollectionById, pairSwapCounts, tokenDetail, tokenHolderBalances, tokenHolderLookup, tokenMeta, tokenPools, type TokenHolderRow, type TokenRow} from '@/lib/gql'
+import {formatTokenMeta, pageMeta} from '@/lib/metadata'
 import {
     NFT_HOLDERS_TIP as HOLDERS_TIP,
     NFT_ISSUER_TIP as ISSUER_TIP,
@@ -106,8 +107,14 @@ function PairReservesTile({
 }
 
 export async function generateMetadata(props: PageProps<'/token/[address]'>) {
-    const {address} = await props.params
-    return {title: `Token ${shortHash(address)}`}
+    const {address: raw} = await props.params
+    const fallback = `Token ${shortHash(raw)}`
+    if (!isH160(raw)) return pageMeta(fallback)
+    try {
+        const [chain, {tokenById}] = await Promise.all([chainProps(), tokenMeta(raw.toLowerCase())])
+        if (tokenById) return formatTokenMeta(tokenById, chain)
+    } catch {}
+    return pageMeta(fallback)
 }
 
 function holdersHref(address: string, q: string) {

@@ -5620,3 +5620,224 @@ export function supplyData() {
         }`
     )
 }
+
+export interface AccountMetaRow extends AccountRef {
+    balance: string
+    minedBlocks: number
+}
+
+export function accountMeta(idHex: string) {
+    return gql<{accountById: AccountMetaRow | null}>(
+        `query ($id: String!) {
+            accountById(id: $id) { ${ACCOUNT_REF} balance minedBlocks }
+        }`,
+        {id: idHex}
+    )
+}
+
+export interface EvmAddressMetaData {
+    evmAddress: {id: string; isContract: boolean; txCount: number} | null
+    contract: {id: string; calls: number} | null
+    asToken: ({id: string; name: string | null; symbol: string | null} & TokenPair) | null
+    asNft: {id: string; standard: string; name: string | null; symbol: string | null} | null
+    mapped: {id: string; balance: string}[]
+    fallback: {id: string; balance: string} | null
+}
+
+export function evmAddressMeta(address: string, fallbackAccount: string) {
+    return gql<EvmAddressMetaData>(
+        `query ($a: String!, $fallback: String!) {
+            evmAddress: evmAddressById(id: $a) { id isContract txCount }
+            contract: contractById(id: $a) { id calls }
+            asToken: tokenById(id: $a) { id name symbol ${PAIR_FIELDS} }
+            asNft: nftCollectionById(id: $a) { id standard name symbol }
+            mapped: accounts(where: {evmAddress_eq: $a}, limit: 1) { id balance }
+            fallback: accountById(id: $fallback) { id balance }
+        }`,
+        {a: address, fallback: fallbackAccount}
+    )
+}
+
+export interface BlockMetaRow {
+    height: number
+    hash: string
+    timestamp: string | null
+    finalized: boolean
+    extrinsicCount: number
+    eventCount: number
+    author: AccountRef | null
+}
+
+export function blockMeta(idOrHash: string) {
+    const byHeight = /^\d+$/.test(idOrHash)
+    const where = byHeight ? '{height_eq: $height}' : '{OR: [{hash_eq: $hash}, {evmHash_eq: $hash}]}'
+    return gql<{blocks: BlockMetaRow[]}>(
+        `query (${byHeight ? '$height: Int!' : '$hash: String!'}) {
+            blocks(where: ${where}, limit: 1) { height hash timestamp finalized extrinsicCount eventCount author { ${ACCOUNT_REF} } }
+        }`,
+        byHeight ? {height: Number(idOrHash)} : {hash: idOrHash.toLowerCase()}
+    )
+}
+
+export interface ExtrinsicMetaRow {
+    id: string
+    indexInBlock: number
+    pallet: string
+    method: string
+    success: boolean
+    fee: string | null
+    tip: string | null
+    block: {height: number; timestamp: string | null}
+    signer: AccountRef | null
+}
+
+const EXTRINSIC_META_FIELDS = `id indexInBlock pallet method success fee tip block { height timestamp } signer { ${ACCOUNT_REF} }`
+
+export function extrinsicMeta(height: number, index: number) {
+    return gql<{extrinsics: ExtrinsicMetaRow[]}>(
+        `query ($height: Int!, $index: Int!) {
+            extrinsics(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_META_FIELDS} }
+        }`,
+        {height, index}
+    )
+}
+
+export function extrinsicHashMeta(hash: string) {
+    return gql<{extrinsics: ExtrinsicMetaRow[]; conn: {totalCount: number}}>(
+        `query ($h: String!) {
+            extrinsics(where: {hash_eq: $h}, orderBy: id_ASC, limit: 1) { ${EXTRINSIC_META_FIELDS} }
+            conn: extrinsicsConnection(where: {hash_eq: $h}, orderBy: id_ASC) { totalCount }
+        }`,
+        {h: hash.toLowerCase()}
+    )
+}
+
+export interface EventMetaRow {
+    indexInBlock: number
+    pallet: string
+    method: string
+    phase: string
+    block: {height: number; timestamp: string | null}
+    extrinsic: {id: string} | null
+}
+
+export function eventMeta(height: number, index: number) {
+    return gql<{events: EventMetaRow[]}>(
+        `query ($height: Int!, $index: Int!) {
+            events(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { indexInBlock pallet method phase block { height timestamp } extrinsic { id } }
+        }`,
+        {height, index}
+    )
+}
+
+export interface EvmTxMetaRow {
+    id: string
+    from: string
+    to: string | null
+    contractAddress: string | null
+    value: string
+    success: boolean
+    timestamp: string
+    block: {height: number}
+}
+
+export function evmTxMeta(hash: string) {
+    return gql<{evmTransactionById: EvmTxMetaRow | null}>(
+        `query ($hash: String!) {
+            evmTransactionById(id: $hash) { id from to contractAddress value success timestamp block { height } }
+        }`,
+        {hash: hash.toLowerCase()}
+    )
+}
+
+export interface ReferendumMetaRow extends RefPhaseFields {
+    index: number
+    title: string | null
+    description: string | null
+    track: {name: string}
+    proposalPallet: string | null
+    proposalMethod: string | null
+    proposalAmount: string | null
+}
+
+export function referendumMeta(index: number) {
+    return gql<{referendums: ReferendumMetaRow[]}>(
+        `query ($index: Int!) {
+            referendums(where: {index_eq: $index}, limit: 1) {
+                index title description status decidingSince confirmingSince inQueue timeline
+                track { name }
+                proposalPallet proposalMethod proposalAmount
+            }
+        }`,
+        {index}
+    )
+}
+
+export interface BountyMetaRow {
+    index: number
+    description: string | null
+    status: string
+    value: string
+}
+
+export function bountyMeta(index: number) {
+    return gql<{bounties: BountyMetaRow[]}>(
+        `query ($index: Int!) {
+            bounties(where: {index_eq: $index}, limit: 1) { index description status value }
+        }`,
+        {index}
+    )
+}
+
+export interface TokenMetaRow extends TokenPair {
+    id: string
+    name: string | null
+    symbol: string | null
+    decimals: number | null
+    totalSupply: string | null
+    holderCount: number
+    transferCount: number
+}
+
+export function tokenMeta(address: string) {
+    return gql<{tokenById: TokenMetaRow | null}>(
+        `query ($id: String!) {
+            tokenById(id: $id) { id name symbol decimals totalSupply holderCount transferCount ${PAIR_FIELDS} }
+        }`,
+        {id: address}
+    )
+}
+
+export interface NftCollectionMetaRow {
+    id: string
+    standard: string
+    name: string | null
+    symbol: string | null
+    tokenCount: number
+    holderCount: number
+    transferCount: number
+}
+
+export function nftCollectionMeta(address: string) {
+    return gql<{nftCollectionById: NftCollectionMetaRow | null}>(
+        `query ($id: String!) {
+            nftCollectionById(id: $id) { id standard name symbol tokenCount holderCount transferCount }
+        }`,
+        {id: address}
+    )
+}
+
+export interface NftItemMetaData {
+    nftCollectionById: {id: string; standard: string; name: string | null; symbol: string | null} | null
+    nftTokenById: {tokenId: string; owner: string | null; totalSupply: string | null; holderCount: number; transferCount: number} | null
+}
+
+export function nftItemMeta(address: string, tokenId: string) {
+    return gql<NftItemMetaData>(
+        `query ($col: String!, $itemId: String!) {
+            nftCollectionById(id: $col) { id standard name symbol }
+            nftTokenById(id: $itemId) { tokenId owner totalSupply holderCount transferCount }
+        }`,
+        {col: address, itemId: `${address}-${tokenId}`}
+    )
+}

@@ -31,7 +31,8 @@ import {aggregateMethodDistribution, aggregateTopCallers, callingOverviewWindow}
 import {evmMappedAccount, isH160, isRevivePaddedAccount} from '@/lib/evm'
 import {decodeEvmTxMethods, resolveContractMethods} from '@/lib/evmDecode'
 import {collectDecodedParamAddresses, resolveEvmLabel, uniqueEvmAddresses} from '@/lib/evmLabels'
-import {blockTimes, contractCallingOverview, evmAddressData, evmLabels} from '@/lib/gql'
+import {blockTimes, contractCallingOverview, evmAddressData, evmAddressMeta, evmLabels} from '@/lib/gql'
+import {formatEvmAddressMeta, pageMeta} from '@/lib/metadata'
 import {fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
 import {paging} from '@/lib/paging'
 import {loadRuntimes, runsRevive, runtimePrecompiles} from '@/lib/runtime'
@@ -67,8 +68,18 @@ function BlockAt({height, iso}: {height: number; iso: string | null}) {
 }
 
 export async function generateMetadata(props: PageProps<'/address/[address]'>) {
-    const {address} = await props.params
-    return {title: `EVM ${shortHash(address)}`}
+    const {address: raw} = await props.params
+    const fallback = `EVM ${shortHash(raw)}`
+    if (!isH160(raw)) return pageMeta(fallback)
+    const address = raw.toLowerCase()
+    try {
+        const [chain, head] = await Promise.all([chainProps(), chainDbHead(), loadRuntimes()])
+        const revive = runsRevive(head.specVersion)
+        const data = await evmAddressMeta(address, evmMappedAccount(address, revive))
+        return formatEvmAddressMeta(address, data, revive, chain, runtimePrecompiles())
+    } catch {
+        return pageMeta(fallback)
+    }
 }
 
 async function EvmAddressPage(props: PageProps<'/address/[address]'>) {

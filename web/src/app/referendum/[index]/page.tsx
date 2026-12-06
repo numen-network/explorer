@@ -36,7 +36,8 @@ import {approxParts, camelLabel, fmtBalance, fmtInt, fmtPct, fmtSpan, pctToNum, 
 import {activeIssuanceOf, approvalOf, confirmEstimate, isLive, originName, phaseFraction, phaseOf, tallyTargets} from '@/lib/referendum'
 import {blockTimeAt, blocksConstant, loadRuntimes} from '@/lib/runtime'
 import {spendPeriodAt} from '@/lib/spendPeriod'
-import {accountRefs, bountiesByIndex, eventsByIds, indexTitles, referendumDetail, specVersionAt, tallySnapshots, type ReferendumDepositRow, type TimelineEventRow} from '@/lib/gql'
+import {accountRefs, bountiesByIndex, eventsByIds, indexTitles, referendumDetail, referendumMeta, specVersionAt, tallySnapshots, type ReferendumDepositRow, type TimelineEventRow} from '@/lib/gql'
+import {formatReferendumMeta, pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
 import {ss58Encode} from '@/lib/ss58'
@@ -51,7 +52,13 @@ export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(props: PageProps<'/referendum/[index]'>) {
     const {index} = await props.params
-    return {title: `Referendum #${index}`}
+    const fallback = `Referendum #${index}`
+    if (!/^\d+$/.test(index)) return pageMeta(fallback)
+    try {
+        const [chain, {referendums}] = await Promise.all([chainProps(), referendumMeta(Number(index))])
+        if (referendums[0]) return formatReferendumMeta(referendums[0], chain)
+    } catch {}
+    return pageMeta(fallback)
 }
 
 // the events a referendum raises on its way, read as steps on the rail

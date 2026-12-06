@@ -48,7 +48,8 @@ import {AddrMark} from '@/components/addrHot'
 import {votesPower} from '@/lib/conviction'
 import {isH256, isRevivePaddedAccount} from '@/lib/evm'
 import {fmtInt, fmtPct} from '@/lib/format'
-import {accountRefs, accountSummary, blockTime, evmCounts, seatCounts, type AccountRef} from '@/lib/gql'
+import {accountMeta, accountRefs, accountSummary, blockTime, evmCounts, seatCounts, type AccountRef} from '@/lib/gql'
+import {formatAccountMeta, pageMeta} from '@/lib/metadata'
 import {identityJudgements} from '@/lib/identity'
 import {loadRuntimes, runsRevive} from '@/lib/runtime'
 import {ss58Encode, ss58TryDecode} from '@/lib/ss58'
@@ -62,9 +63,16 @@ const accountHex = (raw: string) => (isH256(raw) ? raw.toLowerCase() : ss58TryDe
 
 export async function generateMetadata(props: PageProps<'/account/[id]'>) {
     const {id} = await props.params
-    const {ss58} = await chainProps()
     const hex = accountHex(id)
-    return {title: `Account ${shortAddr(hex ? ss58Encode(hex, ss58) : id)}`}
+    try {
+        const chain = await chainProps()
+        if (!hex) return pageMeta(`Account ${shortAddr(id)}`)
+        const addr = ss58Encode(hex, chain.ss58)
+        const {accountById} = await accountMeta(hex)
+        return formatAccountMeta(hex, addr, accountById, chain)
+    } catch {
+        return pageMeta(`Account ${shortAddr(id)}`)
+    }
 }
 
 function NotActivated({hex, addr, symbol}: {hex: string; addr: string; symbol: string}) {

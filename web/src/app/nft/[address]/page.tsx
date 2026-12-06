@@ -34,9 +34,11 @@ import {
     nftCollectionHolderBalances,
     nftCollectionHolders,
     nftCollectionInventory,
+    nftCollectionMeta,
     nftCollectionTransfers,
     nftHolderLookup,
 } from '@/lib/gql'
+import {formatNftCollectionMeta, pageMeta} from '@/lib/metadata'
 import {
     NFT_HOLDERS_TIP,
     NFT_ISSUER_TIP,
@@ -59,8 +61,14 @@ import {NftHoldersTable} from './tables'
 export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(props: PageProps<'/nft/[address]'>) {
-    const {address} = await props.params
-    return {title: `NFT ${shortHash(address)}`}
+    const {address: raw} = await props.params
+    const fallback = `NFT ${shortHash(raw)}`
+    if (!isH160(raw)) return pageMeta(fallback)
+    try {
+        const [chain, {nftCollectionById}] = await Promise.all([chainProps(), nftCollectionMeta(raw.toLowerCase())])
+        if (nftCollectionById) return formatNftCollectionMeta(nftCollectionById, chain)
+    } catch {}
+    return pageMeta(fallback)
 }
 
 function holdersHref(address: string, q: string) {

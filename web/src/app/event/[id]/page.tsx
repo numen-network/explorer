@@ -5,19 +5,27 @@ import {TimeCell} from '@/components/TimeCell'
 import {BlockLink, ExtrinsicLink} from '@/components/links'
 import {describeEvent} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
-import {eventDetail} from '@/lib/gql'
+import {eventDetail, eventMeta} from '@/lib/gql'
+import {formatEventMeta, pageMeta} from '@/lib/metadata'
 import {markArgs} from '@/lib/argMarks'
 import {loadRuntimes} from '@/lib/runtime'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
 
+const CANONICAL = /^(\d+)-(\d+)$/
+
 export async function generateMetadata(props: PageProps<'/event/[id]'>) {
     const {id} = await props.params
-    return {title: `Event ${id}`}
+    const fallback = `Event ${id}`
+    const canonical = CANONICAL.exec(id)
+    if (!canonical) return pageMeta(fallback)
+    try {
+        const {events} = await eventMeta(Number(canonical[1]), Number(canonical[2]))
+        if (events[0]) return formatEventMeta(events[0])
+    } catch {}
+    return pageMeta(fallback)
 }
-
-const CANONICAL = /^(\d+)-(\d+)$/
 
 async function EventPage(props: PageProps<'/event/[id]'>) {
     await loadRuntimes()

@@ -21,7 +21,8 @@ import {contractData} from '@/lib/contract'
 import {isH160} from '@/lib/evm'
 import {collectDecodedParamAddresses, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtInt, shortHash} from '@/lib/format'
-import {blockTime, evmLabels, nftItemDetail} from '@/lib/gql'
+import {blockTime, evmLabels, nftItemDetail, nftItemMeta} from '@/lib/gql'
+import {formatNftItemMeta, pageMeta} from '@/lib/metadata'
 import {
     NFT_HOLDERS_TIP,
     NFT_HOLDER_TIP,
@@ -46,8 +47,16 @@ import {NftItemInventoryTable} from './tables'
 export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(props: PageProps<'/nft/[address]/[tokenId]'>) {
-    const {address, tokenId} = await props.params
-    return {title: `NFT ${shortHash(address)} #${shortTokenId(tokenId)}`}
+    const {address: rawAddr, tokenId: rawId} = await props.params
+    const fallback = `NFT ${shortHash(rawAddr)} #${shortTokenId(rawId)}`
+    if (!isH160(rawAddr)) return pageMeta(fallback)
+    const tokenId = parseUint256(rawId)
+    if (tokenId == null) return pageMeta(fallback)
+    try {
+        const meta = formatNftItemMeta(await nftItemMeta(rawAddr.toLowerCase(), tokenId))
+        if (meta) return meta
+    } catch {}
+    return pageMeta(fallback)
 }
 
 async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {

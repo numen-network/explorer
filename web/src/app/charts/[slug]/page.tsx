@@ -53,6 +53,7 @@ import {
 import {fmtInt, fmtPct, pctToNum, planckToNum} from '@/lib/format'
 import {chartActiveAccountPeriods, chartLockDays, chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
+import {pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
 import {buildSupplyProjection} from '@/lib/supplyProjection'
@@ -62,7 +63,8 @@ export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(props: PageProps<'/charts/[slug]'>) {
     const {slug} = await props.params
-    return {title: chartBySlug(slug)?.title ?? 'Charts'}
+    const def = chartBySlug(slug)
+    return pageMeta(def?.title ?? 'Charts', def?.about)
 }
 
 export function generateStaticParams() {

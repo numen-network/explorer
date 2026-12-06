@@ -21,7 +21,9 @@ import {Item} from '@/components/ui/item'
 import {describeError, describeRemarks, withCallViews, withEventViews} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
 import {extrinsicPath, fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
-import {extrinsicDetail, extrinsicMatches, extrinsicMultisigOps, extrinsicNeighbors, type ExtrinsicHit} from '@/lib/gql'
+import {extrinsicDetail, extrinsicHashMeta, extrinsicMatches, extrinsicMeta, extrinsicMultisigOps, extrinsicNeighbors, type ExtrinsicHit} from '@/lib/gql'
+import {isH256} from '@/lib/evm'
+import {formatExtrinsicMeta, pageMeta} from '@/lib/metadata'
 import {paging, type Paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
 import {loadRuntimes} from '@/lib/runtime'
@@ -31,12 +33,25 @@ import {MultisigPanel} from './multisig'
 
 export const dynamic = 'force-dynamic'
 
+const CANONICAL = /^(\d+)-(\d+)$/
+
 export async function generateMetadata(props: PageProps<'/extrinsic/[id]'>) {
     const {id} = await props.params
-    return {title: `Extrinsic ${decodeURIComponent(id).startsWith('0x') ? shortHash(id) : id}`}
+    const raw = decodeURIComponent(id)
+    const fallback = `Extrinsic ${raw.startsWith('0x') ? shortHash(raw) : raw}`
+    const canonical = CANONICAL.exec(raw)
+    try {
+        if (canonical) {
+            const [chain, {extrinsics}] = await Promise.all([chainProps(), extrinsicMeta(Number(canonical[1]), Number(canonical[2]))])
+            if (extrinsics[0]) return formatExtrinsicMeta(extrinsics[0], chain)
+        } else if (isH256(raw)) {
+            const [chain, {extrinsics, conn}] = await Promise.all([chainProps(), extrinsicHashMeta(raw)])
+            if (conn.totalCount === 1 && extrinsics[0]) return formatExtrinsicMeta(extrinsics[0], chain)
+            if (conn.totalCount > 1) return pageMeta(`Extrinsic ${shortHash(raw)}`, `${fmtCount(conn.totalCount, 'extrinsic')} share this hash`)
+        }
+    } catch {}
+    return pageMeta(fallback)
 }
-
-const CANONICAL = /^(\d+)-(\d+)$/
 
 // two extrinsics can share a hash, picking one of them silently would be a lie
 function Ambiguous({hash, hits, total, pg}: {hash: string; hits: ExtrinsicHit[]; total: number; pg: Paging}) {

@@ -2,6 +2,7 @@ import type {Metadata} from 'next'
 import type {ReactNode} from 'react'
 import {Inter} from 'next/font/google'
 import {NuqsAdapter} from 'nuqs/adapters/next/app'
+import ogImage from '@/assets/og.png'
 import Footer from '@/components/Footer'
 import IndexerBanner from '@/components/IndexerBanner'
 import Nav from '@/components/Nav'
@@ -17,8 +18,18 @@ import './globals.css'
 const inter = Inter({subsets: ['latin'], variable: '--font-inter'})
 
 export const metadata: Metadata = {
+    metadataBase: new URL(process.env.SITE_URL?.trim() || 'https://explorer.numen-network.org'),
     title: {default: 'Numen Explorer', template: '%s · Numen Explorer'},
     description: 'Block explorer for the Numen chain',
+    openGraph: {
+        type: 'website',
+        siteName: 'Numen Explorer',
+        images: [{url: ogImage.src, width: ogImage.width, height: ogImage.height, alt: 'Numen Explorer'}],
+    },
+    twitter: {
+        card: 'summary_large_image',
+        site: '@NumenOnchain',
+    },
 }
 
 export default async function RootLayout({children}: {children: ReactNode}) {

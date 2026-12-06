@@ -10,7 +10,8 @@ import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {chainProps} from '@/lib/chain'
 import {camelLabel, fmtBalance} from '@/lib/format'
-import {bountyDetail, eventsByIds, type AccountRef} from '@/lib/gql'
+import {bountyDetail, bountyMeta, eventsByIds, type AccountRef} from '@/lib/gql'
+import {formatBountyMeta, pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
 import {ss58Encode} from '@/lib/ss58'
 import {ChildBountiesTable} from './table'
@@ -41,7 +42,13 @@ const STEP_LABEL: Record<string, string> = {
 
 export async function generateMetadata(props: PageProps<'/bounty/[id]'>) {
     const {id} = await props.params
-    return {title: `Bounty #${id}`}
+    const fallback = `Bounty #${id}`
+    if (!/^\d+$/.test(id)) return pageMeta(fallback)
+    try {
+        const [chain, {bounties}] = await Promise.all([chainProps(), bountyMeta(Number(id))])
+        if (bounties[0]) return formatBountyMeta(bounties[0], chain)
+    } catch {}
+    return pageMeta(fallback)
 }
 
 async function BountyPage(props: PageProps<'/bounty/[id]'>) {

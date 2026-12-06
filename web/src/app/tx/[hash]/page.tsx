@@ -21,11 +21,12 @@ import {PoisoningMark, poisoningRow} from '@/components/Poisoning'
 import {EvmLabelsProvider} from '@/components/wellKnown'
 import {chainProps} from '@/lib/chain'
 import {dispatchErrorName} from '@/lib/args'
-import {evmFailure, evmRevertReason, evmTxTypeLabel, exitDetail} from '@/lib/evm'
+import {evmFailure, evmRevertReason, evmTxTypeLabel, exitDetail, isH256} from '@/lib/evm'
 import {decodeEvmTx} from '@/lib/evmDecode'
 import {collectDecodedCallAddresses, collectDecodedLogAddresses, uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtInt, shortHash} from '@/lib/format'
-import {evmLabels, evmTxDetail, evmTxNeighbors} from '@/lib/gql'
+import {evmLabels, evmTxDetail, evmTxMeta, evmTxNeighbors} from '@/lib/gql'
+import {formatEvmTxMeta, pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
@@ -35,7 +36,13 @@ export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(props: PageProps<'/tx/[hash]'>) {
     const {hash} = await props.params
-    return {title: `EVM Tx ${shortHash(hash)}`}
+    const fallback = `EVM Tx ${shortHash(hash)}`
+    if (!isH256(hash)) return pageMeta(fallback)
+    try {
+        const [chain, {evmTransactionById}] = await Promise.all([chainProps(), evmTxMeta(hash)])
+        if (evmTransactionById) return formatEvmTxMeta(evmTransactionById, chain)
+    } catch {}
+    return pageMeta(fallback)
 }
 
 async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {

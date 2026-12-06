@@ -28,7 +28,8 @@ import {parseDigest} from '@/lib/digest'
 import {isH256} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtCount, fmtInt, fmtPct, shortHash} from '@/lib/format'
-import {blockCallMix, blockDetail, callKinds, evmLabels} from '@/lib/gql'
+import {blockCallMix, blockDetail, blockMeta, callKinds, evmLabels} from '@/lib/gql'
+import {formatBlockMeta, pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
 import {blockMaxLength, blockMaxRefTime, loadRuntimes} from '@/lib/runtime'
@@ -40,7 +41,13 @@ export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(props: PageProps<'/block/[id]'>) {
     const {id} = await props.params
-    return {title: /^\d+$/.test(id) ? `Block #${fmtInt(id)}` : `Block ${shortHash(id)}`}
+    const fallback = /^\d+$/.test(id) ? `Block #${fmtInt(id)}` : `Block ${shortHash(id)}`
+    if (!/^\d+$/.test(id) && !isH256(id)) return pageMeta(fallback)
+    try {
+        const [chain, {blocks}] = await Promise.all([chainProps(), blockMeta(id)])
+        if (blocks[0]) return formatBlockMeta(blocks[0], chain)
+    } catch {}
+    return pageMeta(fallback)
 }
 
 async function BlockPage(props: PageProps<'/block/[id]'>) {
