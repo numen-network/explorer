@@ -1,0 +1,194 @@
+import type {StoryObj} from '@storybook/nextjs-vite'
+import {expect, screen, within} from 'storybook/test'
+import {parseAbi, toFunctionSelector} from 'viem'
+import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, REVERT, reviveTx, SELECTOR, units, WTMR} from '../../../../mock/fixtures/evm.js'
+import {HEAD} from '../../../../mock/fixtures.js'
+import {all, cardsFit, columnTexts, expectPagersFit} from '../../../.storybook/fit'
+import {fourbyte} from '../../../.storybook/fourbyte'
+import {pageMeta} from '../../../.storybook/page'
+import {sourcifyByAddress} from '../../../.storybook/sourcify'
+import TxsPage from './page'
+import {CONTRACT_ADDR, HYPERLANE_BRIDGE, LP_TOKEN, txsStory, wellKnown} from './page.stories.helpers'
+
+export default {title: 'Pages/EVM Transactions/List', ...pageMeta(TxsPage), decorators: [wellKnown]}
+
+const BRIDGE_ABI = parseAbi(['function transferRemote(uint32 destination, bytes32 recipient, uint256 amount)'])
+const TRANSFER_REMOTE_SEL = toFunctionSelector(BRIDGE_ABI[0]).toLowerCase()
+const FOURBYTE_SEL = toFunctionSelector('function claimRewards(uint256)').toLowerCase()
+const UNKNOWN_SEL = '0x7c39d130'
+
+const MIXED_ROWS = [
+    // Sourcify verified method call to well-known contract (confirming block > finalizedHead)
+    evmTx(HEAD - 1, 0, {
+        from: evmAddress(1),
+        to: HYPERLANE_BRIDGE,
+        value: units(1_359, 18),
+        input: calldata(TRANSFER_REMOTE_SEL, 8453, evmAddress(2), units(1_359, 18)),
+        gasUsed: '85079',
+        gasPrice: '360000000000',
+        timestamp: '2026-11-20T11:59:20.000Z',
+        extrinsic: {fee: '30628440000000000', tip: '0'},
+    }),
+    // Builtin ERC20 approve call on token with logo
+    evmTx(HEAD - 5, 0, {
+        from: evmAddress(2),
+        to: WTMR.id,
+        value: '0',
+        input: calldata(SELECTOR.approve, HYPERLANE_BRIDGE, units(500, 1)),
+        timestamp: '2026-11-20T11:58:40.000Z',
+        extrinsic: {fee: '46120000000000000', tip: '1000000000000000'},
+    }),
+    // 4byte resolved method call on LP contract
+    evmTx(HEAD - 10, 0, {
+        from: evmAddress(3),
+        to: LP_TOKEN.id,
+        value: '0',
+        input: calldata(FOURBYTE_SEL, 42),
+        timestamp: '2026-11-20T11:57:50.000Z',
+    }),
+    // Plain native transfer
+    evmTx(HEAD - 15, 0, {
+        from: evmAddress(4),
+        to: evmAddress(5),
+        value: units(2_500, 18),
+        input: '0x',
+        timestamp: '2026-11-20T11:57:00.000Z',
+    }),
+    // Contract creation with contractAddress
+    evmTx(HEAD - 20, 0, {
+        from: evmAddress(6),
+        to: null,
+        contractAddress: CONTRACT_ADDR,
+        value: '0',
+        input: bytecode(256),
+        gasLimit: '3000000',
+        gasUsed: '756000',
+        ...exit(EXIT.returned),
+        timestamp: '2026-11-20T11:56:10.000Z',
+    }),
+    // Unknown 4-byte selector with Frontier OutOfGas failure
+    evmTx(HEAD - 25, 0, {
+        from: evmAddress(7),
+        to: CONTRACT_ADDR,
+        value: units(110, 18),
+        input: calldata(UNKNOWN_SEL, 1),
+        ...exit(EXIT.outOfGas),
+        timestamp: '2026-11-20T11:55:20.000Z',
+    }),
+    // Revive failed contract creation with null contractAddress and dispatchError
+    reviveTx(HEAD - 30, 0, {
+        from: evmAddress(8),
+        to: null,
+        contractAddress: null,
+        value: '0',
+        input: bytecode(128),
+        dispatchError: REVERT.contractReverted,
+        timestamp: '2026-11-20T11:54:30.000Z',
+    }),
+    // Short (<4 bytes) calldata with null fee/tip
+    evmTx(HEAD - 35, 0, {
+        from: evmAddress(9),
+        to: evmAddress(10),
+        value: '0',
+        input: '0x1234',
+        inputSelector: null,
+        timestamp: '2026-11-20T11:53:40.000Z',
+        extrinsic: {fee: null, tip: null},
+    }),
+]
+
+const MIXED_MSW = [
+    sourcifyByAddress({[HYPERLANE_BRIDGE]: {body: {match: 'exact_match', abi: BRIDGE_ABI}}}),
+    fourbyte({functions: {[FOURBYTE_SEL]: [{name: 'claimRewards(uint256)'}]}}),
+]
+
+export const Empty: StoryObj = {
+    ...txsStory([], {total: 0}),
+    play: all(cardsFit, async ({canvas}) => {
+        await expect(canvas.getByText('A total of 0 transactions')).toBeVisible()
+        await expect(canvas.getByText('No EVM transactions yet.')).toBeVisible()
+    }),
+}
+
+export const One: StoryObj = {
+    ...txsStory([MIXED_ROWS[3]], {total: 1}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('A total of 1 transaction')).toBeVisible()
+        expect(columnTexts(canvasElement, 'Value (NUMN)')).toEqual(['2,500'])
+        expect(columnTexts(canvasElement, 'Result')).toEqual(['Success'])
+        expectPagersFit(canvasElement)
+    }),
+}
+
+// exercises Sourcify/builtin/4byte/unknown/transfer/create/short methods, labels, Frontier & Revive errors, and null fee
+export const Many: StoryObj = {
+    ...txsStory(MIXED_ROWS, {total: MIXED_ROWS.length, msw: MIXED_MSW}),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        await expect(canvas.getByText(`A total of ${MIXED_ROWS.length} transactions`)).toBeVisible()
+        expect(columnTexts(canvasElement, /^Transaction Type/)).toEqual([
+            'transferRemote',
+            'approve',
+            'claimRewards',
+            'Transfer',
+            'Create Contract',
+            UNKNOWN_SEL,
+            'Create Contract',
+            '—',
+        ])
+        expect(columnTexts(canvasElement, 'Result')).toEqual(['Success', 'Success', 'Success', 'Success', 'Success', 'Error', 'Revert', 'Success'])
+        expect(columnTexts(canvasElement, 'Fee (NUMN)')[1]).toBe('0.04712')
+        expect(columnTexts(canvasElement, 'Fee (NUMN)')[7]).toBe('—')
+        expect(columnTexts(canvasElement, 'To')[0]).toContain('Hyperlane Bridge')
+        expect(columnTexts(canvasElement, 'To')[4]).toMatch(/^create → SC 0x/)
+        expect(columnTexts(canvasElement, 'To')[6]).toBe('create')
+
+        const table = within(canvas.getByRole('table'))
+        await userEvent.hover(table.getByText('Error'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('OutOfGas')
+        await userEvent.unhover(table.getByText('Error'))
+
+        await userEvent.hover(table.getByText('Revert'))
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Revive.ContractReverted')
+        await userEvent.unhover(table.getByText('Revert'))
+
+        expectPagersFit(canvasElement)
+    }),
+}
+
+const TWENTY = Array.from({length: 20}, (_, i) =>
+    evmTx(HEAD - 5 - i * 3, 0, {
+        from: evmAddress(i % 10),
+        to: evmAddress((i % 10) + 10),
+        value: units((i + 1) * 12.5, 18),
+        timestamp: `2026-11-20T11:${String(59 - i).padStart(2, '0')}:00.000Z`,
+    })
+)
+
+export const Pagination: StoryObj = {
+    ...txsStory(TWENTY, {total: 454, searchParams: {page: '2'}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('A total of 454 transactions')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'page 2', current: 'page'})).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const Extremes: StoryObj = {
+    ...txsStory(
+        [
+            evmTx(HEAD - 2, 0, {
+                from: evmAddress(1),
+                to: HYPERLANE_BRIDGE,
+                value: '15388900448275479983615',
+                input: calldata(SELECTOR.swapExactETHForTokens, 1, 2, 3, 4),
+                timestamp: '2026-11-20T11:58:00.000Z',
+                extrinsic: {fee: '987654321012345678', tip: '123456789000000'},
+            }),
+        ],
+        {total: 1}
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Value (NUMN)')).toEqual(['15,388.900448275479983615'])
+        expect(columnTexts(canvasElement, 'Fee (NUMN)')).toEqual(['0.987777777801345678'])
+    }),
+}

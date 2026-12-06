@@ -17,7 +17,7 @@ import {InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput} from '@/
 import {contractEventsFilters, parseBlockFilter} from '@/lib/actionFilters'
 import type {ChainProps} from '@/lib/chain'
 import type {DecodedEventLog, EvmTxMethod} from '@/lib/evmCallData'
-import {MethodCell} from './tables'
+import {MethodCell} from '@/components/MethodCell'
 
 const EVENT_LOG_TIP = 'Event logs are used by developers or external UI providers for keeping track of contract actions and for auditing'
 

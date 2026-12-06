@@ -53,6 +53,8 @@ const preview: Preview = {
                         'Blocks',
                         'Transfers',
                         'Extrinsics',
+                        'EVM Transactions',
+                        ['Overview', 'List'],
                         'Events',
                         'Accounts',
                         ['Tabs', 'Balance', 'Locked', 'Sent', 'Received', 'Fees'],

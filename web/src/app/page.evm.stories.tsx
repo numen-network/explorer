@@ -32,7 +32,7 @@ export const Many: StoryObj = {
 
 // what the sender paid comes first, the rest of its legs behind a count, and a tx that moved
 // nothing for the sender shows the value it carried
-export const ViewAll: StoryObj = {...pageStory(home(many), open), play: async ({canvasElement}) => expect(viewAll(canvasElement, 'Activity')).toHaveAttribute('href', '/extrinsics?pallet=Ethereum&method=transact')}
+export const ViewAll: StoryObj = {...pageStory(home(many), open), play: async ({canvasElement}) => expect(viewAll(canvasElement, 'Activity')).toHaveAttribute('href', '/txs')}
 
 export const Amounts: StoryObj = {
     ...pageStory(home(many), open),
@@ -74,4 +74,4 @@ export const UnderRevive: StoryObj = {
     },
 }
 
-export const ViewAllUnderRevive: StoryObj = {...pageStory(home(reviveMany), open), play: async ({canvasElement}) => expect(viewAll(canvasElement, 'Activity')).toHaveAttribute('href', '/extrinsics?pallet=Revive&method=eth_transact')}
+export const ViewAllUnderRevive: StoryObj = {...pageStory(home(reviveMany), open), play: async ({canvasElement}) => expect(viewAll(canvasElement, 'Activity')).toHaveAttribute('href', '/txs')}

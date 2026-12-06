@@ -43,6 +43,11 @@ export const EventsActive: Story = {parameters: at('/events'), play: all(lit('/e
 // /event/<id> shares a prefix with /events without belonging to it
 export const EventDetailNoneActive: Story = {parameters: at('/event/1000000-3'), play: all(lit()!, current()!)}
 
+export const TxsActive: Story = {parameters: at('/txs'), play: all(lit('/txs')!, current('/txs')!)}
+
+// /tx/<hash> does not light up /txs
+export const TxDetailNoneActive: Story = {parameters: at('/tx/0x1234'), play: all(lit()!, current()!)}
+
 export const NoChainName: Story = {args: {chain: ''}, parameters: at('/')}
 
 export const LongChainName: Story = {

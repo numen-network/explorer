@@ -152,8 +152,7 @@ function EvmMoved({tx, chain}: {tx: HomeEvmTxRow; chain: {decimals: number; symb
 }
 
 const GOV_MORE: Record<string, string> = {referenda: '/governance', spends: '/governance?tab=treasury'}
-// the EVM list leads to the extrinsics that carry Ethereum transactions under the runtime of the newest indexed block
-const activityMore = (revive: boolean): Record<string, string> => ({transfers: '/transfers', evm: revive ? '/extrinsics?pallet=Revive&method=eth_transact' : '/extrinsics?pallet=Ethereum&method=transact'})
+const ACTIVITY_MORE: Record<string, string> = {transfers: '/transfers', evm: '/txs'}
 
 const chosen = (panels: Panel[], param: string | string[] | undefined) => (panels.find(p => p.slug === param) ?? panels[0]).slug
 
@@ -506,7 +505,7 @@ async function Home({searchParams}: PageProps<'/'>) {
                 <div className="min-w-0">
                     <div className="mb-3 flex items-baseline justify-between gap-4">
                         <TabNav variant="heading" items={activity.items} aria-label="Activity" />
-                        <Link href={activityMore(runsRevive(head.specVersion))[activity.active.slug]} className="pr-2 text-sm whitespace-nowrap text-primary hover:underline">
+                        <Link href={ACTIVITY_MORE[activity.active.slug]} className="pr-2 text-sm whitespace-nowrap text-primary hover:underline">
                             View all <Jump />
                         </Link>
                     </div>

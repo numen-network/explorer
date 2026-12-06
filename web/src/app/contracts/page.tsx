@@ -32,6 +32,7 @@ import {
     type ContractRankTab,
     type ContractTab,
 } from '@/lib/contractRankings'
+import {utcYesterdayBounds} from '@/lib/day'
 import {isH160} from '@/lib/evm'
 import {plainEvmLabel, tokenMapOf, uniqueEvmAddresses, type EvmLabelContext} from '@/lib/evmLabels'
 import {fmtInt, fmtPct} from '@/lib/format'
@@ -68,7 +69,6 @@ import {ContractRankTable, ContractsListTable, type ContractsListEntry, type Con
 export const dynamic = 'force-dynamic'
 export const metadata = {title: 'Contracts'}
 
-const DAY_MS = 86_400_000
 const MAX_NAME_SEARCH_WARM = 200
 const OTHER_LABEL = 'All other contracts'
 const TOTAL_CALLERS_TIP = 'Distinct accounts that called at least one smart contract in this period'
@@ -79,15 +79,6 @@ const STATUS_LABEL: Record<ContractStatus, string> = {
 }
 
 type SearchParams = Record<string, string | string[] | undefined>
-
-function utcYesterdayBounds(headIso: string | null): {dayId: string; startMs: number; endMs: number} | null {
-    if (headIso == null) return null
-    const ms = Date.parse(headIso)
-    if (!Number.isFinite(ms)) return null
-    const endMs = Math.floor(ms / DAY_MS) * DAY_MS
-    const startMs = endMs - DAY_MS
-    return {dayId: new Date(startMs).toISOString().slice(0, 10), startMs, endMs}
-}
 
 function YesterdayDelta({value}: {value: number | null}) {
     if (value == null) return <span className="text-dim">{NONE}</span>

@@ -2,50 +2,18 @@
 
 import {useMemo} from 'react'
 import {columnsFor, DataTable} from '@/components/DataTable'
+import {NONE, SELF} from '@/components/Detail'
 import {BlockLink, EvmAddrLink, EvmTxLink} from '@/components/links'
+import {MethodCell} from '@/components/MethodCell'
 import {TimeCell, TimeModeButton} from '@/components/TimeCell'
-import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
 import type {ChainProps} from '@/lib/chain'
 import {evmFailure, evmTxTypeLabel} from '@/lib/evm'
 import type {EvmTxMethod} from '@/lib/evmCallData'
 import {fmtBalance} from '@/lib/format'
 import type {EvmTxRow} from '@/lib/gql'
-import {NONE, SELF} from '@/components/Detail'
 
 const xcol = columnsFor<EvmTxRow>()
-
-export function MethodCell({method, symbol}: {method: EvmTxMethod | undefined; symbol: string}) {
-    if (!method || method.kind === 'none') return NONE
-    switch (method.kind) {
-        case 'call': {
-            const tip = method.signature ? (method.source === '4byte' ? `${method.signature} · 4byte` : method.signature) : method.label
-            return (
-                <Tip text={tip}>
-                    <Badge variant="primary" className="inline-block max-w-[140px] truncate align-middle font-mono">
-                        {method.label}
-                    </Badge>
-                </Tip>
-            )
-        }
-        case 'transfer':
-            return (
-                <Tip text={`Transfer ${symbol}`}>
-                    <Badge variant="idle">{method.label}</Badge>
-                </Tip>
-            )
-        case 'create':
-            return <Badge variant="idle">{method.label}</Badge>
-        case 'unknown':
-            return (
-                <Tip text={method.label}>
-                    <Badge variant="idle" className="font-mono">
-                        {method.label}
-                    </Badge>
-                </Tip>
-            )
-    }
-}
 
 export function EvmTxsTable({rows, addr, chain, methods = {}}: {rows: EvmTxRow[]; addr: string; chain: ChainProps; methods?: Record<string, EvmTxMethod>}) {
     const columns = useMemo(() => {

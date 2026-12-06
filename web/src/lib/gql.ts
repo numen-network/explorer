@@ -3583,11 +3583,78 @@ export interface EvmTxRow {
     extrinsic: {id: string}
 }
 
+export interface EvmTxListRow extends EvmTxRow {
+    extrinsic: {id: string; fee: string | null; tip: string | null}
+}
+
+export interface EvmTxsOverview {
+    total: number
+    yesterdayTotal: number | null
+    yesterdayTransfers: number | null
+    yesterdayCalls: number | null
+    yesterdayCreates: number | null
+    yesterdayFees: string | null
+    yesterdayGasUsed: string | null
+}
+
 export interface EvmTxDetailRow extends EvmTxRow {
     extrinsic: {id: string; fee: string | null; tip: string | null; transfers: TransferRow[]; calls: {events: {args: {extraData?: string} | null}[]}[]}
 }
 
 const EVM_TX_FIELDS = `id txIndex from to contractAddress value input inputSelector nonce gasLimit gasUsed gasPrice txType success exitReason dispatchError timestamp block { height specVersion } extrinsic { id }`
+
+export async function evmTxsPage(
+    limit: number,
+    offset: number,
+    head: number,
+    yesterday: {dayId: string; startIso: string; endIso: string} | null
+): Promise<{rows: EvmTxListRow[]; overview: EvmTxsOverview}> {
+    const vars = ['$limit: Int!', '$offset: Int!', '$head: Int!']
+    const fields = [
+        `rows: evmTransactions(where: {block: {height_lte: $head}}, orderBy: [timestamp_DESC, txIndex_DESC], limit: $limit, offset: $offset) { ${EVM_TX_FIELDS} extrinsic { fee tip } }`,
+        `total: evmTransactionsConnection(orderBy: id_ASC, where: {block: {height_lte: $head}}) { totalCount }`,
+    ]
+    const values: Record<string, unknown> = {limit, offset, head}
+
+    if (yesterday != null) {
+        vars.push('$yesterdayId: String!', '$yStart: DateTime!', '$yEnd: DateTime!')
+        const yWhere = 'timestamp_gte: $yStart, timestamp_lt: $yEnd, block: {height_lte: $head}'
+        fields.push(
+            `yesterdayDaily: dailyStats(where: {id_eq: $yesterdayId}, limit: 1) { evmFees evmGasUsed }`,
+            `yesterdayTotal: evmTransactionsConnection(orderBy: id_ASC, where: {${yWhere}}) { totalCount }`,
+            `yesterdayTransfers: evmTransactionsConnection(orderBy: id_ASC, where: {${yWhere}, to_isNull: false, input_eq: "0x"}) { totalCount }`,
+            `yesterdayCreates: evmTransactionsConnection(orderBy: id_ASC, where: {${yWhere}, to_isNull: true}) { totalCount }`,
+            `yesterdayCalls: evmTransactionsConnection(orderBy: id_ASC, where: {${yWhere}, to_isNull: false, inputSelector_isNull: false}) { totalCount }`
+        )
+        values.yesterdayId = yesterday.dayId
+        values.yStart = yesterday.startIso
+        values.yEnd = yesterday.endIso
+    }
+
+    const raw = await gql<{
+        rows: EvmTxListRow[]
+        total: {totalCount: number}
+        yesterdayDaily?: {evmFees: string; evmGasUsed: string}[]
+        yesterdayTotal?: {totalCount: number}
+        yesterdayTransfers?: {totalCount: number}
+        yesterdayCreates?: {totalCount: number}
+        yesterdayCalls?: {totalCount: number}
+    }>(`query (${vars.join(', ')}) {\n            ${fields.join('\n            ')}\n        }`, values)
+
+    const day = raw.yesterdayDaily?.[0]
+    return {
+        rows: raw.rows,
+        overview: {
+            total: raw.total.totalCount,
+            yesterdayTotal: yesterday == null ? null : (raw.yesterdayTotal?.totalCount ?? 0),
+            yesterdayTransfers: yesterday == null ? null : (raw.yesterdayTransfers?.totalCount ?? 0),
+            yesterdayCalls: yesterday == null ? null : (raw.yesterdayCalls?.totalCount ?? 0),
+            yesterdayCreates: yesterday == null ? null : (raw.yesterdayCreates?.totalCount ?? 0),
+            yesterdayFees: yesterday == null ? null : (day?.evmFees ?? '0'),
+            yesterdayGasUsed: yesterday == null ? null : (day?.evmGasUsed ?? '0'),
+        },
+    }
+}
 
 export function evmTxDetail(hash: string, page: Slice) {
     const tx = '{transaction: {id_eq: $id}}'
