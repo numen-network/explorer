@@ -115,7 +115,7 @@ const preview: Preview = {
                             'Treasury Pot',
                         ],
                         'Search',
-                        ['Query', 'Tabs', 'Accounts', 'Tokens'],
+                        ['Query', 'Tabs', 'Accounts', 'Tokens', 'Referenda', 'Bounties'],
                         'Block',
                         ['Overview', 'Tabs', 'Extrinsics', 'Transfers | Native', 'Transfers | Tokens', 'Transfers | NFTs', 'Events', 'Logs'],
                         'Extrinsic',

@@ -5413,12 +5413,47 @@ export async function issuanceHistory(): Promise<{days: {id: string; tsFirst: st
     return {days: dailyStats, height: blocks[0]?.height ?? null}
 }
 
+export interface SearchReferendumHit {
+    index: number
+    title: string | null
+    description: string | null
+    status: string
+    decidingSince: number | null
+    confirmingSince: number | null
+    inQueue: boolean | null
+    timeline: unknown
+    track: {id: string; name: string}
+}
+
+export interface SearchBountyHit {
+    index: number
+    description: string | null
+    value: string
+    status: string
+}
+
+const SEARCH_REFERENDUM_FIELDS = 'index title description status decidingSince confirmingSince inQueue timeline track { id name }'
+const SEARCH_BOUNTY_FIELDS = 'index description value status'
+
 export function searchLookups(hex66: string) {
-    return gql<{byHash: {height: number}[]; ext: {id: string}[]; evm: {id: string}[]; acc: {id: string} | null}>(
+    return gql<{
+        byHash: {height: number}[]
+        ext: {id: string}[]
+        evm: {id: string}[]
+        proposalRefs: SearchReferendumHit[]
+        textActions: {referendum: SearchReferendumHit}[]
+        multisigs: {multisig: AccountRef}[]
+        preimages: {id: string}[]
+        acc: {id: string} | null
+    }>(
         `query ($h: String!) {
             byHash: blocks(where: {OR: [{hash_eq: $h}, {evmHash_eq: $h}]}, limit: 1) { height }
             ext: extrinsics(where: {hash_eq: $h}, limit: 1) { id }
             evm: evmTransactions(where: {id_eq: $h}, limit: 1) { id }
+            proposalRefs: referendums(where: {proposalHash_eq: $h}, orderBy: index_DESC, limit: 100) { ${SEARCH_REFERENDUM_FIELDS} }
+            textActions: metadataActions(where: {hash_eq: $h}, orderBy: id_DESC, limit: 100) { referendum { ${SEARCH_REFERENDUM_FIELDS} } }
+            multisigs: multisigOps(where: {callHash_eq: $h}, orderBy: [createdBlock_DESC, id_DESC], limit: 100) { multisig { ${ACCOUNT_REF} } }
+            preimages: preimages(where: {hash_eq: $h}, limit: 1) { id }
             acc: accountById(id: $h) { id }
         }`,
         {h: hex66}
@@ -5455,12 +5490,18 @@ const LABEL_ORDER = '[identityDisplay_ASC_NULLS_LAST, identitySuper_identityDisp
 export async function searchNames(q: string, page: Slice) {
     const account = nameMatch('$q')
     const token = '{OR: [{symbol_containsInsensitive: $q}, {name_containsInsensitive: $q}]}'
+    const referendum = '{OR: [{title_containsInsensitive: $q}, {description_containsInsensitive: $q}]}'
+    const bounty = '{description_containsInsensitive: $q}'
     const base = await gql<{
         accounts: AccountRef[]
         accountCount: {totalCount: number}
         tokens: TokenHit[]
         tokenCount: {totalCount: number}
         nftCollectionCount: {totalCount: number}
+        referendums: SearchReferendumHit[]
+        referendumCount: {totalCount: number}
+        bounties: SearchBountyHit[]
+        bountyCount: {totalCount: number}
     }>(
         `query ($q: String!, $limit: Int!, $offset: Int!) {
             accounts(where: ${account}, orderBy: ${LABEL_ORDER}, limit: $limit, offset: $offset) { ${ACCOUNT_REF} }
@@ -5468,6 +5509,10 @@ export async function searchNames(q: string, page: Slice) {
             tokens(where: ${token}, orderBy: ${TOKEN_ORDER}, limit: $limit, offset: $offset) { id name symbol ${PAIR_FIELDS} }
             tokenCount: tokensConnection(where: ${token}, orderBy: id_ASC) { totalCount }
             nftCollectionCount: nftCollectionsConnection(where: ${token}, orderBy: id_ASC) { totalCount }
+            referendums(where: ${referendum}, orderBy: index_DESC, limit: $limit, offset: $offset) { ${SEARCH_REFERENDUM_FIELDS} }
+            referendumCount: referendumsConnection(where: ${referendum}, orderBy: id_ASC) { totalCount }
+            bounties(where: ${bounty}, orderBy: index_DESC, limit: $limit, offset: $offset) { ${SEARCH_BOUNTY_FIELDS} }
+            bountyCount: bountiesConnection(where: ${bounty}, orderBy: id_ASC) { totalCount }
         }`,
         {q, limit: page.limit, offset: page.offset}
     )

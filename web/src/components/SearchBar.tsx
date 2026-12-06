@@ -19,7 +19,7 @@ export default function SearchBar() {
                 <InputGroupAddon className="pr-1.5 pl-4">
                     <Search className="size-[15px] text-dim" />
                 </InputGroupAddon>
-                <InputGroupInput value={q} onChange={e => setQ(e.target.value)} placeholder="Search by block height / extrinsic / hash / account / EVM address / identity / token" className="h-12 text-sm placeholder:text-dim" />
+                <InputGroupInput value={q} onChange={e => setQ(e.target.value)} placeholder="Search by block height / extrinsic / hash / address / identity / token / referendum / bounty" className="h-12 text-sm placeholder:text-dim" />
                 <InputGroupAddon align="inline-end" className="self-stretch py-0 pr-0 has-[>button]:mr-0">
                     <InputGroupButton type="submit" variant="default" size="sm" className="h-full w-28 rounded-none border-0 px-0 text-sm font-medium shadow-none hover:bg-primary-hover">
                         Search

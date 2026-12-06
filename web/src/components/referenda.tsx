@@ -79,12 +79,9 @@ export function DepositState({state}: {state: ReferendumDepositRow['state']}) {
     return <span className={state === 'Slashed' ? 'text-destructive' : undefined}>{state}</span>
 }
 
-export function StatusTag({phase}: {phase: Phase}) {
-    return (
-        <Tip text={PHASE_TIP[phase]}>
-            <Badge variant={PHASE_TONE[phase]}>{PHASE_LABEL[phase]}</Badge>
-        </Tip>
-    )
+export function StatusTag({phase, plain = false}: {phase: Phase; plain?: boolean}) {
+    const badge = <Badge variant={PHASE_TONE[phase]}>{PHASE_LABEL[phase]}</Badge>
+    return plain ? badge : <Tip text={PHASE_TIP[phase]}>{badge}</Tip>
 }
 
 export function ReferendumByline({r, chain, countdown, className}: {r: ReferendumRow; chain: ChainProps; countdown?: ReferendumCountdown | null; className?: string}) {
