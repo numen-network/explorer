@@ -192,7 +192,7 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
                             <DetailRow label="Holder" tip={NFT_HOLDER_TIP}>
                                 {item.owner != null ? (
                                     <>
-                                        <EvmAddrLink addr={item.owner} />
+                                        <EvmAddrLink addr={item.owner} copy={false} />
                                         <CopyBtn text={item.owner} />
                                     </>
                                 ) : (
@@ -214,7 +214,7 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
                     </DetailCard>
                     <DetailCard title="Basic Info" className="sm:[--detail-label:9rem]">
                         <DetailRow label="Contract" tip={nftContractTip(col.standard)}>
-                            <EvmAddrLink addr={col.id} plain contract />
+                            <EvmAddrLink addr={col.id} plain contract copy={false} />
                             <CopyBtn text={col.id} />
                         </DetailRow>
                         {deployer != null && (

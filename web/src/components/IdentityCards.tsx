@@ -48,7 +48,7 @@ function IdentityCard({row, chain, wallet}: {row: IdentityRow; chain: ChainProps
                     <AccountFace hex={row.id} json={row.identityJson} className="size-11" />
                     <div className="flex min-w-0 flex-col gap-0.5 text-[15px]">
                         <span className="flex min-w-0 items-center">
-                            <AccountLink addr={addr} acc={row} className="min-w-0" />
+                            <AccountLink addr={addr} acc={row} copy={false} className="min-w-0" />
                             {!label && <CopyBtn text={addr} />}
                         </span>
                         {label && (

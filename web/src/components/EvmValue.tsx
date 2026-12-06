@@ -10,7 +10,7 @@ export function EvmValue({value}: {value: DecodedValue}) {
         case 'address':
             return (
                 <>
-                    <EvmAddrLink addr={value.address} full />
+                    <EvmAddrLink addr={value.address} full copy={false} />
                     <CopyBtn text={value.address} />
                 </>
             )

@@ -1,6 +1,6 @@
 import type {Decorator, Meta, StoryObj} from '@storybook/nextjs-vite'
 import type {ReactNode} from 'react'
-import {expect, screen, within} from 'storybook/test'
+import {expect, screen, spyOn, waitFor, within} from 'storybook/test'
 import type {IdentityRef} from '@/lib/identity'
 import {ss58Encode} from '@/lib/ss58'
 import {PRIME_KEY, TREASURY} from '../../../mock/fixtures/accounts.js'
@@ -187,5 +187,48 @@ export const HoverShowsAddressAndFields: Story = {
         await userEvent.hover(canvas.getByRole('link'))
         const tip = within(await screen.findByRole('tooltip'))
         for (const text of [addr(polaris), 'Web', 'polaris.example', 'X', '@polaris_guild', 'Discord', 'polarisguild']) expect(tip.getByText(text)).toBeInTheDocument()
+    },
+}
+
+// inline copy copies the full SS58 address even when a label stands in for it,
+// and copy={false} omits the button where a page places CopyBtn itself
+export const CopyAddressAndSuppressed: Story = {
+    beforeEach: () => {
+        const write = spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+        return () => write.mockRestore()
+    },
+    render: () => (
+        <div className="pt-8">
+            <Case label="labeled identity">
+                <div data-testid="labeled">
+                    <AccountLink addr={addr(polaris)} acc={polaris} />
+                </div>
+            </Case>
+            <Case label="full address">
+                <div data-testid="full">
+                    <AccountLink full addr={addr(bare)} />
+                </div>
+            </Case>
+            <Case label="suppressed">
+                <div data-testid="suppressed">
+                    <AccountLink addr={addr(bare)} copy={false} />
+                </div>
+            </Case>
+        </div>
+    ),
+    play: async ({canvas, userEvent}) => {
+        const labeledBtn = within(canvas.getByTestId('labeled')).getByRole('button', {name: 'Copy to clipboard'})
+        await userEvent.hover(labeledBtn)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Copy to clipboard')
+        await userEvent.click(labeledBtn)
+        await expect(navigator.clipboard.writeText).toHaveBeenCalledWith(addr(polaris))
+        await waitFor(() => expect(labeledBtn.querySelector('.lucide-check')).not.toBeNull())
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Copied')
+
+        const fullBtn = within(canvas.getByTestId('full')).getByRole('button', {name: 'Copy to clipboard'})
+        await userEvent.click(fullBtn)
+        await expect(navigator.clipboard.writeText).toHaveBeenCalledWith(addr(bare))
+
+        expect(within(canvas.getByTestId('suppressed')).queryByRole('button', {name: 'Copy to clipboard'})).toBeNull()
     },
 }

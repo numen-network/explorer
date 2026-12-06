@@ -4,6 +4,7 @@ import Link from 'next/link'
 import {createContext, useContext, useMemo, type ReactNode} from 'react'
 import {AddrMark} from '@/components/addrHot'
 import {ContractMark} from '@/components/ContractMark'
+import {InlineCopy} from '@/components/CopyBtn'
 import HashText from '@/components/HashText'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
@@ -139,7 +140,7 @@ function LabelTip({label, addr}: {label: Exclude<EvmLabel, {kind: 'wellKnown'}>;
     }
 }
 
-export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: {addr: string; full?: boolean; plain?: boolean; contract?: boolean}) {
+export function WellKnownEvmAddr({addr, full = false, plain = false, contract, copy = true}: {addr: string; full?: boolean; plain?: boolean; contract?: boolean; copy?: boolean}) {
     const resolved = useEvmLabel(addr)
     const icon = useTokenIcon(addr)
     const indexedContract = useIsContract(addr)
@@ -148,7 +149,7 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: 
     if (!label) {
         if (full) {
             return (
-                <span>
+                <span className="group/addr">
                     {showContract && (
                         <>
                             <ContractMark className="align-[0.06em]" />
@@ -158,6 +159,7 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: 
                     <AddrMark addr={addr} render={<Link href={`/address/${addr}`} className="font-mono text-primary hover:underline" />}>
                         <HashText hash={addr} full />
                     </AddrMark>
+                    {copy && <InlineCopy text={addr} inline />}
                 </span>
             )
         }
@@ -168,12 +170,17 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: 
                 </AddrMark>
             </Tip>
         )
-        if (!showContract) return link
+        if (!showContract && !copy) return link
         return (
-            <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
-                <ContractMark />
-                {' '}
+            <span className="group/addr inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
+                {showContract && (
+                    <>
+                        <ContractMark />
+                        {' '}
+                    </>
+                )}
                 {link}
+                {copy && <InlineCopy text={addr} className="ml-0.5" />}
             </span>
         )
     }
@@ -190,7 +197,7 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: 
                 <span className="font-mono">{addr}</span>
             )
         return (
-            <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
+            <span className="group/addr inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
                 {showContract && (
                     <>
                         <ContractMark />
@@ -215,6 +222,7 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: 
                         <span className="truncate">{known.label}</span>
                     </AddrMark>
                 </Tip>
+                {copy && <InlineCopy text={addr} />}
             </span>
         )
     }
@@ -235,7 +243,7 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: 
                   ? (label.name ?? (label.text.length > 20 ? label.text : undefined))
                   : undefined
         return (
-            <span>
+            <span className="group/addr">
                 {showContract && (
                     <>
                         <ContractMark className="align-[0.06em]" />
@@ -246,11 +254,12 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: 
                     <HashText hash={addr} full />
                 </AddrMark>{' '}
                 {badgeTip ? <Tip text={badgeTip}>{badge}</Tip> : badge}
+                {copy && <InlineCopy text={addr} inline />}
             </span>
         )
     }
     return (
-        <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
+        <span className="group/addr inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
             {showContract && (
                 <>
                     <ContractMark />
@@ -267,6 +276,7 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract}: 
                     <span className="truncate">{label.text}</span>
                 </AddrMark>
             </Tip>
+            {copy && <InlineCopy text={addr} />}
         </span>
     )
 }

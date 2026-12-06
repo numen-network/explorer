@@ -80,7 +80,7 @@ function OutputRow({output}: {output: ReadOutputValue}) {
                 <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 wrap-anywhere">
                     <span>
                         {label}
-                        <EvmAddrLink addr={v.address} full />
+                        <EvmAddrLink addr={v.address} full copy={false} />
                         <CopyBtn text={v.address} />
                     </span>
                     {typeTag}
@@ -325,7 +325,7 @@ function ProxyNoticeBar({
                         <Fragment key={impl}>
                             {i > 0 && <span className="text-dim">,</span>}
                             <span className="inline-flex min-w-0 items-center wrap-anywhere">
-                                <EvmAddrLink addr={impl} full />
+                                <EvmAddrLink addr={impl} full copy={false} />
                                 <CopyBtn text={impl} />
                             </span>
                         </Fragment>

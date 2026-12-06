@@ -224,7 +224,7 @@ function EventLogRow({log}: {log: DecodedEventLog}) {
                 <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
                     <div className="w-16 shrink-0 text-xs text-muted-foreground">Address</div>
                     <div className="min-w-0 flex-1 font-mono text-xs wrap-anywhere">
-                        <EvmAddrLink addr={log.address} full />
+                        <EvmAddrLink addr={log.address} full copy={false} />
                         <CopyBtn text={log.address} />
                     </div>
                 </div>

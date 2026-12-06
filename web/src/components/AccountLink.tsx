@@ -5,6 +5,7 @@ import {Fragment} from 'react'
 import {cn} from 'cn'
 import {AddrMark} from '@/components/addrHot'
 import AddressText from '@/components/AddressText'
+import {InlineCopy} from '@/components/CopyBtn'
 import IdentityName from '@/components/IdentityName'
 import {Tip} from '@/components/Tip'
 import {useWellKnown} from '@/components/wellKnown'
@@ -19,7 +20,7 @@ const SKIP = new Set(['display', 'avatar', 'bio'])
 // floats the full address in a tooltip. a label truncates to fit its room and
 // a full address wraps, 7…4 keeps its width. plain is for the places that pin
 // an account down by address, where a name only repeats the label next to it
-export default function AccountLink({addr, acc, className = '', full = false, plain = false}: {addr: string; acc?: IdentityRef; className?: string; full?: boolean; plain?: boolean}) {
+export default function AccountLink({addr, acc, className = '', full = false, plain = false, copy = true}: {addr: string; acc?: IdentityRef; className?: string; full?: boolean; plain?: boolean; copy?: boolean}) {
     const known = useWellKnown(addr)
     const label = plain ? undefined : (known?.label ?? identityLabel(acc))
     const fields = identityFields(identityInfoJson(acc)).filter(f => !SKIP.has(f.key))
@@ -39,7 +40,7 @@ export default function AccountLink({addr, acc, className = '', full = false, pl
         </>
     )
     return (
-        <span className={cn('inline-flex max-w-full items-center align-top', (label || full) && 'min-w-0', className)}>
+        <span className={cn('group/addr inline-flex max-w-full items-center gap-1.5 align-top', (label || full) && 'min-w-0', className)}>
             <Tip text={details} align="start" sideOffset={14} className="sm:max-w-md flex-col items-start">
                 <AddrMark addr={addr} render={<Link href={`/account/${addr}`} className="flex min-w-0 items-center gap-1 hover:text-primary" />}>
                     {known && label ? (
@@ -56,6 +57,14 @@ export default function AccountLink({addr, acc, className = '', full = false, pl
                     )}
                 </AddrMark>
             </Tip>
+            {copy &&
+                (full ? (
+                    <span className="flex h-lh shrink-0 items-center self-start">
+                        <InlineCopy text={addr} />
+                    </span>
+                ) : (
+                    <InlineCopy text={addr} />
+                ))}
         </span>
     )
 }

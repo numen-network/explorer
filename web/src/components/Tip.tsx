@@ -29,7 +29,7 @@ const WIDTH = 'wrap-anywhere sm:min-w-min sm:wrap-normal'
  * On a narrow screen it breaks at any character instead. A touch screen has
  * no hover, so there a tap opens the text on anything that does nothing else.
  */
-export function Tip({text, children, className, sideOffset = 10, ...props}: {text: ReactNode; children: ReactElement | null | false} & Omit<ComponentProps<typeof TooltipContent>, 'children'>) {
+export function Tip({text, children, className, sideOffset = 10, closeOnClick, ...props}: {text: ReactNode; children: ReactElement | null | false; closeOnClick?: boolean} & Omit<ComponentProps<typeof TooltipContent>, 'children'>) {
     const touch = useTouch()
     const id = useId()
     const [open, setOpen] = useState(false)
@@ -57,7 +57,7 @@ export function Tip({text, children, className, sideOffset = 10, ...props}: {tex
         )
     return (
         <Tooltip open={open} onOpenChange={setOpen}>
-            <TooltipTrigger ref={measure} aria-describedby={open ? id : undefined} render={children} />
+            <TooltipTrigger ref={measure} closeOnClick={closeOnClick} aria-describedby={open ? id : undefined} render={children} />
             <TooltipContent id={id} role="tooltip" sideOffset={sideOffset} className={cn(WIDTH, className)} {...props}>
                 {text}
             </TooltipContent>

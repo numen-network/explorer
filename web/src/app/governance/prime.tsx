@@ -131,7 +131,7 @@ export function PrimeOverview({prime, calls, keyChanges, chain}: {prime: PrimeOv
                                 </div>
                             )}
                             <div className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
-                                <AccountLink full plain addr={addr} acc={prime.account} className="min-w-0" />
+                                <AccountLink full plain copy={false} addr={addr} acc={prime.account} className="min-w-0" />
                                 <CopyBtn text={addr} />
                             </div>
                         </div>

@@ -1,6 +1,6 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import type {ReactNode} from 'react'
-import {expect, screen, within} from 'storybook/test'
+import {expect, screen, spyOn, waitFor, within} from 'storybook/test'
 import {collectDecodedCallAddresses, collectDecodedLogAddresses, plainEvmLabel, RECEIPT_TOKEN_TIP, resolveEvmLabel, tokenMapOf, uniqueEvmAddresses, ZERO_ADDRESS} from '@/lib/evmLabels'
 import {shortHash} from '@/lib/format'
 import {HEAD, chainInfo, hashOf, squidId} from '../../../mock/fixtures.js'
@@ -438,6 +438,55 @@ export const ContractMarks: Story = {
         await userEvent.unhover(wtmrLink)
 
         expectFits(canvas.getByTestId('sc-muted-surface'))
+    },
+}
+
+export const EvmAddressCopyAndSuppressed: Story = {
+    beforeEach: () => {
+        const write = spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+        return () => write.mockRestore()
+    },
+    render: () => (
+        <div className="pt-8">
+            <Case label="labeled contract">
+                <div data-testid="labeled">
+                    <EvmAddrLink addr={BRIDGE_EVM} contract />
+                </div>
+            </Case>
+            <Case label="short">
+                <div data-testid="short">
+                    <EvmAddrLink addr={ADDRESS} />
+                </div>
+            </Case>
+            <Case label="full">
+                <div data-testid="full">
+                    <EvmAddrLink addr={ADDRESS} full />
+                </div>
+            </Case>
+            <Case label="suppressed">
+                <div data-testid="suppressed">
+                    <EvmAddrLink addr={ADDRESS} copy={false} />
+                </div>
+            </Case>
+        </div>
+    ),
+    play: async ({canvas, userEvent}) => {
+        const labeled = canvas.getByTestId('labeled')
+        const labeledLink = within(labeled).getByRole('link')
+        const labeledBtn = within(labeled).getByRole('button', {name: 'Copy to clipboard'})
+        await userEvent.hover(labeledBtn)
+        expect(labeledLink).not.toHaveClass('bg-primary-soft')
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Copy to clipboard')
+        await userEvent.click(labeledBtn)
+        await expect(navigator.clipboard.writeText).toHaveBeenCalledWith(BRIDGE_EVM)
+        await waitFor(() => expect(labeledBtn.querySelector('.lucide-check')).not.toBeNull())
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Copied')
+
+        const fullBtn = within(canvas.getByTestId('full')).getByRole('button', {name: 'Copy to clipboard'})
+        await userEvent.click(fullBtn)
+        await expect(navigator.clipboard.writeText).toHaveBeenCalledWith(ADDRESS)
+
+        expect(within(canvas.getByTestId('suppressed')).queryByRole('button', {name: 'Copy to clipboard'})).toBeNull()
     },
 }
 
