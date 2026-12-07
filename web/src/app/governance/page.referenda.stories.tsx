@@ -66,7 +66,10 @@ const failedEnactment = {
     enactmentResult: {__kind: 'Err', value: 'Treasury.InsufficientPermission'},
 }
 
-const PHASES = ['Approved', 'Awaiting deposit', 'Cancelled', 'Confirming', 'Deciding', 'Exec failed', 'Executed', 'Killed', 'Preparing', 'Queueing', 'Rejected', 'Timed out']
+const PHASES = ['Approved', 'Approved · Exec failed', 'Awaiting deposit', 'Cancelled', 'Confirming', 'Deciding', 'Executed', 'Killed', 'Preparing', 'Queueing', 'Rejected', 'Timed out']
+
+const statusLabelOf = (el: Element) =>
+    el.matches('[data-slot=status-split]') ? `${el.firstElementChild!.textContent} · ${el.lastElementChild!.textContent}` : (el.firstElementChild ?? el).textContent!
 
 // every curated phase plus queued, awaiting-enactment and failed referenda,
 // a four-tranche grant counting payouts after the total, a description
@@ -75,7 +78,7 @@ export const EveryCase: StoryObj = {
     ...referendaTab([unsigned, staged, queued, awaitingEnactment, failedEnactment, ...referenda]),
     play: all(async ({canvas, canvasElement}) => {
         const bylines = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(title => title.closest('[data-slot=card]')!.querySelector('[data-slot=separator] + div')!)
-        expect([...new Set(bylines.map(byline => (byline.lastElementChild!.firstElementChild ?? byline.lastElementChild!).textContent!))].sort()).toEqual(PHASES)
+        expect([...new Set(bylines.map(byline => statusLabelOf(byline.lastElementChild!)))].sort()).toEqual(PHASES)
         await expect(canvas.getByText('· 4 payouts')).toBeVisible()
         expect(canvasElement.querySelectorAll('.lucide-file-text')).toHaveLength(1)
         expect(bylines.filter(byline => byline.firstElementChild!.firstElementChild!.lastElementChild!.textContent === '—')).toHaveLength(1)

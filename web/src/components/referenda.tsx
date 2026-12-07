@@ -17,6 +17,8 @@ import {MAX_TRACK_SLOTS, PHASE_LABEL, PHASE_TIP, phaseOf, type Phase, type Refer
 import {ss58Encode} from '@/lib/ss58'
 
 const FRAMED = 'bg-destructive shadow-[inset_0_0_0_2px_var(--destructive),inset_0_0_0_3px_var(--card)]'
+const ENACTMENT_FAILURES = new Set<Phase>(['ExecutedWithError', 'CallUnavailable', 'PermanentlyOverweight'])
+const VOTE_PASSED_TIP = 'Vote passed'
 
 const PHASE_BG: Record<Phase, string> = {
     WaitingForDeposit: 'bg-warn',
@@ -36,6 +38,23 @@ const PHASE_BG: Record<Phase, string> = {
 }
 
 export function StatusBadge({phase, countdown, className}: {phase: Phase; countdown?: ReferendumCountdown | null; className?: string}) {
+    if (ENACTMENT_FAILURES.has(phase)) {
+        return (
+            <div data-slot="status-split" className={cn('inline-flex min-w-0 shrink items-center overflow-hidden rounded-md text-xs leading-none', className)}>
+                <Tip text={VOTE_PASSED_TIP}>
+                    <Badge className="block shrink-0 rounded-none bg-good px-3 py-1.5 text-xs leading-none font-semibold max-sm:px-2">{PHASE_LABEL.Approved}</Badge>
+                </Tip>
+                <Tip text={PHASE_TIP[phase]}>
+                    <span
+                        data-slot="referendum-enactment-note"
+                        className="block min-w-0 shrink truncate bg-destructive-soft px-2.5 py-1.5 text-xs leading-none font-medium text-destructive whitespace-nowrap max-sm:px-2"
+                    >
+                        {PHASE_LABEL[phase]}
+                    </span>
+                </Tip>
+            </div>
+        )
+    }
     if (!countdown)
         return (
             <Tip text={PHASE_TIP[phase]}>
@@ -80,6 +99,24 @@ export function DepositState({state}: {state: ReferendumDepositRow['state']}) {
 }
 
 export function StatusTag({phase, plain = false}: {phase: Phase; plain?: boolean}) {
+    if (ENACTMENT_FAILURES.has(phase)) {
+        const left = (
+            <Badge variant="pos" className="shrink-0 rounded-none">
+                {PHASE_LABEL.Approved}
+            </Badge>
+        )
+        const right = (
+            <Badge variant="neg" className="min-w-0 shrink truncate rounded-none border-l border-card">
+                {PHASE_LABEL[phase]}
+            </Badge>
+        )
+        return (
+            <span data-slot="status-tag-split" className="inline-flex max-w-full items-center overflow-hidden rounded-md whitespace-nowrap">
+                {plain ? left : <Tip text={VOTE_PASSED_TIP}>{left}</Tip>}
+                {plain ? right : <Tip text={PHASE_TIP[phase]}>{right}</Tip>}
+            </span>
+        )
+    }
     const badge = <Badge variant={PHASE_TONE[phase]}>{PHASE_LABEL[phase]}</Badge>
     return plain ? badge : <Tip text={PHASE_TIP[phase]}>{badge}</Tip>
 }

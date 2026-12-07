@@ -34,8 +34,10 @@ export const EveryPhase: Story = {
             ))}
         </div>
     ),
-    play: async ({canvasElement}) =>
-        expect([...canvasElement.querySelector('.flex-wrap')!.children].map(b => b.textContent)).toEqual([
+    play: async ({canvasElement}) => {
+        const items = [...canvasElement.querySelector('.flex-wrap')!.children]
+        expectFits(...items)
+        expect(items.map(b => (b.matches('[data-slot=status-split]') ? [b.firstElementChild!.textContent, b.lastElementChild!.textContent] : b.textContent))).toEqual([
             'Awaiting deposit',
             'Preparing',
             'Queueing',
@@ -43,21 +45,30 @@ export const EveryPhase: Story = {
             'Confirming',
             'Approved',
             'Executed',
-            'Exec failed',
-            'Call unavailable',
-            'Permanently overweight',
+            ['Approved', 'Exec failed'],
+            ['Approved', 'Call unavailable'],
+            ['Approved', 'Permanently overweight'],
             'Rejected',
             'Cancelled',
             'Timed out',
             'Killed',
-        ]),
+        ])
+    },
 }
 
 export const PhaseTip: Story = {
     render: () => <StatusBadge phase="ExecutedWithError" />,
     play: async ({canvas, userEvent}) => {
-        await userEvent.hover(canvas.getByText('Exec failed'))
-        await expect(await within(document.body).findByRole('tooltip')).toHaveTextContent(PHASE_TIP.ExecutedWithError)
+        const tipOf = async (el: Element) => {
+            await userEvent.hover(el)
+            return waitFor(() => {
+                const id = el.getAttribute('aria-describedby')
+                expect(id).toBeTruthy()
+                return document.getElementById(id!)!.textContent
+            })
+        }
+        await expect(await tipOf(canvas.getByText('Approved'))).toBe('Vote passed')
+        await expect(await tipOf(canvas.getByText('Exec failed'))).toBe(PHASE_TIP.ExecutedWithError)
     },
 }
 
@@ -118,6 +129,26 @@ export const EveryPhaseTag: Story = {
             ))}
         </div>
     ),
+    play: async ({canvasElement}) => {
+        const items = [...canvasElement.querySelector('.flex-wrap')!.children]
+        expectFits(...items)
+        expect(items.map(b => (b.matches('[data-slot=status-tag-split]') ? [b.firstElementChild!.textContent, b.lastElementChild!.textContent] : b.textContent))).toEqual([
+            'Awaiting deposit',
+            'Preparing',
+            'Queueing',
+            'Deciding',
+            'Confirming',
+            'Approved',
+            'Executed',
+            ['Approved', 'Exec failed'],
+            ['Approved', 'Call unavailable'],
+            ['Approved', 'Permanently overweight'],
+            'Rejected',
+            'Cancelled',
+            'Timed out',
+            'Killed',
+        ])
+    },
 }
 
 // the byline reads the submitter, the track, the submission time and the phase
