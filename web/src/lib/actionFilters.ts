@@ -72,13 +72,33 @@ export const validatorFilters = {
 
 export const loadValidatorFilters = createLoader(validatorFilters)
 
-// the usernames list's suffix as the url carries it, every suffix while left out
+export const IDENTITY_TABS = ['identities', 'pending', 'registrars'] as const
+export type IdentityTab = (typeof IDENTITY_TABS)[number]
+
+export const identityFilters = {
+    tab: parseAsStringLiteral(IDENTITY_TABS),
+    ...searchFilter,
+}
+
+export const loadIdentityFilters = createLoader(identityFilters)
+export const identityFiltersUrl = createSerializer(identityFilters)
+
+export const USERNAME_TABS = ['usernames', 'authorities'] as const
+export type UsernameTab = (typeof USERNAME_TABS)[number]
+
+export const USERNAME_STATUSES = ['Active', 'Pending', 'Unbinding'] as const
+export type UsernameStatus = (typeof USERNAME_STATUSES)[number]
+
+// the usernames list's suffix and status as the url carries them, every value while left out
 export const usernameFilters = {
+    tab: parseAsStringLiteral(USERNAME_TABS),
     ...searchFilter,
     suffix: parseAsString.withDefault(''),
+    status: parseAsStringLiteral(USERNAME_STATUSES),
 }
 
 export const loadUsernameFilters = createLoader(usernameFilters)
+export const usernameFiltersUrl = createSerializer(usernameFilters)
 
 // the delegate the delegated vote list narrows to, every delegate when unset
 export const delegateFilter = {delegate: parseAsString.withDefault('')}

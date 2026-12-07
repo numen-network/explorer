@@ -1,4 +1,4 @@
-import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, VALIDATOR_STATES, type ActionKind, type ActionMove, type ContractSort, type ContractStatus, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type ReferendumSort, type SchedulerResult, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
+import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, USERNAME_STATUSES, VALIDATOR_STATES, type ActionKind, type ActionMove, type ContractSort, type ContractStatus, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type ReferendumSort, type SchedulerResult, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
 import {decisionOf, weigh, type Decision, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
@@ -2001,14 +2001,12 @@ const SUB_ORDER = '[identitySubName_ASC_NULLS_LAST, id_ASC]'
 // verdict kind is found by containment
 const judged = (kinds: string[]) => `{OR: [${kinds.map(k => `{identityJson_jsonContains: {judgements: [[{__kind: "${k}"}]]}}`).join(', ')}]}`
 
-export async function peopleCounts() {
+export async function identityCounts() {
     const tally = (where: string) => `accountsConnection(orderBy: id_ASC, where: ${where}) { totalCount }`
-    const names = (status?: string) => `usernamesConnection(orderBy: id_ASC${status ? `, where: {status_eq: "${status}"}` : ''}) { totalCount }`
     const good = judged(GOOD_JUDGEMENTS)
     const bad = judged(BAD_JUDGEMENTS)
     const r = await gql<
-        Record<'direct' | 'good' | 'goodAndBad' | 'bad' | 'subs' | 'usernames' | 'pending' | 'unbinding' | 'registrars' | 'requests' | 'retired', {totalCount: number}> & {
-            authorities: {allocation: number}[]
+        Record<'direct' | 'good' | 'goodAndBad' | 'bad' | 'subs' | 'registrars' | 'requests' | 'retired', {totalCount: number}> & {
             latest: {lastJudgementBlock: number | null}[]
         }
     >(
@@ -2018,10 +2016,6 @@ export async function peopleCounts() {
             goodAndBad: ${tally(`{AND: [${good}, ${bad}]}`)}
             bad: ${tally(bad)}
             subs: ${tally('{identitySuper_isNull: false}')}
-            usernames: ${names()}
-            pending: ${names('Pending')}
-            unbinding: ${names('Unbinding')}
-            authorities: usernameAuthorities(orderBy: id_ASC) { allocation }
             registrars: registrarsConnection(orderBy: index_ASC) { totalCount }
             requests: identityJudgementsConnection(orderBy: id_ASC, where: ${FEE_PAID}) { totalCount }
             retired: registrarsConnection(orderBy: index_ASC, where: {retiredAt_isNull: false}) { totalCount }
@@ -2034,15 +2028,34 @@ export async function peopleCounts() {
         verified: r.good.totalCount - r.goodAndBad.totalCount,
         flagged: r.bad.totalCount,
         subs: r.subs.totalCount,
-        usernames: r.usernames.totalCount,
-        pending: r.pending.totalCount,
-        unbinding: r.unbinding.totalCount,
-        authorities: r.authorities.length,
-        allocationLeft: r.authorities.reduce((n, a) => n + a.allocation, 0),
         registrars: r.registrars.totalCount,
         requests: r.requests.totalCount,
         retired: r.retired.totalCount,
         latestJudgement: r.latest[0]?.lastJudgementBlock ?? null,
+    }
+}
+
+export async function usernamesCounts() {
+    const names = (status?: string) => `usernamesConnection(orderBy: id_ASC${status ? `, where: {status_eq: "${status}"}` : ''}) { totalCount }`
+    const r = await gql<
+        Record<'usernames' | 'pending' | 'unbinding', {totalCount: number}> & {
+            authorities: {allocation: number}[]
+        }
+    >(
+        `query {
+            usernames: ${names()}
+            pending: ${names('Pending')}
+            unbinding: ${names('Unbinding')}
+            authorities: usernameAuthorities(orderBy: id_ASC) { allocation }
+        }`
+    )
+    return {
+        usernames: r.usernames.totalCount,
+        active: r.usernames.totalCount - r.pending.totalCount - r.unbinding.totalCount,
+        pending: r.pending.totalCount,
+        unbinding: r.unbinding.totalCount,
+        authorities: r.authorities.length,
+        allocationLeft: r.authorities.reduce((n, a) => n + a.allocation, 0),
     }
 }
 
@@ -2615,35 +2628,58 @@ export interface UsernameRow {
     grantedAt: string
 }
 
-// the owner leaves its username out, the row already names it
-// a suffix no authority holds reads as every suffix, and the suffix counts
-// follow the search so each option says what picking it shows
-export async function usernamesPage(suffix: string, {account, name}: AccountSearch, limit: number, offset: number) {
+// the owner leaves its username out, the row already names it.
+// a suffix no authority holds reads as every suffix, and each filter's counts
+// follow the other filter and search so every option says what picking it shows
+export async function usernamesPage(suffix: string, status: string, {account, name}: AccountSearch, limit: number, offset: number) {
     const {usernameAuthorities} = await gql<{usernameAuthorities: {id: string}[]}>(`query { usernameAuthorities(orderBy: id_ASC) { id } }`)
     const suffixes = usernameAuthorities.map(a => a.id)
     const picked = suffixes.includes(suffix) ? suffix : ''
+    const pickedStatus = (USERNAME_STATUSES as readonly string[]).includes(status) ? status : ''
     const match = [account != null && 'owner: {id_eq: $account}', name != null && `AND: {OR: [{id_containsInsensitive: $name}, {owner: ${nameMatch('$name')}}]}`].filter(Boolean).join(', ')
-    const where = (s: string) => `{${[match, s && `suffix_eq: ${s}`].filter(Boolean).join(', ')}}`
-    const counts = suffixes.map((_, i) => `s${i}: usernamesConnection(where: ${where(`$s${i}`)}, orderBy: id_ASC) { totalCount }`)
-    const vars = [account != null && '$account: String!', name != null && '$name: String!', picked && '$suffix: String!', ...suffixes.map((_, i) => `$s${i}: String!`)].filter(Boolean).join(', ')
-    const raw = await gql<{usernames: UsernameRow[]; conn: {totalCount: number}; all: {totalCount: number}} & Record<string, {totalCount: number}>>(
+    const where = (s: string, st: string) => `{${[match, s && `suffix_eq: ${s}`, st && `status_eq: ${st}`].filter(Boolean).join(', ')}}`
+    const suffixCounts = suffixes.map((_, i) => `s${i}: usernamesConnection(where: ${where(`$s${i}`, pickedStatus && '$status')}, orderBy: id_ASC) { totalCount }`)
+    const statusCounts = USERNAME_STATUSES.map((st, i) => `st${i}: usernamesConnection(where: ${where(picked && '$suffix', `"${st}"`)}, orderBy: id_ASC) { totalCount }`)
+    const vars = [
+        account != null && '$account: String!',
+        name != null && '$name: String!',
+        picked && '$suffix: String!',
+        pickedStatus && '$status: String!',
+        ...suffixes.map((_, i) => `$s${i}: String!`),
+    ]
+        .filter(Boolean)
+        .join(', ')
+    const raw = await gql<{usernames: UsernameRow[]; conn: {totalCount: number}; allSuffix: {totalCount: number}; allStatus: {totalCount: number}} & Record<string, {totalCount: number}>>(
         `query (${vars ? `${vars}, ` : ''}$limit: Int!, $offset: Int!) {
-            usernames(where: ${where(picked && '$suffix')}, orderBy: [grantedBlock_DESC, id_ASC], limit: $limit, offset: $offset) {
+            usernames(where: ${where(picked && '$suffix', pickedStatus && '$status')}, orderBy: [grantedBlock_DESC, id_ASC], limit: $limit, offset: $offset) {
                 id status expiresAt provider deposit primary grantedBlock grantedAt owner { ${IDENTITY_REF} }
             }
-            conn: usernamesConnection(where: ${where(picked && '$suffix')}, orderBy: id_ASC) { totalCount }
-            all: usernamesConnection(where: ${where('')}, orderBy: id_ASC) { totalCount }
-            ${counts.join('\n            ')}
+            conn: usernamesConnection(where: ${where(picked && '$suffix', pickedStatus && '$status')}, orderBy: id_ASC) { totalCount }
+            allSuffix: usernamesConnection(where: ${where('', pickedStatus && '$status')}, orderBy: id_ASC) { totalCount }
+            allStatus: usernamesConnection(where: ${where(picked && '$suffix', '')}, orderBy: id_ASC) { totalCount }
+            ${suffixCounts.join('\n            ')}
+            ${statusCounts.join('\n            ')}
         }`,
-        {...(account != null && {account}), ...(name != null && {name}), ...(picked && {suffix: picked}), ...Object.fromEntries(suffixes.map((s, i) => [`s${i}`, s])), limit, offset}
+        {
+            ...(account != null && {account}),
+            ...(name != null && {name}),
+            ...(picked && {suffix: picked}),
+            ...(pickedStatus && {status: pickedStatus}),
+            ...Object.fromEntries(suffixes.map((s, i) => [`s${i}`, s])),
+            limit,
+            offset,
+        }
     )
     return {
         rows: raw.usernames,
         total: raw.conn.totalCount,
-        all: raw.all.totalCount,
+        allSuffix: raw.allSuffix.totalCount,
+        allStatus: raw.allStatus.totalCount,
         suffix: picked,
+        status: pickedStatus,
         suffixes,
         perSuffix: Object.fromEntries(suffixes.map((s, i) => [s, raw[`s${i}`].totalCount])),
+        perStatus: Object.fromEntries(USERNAME_STATUSES.map((st, i) => [st, raw[`st${i}`].totalCount])),
     }
 }
 
@@ -2656,15 +2692,25 @@ export interface UsernameAuthorityRow {
     addedAt: string | null
 }
 
-export function usernameAuthoritiesPage(limit: number, offset: number) {
-    return gql<{usernameAuthorities: UsernameAuthorityRow[]}>(
-        `query ($limit: Int!, $offset: Int!) {
-            usernameAuthorities(orderBy: [addedBlock_ASC_NULLS_FIRST, id_ASC], limit: $limit, offset: $offset) {
+export async function usernameAuthoritiesPage({account, name}: AccountSearch, limit: number, offset: number) {
+    const suffixQuery = name != null && name.startsWith('.') && name.length > 1 ? name.slice(1) : name
+    const where = [
+        account != null && 'account: {id_eq: $account}',
+        name != null && `OR: [{id_containsInsensitive: $suffixQuery}, {account: ${nameMatch('$name')}}]`,
+    ]
+        .filter(Boolean)
+        .join(', ')
+    const vars = [account != null && '$account: String!', name != null && '$name: String!', suffixQuery != null && '$suffixQuery: String!'].filter(Boolean).join(', ')
+    const {usernameAuthorities, conn} = await gql<{usernameAuthorities: UsernameAuthorityRow[]; conn: {totalCount: number}}>(
+        `query (${vars ? `${vars}, ` : ''}$limit: Int!, $offset: Int!) {
+            usernameAuthorities(where: {${where}}, orderBy: [addedBlock_ASC_NULLS_FIRST, id_ASC], limit: $limit, offset: $offset) {
                 id allocation usernameCount addedBlock addedAt account { ${ACCOUNT_REF} }
             }
+            conn: usernameAuthoritiesConnection(where: {${where}}, orderBy: id_ASC) { totalCount }
         }`,
-        {limit, offset}
+        {...(account != null && {account}), ...(name != null && {name}), ...(suffixQuery != null && {suffixQuery}), limit, offset}
     )
+    return {rows: usernameAuthorities, total: conn.totalCount}
 }
 
 export function transfersFor(idHex: string, dir: 'in' | 'out' | '', limit: number, offset: number) {

@@ -114,11 +114,6 @@ const registrarRows = (list: Registrar[]) => (args: {orderBy: string[]; limit: n
         ? list.filter(r => r.lastJudgementBlock != null).sort((a, b) => b.lastJudgementBlock! - a.lastJudgementBlock!).slice(0, 1)
         : paged(list)(args)
 
-export interface Username {
-    status: string
-    suffix: string
-}
-
 // a FeePaid entry as the index keeps it, waiting on a seat since the given block
 export const request = (who: object, seat: {index: number; account: object | null}, block: number, fee = numn(25)) => ({
     id: `${(who as {id: string}).id}-${seat.index}`,
@@ -136,12 +131,9 @@ export const identities = (
         counts = countsOf(rows),
         registrars = REGISTRARS as Registrar[],
         pending = [] as object[],
-        usernames = [] as Username[],
-        authorities = [] as object[],
         tab = 'identities',
         page = '1',
         q = '',
-        suffix = '',
     } = {}
 ) =>
     pageStory(
@@ -152,66 +144,17 @@ export const identities = (
             registrarsConnection: ({where}: {where?: {retiredAt_isNull?: boolean}}) => ({totalCount: where?.retiredAt_isNull === false ? registrars.filter(r => r.retiredAt != null).length : registrars.length}),
             identityJudgements: paged(pending),
             identityJudgementsConnection: {totalCount: pending.length},
-            usernames: paged(usernames),
-            usernamesConnection: ({where}: {where?: {status_eq?: string; suffix_eq?: string}}) => ({
-                totalCount: usernames.filter(u => (where?.status_eq == null || u.status === where.status_eq) && (where?.suffix_eq == null || u.suffix === where.suffix_eq)).length,
-            }),
-            usernameAuthorities: paged(authorities),
         },
-        {searchParams: {tab, page, ...(q && {q}), ...(suffix && {suffix})}, msw: [avatars]}
+        {searchParams: {tab, page, ...(q && {q})}, msw: [avatars]}
     )
 
 export const short = (row: {id: string}) => shortAddr(ss58Encode(row.id, chainInfo.ss58))
 
 export const bare = (n: number) => acct(n, {identityDisplay: null, identityJson: null})
 
-export const NAMED_OWNER = registered(200, 'Polaris Guild', {judgements: ['KnownGood']})
-
 export const WITH_SUBS = [
     withSubs(registered(90, 'Hundred Subs Collective'), 'hundred', Array.from({length: 100}, (_, i) => `miner-${String(i + 1).padStart(3, '0')}`)),
     withSubs(registered(91, 'Orbit Labs'), 'orbit', ['validator']),
     withSubs(registered(92, 'Polaris Guild', {judgements: ['KnownGood']}), 'polaris', ['payouts', 'treasury desk', null]),
     registered(93, 'Solo'),
-]
-
-export const username = (name: string, owner: object, traits: object = {}) => ({
-    id: name,
-    suffix: name.slice(name.lastIndexOf('.') + 1),
-    owner,
-    status: 'Active',
-    expiresAt: null,
-    provider: 'Allocation',
-    deposit: null,
-    primary: true,
-    grantedBlock: HEAD - 1_000,
-    grantedAt: at(HEAD - 1_000),
-    ...traits,
-})
-
-export const EVERY_USERNAME = [
-    username('polaris.numen', NAMED_OWNER),
-    username('polarispool.numen', NAMED_OWNER, {primary: false, provider: 'AuthorityDeposit', deposit: numn(0.32), grantedBlock: HEAD - 2_000, grantedAt: at(HEAD - 2_000)}),
-    username('anon.numen', bare(201), {grantedBlock: HEAD - 3_000, grantedAt: at(HEAD - 3_000)}),
-    username('waiting.numen', bare(202), {status: 'Pending', expiresAt: HEAD + 60_000, primary: false, grantedBlock: HEAD - 4_000, grantedAt: at(HEAD - 4_000)}),
-    username('leaving.pool', bare(203), {status: 'Unbinding', expiresAt: HEAD + 250_000, provider: 'AuthorityDeposit', deposit: U128_MAX, grantedBlock: HEAD - 5_000, grantedAt: at(HEAD - 5_000)}),
-    username('legacy.dot', bare(204), {provider: 'System', grantedBlock: HEAD - 6_000, grantedAt: at(HEAD - 6_000)}),
-    username(`${'w'.repeat(27)}.numen`, bare(205), {grantedBlock: HEAD - 7_000, grantedAt: at(HEAD - 7_000)}),
-]
-
-export const authority = (suffix: string, account: object, traits: object = {}) => ({
-    id: suffix,
-    account,
-    allocation: 47,
-    usernameCount: 3,
-    addedBlock: HEAD - 20_000,
-    addedAt: at(HEAD - 20_000),
-    ...traits,
-})
-
-// a suffix the chain started with has no AuthorityAdded behind it
-export const EVERY_AUTHORITY = [
-    authority('genesis', bare(210), {addedBlock: null, addedAt: null}),
-    authority('numen', NAMED_OWNER),
-    authority('spent', bare(211), {allocation: 0, usernameCount: 0}),
-    authority('maxed', person(1), {allocation: INT_MAX, usernameCount: INT_MAX}),
 ]

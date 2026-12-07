@@ -2,10 +2,10 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {HEAD, numn, person} from '../../../../mock/fixtures.js'
 import {lastPage, pageMeta} from '../../../.storybook/page'
-import PeoplePage from './page'
+import IdentityPage from './page'
 import {EVERY_VERDICT, U128_MAX, bare, identities, registered, request} from './page.stories.helpers'
 
-export default {title: 'Pages/People/Pending', ...pageMeta(PeoplePage)}
+export default {title: 'Pages/Identity/Pending', ...pageMeta(IdentityPage)}
 
 const pendingTab = (pending: object[], page = '1') => identities(EVERY_VERDICT, {pending, tab: 'pending', page})
 

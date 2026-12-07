@@ -55,7 +55,8 @@ const ENTRIES: NavEntry[] = [
             sections: [
                 [
                     {href: '/accounts', label: 'Accounts'},
-                    {href: '/people', label: 'People'},
+                    {href: '/identity', label: 'Identity'},
+                    {href: '/usernames', label: 'Usernames'},
                 ],
             ],
         },

@@ -6,10 +6,10 @@ import {ss58Encode} from '@/lib/ss58'
 import {WALLET_URL} from '@/lib/wallet'
 import {AVATAR_HOST} from '../../../.storybook/avatar'
 import {lastPage, pageMeta} from '../../../.storybook/page'
-import PeoplePage from './page'
+import IdentityPage from './page'
 import {Fields, Row, U128_MAX, registered, withSubs, MANY, WITH_SUBS, identities, short} from './page.stories.helpers'
 
-export default {title: 'Pages/People/Identities', ...pageMeta(PeoplePage)}
+export default {title: 'Pages/Identity/Identities', ...pageMeta(IdentityPage)}
 
 const WIDEST = 'W'.repeat(32)
 

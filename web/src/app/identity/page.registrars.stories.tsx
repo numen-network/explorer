@@ -1,9 +1,9 @@
 import {HEAD} from '../../../../mock/fixtures.js'
 import {lastPage, pageMeta} from '../../../.storybook/page'
-import PeoplePage from './page'
+import IdentityPage from './page'
 import {U128_MAX, INT_MAX, registrar, retired, EVERY_VERDICT, Registrar, identities} from './page.stories.helpers'
 
-export default {title: 'Pages/People/Registrars', ...pageMeta(PeoplePage)}
+export default {title: 'Pages/Identity/Registrars', ...pageMeta(IdentityPage)}
 
 const registrarsTab = (registrars: Registrar[], page = '1') => identities(EVERY_VERDICT, {registrars, tab: 'registrars', page})
 
