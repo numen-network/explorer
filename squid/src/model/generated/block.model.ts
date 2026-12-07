@@ -78,9 +78,11 @@ export class Block {
     /**
      * the pow seal, which genesis has none of
      */
+    @Index_("idx_block_nonce_17f0d27c")
     @StringColumn_({nullable: true})
     nonce!: string | undefined | null
 
+    @Index_("idx_block_work_hash_f714f44a")
     @StringColumn_({nullable: true})
     workHash!: string | undefined | null
 

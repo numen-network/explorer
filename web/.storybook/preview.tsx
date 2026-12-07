@@ -133,7 +133,7 @@ const preview: Preview = {
                         'Tools',
                         ['Tabs', 'Address', 'Decode', 'Verify'],
                         'Search',
-                        ['Query', 'Tabs', 'Accounts', 'Tokens', 'Referenda', 'Bounties'],
+                        ['Query', 'Tabs', 'Accounts', 'Tokens', 'Referenda', 'Bounties', 'Expanded'],
                         'Block',
                         ['Overview', 'Tabs', 'Extrinsics', 'Transfers | Native', 'Transfers | ERC20', 'Transfers | NFTs', 'Events', 'Logs'],
                         'Extrinsic',

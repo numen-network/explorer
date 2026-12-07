@@ -1,7 +1,31 @@
 'use client'
 
 import {Autocomplete} from '@base-ui/react/autocomplete'
-import {ArrowRightLeft, Box, FileCode2, Loader2, ScrollText, Search, Wallet, X} from 'lucide-react'
+import {
+    ArrowRightLeft,
+    AtSign,
+    BadgeCheck,
+    Box,
+    ChartLine,
+    CheckCircle2,
+    Clock,
+    Code2,
+    Compass,
+    Cpu,
+    FileCode2,
+    Landmark,
+    Layers,
+    Loader2,
+    ScrollText,
+    Search,
+    Shield,
+    SlidersHorizontal,
+    Terminal,
+    Users,
+    Wallet,
+    X,
+    Zap,
+} from 'lucide-react'
 import Link from 'next/link'
 import {usePathname, useRouter} from 'next/navigation'
 import {type FormEvent, type MouseEvent, useEffect, useRef, useState} from 'react'
@@ -45,6 +69,11 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
                 <div className="flex w-full min-w-0 items-center gap-2.5">
                     <Box className="size-4 shrink-0 text-dim" aria-hidden />
                     <span className="min-w-0 truncate font-medium text-foreground">Block #{fmtInt(item.height)}</span>
+                    {item.note && (
+                        <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
+                            {item.note}
+                        </Badge>
+                    )}
                     <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
                         <HashText hash={item.hash} />
                     </span>
@@ -69,13 +98,27 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
                     )}
                 </div>
             )
+        case 'event':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <Zap className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="shrink-0 font-mono font-medium text-foreground">
+                        {item.height}-{item.indexInBlock}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                        {item.pallet}.{item.method}
+                    </span>
+                    <span className="ml-auto hidden shrink-0 text-xs text-dim sm:inline">{item.phase}</span>
+                </div>
+            )
         case 'evmTx':
             return (
                 <div className="flex w-full min-w-0 items-center gap-2.5">
                     <ArrowRightLeft className="size-4 shrink-0 text-dim" aria-hidden />
-                    <span className="min-w-0 truncate font-mono font-medium text-foreground">
+                    <span className="shrink-0 font-mono font-medium text-foreground">
                         <HashText hash={item.hash} />
                     </span>
+                    {item.method && <span className="hidden min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground sm:inline">{item.method}</span>}
                     <span className="ml-auto flex shrink-0 items-center gap-2">
                         <span className="font-mono text-xs text-muted-foreground">Block #{fmtInt(item.height)}</span>
                         {!item.success && <Badge variant="neg">Failed</Badge>}
@@ -84,35 +127,61 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
             )
         case 'account':
             return (
-                <div className="flex w-full min-w-0 items-center gap-2.5">
-                    <Identicon hex={item.hex} className="size-5" />
-                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                        {item.verdict && <JudgementBadge verdict={item.verdict} />}
-                        {item.label ? (
-                            <span className="min-w-0 truncate font-medium text-foreground">
-                                <Highlighted text={item.label} query={query} />
+                <div className="flex w-full min-w-0 flex-col gap-0.5">
+                    <div className="flex w-full min-w-0 items-center gap-2.5">
+                        {item.emoji ? (
+                            <span className="inline-flex size-5 shrink-0 items-center justify-center text-sm" aria-hidden>
+                                {item.emoji}
                             </span>
                         ) : (
-                            <span className="min-w-0 truncate font-mono font-medium text-foreground">
+                            <Identicon hex={item.hex} className="size-5" />
+                        )}
+                        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                            {item.verdict && <JudgementBadge verdict={item.verdict} />}
+                            {item.label ? (
+                                <span className="min-w-0 truncate font-medium text-foreground">
+                                    <Highlighted text={item.label} query={query} />
+                                </span>
+                            ) : (
+                                <span className="min-w-0 truncate font-mono font-medium text-foreground">
+                                    <AddressText addr={item.addr} />
+                                </span>
+                            )}
+                            {item.username && (
+                                <span className="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline">
+                                    <Highlighted text={item.username} query={query} />
+                                </span>
+                            )}
+                            {item.note && (
+                                <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
+                                    {item.note}
+                                </Badge>
+                            )}
+                        </span>
+                        {item.label && (
+                            <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
                                 <AddressText addr={item.addr} />
                             </span>
                         )}
-                        {item.username && (
-                            <span className="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline">
-                                <Highlighted text={item.username} query={query} />
-                            </span>
-                        )}
-                        {item.note && (
-                            <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
-                                {item.note}
-                            </Badge>
-                        )}
-                    </span>
-                    {item.label && (
-                        <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
-                            <AddressText addr={item.addr} />
-                        </span>
+                    </div>
+                    {item.matchedField && (
+                        <p className="line-clamp-1 pl-7.5 text-xs text-muted-foreground">
+                            <span className="text-dim">{item.matchedField.label}</span> · <Highlighted text={item.matchedField.value} query={query} />
+                        </p>
                     )}
+                </div>
+            )
+        case 'usernameAuthority':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <AtSign className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="min-w-0 truncate font-medium text-foreground">
+                        .<Highlighted text={item.suffix} query={query.replace(/^\./, '')} />
+                    </span>
+                    <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
+                        Authority
+                    </Badge>
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{fmtInt(item.usernameCount)} usernames</span>
                 </div>
             )
         case 'evmAddress':
@@ -125,9 +194,40 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
                     ) : (
                         <Wallet className="size-4 shrink-0 text-dim" aria-hidden />
                     )}
-                    <span className="min-w-0 truncate font-mono font-medium text-foreground">
-                        <HashText hash={item.address} />
-                    </span>
+                    {item.label ? (
+                        <>
+                            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                                {item.emoji && (
+                                    <span className="shrink-0 text-xs" aria-hidden>
+                                        {item.emoji}
+                                    </span>
+                                )}
+                                <span className="min-w-0 truncate font-medium text-foreground">
+                                    <Highlighted text={item.label} query={query} />
+                                </span>
+                                {item.verified && <CheckCircle2 className="size-3.5 shrink-0 text-good" aria-label="Verified" />}
+                                {item.note && (
+                                    <Badge variant="idle" className="hidden min-w-0 shrink truncate font-normal group-data-highlighted/item:bg-card sm:inline-flex">
+                                        {item.note}
+                                    </Badge>
+                                )}
+                            </span>
+                            <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+                                <HashText hash={item.address} />
+                            </span>
+                        </>
+                    ) : (
+                        <>
+                            <span className="shrink-0 font-mono font-medium text-foreground">
+                                <HashText hash={item.address} />
+                            </span>
+                            {item.note && (
+                                <Badge variant="idle" className="ml-auto min-w-0 shrink truncate font-normal group-data-highlighted/item:bg-card">
+                                    {item.note}
+                                </Badge>
+                            )}
+                        </>
+                    )}
                 </div>
             )
         case 'token':
@@ -145,7 +245,7 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
                         )}
                         {item.pairLabel && (
                             <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
-                                {item.pairLabel}
+                                <Highlighted text={item.pairLabel} query={query} />
                             </Badge>
                         )}
                     </span>
@@ -167,6 +267,24 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
                                 <Highlighted text={item.symbol} query={query} />
                             </span>
                         )}
+                        <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
+                            {item.standard}
+                        </Badge>
+                    </span>
+                    <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+                        <HashText hash={item.address} />
+                    </span>
+                </div>
+            )
+        case 'nftItem':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                        <span className="min-w-0 truncate font-medium text-foreground">
+                            <TokenIcon addr={item.address} />
+                            {item.collectionName ?? 'NFT Collection'}
+                        </span>
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground">#{item.tokenId}</span>
                         <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
                             {item.standard}
                         </Badge>
@@ -210,11 +328,19 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
             return (
                 <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                     <span className="flex min-w-0 basis-full items-baseline gap-1.5 sm:basis-0 sm:grow">
-                        <span className="shrink-0 font-mono text-muted-foreground">#{fmtInt(item.index)}</span>
+                        <span className="shrink-0 font-mono text-muted-foreground">
+                            #{fmtInt(item.index)}
+                            {item.childIndex != null ? `-${fmtInt(item.childIndex)}` : ''}
+                        </span>
                         <span className="shrink-0 text-dim">·</span>
                         <span className="min-w-0 truncate font-medium text-foreground">
                             <Highlighted text={item.label} query={query} />
                         </span>
+                        {item.childIndex != null && (
+                            <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
+                                Child
+                            </Badge>
+                        )}
                     </span>
                     <span className="flex shrink-0 items-center gap-2 sm:ml-auto">
                         <span className="font-mono text-xs whitespace-nowrap text-muted-foreground">
@@ -224,14 +350,196 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
                     </span>
                 </div>
             )
+        case 'spend':
+            return (
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                        <Landmark className="size-4 shrink-0 text-dim" aria-hidden />
+                        <span className="shrink-0 font-mono font-medium text-foreground">{item.spendId}</span>
+                        {item.referendumIndex != null && <span className="hidden text-xs text-muted-foreground sm:inline">Ref #{fmtInt(item.referendumIndex)}</span>}
+                    </span>
+                    <span className="ml-auto flex shrink-0 items-center gap-2">
+                        <span className="font-mono text-xs whitespace-nowrap text-muted-foreground">
+                            <Approx planck={item.amount} decimals={decimals} symbol={symbol} />
+                        </span>
+                        <Badge variant="idle" className="font-normal group-data-highlighted/item:bg-card">
+                            {camelLabel(item.status)}
+                        </Badge>
+                    </span>
+                </div>
+            )
         case 'preimage':
             return (
                 <div className="flex w-full min-w-0 items-center gap-2.5">
                     <FileCode2 className="size-4 shrink-0 text-dim" aria-hidden />
-                    <span className="min-w-0 truncate font-mono font-medium text-foreground">
-                        <HashText hash={item.hash} />
+                    {item.title ? (
+                        <>
+                            <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                                <Highlighted text={item.title} query={query} />
+                            </span>
+                            <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+                                <HashText hash={item.hash} />
+                            </span>
+                        </>
+                    ) : (
+                        <>
+                            <span className="min-w-0 truncate font-mono font-medium text-foreground">
+                                <HashText hash={item.hash} />
+                            </span>
+                            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{item.status ?? 'Preimage'}</span>
+                        </>
+                    )}
+                </div>
+            )
+        case 'scheduledTask':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <Clock className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="shrink-0 font-mono font-medium text-foreground">Block #{fmtInt(item.when)}</span>
+                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                        {item.call ?? (item.referendumIndex != null ? `Referendum #${fmtInt(item.referendumIndex)}` : 'Scheduled task')}
                     </span>
-                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">Preimage</span>
+                    <Badge variant="idle" className="ml-auto shrink-0 font-normal group-data-highlighted/item:bg-card">
+                        {camelLabel(item.status)}
+                    </Badge>
+                </div>
+            )
+        case 'multisigOp':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <Users className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">{item.call ?? <HashText hash={item.opId.slice(0, 66)} />}</span>
+                    <span className="ml-auto flex shrink-0 items-center gap-2">
+                        <span className="font-mono text-xs text-muted-foreground">
+                            {item.approvals}/{item.threshold}
+                        </span>
+                        <Badge variant="idle" className="font-normal group-data-highlighted/item:bg-card">
+                            {camelLabel(item.status)}
+                        </Badge>
+                    </span>
+                </div>
+            )
+        case 'track':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <Layers className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="shrink-0 font-mono text-muted-foreground">#{fmtInt(item.index)}</span>
+                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                        <Highlighted text={item.name} query={query} />
+                    </span>
+                    {item.maxSpend && (
+                        <span className="ml-auto hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">
+                            <Approx planck={item.maxSpend} decimals={decimals} symbol={symbol} />
+                        </span>
+                    )}
+                </div>
+            )
+        case 'session':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <Shield className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="shrink-0 font-medium text-foreground">Session #{fmtInt(item.index)}</span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+                        #{fmtInt(item.startBlock)}
+                        {item.endBlock != null ? `–#${fmtInt(item.endBlock)}` : '+'}
+                    </span>
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{fmtInt(item.validatorCount)} validators</span>
+                </div>
+            )
+        case 'registrar':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <BadgeCheck className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="shrink-0 font-medium text-foreground">Registrar #{fmtInt(item.index)}</span>
+                    {item.accountLabel ? (
+                        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.accountLabel}</span>
+                    ) : item.addr ? (
+                        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+                            <AddressText addr={item.addr} />
+                        </span>
+                    ) : null}
+                    {item.retired && (
+                        <Badge variant="idle" className="ml-auto shrink-0 font-normal group-data-highlighted/item:bg-card">
+                            Retired
+                        </Badge>
+                    )}
+                </div>
+            )
+        case 'callKind':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <Terminal className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-mono font-medium text-foreground">
+                        <Highlighted text={`${item.pallet}.${item.method}`} query={query} />
+                    </span>
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">Call</span>
+                </div>
+            )
+        case 'eventKind':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <Zap className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-mono font-medium text-foreground">
+                        <Highlighted text={`${item.pallet}.${item.method}`} query={query} />
+                    </span>
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">Event</span>
+                </div>
+            )
+        case 'runtimeVersion':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <Cpu className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="min-w-0 truncate font-medium text-foreground">
+                        <Highlighted text={item.specName} query={query} /> <span className="font-mono">v{item.specVersion}</span>
+                    </span>
+                    {item.note && (
+                        <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
+                            {item.note}
+                        </Badge>
+                    )}
+                    {item.firstBlock != null && <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">Block #{fmtInt(item.firstBlock)}</span>}
+                </div>
+            )
+        case 'runtimeConstant':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <SlidersHorizontal className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-mono font-medium text-foreground">
+                        <Highlighted text={`${item.pallet}.${item.name}`} query={query} />
+                    </span>
+                    <span className="ml-auto hidden max-w-44 shrink-0 truncate font-mono text-xs text-muted-foreground sm:inline">{item.value}</span>
+                </div>
+            )
+        case 'chart':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <ChartLine className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                        <Highlighted text={item.title} query={query} />
+                    </span>
+                    <Badge variant="secondary" className="ml-auto shrink-0 rounded-full font-normal text-muted-foreground group-data-highlighted/item:bg-card">
+                        {item.group}
+                    </Badge>
+                </div>
+            )
+        case 'page':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <Compass className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                        <Highlighted text={item.title} query={query} />
+                    </span>
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{item.section}</span>
+                </div>
+            )
+        case 'decodeTool':
+            return (
+                <div className="flex w-full min-w-0 items-center gap-2.5">
+                    <Code2 className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">Decode hex in Tools</span>
+                    <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+                        <HashText hash={item.hex} />
+                    </span>
                 </div>
             )
     }
@@ -387,7 +695,7 @@ export default function SearchBar() {
                         ref={inputRef}
                         render={
                             <InputGroupInput
-                                placeholder="Search by block height / extrinsic / hash / address / identity / token / referendum / bounty"
+                                placeholder="Search block, extrinsic, event, tx, hash, address, identity, username, token, contract, governance"
                                 spellCheck={false}
                                 className="h-12 text-sm placeholder:text-dim"
                             />

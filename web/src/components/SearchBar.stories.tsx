@@ -422,3 +422,130 @@ export const BlankNotSubmitted: Story = {
         await expect(getRouter().push).not.toHaveBeenCalled()
     },
 }
+
+const EXPANDED_RESPONSE: SearchSuggestResponse = {
+    ...CHAIN,
+    query: 'treasury',
+    highlight: 'treasury',
+    total: 18,
+    allHref: '/search?q=treasury',
+    groups: [
+        {
+            key: 'blocks',
+            label: 'Blocks',
+            total: 1,
+            moreHref: null,
+            items: [{kind: 'block', id: 'blk:8181:Work hash', href: '/block/8181', height: 8181, hash: HASH_A, note: 'Work hash'}],
+        },
+        {
+            key: 'events',
+            label: 'Events',
+            total: 1,
+            moreHref: null,
+            items: [{kind: 'event', id: 'ev:1', href: '/event/69254-12', height: 69254, indexInBlock: 12, pallet: 'Treasury', method: 'SpendApproved', phase: 'ApplyExtrinsic'}],
+        },
+        {
+            key: 'accounts',
+            label: 'Accounts',
+            total: 3,
+            moreHref: null,
+            items: [
+                {
+                    kind: 'account',
+                    id: `acc:${chainInfo.treasuryAccount}:System:`,
+                    href: `/account/${NOVA_ADDR_1}`,
+                    hex: chainInfo.treasuryAccount,
+                    addr: NOVA_ADDR_1,
+                    label: 'Treasury',
+                    username: null,
+                    verdict: null,
+                    emoji: '🏛️',
+                    note: 'System',
+                },
+                {
+                    kind: 'account',
+                    id: `acc:${PEOPLE[0].id}::`,
+                    href: `/account/${NOVA_ADDR_2}`,
+                    hex: PEOPLE[0].id,
+                    addr: NOVA_ADDR_2,
+                    label: 'Marketing Fund',
+                    username: null,
+                    verdict: 'verified',
+                    matchedField: {label: 'Email', value: 'treasury@numen-network.org'},
+                },
+                {kind: 'usernameAuthority', id: 'uauth:treasury', href: '/usernames?suffix=treasury', suffix: 'treasury', usernameCount: 8},
+            ],
+        },
+        {
+            key: 'contracts',
+            label: 'Contracts',
+            total: 2,
+            moreHref: null,
+            items: [
+                {kind: 'evmAddress', id: `ctr:${CONTRACT_ADDR}`, href: `/address/${CONTRACT_ADDR}`, address: CONTRACT_ADDR, isContract: true, label: 'TreasuryVault', verified: true, note: 'Hyperlane'},
+                {kind: 'nftItem', id: `nfti:${NFT_ADDR}:42`, href: `/nft/${NFT_ADDR}/42`, address: NFT_ADDR, tokenId: '42', collectionName: 'Genesis Stones', standard: 'ERC721'},
+            ],
+        },
+        {
+            key: 'transactions',
+            label: 'Method · transfer(address,uint256)',
+            total: 1,
+            moreHref: null,
+            items: [{kind: 'evmTx', id: `tx:${HASH_B}`, href: `/tx/${HASH_B}`, hash: HASH_B, height: 69253, success: true, method: 'transfer(address,uint256)'}],
+        },
+        {
+            key: 'bounties',
+            label: 'Bounties',
+            total: 2,
+            moreHref: null,
+            items: [
+                {kind: 'bounty', id: 'cbty:5-1', href: '/bounty/5?tab=children', index: 5, childIndex: 1, label: 'Treasury docs child bounty', value: numn(15_000), status: 'Active'},
+                {kind: 'spend', id: 'spd:spend-3', href: '/referendum/18', spendId: 'spend-3', amount: numn(50_000), status: 'Approved', referendumIndex: 18},
+            ],
+        },
+        {
+            key: 'governance',
+            label: 'Governance',
+            total: 5,
+            moreHref: null,
+            items: [
+                {kind: 'preimage', id: `pre:${HASH_C}`, href: `/preimages?q=${HASH_C}`, hash: HASH_C, title: 'Treasury Q4 allocation', status: 'Unrequested'},
+                {kind: 'scheduledTask', id: 'tsk:1', href: '/scheduler', when: 740_000, index: 0, status: 'Scheduled', call: 'Treasury.spend', referendumIndex: 18},
+                {kind: 'multisigOp', id: 'msig:1', href: '/multisig/op-1', opId: HASH_A, status: 'NewMultisig', threshold: 2, approvals: 1, call: 'Treasury.spend_local'},
+                {kind: 'track', id: 'trk:30', href: '/governance?track=30', index: 30, name: 'Small Spender', maxSpend: numn(200_000)},
+                {kind: 'session', id: 'ses:42', href: '/validators?tab=sessions', index: 42, startBlock: 2520, endBlock: 2579, validatorCount: 4},
+            ],
+        },
+        {
+            key: 'more',
+            label: 'Chain & Tools',
+            total: 6,
+            moreHref: null,
+            items: [
+                {kind: 'registrar', id: 'reg:0', href: '/identity?tab=registrars', index: 0, accountLabel: 'Numen Registrar', addr: NOVA_ADDR_1, retired: false},
+                {kind: 'callKind', id: 'call:Treasury.spend', href: '/extrinsics?pallet=Treasury&method=spend', pallet: 'Treasury', method: 'spend'},
+                {kind: 'eventKind', id: 'evk:Treasury.Paid', href: '/events?pallet=Treasury&method=Paid', pallet: 'Treasury', method: 'Paid'},
+                {kind: 'runtimeVersion', id: 'rtv:10200', href: '/runtime?tab=upgrades', specVersion: 10200, specName: 'numen-runtime', firstBlock: 520_000, note: 'Code hash'},
+                {kind: 'runtimeConstant', id: 'rtc:Treasury.SpendPeriod', href: '/runtime?pallet=Treasury&q=SpendPeriod', pallet: 'Treasury', name: 'SpendPeriod', value: '60,480 blocks (7d)'},
+                {kind: 'chart', id: 'cht:treasury', href: '/charts/treasury', slug: 'treasury', title: 'Treasury Pot', group: 'Supply'},
+                {kind: 'page', id: 'pg:/treasury', href: '/treasury', title: 'Treasury', section: 'Governance'},
+                {kind: 'decodeTool', id: 'dec:0x01020304', href: '/tools?tab=decode&hex=0x01020304', hex: '0x0102030405060708'},
+            ],
+        },
+    ],
+}
+
+export const ExpandedSuggestions: Story = {
+    parameters: {msw: suggestApi(EXPANDED_RESPONSE)},
+    play: async ({canvas, userEvent}) => {
+        await userEvent.type(canvas.getByRole('combobox'), 'treasury')
+        const options = await screen.findAllByRole('option')
+        expect(options).toHaveLength(23)
+        const texts = options.map(o => o.textContent ?? '')
+        expect(texts.some(t => t.includes('Work hash'))).toBe(true)
+        expect(texts.some(t => t.includes('TreasuryVault'))).toBe(true)
+        expect(texts.some(t => t.includes('Treasury.SpendPeriod'))).toBe(true)
+        expect(texts.some(t => t.includes('Decode hex in Tools'))).toBe(true)
+        expectFits(...options)
+    },
+}

@@ -76,6 +76,30 @@ export class Account {
     @StringColumn_({nullable: true})
     identityDisplay!: string | undefined | null
 
+    @StringColumn_({nullable: true})
+    identityBio!: string | undefined | null
+
+    @StringColumn_({nullable: true})
+    identityWeb!: string | undefined | null
+
+    @StringColumn_({nullable: true})
+    identityEmail!: string | undefined | null
+
+    @StringColumn_({nullable: true})
+    identityGithub!: string | undefined | null
+
+    @StringColumn_({nullable: true})
+    identityMatrix!: string | undefined | null
+
+    @StringColumn_({nullable: true})
+    identityX!: string | undefined | null
+
+    @StringColumn_({nullable: true})
+    identityTelegram!: string | undefined | null
+
+    @StringColumn_({nullable: true})
+    identityDiscord!: string | undefined | null
+
     @JSONColumn_({nullable: true})
     identityJson!: unknown | undefined | null
 

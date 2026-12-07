@@ -349,6 +349,14 @@ export async function finalizeAnnotations(batch: BatchData, lastHeader: any, sto
             const a = entity(id)
             const reg = regs[i]
             a.identityDisplay = reg ? decodeUtf8(reg.info?.display) : null
+            a.identityBio = reg ? decodeUtf8(reg.info?.bio) : null
+            a.identityWeb = reg ? decodeUtf8(reg.info?.web) : null
+            a.identityEmail = reg ? decodeUtf8(reg.info?.email) : null
+            a.identityGithub = reg ? decodeUtf8(reg.info?.github) : null
+            a.identityMatrix = reg ? decodeUtf8(reg.info?.matrix) : null
+            a.identityX = reg ? decodeUtf8(reg.info?.x) : null
+            a.identityTelegram = reg ? decodeUtf8(reg.info?.telegram) : null
+            a.identityDiscord = reg ? decodeUtf8(reg.info?.discord) : null
             a.identityJson = reg ? toJSON(reg) : null
             a.identityRank = reg ? rankOf(reg.judgements) : null
             a.identitySetBlock = reg ? identitySince(batch, a) : null

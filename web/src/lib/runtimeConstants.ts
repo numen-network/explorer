@@ -444,6 +444,32 @@ export function runtimeConstantCount(rt: Runtime): number {
     return Object.values(rt.description.constants).reduce((sum, items) => sum + Object.keys(items).length, 0)
 }
 
+export interface RuntimeConstantSummary {
+    id: string
+    pallet: string
+    name: string
+    doc: string
+    valueText: string
+}
+
+export function runtimeConstantSummaries(rt: Runtime, decimals: number, symbol: string): RuntimeConstantSummary[] {
+    const out: RuntimeConstantSummary[] = []
+    for (const pallet of Object.keys(rt.description.constants).sort()) {
+        const items = rt.description.constants[pallet]
+        for (const name of Object.keys(items).sort()) {
+            const c = items[name]
+            out.push({
+                id: `${pallet}.${name}`,
+                pallet,
+                name,
+                doc: cleanDocs(c.docs),
+                valueText: constantDisplayText(decodeConstantValue(rt, pallet, name, c.type, decimals, symbol)),
+            })
+        }
+    }
+    return out
+}
+
 export function buildPalletConstants(
     versionsAsc: RuntimeVersionInfo[],
     runtimeOf: (specVersion: number) => Runtime,

@@ -1,5 +1,5 @@
-module.exports = class Data1796659957323 {
-    name = 'Data1796659957323'
+module.exports = class Data1796662126642 {
+    name = 'Data1796662126642'
 
     async up(db) {
         await db.query(`CREATE TABLE "runtime_version" ("id" character varying NOT NULL, "spec_version" integer NOT NULL, "spec_name" text NOT NULL, "impl_name" text NOT NULL, "impl_version" integer NOT NULL, "transaction_version" integer NOT NULL, "first_block" integer NOT NULL, "metadata" bytea NOT NULL, CONSTRAINT "PK_22d250b0d7733ed68a3700308a5" PRIMARY KEY ("id"))`)
@@ -78,7 +78,7 @@ module.exports = class Data1796659957323 {
         await db.query(`CREATE UNIQUE INDEX "idx_voter_stat_account_94615b07" ON "voter_stat" ("account_id") `)
         await db.query(`CREATE INDEX "idx_voter_stat_max_voted_2c6a5eca" ON "voter_stat" ("max_voted") `)
         await db.query(`CREATE INDEX "idx_voter_stat_last_vote_cd62ecc5" ON "voter_stat" ("last_vote_id") `)
-        await db.query(`CREATE TABLE "account" ("id" character varying NOT NULL, "free" numeric NOT NULL, "reserved" numeric NOT NULL, "balance" numeric NOT NULL, "frozen" numeric NOT NULL, "transferable" numeric NOT NULL, "locked" numeric NOT NULL, "vesting_locked" numeric NOT NULL, "nonce" integer NOT NULL, "first_seen_block" integer NOT NULL, "first_seen_timestamp" TIMESTAMP WITH TIME ZONE, "last_active_block" integer, "last_mined_timestamp" TIMESTAMP WITH TIME ZONE, "identity_display" text, "identity_json" jsonb, "identity_rank" integer, "identity_set_block" integer, "identity_sub_name" text, "identity_sub_data" jsonb, "username" text, "evm_address" text, "vesting_json" jsonb, "locks_json" jsonb, "holds_json" jsonb, "deposits_json" jsonb, "transfer_in_volume" numeric NOT NULL, "transfer_out_volume" numeric NOT NULL, "transfer_in_count" integer NOT NULL, "transfer_out_count" integer NOT NULL, "fees_paid" numeric NOT NULL, "fee_treasury_paid" numeric NOT NULL, "fee_miner_paid" numeric NOT NULL, "tip_paid" numeric NOT NULL, "mined_blocks" integer NOT NULL, "mined_rewards" numeric NOT NULL, "mined_fees" numeric NOT NULL, "spends_received" numeric NOT NULL, "bounties_received" numeric NOT NULL, "child_bounties_received" numeric NOT NULL, "curator_fees_received" numeric NOT NULL, "own_votes" numeric NOT NULL, "received_votes" numeric NOT NULL, "delegated_votes" numeric NOT NULL, "direct_referenda" integer NOT NULL, "delegated_referenda" integer NOT NULL, "identity_super_id" character varying, CONSTRAINT "PK_54115ee388cdb6d86bb4bf5b2ea" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE TABLE "account" ("id" character varying NOT NULL, "free" numeric NOT NULL, "reserved" numeric NOT NULL, "balance" numeric NOT NULL, "frozen" numeric NOT NULL, "transferable" numeric NOT NULL, "locked" numeric NOT NULL, "vesting_locked" numeric NOT NULL, "nonce" integer NOT NULL, "first_seen_block" integer NOT NULL, "first_seen_timestamp" TIMESTAMP WITH TIME ZONE, "last_active_block" integer, "last_mined_timestamp" TIMESTAMP WITH TIME ZONE, "identity_display" text, "identity_bio" text, "identity_web" text, "identity_email" text, "identity_github" text, "identity_matrix" text, "identity_x" text, "identity_telegram" text, "identity_discord" text, "identity_json" jsonb, "identity_rank" integer, "identity_set_block" integer, "identity_sub_name" text, "identity_sub_data" jsonb, "username" text, "evm_address" text, "vesting_json" jsonb, "locks_json" jsonb, "holds_json" jsonb, "deposits_json" jsonb, "transfer_in_volume" numeric NOT NULL, "transfer_out_volume" numeric NOT NULL, "transfer_in_count" integer NOT NULL, "transfer_out_count" integer NOT NULL, "fees_paid" numeric NOT NULL, "fee_treasury_paid" numeric NOT NULL, "fee_miner_paid" numeric NOT NULL, "tip_paid" numeric NOT NULL, "mined_blocks" integer NOT NULL, "mined_rewards" numeric NOT NULL, "mined_fees" numeric NOT NULL, "spends_received" numeric NOT NULL, "bounties_received" numeric NOT NULL, "child_bounties_received" numeric NOT NULL, "curator_fees_received" numeric NOT NULL, "own_votes" numeric NOT NULL, "received_votes" numeric NOT NULL, "delegated_votes" numeric NOT NULL, "direct_referenda" integer NOT NULL, "delegated_referenda" integer NOT NULL, "identity_super_id" character varying, CONSTRAINT "PK_54115ee388cdb6d86bb4bf5b2ea" PRIMARY KEY ("id"))`)
         await db.query(`CREATE INDEX "idx_account_balance_fa66cb3b" ON "account" ("balance") `)
         await db.query(`CREATE INDEX "idx_account_locked_d22dc7a0" ON "account" ("locked") `)
         await db.query(`CREATE INDEX "idx_account_vesting_locked_cf8279b8" ON "account" ("vesting_locked") `)
@@ -100,6 +100,8 @@ module.exports = class Data1796659957323 {
         await db.query(`CREATE INDEX "idx_block_evm_hash_feb31750" ON "block" ("evm_hash") `)
         await db.query(`CREATE INDEX "idx_block_timestamp_82806c7c" ON "block" ("timestamp") `)
         await db.query(`CREATE INDEX "idx_block_author_c116954b" ON "block" ("author_id") `)
+        await db.query(`CREATE INDEX "idx_block_nonce_17f0d27c" ON "block" ("nonce") `)
+        await db.query(`CREATE INDEX "idx_block_work_hash_f714f44a" ON "block" ("work_hash") `)
         await db.query(`CREATE INDEX "idx_block_finalized_b535c2b5" ON "block" ("finalized") `)
         await db.query(`CREATE TABLE "chain_info" ("id" character varying NOT NULL, "name" text NOT NULL, "symbol" text NOT NULL, "decimals" integer NOT NULL, "ss58" integer NOT NULL, "block_time" integer NOT NULL, "existential_deposit" numeric NOT NULL, "evm_chain_id" integer NOT NULL, "native_erc20" text NOT NULL, "session_length" integer NOT NULL, "session_offset" integer NOT NULL, "vote_locking_period" integer NOT NULL, "submission_deposit" numeric NOT NULL, "treasury_account" text NOT NULL, "head" integer NOT NULL, "finalized_head" integer NOT NULL, CONSTRAINT "PK_1b82ce2acbc16bfc7f84bfdc8ff" PRIMARY KEY ("id"))`)
         await db.query(`CREATE TABLE "mined_object" ("id" character varying NOT NULL, "protocol" text NOT NULL, "vertices" bytea NOT NULL, "vertex_count" integer NOT NULL, "block_id" character varying, CONSTRAINT "REL_0aea185c9517d8774d2afacfe3" UNIQUE ("block_id"), CONSTRAINT "PK_e33ffff2ccc603f6b29796ab7bb" PRIMARY KEY ("id"))`)
@@ -913,6 +915,8 @@ module.exports = class Data1796659957323 {
         await db.query(`DROP TABLE "mined_object"`)
         await db.query(`DROP TABLE "chain_info"`)
         await db.query(`DROP INDEX "public"."idx_block_finalized_b535c2b5"`)
+        await db.query(`DROP INDEX "public"."idx_block_work_hash_f714f44a"`)
+        await db.query(`DROP INDEX "public"."idx_block_nonce_17f0d27c"`)
         await db.query(`DROP INDEX "public"."idx_block_author_c116954b"`)
         await db.query(`DROP INDEX "public"."idx_block_timestamp_82806c7c"`)
         await db.query(`DROP INDEX "public"."idx_block_evm_hash_feb31750"`)

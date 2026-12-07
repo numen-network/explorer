@@ -21,8 +21,8 @@ type Block @entity {
   issuanceInactive: BigInt!
   treasuryPot: BigInt!
   "the pow seal, which genesis has none of"
-  nonce: String
-  workHash: String
+  nonce: String @index
+  workHash: String @index
   finalized: Boolean! @index
   extrinsicCount: Int!
   eventCount: Int!
@@ -104,6 +104,14 @@ type Account @entity {
   "when this account last sealed a block"
   lastMinedTimestamp: DateTime @index
   identityDisplay: String @index
+  identityBio: String
+  identityWeb: String
+  identityEmail: String
+  identityGithub: String
+  identityMatrix: String
+  identityX: String
+  identityTelegram: String
+  identityDiscord: String
   identityJson: JSON
   "judgement badge from 0 to 3 as verified, out of date, unjudged and flagged, null without a registration"
   identityRank: Int

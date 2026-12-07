@@ -35,7 +35,14 @@ export interface BountyHit {
     status: string
 }
 
-export const hits = (accounts: object[], tokens: Token[], nftCollections: NftHit[] = [], referendums: ReferendumHit[] = [], bounties: BountyHit[] = []) => ({
+export const hits = (
+    accounts: object[],
+    tokens: Token[],
+    nftCollections: NftHit[] = [],
+    referendums: ReferendumHit[] = [],
+    bounties: BountyHit[] = [],
+    extra: Record<string, unknown> = {}
+) => ({
     accounts: paged(accounts),
     accountsConnection: {totalCount: accounts.length},
     tokens: paged(tokens),
@@ -46,10 +53,19 @@ export const hits = (accounts: object[], tokens: Token[], nftCollections: NftHit
     referendumsConnection: {totalCount: referendums.length},
     bounties: paged(bounties),
     bountiesConnection: {totalCount: bounties.length},
+    ...extra,
 })
 
-export const results = (q: string, accounts: object[], tokens: Token[], searchParams = {}, nftCollections: NftHit[] = [], referendums: ReferendumHit[] = [], bounties: BountyHit[] = []) =>
-    pageStory(hits(accounts, tokens, nftCollections, referendums, bounties), {searchParams: {q, ...searchParams}})
+export const results = (
+    q: string,
+    accounts: object[],
+    tokens: Token[],
+    searchParams = {},
+    nftCollections: NftHit[] = [],
+    referendums: ReferendumHit[] = [],
+    bounties: BountyHit[] = [],
+    extra: Record<string, unknown> = {}
+) => pageStory(hits(accounts, tokens, nftCollections, referendums, bounties, extra), {searchParams: {q, ...searchParams}})
 
 export const tokenAt = (n: number, name: string | null, symbol: string | null): Token => ({id: '0x' + n.toString(16).padStart(40, '0'), name, symbol})
 

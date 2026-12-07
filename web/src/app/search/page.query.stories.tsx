@@ -1,7 +1,22 @@
 import {encode} from '@subsquid/ss58'
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
-import {governanceShortcut} from '@/lib/search'
+import {
+    governanceShortcut,
+    isRawHexPayload,
+    matchedIdentityField,
+    nextHexPrefix,
+    normalizeH160,
+    normalizeH256,
+    parseFormattedInt32,
+    parseHeightIndex,
+    parseHexPrefix,
+    parseMultisigOpQuery,
+    parseNftItemQuery,
+    parseSearchShortcut,
+    parseSelector,
+    splitSubIdentityQuery,
+} from '@/lib/search'
 import {ss58Encode, ss58TryDecode} from '@/lib/ss58'
 import {PEOPLE, base, chainInfo} from '../../../../mock/fixtures.js'
 import {nftCollection} from '../../../../mock/fixtures/evm.js'
@@ -162,5 +177,176 @@ export const Non32ByteSs58NotRedirected: StoryObj = {
                 expect(ss58TryDecode(shortOrLong, prefix)).toBeNull()
             }
         }
+    },
+}
+
+const CONTRACT_A = '0x000000000000000000000000000000000000c001'
+const CONTRACT_B = '0x000000000000000000000000000000000000c002'
+const ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
+const ERC20_TRANSFER_SEL = '0xa9059cbb'
+const RAW_CALLDATA = '0x' + '1234'.repeat(20)
+const OP_ID = `${PEOPLE[0].id}-${HASH}-100-1`
+
+export const CommaHeightRedirects = pageStory({}, {searchParams: {q: '732,817'}, redirect: '/block/732817'})
+
+export const HashCommaHeightRedirects = pageStory({}, {searchParams: {q: '#732,817'}, redirect: '/block/732817'})
+
+export const BlockShortcutRedirects = pageStory({}, {searchParams: {q: 'block #123,456'}, redirect: '/block/123456'})
+
+export const EventShortcutRedirects = pageStory({}, {searchParams: {q: 'event 69254-12'}, redirect: '/event/69254-12'})
+
+export const HeightIndexEventRedirects = pageStory(
+    {extrinsics: [], events: [{id: '0000069254-00000-000012', indexInBlock: 12, pallet: 'Balances', method: 'Deposit', phase: 'Finalization', block: {height: 69254}}]},
+    {searchParams: {q: '69254-12'}, redirect: '/event/69254-12'}
+)
+
+export const SquidPaddedExtrinsicRedirects = pageStory(
+    {extrinsics: [{id: '0000069254-47905-000001', indexInBlock: 1, pallet: 'Balances', method: 'transfer_keep_alive', success: true, block: {height: 69254}}], events: []},
+    {searchParams: {q: '0000069254-47905-000001'}, redirect: '/extrinsic/69254-1'}
+)
+
+export const ChildBountyShortcutRedirects = pageStory({}, {searchParams: {q: 'child bounty 3-1'}, redirect: '/bounty/3?tab=children'})
+
+export const TrackShortcutRedirects = pageStory({}, {searchParams: {q: 'track 30'}, redirect: '/governance?track=30'})
+
+export const RuntimeShortcutRedirects = pageStory({}, {searchParams: {q: 'v10200'}, redirect: '/runtime?tab=upgrades'})
+
+export const SessionShortcutRedirects = pageStory({}, {searchParams: {q: 'session 42'}, redirect: '/validators?tab=sessions'})
+
+export const RegistrarShortcutRedirects = pageStory({}, {searchParams: {q: 'registrar #0'}, redirect: '/identity?tab=registrars'})
+
+export const NftItemRedirects = pageStory(
+    {nftCollectionById: {id: STONES_NFT.id, standard: 'ERC721', name: 'Genesis Stones', symbol: 'STONE'}, nftTokenById: {tokenId: '42', owner: CONTRACT_A, totalSupply: null, holderCount: 1, transferCount: 3}},
+    {searchParams: {q: `${STONES_NFT.id}/42`}, redirect: `/nft/${STONES_NFT.id}/42`}
+)
+
+export const MultisigOpIdRedirects = pageStory({}, {searchParams: {q: OP_ID.toUpperCase().replace(/^0X/, '0x').replace(/-0X/, '-0x')}, redirect: `/multisig/${encodeURIComponent(OP_ID)}`})
+
+export const BareH160Redirects = pageStory(
+    {tokens: [], nftCollections: []},
+    {searchParams: {q: CONTRACT_A.slice(2)}, redirect: `/address/${CONTRACT_A}`}
+)
+
+export const WorkHashRedirects = pageStory(
+    lookups({
+        blocks: ({where}: {where?: {OR?: object}}) => (where?.OR ? [{height: 8181, hash: '0x' + '11'.repeat(32), workHash: HASH}] : base.blocks({where})),
+    }),
+    {searchParams: {q: HASH}, redirect: '/block/8181'}
+)
+
+export const RuntimeCodeHashRedirects = pageStory(
+    lookups({runtimeCodeById: {id: HASH, specName: 'numen-runtime', specVersion: 10200, referenda: []}}),
+    {searchParams: {q: HASH}, redirect: '/runtime?tab=upgrades'}
+)
+
+export const ScheduledTaskHashRedirects = pageStory(
+    lookups({scheduledTasks: [{id: '0000010000-00000-000001', when: 12000, index: 0, status: 'Scheduled', callPallet: 'System', callMethod: 'set_code', referendum: null}]}),
+    {searchParams: {q: HASH}, redirect: '/scheduler'}
+)
+
+export const EvmLogTopic0SingleRedirects = pageStory(
+    lookups({evmLogs: [{address: CONTRACT_A}]}),
+    {searchParams: {q: ERC20_TRANSFER_TOPIC}, redirect: `/address/${CONTRACT_A}?tab=events&event=${ERC20_TRANSFER_TOPIC}`}
+)
+
+export const EvmLogTopic0Multiple: StoryObj = {
+    ...pageStory(lookups({evmLogs: [{address: CONTRACT_A}, {address: CONTRACT_B}, {address: CONTRACT_A}]}), {searchParams: {q: ERC20_TRANSFER_TOPIC}}),
+    play: async ({canvas, canvasElement}) => {
+        const links = [...canvasElement.querySelectorAll<HTMLAnchorElement>('a[href^="/address/"]')]
+        expect(links.map(a => a.getAttribute('href'))).toEqual([
+            `/address/${CONTRACT_A}?tab=events&event=${ERC20_TRANSFER_TOPIC}`,
+            `/address/${CONTRACT_B}?tab=events&event=${ERC20_TRANSFER_TOPIC}`,
+        ])
+        expect(canvas.getAllByText('Transfer(address indexed from, address indexed to, uint256 value)')).toHaveLength(2)
+        expectFits(...links)
+    },
+}
+
+export const SelectorSearchTransactions: StoryObj = {
+    ...pageStory(
+        {
+            ...hits([], []),
+            evmTransactions: [
+                {id: '0x' + 'aa'.repeat(32), success: true, block: {height: 50001}, inputSelector: ERC20_TRANSFER_SEL},
+                {id: '0x' + 'bb'.repeat(32), success: false, block: {height: 50000}, inputSelector: ERC20_TRANSFER_SEL},
+            ],
+            evmTransactionsConnection: {totalCount: 2},
+        },
+        {searchParams: {q: ERC20_TRANSFER_SEL}}
+    ),
+    play: async ({canvas, canvasElement}) => {
+        const links = [...canvasElement.querySelectorAll<HTMLAnchorElement>('a[href^="/tx/"]')]
+        expect(links).toHaveLength(2)
+        expect(canvas.getByText('Failed')).toBeVisible()
+        expectFits(...links)
+    },
+}
+
+export const RawHexRedirectsToDecode = pageStory(
+    {},
+    {searchParams: {q: RAW_CALLDATA}, redirect: `/tools?tab=decode&hex=${encodeURIComponent(RAW_CALLDATA)}`}
+)
+
+export const ParserBoundaries: StoryObj = {
+    ...results('zzz', [], []),
+    play: async () => {
+        expect(parseFormattedInt32('0')).toEqual({value: 0, formatted: false})
+        expect(parseFormattedInt32('2147483647')).toEqual({value: 2147483647, formatted: false})
+        expect(parseFormattedInt32('2147483648')).toBeNull()
+        expect(parseFormattedInt32('732,817')).toEqual({value: 732817, formatted: true})
+        expect(parseFormattedInt32('#732,817')).toEqual({value: 732817, formatted: true})
+        expect(parseFormattedInt32('#12')).toBeNull()
+        expect(parseFormattedInt32('73,2817')).toBeNull()
+
+        expect(parseHeightIndex('69254-12')).toEqual({height: 69254, index: 12})
+        expect(parseHeightIndex('0000700000-47905-000001')).toEqual({height: 700000, index: 1})
+        expect(parseHeightIndex('69254-')).toBeNull()
+
+        expect(parseSearchShortcut('block #732,817')).toEqual({kind: 'block', height: 732817})
+        expect(parseSearchShortcut('ev 69254-12')).toEqual({kind: 'event', height: 69254, index: 12})
+        expect(parseSearchShortcut('ext 0000700000-47905-000001')).toEqual({kind: 'extrinsic', height: 700000, index: 1})
+        expect(parseSearchShortcut('#12')).toEqual({kind: 'referendum', index: 12, hashOnly: true})
+        expect(parseSearchShortcut('ref 12')).toEqual({kind: 'referendum', index: 12, hashOnly: false})
+        expect(parseSearchShortcut('child bounty 3-1')).toEqual({kind: 'childBounty', parent: 3, child: 1})
+        expect(parseSearchShortcut('bounty 3-1')).toEqual({kind: 'childBounty', parent: 3, child: 1})
+        expect(parseSearchShortcut('track #30')).toEqual({kind: 'track', index: 30})
+        expect(parseSearchShortcut('v10200')).toEqual({kind: 'runtime', specVersion: 10200})
+        expect(parseSearchShortcut('spec 10200')).toEqual({kind: 'runtime', specVersion: 10200})
+        expect(parseSearchShortcut('session 42')).toEqual({kind: 'session', index: 42})
+        expect(parseSearchShortcut('registrar 0')).toEqual({kind: 'registrar', index: 0})
+        expect(parseSearchShortcut('spend 5')).toEqual({kind: 'spend', index: 5, family: null})
+        expect(parseSearchShortcut('local-5')).toEqual({kind: 'spend', index: 5, family: 'local'})
+
+        expect(parseNftItemQuery(`${CONTRACT_A}/0`)).toEqual({address: CONTRACT_A, tokenId: '0'})
+        expect(parseNftItemQuery(`${CONTRACT_A.slice(2)} #99`)).toEqual({address: CONTRACT_A, tokenId: '99'})
+        expect(parseNftItemQuery(`${CONTRACT_A}-7`)).toEqual({address: CONTRACT_A, tokenId: '7'})
+        expect(parseNftItemQuery(`${CONTRACT_A}/abc`)).toBeNull()
+
+        expect(parseMultisigOpQuery(OP_ID)).toBe(OP_ID)
+        expect(normalizeH160(CONTRACT_A.slice(2).toUpperCase())).toBe(CONTRACT_A)
+        expect(normalizeH160('0x1234')).toBeNull()
+        expect(normalizeH256(HASH.slice(2).toUpperCase())).toBe(HASH)
+        expect(parseSelector('0xA9059CBB')).toBe(ERC20_TRANSFER_SEL)
+        expect(parseSelector('0xa9059cb')).toBeNull()
+
+        expect(parseHexPrefix('0x12345')).toBeNull()
+        expect(parseHexPrefix('0x123456')).toBe('0x123456')
+        expect(parseHexPrefix(CONTRACT_A)).toBeNull()
+        expect(nextHexPrefix('0x123458')).toBe('0x123459')
+        expect(nextHexPrefix('0x123459')).toBe('0x12345a')
+        expect(nextHexPrefix('0x12345f')).toBe('0x12345g')
+
+        expect(isRawHexPayload('0x010203')).toBe(false)
+        expect(isRawHexPayload('0x01020304')).toBe(true)
+        expect(isRawHexPayload('0x010203040')).toBe(false)
+        expect(isRawHexPayload(CONTRACT_A)).toBe(false)
+        expect(isRawHexPayload(HASH)).toBe(false)
+
+        expect(splitSubIdentityQuery('Polaris Guild / payouts')).toEqual({superPart: 'Polaris Guild', subPart: 'payouts'})
+        expect(splitSubIdentityQuery('/payouts')).toBeNull()
+        expect(splitSubIdentityQuery('Polaris/')).toBeNull()
+
+        expect(matchedIdentityField({identityDisplay: 'FD', identityDiscord: 'fd3dpass'}, 'fd3dpass')).toEqual({label: 'Discord', value: 'fd3dpass'})
+        expect(matchedIdentityField({identityDisplay: 'FD', identityDiscord: 'fd3dpass'}, 'fd')).toBeNull()
     },
 }

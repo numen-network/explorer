@@ -5,6 +5,7 @@ import {isH256} from './evm'
 import {SWAP_TOPIC} from './poolRatio'
 import {HOLDER_DIST_LIMIT} from './holderDistribution'
 import {BAD_JUDGEMENTS, GOOD_JUDGEMENTS} from './identity'
+import {splitSubIdentityQuery} from './search'
 import {ss58TryDecode} from './ss58'
 import {spendStateWhere, type SpendState, type SpendTimes} from './spends'
 
@@ -5133,7 +5134,8 @@ export interface ActionFilter extends AccountSearch {
 }
 
 // an account matches by the names the search page matches it by
-const nameMatch = (v: string) => `{OR: [{identityDisplay_containsInsensitive: ${v}}, {identitySubName_containsInsensitive: ${v}}, {username_containsInsensitive: ${v}}]}`
+const nameMatch = (v: string) =>
+    `{OR: [{identityDisplay_containsInsensitive: ${v}}, {identitySubName_containsInsensitive: ${v}}, {identitySuper: {identityDisplay_containsInsensitive: ${v}}}, {username_containsInsensitive: ${v}}, {identityBio_containsInsensitive: ${v}}, {identityWeb_containsInsensitive: ${v}}, {identityEmail_containsInsensitive: ${v}}, {identityGithub_containsInsensitive: ${v}}, {identityMatrix_containsInsensitive: ${v}}, {identityX_containsInsensitive: ${v}}, {identityTelegram_containsInsensitive: ${v}}, {identityDiscord_containsInsensitive: ${v}}]}`
 
 const VOTING_ACTION_FIELDS = `id method kind aye conviction balance ayeAmount nayAmount abstainAmount votes delegatedVotes approvalPart approvalWhole supportPart supportWhole block timestamp voter { ${ACCOUNT_REF} } delegator { ${ACCOUNT_REF} } referendum { index }`
 
@@ -5671,8 +5673,22 @@ export interface SearchBountyHit {
     status: string
 }
 
+export interface SearchAccountHit extends AccountRef {
+    identityBio?: string | null
+    identityWeb?: string | null
+    identityEmail?: string | null
+    identityGithub?: string | null
+    identityMatrix?: string | null
+    identityX?: string | null
+    identityTelegram?: string | null
+    identityDiscord?: string | null
+    evmAddress?: string | null
+}
+
+const SEARCH_ACCOUNT_FIELDS = `${ACCOUNT_REF} identityBio identityWeb identityEmail identityGithub identityMatrix identityX identityTelegram identityDiscord evmAddress`
 const SEARCH_REFERENDUM_FIELDS = 'index title description status decidingSince confirmingSince inQueue timeline track { id name }'
 const SEARCH_BOUNTY_FIELDS = 'index description value status'
+const SEARCH_CHILD_BOUNTY_FIELDS = 'id childIndex description value status parent { index description }'
 
 export interface SearchExtrinsicHit {
     id: string
@@ -5683,26 +5699,145 @@ export interface SearchExtrinsicHit {
     block: {height: number}
 }
 
+export interface SearchEventHit {
+    id: string
+    indexInBlock: number
+    pallet: string
+    method: string
+    phase: string
+    block: {height: number}
+}
+
+export interface SearchChildBountyHit {
+    id: string
+    childIndex: number
+    description: string | null
+    value: string
+    status: string
+    parent: {index: number; description: string | null}
+}
+
+export interface SearchBlockHit {
+    height: number
+    hash: string
+    evmHash?: string | null
+    workHash?: string | null
+    nonce?: string | null
+}
+
+export interface SearchPreimageHit {
+    id: string
+    hash: string
+    status: string
+    title: string | null
+    kind: string | null
+}
+
+export interface SearchScheduledTaskHit {
+    id: string
+    when: number
+    index: number
+    status: string
+    callPallet: string | null
+    callMethod: string | null
+    referendum: {index: number} | null
+}
+
+export interface SearchRuntimeCodeHit {
+    id: string
+    specName: string | null
+    specVersion: number | null
+    referenda: {index: number; title: string | null}[]
+}
+
+export interface SearchRuntimeVersionHit {
+    specVersion: number
+    specName: string
+    firstBlock: number
+}
+
+export interface SearchTrackHit {
+    id: string
+    index: number
+    name: string
+    maxSpend: string | null
+}
+
+export interface SearchSessionHit {
+    index: number
+    startBlock: number
+    endBlock: number | null
+    validatorCount: number
+}
+
+export interface SearchRegistrarHit {
+    index: number
+    retiredAt: number | null
+    account: AccountRef | null
+}
+
+export interface SearchSpendHit {
+    id: string
+    amount: string
+    status: string
+    referendum: {index: number} | null
+}
+
+export interface SearchUsernameHit {
+    id: string
+    status: string
+    primary: boolean
+    owner: SearchAccountHit
+}
+
+export interface SearchUsernameAuthorityHit {
+    id: string
+    usernameCount: number
+}
+
+export interface SearchMultisigOpHit {
+    id: string
+    status: string
+    threshold: number
+    approvals: string[]
+    call: {pallet: string; method: string} | null
+}
+
+export interface SearchEvmTxHit {
+    id: string
+    success: boolean
+    block: {height: number}
+    inputSelector?: string | null
+}
+
 export function searchLookups(hex66: string) {
     return gql<{
-        byHash: {height: number; hash: string}[]
+        byHash: SearchBlockHit[]
         ext: SearchExtrinsicHit[]
-        evm: {id: string; success: boolean; block: {height: number}}[]
+        extCount: {totalCount: number}
+        evm: SearchEvmTxHit[]
         proposalRefs: SearchReferendumHit[]
         textActions: {referendum: SearchReferendumHit}[]
         multisigs: {id: string; multisig: AccountRef}[]
-        preimages: {id: string}[]
-        acc: AccountRef | null
+        preimages: SearchPreimageHit[]
+        tasks: SearchScheduledTaskHit[]
+        runtimeCode: SearchRuntimeCodeHit | null
+        logContracts: {address: string}[]
+        acc: SearchAccountHit | null
     }>(
         `query ($h: String!) {
-            byHash: blocks(where: {OR: [{hash_eq: $h}, {evmHash_eq: $h}]}, limit: 1) { height hash }
-            ext: extrinsics(where: {hash_eq: $h}, limit: 1) { id indexInBlock pallet method success block { height } }
-            evm: evmTransactions(where: {id_eq: $h}, limit: 1) { id success block { height } }
+            byHash: blocks(where: {OR: [{hash_eq: $h}, {evmHash_eq: $h}, {workHash_eq: $h}, {nonce_eq: $h}]}, orderBy: height_DESC, limit: 5) { height hash evmHash workHash nonce }
+            ext: extrinsics(where: {hash_eq: $h}, orderBy: id_DESC, limit: 5) { id indexInBlock pallet method success block { height } }
+            extCount: extrinsicsConnection(where: {hash_eq: $h}, orderBy: id_ASC) { totalCount }
+            evm: evmTransactions(where: {id_eq: $h}, limit: 1) { id success block { height } inputSelector }
             proposalRefs: referendums(where: {proposalHash_eq: $h}, orderBy: index_DESC, limit: 100) { ${SEARCH_REFERENDUM_FIELDS} }
             textActions: metadataActions(where: {hash_eq: $h}, orderBy: id_DESC, limit: 100) { referendum { ${SEARCH_REFERENDUM_FIELDS} } }
             multisigs: multisigOps(where: {callHash_eq: $h}, orderBy: [createdBlock_DESC, id_DESC], limit: 100) { id multisig { ${ACCOUNT_REF} } }
-            preimages: preimages(where: {hash_eq: $h}, limit: 1) { id }
-            acc: accountById(id: $h) { ${ACCOUNT_REF} }
+            preimages: preimages(where: {hash_eq: $h}, orderBy: id_DESC, limit: 1) { id hash status title kind }
+            tasks: scheduledTasks(where: {OR: [{name_eq: $h}, {callHash_eq: $h}]}, orderBy: [when_DESC, id_DESC], limit: 20) { id when index status callPallet callMethod referendum { index } }
+            runtimeCode: runtimeCodeById(id: $h) { id specName specVersion referenda(orderBy: index_DESC, limit: 5) { index title } }
+            logContracts: evmLogs(where: {topic0_eq: $h}, orderBy: id_DESC, limit: 25) { address }
+            acc: accountById(id: $h) { ${SEARCH_ACCOUNT_FIELDS} }
         }`,
         {h: hex66}
     )
@@ -5713,14 +5848,33 @@ export function searchByNumber(n: number) {
         blocks: {height: number; hash: string}[]
         referendums: SearchReferendumHit[]
         bounties: SearchBountyHit[]
+        runtimeVersions: SearchRuntimeVersionHit[]
+        tracks: SearchTrackHit[]
+        sessions: SearchSessionHit[]
+        registrars: SearchRegistrarHit[]
+        spends: SearchSpendHit[]
     }>(
-        `query ($n: Int!) {
+        `query ($n: Int!, $localId: String!, $spendId: String!) {
             blocks(where: {height_eq: $n}, limit: 1) { height hash }
             referendums(where: {index_eq: $n}, limit: 1) { ${SEARCH_REFERENDUM_FIELDS} }
             bounties(where: {index_eq: $n}, limit: 1) { ${SEARCH_BOUNTY_FIELDS} }
+            runtimeVersions(where: {specVersion_eq: $n}, limit: 1) { specVersion specName firstBlock }
+            tracks(where: {index_eq: $n}, limit: 1) { id index name maxSpend }
+            sessions(where: {index_eq: $n}, limit: 1) { index startBlock endBlock validatorCount }
+            registrars(where: {index_eq: $n}, limit: 1) { index retiredAt account { ${ACCOUNT_REF} } }
+            spends: treasurySpends(where: {id_in: [$localId, $spendId]}, orderBy: id_ASC, limit: 2) { id amount status referendum { index } }
         }`,
-        {n}
+        {n, localId: `local-${n}`, spendId: `spend-${n}`}
     )
+}
+
+export function searchBlockByHeight(height: number) {
+    return gql<{blocks: {height: number; hash: string}[]}>(
+        `query ($h: Int!) {
+            blocks(where: {height_eq: $h}, limit: 1) { height hash }
+        }`,
+        {h: height}
+    ).then(r => r.blocks[0] ?? null)
 }
 
 export function searchExtrinsicAt(height: number, index: number) {
@@ -5730,6 +5884,94 @@ export function searchExtrinsicAt(height: number, index: number) {
         }`,
         {h: height, i: index}
     ).then(r => r.extrinsics[0] ?? null)
+}
+
+export function searchEventAt(height: number, index: number) {
+    return gql<{events: SearchEventHit[]}>(
+        `query ($h: Int!, $i: Int!) {
+            events(where: {block: {height_eq: $h}, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method phase block { height } }
+        }`,
+        {h: height, i: index}
+    ).then(r => r.events[0] ?? null)
+}
+
+export function searchHeightIndex(height: number, index: number) {
+    return gql<{
+        extrinsics: SearchExtrinsicHit[]
+        events: SearchEventHit[]
+        childBountyById: SearchChildBountyHit | null
+    }>(
+        `query ($h: Int!, $i: Int!, $childId: String!) {
+            extrinsics(where: {block: {height_eq: $h}, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method success block { height } }
+            events(where: {block: {height_eq: $h}, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method phase block { height } }
+            childBountyById(id: $childId) { ${SEARCH_CHILD_BOUNTY_FIELDS} }
+        }`,
+        {h: height, i: index, childId: `${height}-${index}`}
+    )
+}
+
+export function searchChildBountyById(parent: number, child: number) {
+    return gql<{childBountyById: SearchChildBountyHit | null}>(
+        `query ($id: String!) {
+            childBountyById(id: $id) { ${SEARCH_CHILD_BOUNTY_FIELDS} }
+        }`,
+        {id: `${parent}-${child}`}
+    ).then(r => r.childBountyById)
+}
+
+export function searchTrackByIndex(index: number) {
+    return gql<{tracks: SearchTrackHit[]}>(
+        `query ($i: Int!) {
+            tracks(where: {index_eq: $i}, limit: 1) { id index name maxSpend }
+        }`,
+        {i: index}
+    ).then(r => r.tracks[0] ?? null)
+}
+
+export function searchRuntimeBySpec(specVersion: number) {
+    return gql<{runtimeVersions: SearchRuntimeVersionHit[]}>(
+        `query ($s: Int!) {
+            runtimeVersions(where: {specVersion_eq: $s}, limit: 1) { specVersion specName firstBlock }
+        }`,
+        {s: specVersion}
+    ).then(r => r.runtimeVersions[0] ?? null)
+}
+
+export function searchSessionByIndex(index: number) {
+    return gql<{sessions: SearchSessionHit[]}>(
+        `query ($i: Int!) {
+            sessions(where: {index_eq: $i}, limit: 1) { index startBlock endBlock validatorCount }
+        }`,
+        {i: index}
+    ).then(r => r.sessions[0] ?? null)
+}
+
+export function searchRegistrarByIndex(index: number) {
+    return gql<{registrars: SearchRegistrarHit[]}>(
+        `query ($i: Int!) {
+            registrars(where: {index_eq: $i}, limit: 1) { index retiredAt account { ${ACCOUNT_REF} } }
+        }`,
+        {i: index}
+    ).then(r => r.registrars[0] ?? null)
+}
+
+export function searchSpendsByIndex(index: number, family: 'local' | 'spend' | null) {
+    const ids = family === 'local' ? [`local-${index}`] : family === 'spend' ? [`spend-${index}`] : [`local-${index}`, `spend-${index}`]
+    return gql<{treasurySpends: SearchSpendHit[]}>(
+        `query ($ids: [String!]!) {
+            treasurySpends(where: {id_in: $ids}, orderBy: id_ASC, limit: 2) { id amount status referendum { index } }
+        }`,
+        {ids}
+    ).then(r => r.treasurySpends)
+}
+
+export function searchMultisigOpById(id: string) {
+    return gql<{multisigOpById: SearchMultisigOpHit | null}>(
+        `query ($id: String!) {
+            multisigOpById(id: $id) { id status threshold approvals call { pallet method } }
+        }`,
+        {id}
+    ).then(r => r.multisigOpById)
 }
 
 export function searchReferendumByIndex(index: number) {
@@ -5755,23 +5997,77 @@ export function searchEvmAddress(address: string) {
         tokens: TokenHit[]
         nftCollections: NftCollectionHit[]
         evmAddresses: {id: string; isContract: boolean}[]
+        accounts: SearchAccountHit[]
+        pairs: TokenHit[]
     }>(
         `query ($a: String!) {
             tokens(where: {id_eq: $a}, limit: 1) { id name symbol ${PAIR_FIELDS} }
             nftCollections(where: {id_eq: $a}, limit: 1) { id standard name symbol }
             evmAddresses(where: {id_eq: $a}, limit: 1) { id isContract }
+            accounts(where: {evmAddress_eq: $a}, orderBy: id_ASC, limit: 5) { ${SEARCH_ACCOUNT_FIELDS} }
+            pairs: tokens(where: {OR: [{token0_eq: $a}, {token1_eq: $a}]}, orderBy: ${TOKEN_ORDER}, limit: 5) { id name symbol ${PAIR_FIELDS} }
         }`,
         {a: address}
     )
 }
 
 export function searchAccountById(hex66: string) {
-    return gql<{accountById: AccountRef | null}>(
+    return gql<{accountById: SearchAccountHit | null}>(
         `query ($id: String!) {
-            accountById(id: $id) { ${ACCOUNT_REF} }
+            accountById(id: $id) { ${SEARCH_ACCOUNT_FIELDS} }
         }`,
         {id: hex66}
     ).then(r => r.accountById)
+}
+
+export function searchSelector(selector: string, page: Slice) {
+    return gql<{
+        evmTransactions: SearchEvmTxHit[]
+        conn: {totalCount: number}
+    }>(
+        `query ($sel: String!, $limit: Int!, $offset: Int!) {
+            evmTransactions(where: {inputSelector_eq: $sel}, orderBy: [timestamp_DESC, txIndex_DESC], limit: $limit, offset: $offset) { id success block { height } inputSelector }
+            conn: evmTransactionsConnection(where: {inputSelector_eq: $sel}, orderBy: id_ASC) { totalCount }
+        }`,
+        {sel: selector, limit: page.limit, offset: page.offset}
+    )
+}
+
+export function searchHexPrefix(prefix: string, next: string, page: Slice) {
+    return gql<{
+        tokens: TokenHit[]
+        tokenCount: {totalCount: number}
+        nftCollections: NftCollectionHit[]
+        nftCollectionCount: {totalCount: number}
+        evmAddresses: {id: string; isContract: boolean}[]
+        evmAddressCount: {totalCount: number}
+        accounts: SearchAccountHit[]
+        accountCount: {totalCount: number}
+        evmTransactions: SearchEvmTxHit[]
+        evmTxCount: {totalCount: number}
+        preimages: SearchPreimageHit[]
+        preimageCount: {totalCount: number}
+        blocks: SearchBlockHit[]
+        extrinsics: SearchExtrinsicHit[]
+    }>(
+        `query ($p: String!, $n: String!, $limit: Int!, $offset: Int!) {
+            tokens(where: {id_gte: $p, id_lt: $n}, orderBy: ${TOKEN_ORDER}, limit: $limit, offset: $offset) { id name symbol ${PAIR_FIELDS} }
+            tokenCount: tokensConnection(where: {id_gte: $p, id_lt: $n}, orderBy: id_ASC) { totalCount }
+            nftCollections(where: {id_gte: $p, id_lt: $n}, orderBy: ${NFT_COLLECTION_ORDER}, limit: $limit, offset: $offset) { id standard name symbol }
+            nftCollectionCount: nftCollectionsConnection(where: {id_gte: $p, id_lt: $n}, orderBy: id_ASC) { totalCount }
+            evmAddresses(where: {id_gte: $p, id_lt: $n}, orderBy: id_ASC, limit: $limit, offset: $offset) { id isContract }
+            evmAddressCount: evmAddressesConnection(where: {id_gte: $p, id_lt: $n}, orderBy: id_ASC) { totalCount }
+            accounts(where: {OR: [{id_gte: $p, id_lt: $n}, {evmAddress_gte: $p, evmAddress_lt: $n}]}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${SEARCH_ACCOUNT_FIELDS} }
+            accountCount: accountsConnection(where: {OR: [{id_gte: $p, id_lt: $n}, {evmAddress_gte: $p, evmAddress_lt: $n}]}, orderBy: id_ASC) { totalCount }
+            evmTransactions(where: {id_gte: $p, id_lt: $n}, orderBy: id_DESC, limit: $limit, offset: $offset) { id success block { height } inputSelector }
+            evmTxCount: evmTransactionsConnection(where: {id_gte: $p, id_lt: $n}, orderBy: id_ASC) { totalCount }
+            preimages(where: {hash_gte: $p, hash_lt: $n}, orderBy: id_DESC, limit: $limit, offset: $offset) { id hash status title kind }
+            preimageCount: preimagesConnection(where: {hash_gte: $p, hash_lt: $n}, orderBy: id_ASC) { totalCount }
+            blocks(where: {OR: [{hash_gte: $p, hash_lt: $n}, {evmHash_gte: $p, evmHash_lt: $n}, {workHash_gte: $p, workHash_lt: $n}]}, orderBy: height_DESC, limit: $limit, offset: $offset) { height hash evmHash workHash }
+            extrinsics(where: {hash_gte: $p, hash_lt: $n}, orderBy: id_DESC, limit: $limit, offset: $offset) { id indexInBlock pallet method success block { height } }
+        }`,
+        {p: prefix, n: next, limit: page.limit, offset: page.offset}
+    )
 }
 
 export function addressAssetKinds(address: string) {
@@ -5802,13 +6098,41 @@ export interface NftCollectionHit {
 const LABEL_ORDER = '[identityDisplay_ASC_NULLS_LAST, identitySuper_identityDisplay_ASC_NULLS_LAST, identitySubName_ASC_NULLS_LAST, username_ASC_NULLS_LAST, id_ASC]'
 
 export async function searchNames(q: string, page: Slice) {
-    const account = nameMatch('$q')
-    const token = '{OR: [{symbol_containsInsensitive: $q}, {name_containsInsensitive: $q}]}'
-    const referendum = '{OR: [{title_containsInsensitive: $q}, {description_containsInsensitive: $q}]}'
+    const subSplit = splitSubIdentityQuery(q)
+    const account = subSplit
+        ? `{OR: [{identityDisplay_containsInsensitive: $q}, {identitySubName_containsInsensitive: $q}, {identitySuper: {identityDisplay_containsInsensitive: $q}}, {AND: [{identitySuper: {identityDisplay_containsInsensitive: $super}}, {identitySubName_containsInsensitive: $sub}]}, {username_containsInsensitive: $q}, {identityBio_containsInsensitive: $q}, {identityWeb_containsInsensitive: $q}, {identityEmail_containsInsensitive: $q}, {identityGithub_containsInsensitive: $q}, {identityMatrix_containsInsensitive: $q}, {identityX_containsInsensitive: $q}, {identityTelegram_containsInsensitive: $q}, {identityDiscord_containsInsensitive: $q}]}`
+        : nameMatch('$q')
+    const token = '{OR: [{symbol_containsInsensitive: $q}, {name_containsInsensitive: $q}, {token0Symbol_containsInsensitive: $q}, {token1Symbol_containsInsensitive: $q}]}'
+    const nft = '{OR: [{symbol_containsInsensitive: $q}, {name_containsInsensitive: $q}]}'
+    const referendum = '{OR: [{title_containsInsensitive: $q}, {description_containsInsensitive: $q}, {proposalPallet_containsInsensitive: $q}, {proposalMethod_containsInsensitive: $q}]}'
     const bounty = '{description_containsInsensitive: $q}'
+    const kindQ = q.replace(/\s+/g, '.')
+    const kindWhere = kindQ !== q ? '{OR: [{id_containsInsensitive: $q}, {id_containsInsensitive: $kindQ}]}' : '{id_containsInsensitive: $q}'
+    const trackQ = q.replace(/\s+/g, '_')
+    const trackWhere = trackQ !== q ? '{OR: [{name_containsInsensitive: $q}, {name_containsInsensitive: $trackQ}]}' : '{name_containsInsensitive: $q}'
+    const suffixQ = q.startsWith('.') ? q.slice(1) : q
+    const extraVars = [
+        subSplit && '$super: String!, $sub: String!',
+        kindQ !== q && '$kindQ: String!',
+        trackQ !== q && '$trackQ: String!',
+        suffixQ && '$suffixQ: String!',
+    ]
+        .filter(Boolean)
+        .join(', ')
+    const vars: Record<string, unknown> = {
+        q,
+        limit: page.limit,
+        offset: page.offset,
+        ...(subSplit && {super: subSplit.superPart, sub: subSplit.subPart}),
+        ...(kindQ !== q && {kindQ}),
+        ...(trackQ !== q && {trackQ}),
+        ...(suffixQ && {suffixQ}),
+    }
     const base = await gql<{
-        accounts: AccountRef[]
+        accounts: SearchAccountHit[]
         accountCount: {totalCount: number}
+        usernames: SearchUsernameHit[]
+        usernameAuthorities?: SearchUsernameAuthorityHit[]
         tokens: TokenHit[]
         tokenCount: {totalCount: number}
         nftCollectionCount: {totalCount: number}
@@ -5816,32 +6140,65 @@ export async function searchNames(q: string, page: Slice) {
         referendumCount: {totalCount: number}
         bounties: SearchBountyHit[]
         bountyCount: {totalCount: number}
+        childBountyCount: {totalCount: number}
+        preimages: SearchPreimageHit[]
+        preimageCount: {totalCount: number}
+        callKinds: CallKindRow[]
+        callKindCount: {totalCount: number}
+        eventKinds: CallKindRow[]
+        eventKindCount: {totalCount: number}
+        tracks: SearchTrackHit[]
+        runtimeVersions: SearchRuntimeVersionHit[]
+        primeStates: {account: {id: string}}[]
     }>(
-        `query ($q: String!, $limit: Int!, $offset: Int!) {
-            accounts(where: ${account}, orderBy: ${LABEL_ORDER}, limit: $limit, offset: $offset) { ${ACCOUNT_REF} }
+        `query ($q: String!, $limit: Int!, $offset: Int!${extraVars ? `, ${extraVars}` : ''}) {
+            accounts(where: ${account}, orderBy: ${LABEL_ORDER}, limit: $limit, offset: $offset) { ${SEARCH_ACCOUNT_FIELDS} }
             accountCount: accountsConnection(where: ${account}, orderBy: id_ASC) { totalCount }
+            usernames(where: {id_containsInsensitive: $q, primary_eq: false}, orderBy: id_ASC, limit: $limit, offset: $offset) { id status primary owner { ${SEARCH_ACCOUNT_FIELDS} } }
+            ${suffixQ ? 'usernameAuthorities(where: {id_containsInsensitive: $suffixQ}, orderBy: id_ASC, limit: 10) { id usernameCount }' : ''}
             tokens(where: ${token}, orderBy: ${TOKEN_ORDER}, limit: $limit, offset: $offset) { id name symbol ${PAIR_FIELDS} }
             tokenCount: tokensConnection(where: ${token}, orderBy: id_ASC) { totalCount }
-            nftCollectionCount: nftCollectionsConnection(where: ${token}, orderBy: id_ASC) { totalCount }
+            nftCollectionCount: nftCollectionsConnection(where: ${nft}, orderBy: id_ASC) { totalCount }
             referendums(where: ${referendum}, orderBy: index_DESC, limit: $limit, offset: $offset) { ${SEARCH_REFERENDUM_FIELDS} }
             referendumCount: referendumsConnection(where: ${referendum}, orderBy: id_ASC) { totalCount }
             bounties(where: ${bounty}, orderBy: index_DESC, limit: $limit, offset: $offset) { ${SEARCH_BOUNTY_FIELDS} }
             bountyCount: bountiesConnection(where: ${bounty}, orderBy: id_ASC) { totalCount }
+            childBountyCount: childBountiesConnection(where: ${bounty}, orderBy: id_ASC) { totalCount }
+            preimages(where: {title_containsInsensitive: $q}, orderBy: id_DESC, limit: $limit, offset: $offset) { id hash status title kind }
+            preimageCount: preimagesConnection(where: {title_containsInsensitive: $q}, orderBy: id_ASC) { totalCount }
+            callKinds(where: ${kindWhere}, orderBy: id_ASC, limit: $limit, offset: $offset) { id pallet method }
+            callKindCount: callKindsConnection(where: ${kindWhere}, orderBy: id_ASC) { totalCount }
+            eventKinds(where: ${kindWhere}, orderBy: id_ASC, limit: $limit, offset: $offset) { id pallet method }
+            eventKindCount: eventKindsConnection(where: ${kindWhere}, orderBy: id_ASC) { totalCount }
+            tracks(where: ${trackWhere}, orderBy: index_ASC, limit: 20) { id index name maxSpend }
+            runtimeVersions(where: {specName_containsInsensitive: $q}, orderBy: specVersion_DESC, limit: 10) { specVersion specName firstBlock }
+            primeStates(limit: 1) { account { id } }
         }`,
-        {q, limit: page.limit, offset: page.offset}
+        vars
     )
     const nftLimit = page.limit - base.tokens.length
     const nftOffset = Math.max(0, page.offset - base.tokenCount.totalCount)
-    const nftCollections =
+    const childLimit = page.limit - base.bounties.length
+    const childOffset = Math.max(0, page.offset - base.bountyCount.totalCount)
+    const [nftCollections, childBounties] = await Promise.all([
         base.nftCollectionCount.totalCount > 0 && nftLimit > 0 && nftOffset < base.nftCollectionCount.totalCount
-            ? await gql<{nftCollections: NftCollectionHit[]}>(
+            ? gql<{nftCollections: NftCollectionHit[]}>(
                   `query ($q: String!, $limit: Int!, $offset: Int!) {
-                      nftCollections(where: ${token}, orderBy: ${NFT_COLLECTION_ORDER}, limit: $limit, offset: $offset) { id standard name symbol }
+                      nftCollections(where: ${nft}, orderBy: ${NFT_COLLECTION_ORDER}, limit: $limit, offset: $offset) { id standard name symbol }
                   }`,
                   {q, limit: nftLimit, offset: nftOffset}
               ).then(r => r.nftCollections)
-            : []
-    return {...base, nftCollections}
+            : Promise.resolve<NftCollectionHit[]>([]),
+        base.childBountyCount.totalCount > 0 && childLimit > 0 && childOffset < base.childBountyCount.totalCount
+            ? gql<{childBounties: SearchChildBountyHit[]}>(
+                  `query ($q: String!, $limit: Int!, $offset: Int!) {
+                      childBounties(where: ${bounty}, orderBy: [parent_index_DESC, childIndex_DESC], limit: $limit, offset: $offset) { ${SEARCH_CHILD_BOUNTY_FIELDS} }
+                  }`,
+                  {q, limit: childLimit, offset: childOffset}
+              ).then(r => r.childBounties)
+            : Promise.resolve<SearchChildBountyHit[]>([]),
+    ])
+    return {...base, usernameAuthorities: base.usernameAuthorities ?? [], nftCollections, childBounties}
 }
 
 export interface SupplyData {
