@@ -15,9 +15,9 @@ export const Operations: StoryObj = {
         {tab: 'multisig-signatory'}
     ),
     play: async ({canvasElement}) =>
-        expect(strip(canvasElement, 'As a multisig signatory', 'mtab')).toEqual([
-            ['operations', '6', 'page'],
-            ['memberships', '3', null],
+        expect(strip(canvasElement, 'Multisig', 'tab')).toEqual([
+            ['multisig-signatory', '6', 'page'],
+            ['multisig-memberships', '3', null],
         ]),
 }
 
@@ -25,7 +25,7 @@ export const Operations: StoryObj = {
 export const MembershipsView: StoryObj = {
     ...story({multisigOps: multisigOps(), memberships: memberships(3)}, {tab: 'multisig-signatory', mtab: 'memberships'}),
     play: async ({canvasElement}) => {
-        expect(strip(canvasElement, 'As a multisig signatory', 'mtab').map(l => l[2])).toEqual([null, 'page'])
+        expect(strip(canvasElement, 'Multisig', 'tab').map(l => l[2])).toEqual([null, 'page'])
         expect(within(canvasElement).getByRole('columnheader', {name: 'Pending'})).toBeInTheDocument()
     },
 }

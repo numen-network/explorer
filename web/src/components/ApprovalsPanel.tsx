@@ -96,8 +96,8 @@ export default async function ApprovalsPanel({
                 <SegmentedControl
                     aria-label="Approvals view"
                     options={[
-                        {label: 'Approvals', href: approvalsHref(basePath), active: view === 'approvals'},
-                        {label: 'Approval change history', href: approvalsHref(basePath, {view: 'history'}), active: view === 'history'},
+                        {label: 'Active', href: approvalsHref(basePath), active: view === 'approvals'},
+                        {label: 'History', href: approvalsHref(basePath, {view: 'history'}), active: view === 'history'},
                     ]}
                 />
                 {filtered && (

@@ -9,7 +9,7 @@ import EvmTxPage from './page'
 import {txPage, alice, bob, wrapped, ore, swap, wrap, payout, swapLogs, drops, airdropPage, crowdedPage} from './page.stories.helpers'
 
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
-export default {title: 'Pages/EVM Transaction/Token transfers', ...pageMeta(EvmTxPage)}
+export default {title: 'Pages/EVM Transaction/ERC20 transfers', ...pageMeta(EvmTxPage)}
 
 const bare = token(3, {name: null, symbol: null, decimals: null})
 const bareSent = units(77, 12)

@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {accountTransfers, delegatedFrom, delegatedVoteActionRows, delegatedVoteOut, delegationAction, delegationActionRows, delegationActionsOf, EVERY_PAYOUT, EVERY_REFUND, funds, HOLDING, identitySet, JJFU_OFFLINE, membership, MULTISIG_ENDS, multisigOp, NOT_HELD, proxyFor, seatEntries, seatTimeline, seatVerdicts, subject, SUBJECT_EVM, subRows, subUnder, tokenTransferRows, validatorLifecycle, validatorRow, vote, voteActionRows} from '../../../../../mock/fixtures/accounts.js'
+import {accountTransfers, delegatedFrom, delegatedVoteActionRows, delegatedVoteOut, delegationAction, delegationActionRows, delegationActionsOf, EVERY_PAYOUT, EVERY_REFUND, funds, HOLDING, identitySet, JJFU_OFFLINE, membership, MULTISIG_ENDS, multisigOp, NOT_HELD, proxyFor, seatEntries, seatTimeline, seatVerdicts, SIGNATORIES, subject, SUBJECT_EVM, subRows, subUnder, tokenTransferRows, validatorLifecycle, validatorRow, vote, voteActionRows} from '../../../../../mock/fixtures/accounts.js'
 import {HEAD, identity, numn, PEOPLE} from '../../../../../mock/fixtures.js'
 import {evmAddress, tokenApproval, tokenApprovalEvent, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {tabCount} from '../../../../.storybook/fit'
@@ -49,21 +49,23 @@ export const EveryAccountTab: StoryObj = {
             ['validator-timeline', '7', null],
             ['mining', '9', null],
             ['proxies', '2', null],
-            ['multisig-signatory', '1', null],
-            ['direct-votes', '1', null],
+            ['multisig-signatory', '2', null],
+            ['votes', '1', null],
             ['charts', null, null],
         ]),
 }
 
-// native and token transfers each get a tab with its count, and their counterparties an uncounted third
+// native and ERC20 transfers each get a tab with its count, and their counterparties an uncounted third
 export const EveryTransfersTab: StoryObj = {
     ...story({account: mapped(), transfers: accountTransfers(3), tokenTransfers: tokenTransferRows(2)}),
-    play: async ({canvasElement}) =>
+    play: async ({canvasElement}) => {
         expect(strip(canvasElement, 'Transfers', 'tab')).toEqual([
             ['transfers', '3', 'page'],
             ['tokens', '2', null],
             ['counterparties', null, null],
-        ]),
+        ])
+        expect(within(within(canvasElement).getByRole('navigation', {name: 'Transfers'})).getByRole('link', {name: /^ERC20/})).toBeVisible()
+    },
 }
 
 // an identity with subs, a judgement and events of its own shows all four Identity tabs, Direct uncounted
@@ -98,17 +100,21 @@ export const EveryValidatorTab: StoryObj = {
         ]),
 }
 
-// a multisig that signs for another multisig stands on both sides
+// a multisig that signs for another multisig flattens both sides into one 2nd-level strip
 export const EveryMultisigTab: StoryObj = {
     ...story({multisigOps: [...asAddress(2), multisigOp(10)], memberships: [membership(0)]}, {tab: 'multisig'}),
-    play: async ({canvasElement}) =>
+    play: async ({canvas, canvasElement}) => {
         expect(strip(canvasElement, 'Multisig', 'tab')).toEqual([
             ['multisig', '2', 'page'],
+            ['multisig-signatories', String(SIGNATORIES.length), null],
             ['multisig-signatory', '1', null],
-        ]),
+            ['multisig-memberships', '1', null],
+        ])
+        expect(canvas.queryByRole('navigation', {name: 'As a multisig address'})).toBeNull()
+    },
 }
 
-// the eleven governance lists share one group. Delegations counts one row, the delegate the account let go of
+// governance collapses into five 2nd-level tabs with in-panel view switches; legacy slugs open the matching view
 export const EveryGovernanceTab: StoryObj = {
     ...story(
         {account: voting(numn(3_000.5)), votes: [vote(0)], voteActions: voteActionRows(), delegatedVotesOut: [delegatedVoteOut(0, 'Approved'), delegatedVoteOut(1, 'Ongoing')], delegatedVoteActions: delegatedVoteActionRows(), delegationsIn: delegatedFrom(2), delegationActions: delegationActionRows(), proposed: EVERY_REFUND, payouts: EVERY_PAYOUT},
@@ -118,8 +124,10 @@ export const EveryGovernanceTab: StoryObj = {
         expect(within(canvas.getByRole('navigation', {name: 'Account'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Governance/)
         const nav = canvas.getByRole('navigation', {name: 'Governance'})
         const slugs = within(nav).getAllByRole('link').map(a => new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab')!)
-        expect(slugs).toEqual(['direct-votes', 'direct-vote-history', 'delegated-votes', 'delegated-vote-history', 'delegator-tracks', 'delegators', 'delegator-history', 'delegations', 'delegation-history', 'proposed', 'treasury'])
-        expect(slugs.map(slug => tabCount(nav, slug))).toEqual(['1', '10', '2', '6', '2', '2', '3', '1', '3', '5', '7'])
+        expect(slugs).toEqual(['votes', 'delegators', 'delegations', 'proposed', 'treasury'])
+        expect(slugs.map(slug => tabCount(nav, slug))).toEqual(['3', '2', '1', '5', '7'])
+        const views = within(canvas.getByRole('navigation', {name: 'Votes view'}))
+        expect(views.getByRole('link', {current: 'page'})).toHaveAccessibleName('Direct history')
     },
 }
 
@@ -207,38 +215,50 @@ export const ValidatorExemptOnly: StoryObj = {
     play: async ({canvasElement}) => expect(subTabs(canvasElement, 'Validator')).toEqual(['validator-timeline']),
 }
 
-// a multisig that signs for no other multisig has its address side alone
+// a multisig that signs for no other multisig has Operations and Signatories in its strip
 export const MultisigAddressOnly: StoryObj = {
     ...story({multisigOps: asAddress(MULTISIG_ENDS.length)}, {tab: 'multisig'}),
-    play: async ({canvasElement}) => expect(strip(canvasElement, 'Multisig', 'tab')).toEqual([['multisig', String(MULTISIG_ENDS.length), 'page']]),
+    play: async ({canvasElement}) =>
+        expect(strip(canvasElement, 'Multisig', 'tab')).toEqual([
+            ['multisig', String(MULTISIG_ENDS.length), 'page'],
+            ['multisig-signatories', String(SIGNATORIES.length), null],
+        ]),
 }
 
 // a multisig link opens the signatory side of an account that is no multisig
 export const MultisigLinkOpensSignatory: StoryObj = {
     ...story({multisigOps: [multisigOp(0)], memberships: [membership(0)]}, {tab: 'multisig'}),
-    play: async ({canvasElement}) => expect(strip(canvasElement, 'Multisig', 'tab')).toEqual([['multisig-signatory', '1', 'page']]),
+    play: async ({canvasElement}) =>
+        expect(strip(canvasElement, 'Multisig', 'tab')).toEqual([
+            ['multisig-signatory', '1', 'page'],
+            ['multisig-memberships', '1', null],
+        ]),
 }
 
 // an account that only ever delegated has no vote tabs, so its Governance group opens on Delegations
 export const GovernanceOpensOnDelegations: StoryObj = {
     ...story({account: voting(numn(1_000.5)), delegationActions: [delegationAction(0)]}, {tab: 'delegations'}),
-    play: async ({canvasElement}) => {
+    play: async ({canvas, canvasElement}) => {
         const group = accountTabs(canvasElement).getByRole('link', {name: /^Governance/})
         expect(new URL(group.getAttribute('href')!, 'http://x').searchParams.get('tab')).toBe('delegations')
-        expect(subTabs(canvasElement, 'Governance')).toEqual(['delegations', 'delegation-history'])
+        expect(subTabs(canvasElement, 'Governance')).toEqual(['delegations'])
+        expect(within(canvas.getByRole('navigation', {name: 'Delegations view'})).getByRole('link', {current: 'page'})).toHaveAccessibleName('Active')
     },
 }
 
-// nobody delegates to this account, so there are no Delegator tracks or Delegators tabs
+// nobody delegates to this account, so there is no Delegators tab
 export const NoDelegatorTabs: StoryObj = {
     ...story({account: voting(numn(3_000.5)), delegationActions: delegationActionsOf(3, 'out')}, {tab: 'delegations'}),
-    play: async ({canvasElement}) => expect(governanceTabs(canvasElement)).toEqual({delegations: true, 'delegation-history': false}),
+    play: async ({canvasElement}) => expect(governanceTabs(canvasElement)).toEqual({delegations: true}),
 }
 
-// an account that only ever delegated out has no Delegator history tab
+// legacy tab=delegation-history opens Delegations switched to History
 export const NoDelegatorHistoryTab: StoryObj = {
     ...story({account: voting(numn(1_000.5)), delegationActions: delegationActionsOf(3, 'out')}, {tab: 'delegation-history'}),
-    play: async ({canvasElement}) => expect(governanceTabs(canvasElement)).toEqual({delegations: false, 'delegation-history': true}),
+    play: async ({canvas, canvasElement}) => {
+        expect(governanceTabs(canvasElement)).toEqual({delegations: true})
+        expect(within(canvas.getByRole('navigation', {name: 'Delegations view'})).getByRole('link', {current: 'page'})).toHaveAccessibleName('History')
+    },
 }
 
 // an account with no day rows has no Charts tab

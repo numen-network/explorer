@@ -13,20 +13,15 @@ import Approvals from '@/components/account/Approvals'
 import BalanceBar from '@/components/account/BalanceBar'
 import Charts from '@/components/account/Charts'
 import Counterparties from '@/components/account/Counterparties'
-import Delegations from '@/components/account/Delegations'
 import {delegationsOf, rowCount} from '@/components/account/delegates'
-import DelegatedVoteHistory from '@/components/account/DelegatedVoteHistory'
-import DelegatedVotes from '@/components/account/DelegatedVotes'
-import DelegationHistory from '@/components/account/DelegationHistory'
-import DelegatorTracks from '@/components/account/DelegatorTracks'
-import Delegators from '@/components/account/Delegators'
 import Extrinsics from '@/components/account/Extrinsics'
+import {AccountDelegationsPanel, AccountDelegatorsPanel, AccountVotesPanel} from '@/components/account/GovernancePanels'
 import Header from '@/components/account/Header'
 import Holdings from '@/components/account/Holdings'
 import Identity from '@/components/account/Identity'
 import Locks from '@/components/account/Locks'
 import Mining from '@/components/account/Mining'
-import {MultisigAddress, MultisigSignatory} from '@/components/account/Multisig'
+import {MultisigAddressOps, MultisigMemberships, MultisigSignatories, MultisigSignatoryOps} from '@/components/account/Multisig'
 import Proposed from '@/components/account/Proposed'
 import Proxies from '@/components/account/Proxies'
 import ReceivedJudgements from '@/components/account/ReceivedJudgements'
@@ -39,8 +34,6 @@ import Treasury from '@/components/account/Treasury'
 import Validator, {ValidatorHead} from '@/components/account/Validator'
 import ValidatorTimeline from '@/components/account/ValidatorTimeline'
 import Vesting from '@/components/account/Vesting'
-import Votes from '@/components/account/Votes'
-import VoteHistory from '@/components/account/VoteHistory'
 import {controlRefIds, controlRoles, lockRows, multisigRole, schedules, tabHref, type Role, type TabCtx} from '@/components/account/shared'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {shortAddr} from '@/components/AddressText'
@@ -149,8 +142,62 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
     if (s.nProxyIn.totalCount > 0) roles.push({text: 'Proxy', tone: 'idle'})
     roles.push(...controlRoles(s, refs, chain))
 
+    const rawTab = typeof sp.tab === 'string' ? sp.tab : undefined
+    const rawView = typeof sp.view === 'string' ? sp.view : undefined
+    const rawMtab = typeof sp.mtab === 'string' ? sp.mtab : undefined
+
+    const msig = s.multisigById
+    let slug = rawTab
+    let subView = rawView
+    switch (rawTab) {
+        case 'direct-votes':
+            slug = 'votes'
+            subView = 'direct'
+            break
+        case 'direct-vote-history':
+            slug = 'votes'
+            subView = 'direct-history'
+            break
+        case 'delegated-votes':
+            slug = 'votes'
+            subView = 'delegated'
+            break
+        case 'delegated-vote-history':
+            slug = 'votes'
+            subView = 'delegated-history'
+            break
+        case 'delegator-tracks':
+            slug = 'delegators'
+            subView = 'tracks'
+            break
+        case 'delegator-history':
+            slug = 'delegators'
+            subView = 'history'
+            break
+        case 'delegation-history':
+            slug = 'delegations'
+            subView = 'history'
+            break
+        case 'multisig':
+            if (msig == null) slug = 'multisig-signatory'
+            else if (rawMtab === 'signatories') slug = 'multisig-signatories'
+            break
+        case 'multisig-signatory':
+            if (rawMtab === 'memberships') slug = 'multisig-memberships'
+            break
+    }
+
+    const voteCounts = {
+        direct: s.nVotes.totalCount,
+        directHistory: s.nVoteHistory.totalCount,
+        delegated: s.nDelegatedVotes.totalCount,
+        delegatedHistory: s.nDelegatedVoteHistory.totalCount,
+    }
+    const hasVotes = voteCounts.direct + voteCounts.directHistory + voteCounts.delegated + voteCounts.delegatedHistory > 0
+    const delegations = delegationsOf(s.delegationSteps)
+
     const panels: Panel[] = [{slug: 'transfers', label: 'Native', group: 'Transfers', count: s.nTransfers.totalCount, body: () => <Transfers {...ctx} />}]
-    if (a.evmAddress) panels.push({slug: 'tokens', label: 'Tokens', group: 'Transfers', count: evm.transfers, body: () => <TokenTransfers {...ctx} evm={a.evmAddress!} />})
+    if (a.evmAddress) panels.push({slug: 'tokens', label: 'ERC20', group: 'Transfers', count: evm.transfers, body: () => <TokenTransfers {...ctx} evm={a.evmAddress!} />})
     if (s.nTransfers.totalCount + evm.transfers > 0) panels.push({slug: 'counterparties', label: 'Counterparties', group: 'Transfers', body: () => <Counterparties {...ctx} evm={a.evmAddress} native={s.nTransfers.totalCount > 0} />})
     if (evm.holdings > 0) panels.push({slug: 'holdings', label: 'Tokens', count: evm.holdings, body: () => <Holdings {...ctx} evm={a.evmAddress!} />})
     if (a.evmAddress && (evm.approvals > 0 || evm.approvalEvents > 0)) {
@@ -178,27 +225,38 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
     if (minedBlocks > 0) panels.push({slug: 'mining', label: 'Mining', count: minedBlocks, body: () => <Mining {...ctx} days={s.minerDays} total={minedBlocks} rewards={BigInt(a.minedRewards)} fees={BigInt(a.minedFees)} />})
     if (s.nProxyOut.totalCount + s.nProxyIn.totalCount > 0)
         panels.push({slug: 'proxies', label: 'Proxies', count: s.nProxyOut.totalCount + s.nProxyIn.totalCount, body: () => <Proxies {...ctx} />})
-    const msig = s.multisigById
-    if (msig) panels.push({slug: 'multisig', label: 'As a multisig address', group: 'Multisig', count: msig.operations, body: () => <MultisigAddress {...ctx} set={msig} />})
-    if (s.nMultisigSigner.totalCount > 0)
-        panels.push({slug: 'multisig-signatory', label: 'As a multisig signatory', group: 'Multisig', count: s.nMultisigSigner.totalCount, body: () => <MultisigSignatory {...ctx} operations={s.nMultisigSigner.totalCount} memberships={s.nMemberships.totalCount} />})
-    if (s.nVotes.totalCount > 0) panels.push({slug: 'direct-votes', label: 'Direct votes', group: 'Governance', count: s.nVotes.totalCount, body: () => <Votes {...ctx} voting={a} />})
-    if (s.nVoteHistory.totalCount > 0)
-        panels.push({slug: 'direct-vote-history', label: 'Direct vote history', group: 'Governance', count: s.nVoteHistory.totalCount, body: () => <VoteHistory {...ctx} voting={a} />})
-    if (s.nDelegatedVotes.totalCount > 0) panels.push({slug: 'delegated-votes', label: 'Delegated votes', group: 'Governance', count: s.nDelegatedVotes.totalCount, body: () => <DelegatedVotes {...ctx} voting={a} />})
-    if (s.nDelegatedVoteHistory.totalCount > 0)
-        panels.push({slug: 'delegated-vote-history', label: 'Delegated vote history', group: 'Governance', count: s.nDelegatedVoteHistory.totalCount, body: () => <DelegatedVoteHistory {...ctx} voting={a} />})
-    if (s.delegateById) {
-        const delegate = s.delegateById
-        panels.push({slug: 'delegator-tracks', label: 'Delegator tracks', group: 'Governance', count: delegate.trackTotals.length, body: () => <DelegatorTracks {...ctx} delegate={delegate} />})
-        panels.push({slug: 'delegators', label: 'Delegators', group: 'Governance', count: s.nDelegIn.totalCount, body: () => <Delegators {...ctx} delegate={delegate} />})
+    if (msig) {
+        panels.push({slug: 'multisig', label: 'Operations', group: 'Multisig', count: msig.operations, body: () => <MultisigAddressOps {...ctx} />})
+        panels.push({slug: 'multisig-signatories', label: 'Signatories', group: 'Multisig', count: msig.signatories.length, body: () => <MultisigSignatories hex={hex} chain={chain} set={msig} />})
     }
-    if (s.nReceivedHistory.totalCount > 0)
-        panels.push({slug: 'delegator-history', label: 'Delegator history', group: 'Governance', count: s.nReceivedHistory.totalCount, body: () => <DelegationHistory {...ctx} dir="in" slug="delegator-history" />})
-    const delegations = delegationsOf(s.delegationSteps)
-    if (delegations.length > 0) panels.push({slug: 'delegations', label: 'Delegations', group: 'Governance', count: rowCount(delegations), body: () => <Delegations {...ctx} delegations={delegations} />})
-    if (s.nDelegHistory.totalCount > 0)
-        panels.push({slug: 'delegation-history', label: 'Delegation history', group: 'Governance', count: s.nDelegHistory.totalCount, body: () => <DelegationHistory {...ctx} dir="out" slug="delegation-history" />})
+    if (s.nMultisigSigner.totalCount > 0) {
+        panels.push({slug: 'multisig-signatory', label: msig ? 'Signed ops' : 'Operations', group: 'Multisig', count: s.nMultisigSigner.totalCount, body: () => <MultisigSignatoryOps {...ctx} />})
+        panels.push({slug: 'multisig-memberships', label: 'Memberships', group: 'Multisig', count: s.nMemberships.totalCount, body: () => <MultisigMemberships {...ctx} />})
+    }
+    if (hasVotes)
+        panels.push({
+            slug: 'votes',
+            label: 'Votes',
+            group: 'Governance',
+            count: voteCounts.direct + voteCounts.delegated,
+            body: () => <AccountVotesPanel {...ctx} voting={a} counts={voteCounts} view={subView} />,
+        })
+    if (s.delegateById != null || s.nReceivedHistory.totalCount > 0)
+        panels.push({
+            slug: 'delegators',
+            label: 'Delegators',
+            group: 'Governance',
+            count: s.nDelegIn.totalCount,
+            body: () => <AccountDelegatorsPanel {...ctx} delegate={s.delegateById} historyCount={s.nReceivedHistory.totalCount} view={subView} />,
+        })
+    if (delegations.length > 0 || s.nDelegHistory.totalCount > 0)
+        panels.push({
+            slug: 'delegations',
+            label: 'Delegations',
+            group: 'Governance',
+            count: rowCount(delegations),
+            body: () => <AccountDelegationsPanel {...ctx} delegations={delegations} historyCount={s.nDelegHistory.totalCount} view={subView} />,
+        })
     if (s.nProposed.totalCount > 0) panels.push({slug: 'proposed', label: 'Proposed', group: 'Governance', count: s.nProposed.totalCount, body: () => <Proposed {...ctx} />})
     if (s.nTreasury.totalCount > 0) panels.push({slug: 'treasury', label: 'Treasury', group: 'Governance', count: s.nTreasury.totalCount, body: () => <Treasury {...ctx} received={a} />})
     if (s.nAccountDays.totalCount > 0) panels.push({slug: 'charts', label: 'Charts', body: () => <Charts {...ctx} />})
@@ -208,8 +266,6 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
     if (validator) groupHeads.Validator = () => <ValidatorHead hex={hex} chain={chain} v={validator} />
     if (registrar && seat) groupHeads.Registrar = () => <RegistrarTile r={registrar} chain={chain} pending={seat.pending} latestExtrinsic={seat.latestExtrinsic} className="mt-4" />
 
-    // multisig opens the signatory side of an account that is no multisig
-    const slug = sp.tab === 'multisig' && s.multisigById == null ? 'multisig-signatory' : typeof sp.tab === 'string' ? sp.tab : undefined
     const tabs = panelTabs(panels, slug, s => tabHref(addr, s))
 
     return (

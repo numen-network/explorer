@@ -90,7 +90,7 @@ export function DelegatesTable({rows, addr, chain}: {rows: DelegateRow[]; addr: 
                     id: 'referenda',
                     header: 'Referenda',
                     meta: {align: 'right', cellClassName: 'font-mono'},
-                    cell: ({row}) => <Referenda a={row.original} href={tabHref(addr, 'delegated-votes', {delegate: ss58Encode(row.original.target.id, chain.ss58)})} />,
+                    cell: ({row}) => <Referenda a={row.original} href={tabHref(addr, 'votes', {view: 'delegated', delegate: ss58Encode(row.original.target.id, chain.ss58)})} />,
                 }),
                 col.display({id: 'participation', header: 'Participation', meta: {align: 'right'}, cell: ({row}) => participation(row.original)}),
                 col.display({id: 'cast', header: 'Votes cast', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => cast(row.original, chain)}),

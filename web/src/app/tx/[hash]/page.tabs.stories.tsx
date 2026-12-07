@@ -18,6 +18,7 @@ export const EveryTab: StoryObj = {
     ...txPage(swap, {logs: swapLogs, transfers: [wrap.transfer, payout.transfer], nftTransfers: [nftTransfer(stones, '42', swap.block.height, 0)]}),
     play: async ({canvasElement}) => {
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Native transfers/)
+        expect(nav(canvasElement).getByRole('link', {name: /^ERC20 transfers/})).toBeVisible()
         expect(['native', 'transfers', 'nfts', 'logs'].map(slug => tabCount(canvasElement, slug))).toEqual(['2', '2', '1', '5'])
     },
 }

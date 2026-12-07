@@ -141,6 +141,6 @@ export const ReferendaLink: StoryObj = {
     play: async ({canvasElement}) => {
         const link = within(delegateRow(canvasElement, 'Polaris Guild')).getByRole('link', {name: '5'})
         const url = new URL(link.getAttribute('href')!, 'http://x')
-        expect(Object.fromEntries(url.searchParams)).toEqual({tab: 'delegated-votes', delegate: ss58Encode(POLARIS.id, chainInfo.ss58)})
+        expect(Object.fromEntries(url.searchParams)).toEqual({tab: 'votes', view: 'delegated', delegate: ss58Encode(POLARIS.id, chainInfo.ss58)})
     },
 }

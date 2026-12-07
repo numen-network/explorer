@@ -146,7 +146,7 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
         [
             {slug: 'extrinsics', label: 'Extrinsics', count: block.extrinsicCount, body: () => extrinsics},
             ...(data.transferCount.totalCount > 0 ? [{slug: 'transfers', label: 'Native', group: 'Transfers', count: data.transferCount.totalCount, body: () => transfers}] : []),
-            ...(data.tokenTransferCount.totalCount > 0 ? [{slug: 'tokens', label: 'Tokens', group: 'Transfers', count: data.tokenTransferCount.totalCount, body: () => tokens}] : []),
+            ...(data.tokenTransferCount.totalCount > 0 ? [{slug: 'tokens', label: 'ERC20', group: 'Transfers', count: data.tokenTransferCount.totalCount, body: () => tokens}] : []),
             ...(data.nftTransferCount.totalCount > 0 ? [{slug: 'nfts', label: 'NFTs', group: 'Transfers', count: data.nftTransferCount.totalCount, body: () => nfts}] : []),
             {slug: 'events', label: 'Events', count: block.eventCount, body: () => events},
             {slug: 'logs', label: 'Logs', count: logs.length, body: () => digest},

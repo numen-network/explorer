@@ -205,8 +205,8 @@ export const CurrentApprovals: StoryObj = {
     play: async ({canvasElement}) => {
         const ui = within(canvasElement)
         const switcher = within(ui.getByRole('navigation', {name: 'Approvals view'}))
-        expect(switcher.getByRole('link', {name: 'Approvals'})).toHaveAttribute('aria-current', 'page')
-        expect(switcher.getByRole('link', {name: 'Approval change history'})).not.toHaveAttribute('aria-current')
+        expect(switcher.getByRole('link', {name: 'Active'})).toHaveAttribute('aria-current', 'page')
+        expect(switcher.getByRole('link', {name: 'History'})).not.toHaveAttribute('aria-current')
 
         const headers = ui.getAllByRole('columnheader').map(h => h.textContent?.trim())
         expect(headers[0]).toBe('Token')
@@ -260,7 +260,7 @@ export const EmptyActiveApprovals: StoryObj = {
     play: async ({canvasElement}) => {
         const ui = within(canvasElement)
         expect(ui.getByText('No approval information found.')).toBeVisible()
-        const historyLink = within(ui.getByRole('navigation', {name: 'Approvals view'})).getByRole('link', {name: 'Approval change history'})
+        const historyLink = within(ui.getByRole('navigation', {name: 'Approvals view'})).getByRole('link', {name: 'History'})
         expect(historyLink.getAttribute('href')).toContain('view=history')
     },
 }
@@ -282,7 +282,7 @@ export const ApprovalChangeHistory: StoryObj = {
     play: async ({canvasElement}) => {
         const ui = within(canvasElement)
         const switcher = within(ui.getByRole('navigation', {name: 'Approvals view'}))
-        expect(switcher.getByRole('link', {name: 'Approval change history'})).toHaveAttribute('aria-current', 'page')
+        expect(switcher.getByRole('link', {name: 'History'})).toHaveAttribute('aria-current', 'page')
 
         const headers = ui.getAllByRole('columnheader').map(h => h.textContent?.trim())
         expect(headers[0]).toBe('Transaction')

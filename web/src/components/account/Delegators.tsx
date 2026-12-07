@@ -10,7 +10,7 @@ import {DelegateTile} from './DelegateTile'
 import {DelegationsTable} from './DelegationsTable'
 import {tabHref, type TabCtx} from './shared'
 
-export default async function Delegators({hex, addr, chain, sp, delegate}: TabCtx & {delegate: Delegate}) {
+export default async function Delegators({hex, addr, chain, sp, delegate, showTile = true}: TabCtx & {delegate: Delegate; showTile?: boolean}) {
     const {tracks} = await trackList()
     const pg = paging(sp)
     const trackIds = tracks.map(t => t.id)
@@ -27,7 +27,7 @@ export default async function Delegators({hex, addr, chain, sp, delegate}: TabCt
     const trackName = (id: string) => trackLabel(tracks.find(t => t.id === id)!.name)
     return (
         <>
-            <DelegateTile delegate={delegate} chain={chain} />
+            {showTile && <DelegateTile delegate={delegate} chain={chain} />}
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <FilterSelect label="Track" values={trackIds} labelOf={trackName} counts={dIn.perTrack} allCount={dIn.all} value={track} href={href} />
                 <SearchBox className="w-full sm:w-90" />

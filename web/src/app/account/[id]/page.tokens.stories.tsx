@@ -8,7 +8,7 @@ import {pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {wellKnown, story, mapped} from './page.stories.helpers'
 
-export default {title: 'Pages/Account/Transfers | Tokens', ...pageMeta(AccountPage), decorators: [wellKnown]}
+export default {title: 'Pages/Account/Transfers | ERC20', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
 const params = (a: Element) => Object.fromEntries(new URL((a as HTMLAnchorElement).href).searchParams)
 

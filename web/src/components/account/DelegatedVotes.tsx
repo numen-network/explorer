@@ -11,7 +11,7 @@ import {refName, tabHref, type TabCtx} from './shared'
 import VotingHead from './VotingHead'
 import type {Voting} from './VotingTile'
 
-export default async function DelegatedVotes({hex, addr, chain, sp, voting}: TabCtx & {voting: Voting}) {
+export default async function DelegatedVotes({hex, addr, chain, sp, voting, showHead = true, viewHref}: TabCtx & {voting: Voting; showHead?: boolean; viewHref?: (extra?: Record<string, string | number>) => string}) {
     const pg = paging(sp)
     const type = DELEGATED_VOTE_LISTS.find(l => l === sp.type) ?? ''
     const {delegate} = loadDelegateFilter(sp)
@@ -19,10 +19,11 @@ export default async function DelegatedVotes({hex, addr, chain, sp, voting}: Tab
     const page = await delegatedVotesFor(hex, type, delegateHex, pg.size, pg.offset)
     const delegates = new Map(page.delegates.map(d => [ss58Encode(d.voter.id, chain.ss58), d]))
     const picked = delegateHex ? ss58Encode(delegateHex, chain.ss58) : ''
-    const href = (f: {type?: string; delegate?: string}) => tabHref(addr, 'delegated-votes', {type, delegate: picked, ...f})
+    const href = (f: {type?: string; delegate?: string}) =>
+        viewHref ? viewHref({type, delegate: picked, ...f}) : tabHref(addr, 'votes', {view: 'delegated', type, delegate: picked, ...f})
     return (
         <>
-            <VotingHead hex={hex} chain={chain} voting={voting} />
+            {showHead && <VotingHead hex={hex} chain={chain} voting={voting} />}
             <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-3">
                 <FilterSelect label="Type" values={DELEGATED_VOTE_LISTS} labelOf={sentenceCase} value={type} counts={page.counts} allCount={page.all} href={t => href({type: t})} />
                 <FilterSelect

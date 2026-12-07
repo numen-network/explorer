@@ -173,7 +173,7 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
 
     const panels: Panel[] = [{slug: 'logs', label: 'Event Logs', count: data.logCount.totalCount, body: () => logs}]
     if (data.nftTransferCount.totalCount > 0) panels.unshift({slug: 'nfts', label: 'NFT transfers', count: data.nftTransferCount.totalCount, body: () => nftTransfers})
-    if (data.tokenTransferCount.totalCount > 0) panels.unshift({slug: 'transfers', label: 'Token transfers', count: data.tokenTransferCount.totalCount, body: () => tokenTransfers})
+    if (data.tokenTransferCount.totalCount > 0) panels.unshift({slug: 'transfers', label: 'ERC20 transfers', count: data.tokenTransferCount.totalCount, body: () => tokenTransfers})
     if (tx.extrinsic.transfers.length > 0) panels.unshift({slug: 'native', label: 'Native transfers', count: tx.extrinsic.transfers.length, body: () => transfers})
 
     const tabs = panelTabs(panels, tab, s => `/tx/${hash}?tab=${s}`)

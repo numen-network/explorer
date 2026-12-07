@@ -28,7 +28,7 @@ export const EveryTab: StoryObj = {
     ),
 }
 
-// the Transfers group opens on Native and counts Native, Tokens, and NFTs apart
+// the Transfers group opens on Native and counts Native, ERC20, and NFTs apart
 export const EveryTransfersTab: StoryObj = {
     ...detail(BUSY, {tab: 'transfers', nftTransfers: [sampleNft]}),
     play: all(
@@ -44,12 +44,12 @@ export const EveryTransfersTab: StoryObj = {
     ),
 }
 
-// opening Tokens keeps Transfers active in the block strip
+// opening ERC20 keeps Transfers active in the block strip
 export const TokensKeepsGroupActive: StoryObj = {
     ...detail(BUSY, {tab: 'tokens'}),
     play: async ({canvas}) => {
         expect(within(canvas.getByRole('navigation', {name: 'Block contents'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transfers/)
-        expect(within(canvas.getByRole('navigation', {name: 'Transfers'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Tokens/)
+        expect(within(canvas.getByRole('navigation', {name: 'Transfers'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^ERC20/)
     },
 }
 

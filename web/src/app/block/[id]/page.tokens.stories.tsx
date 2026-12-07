@@ -7,7 +7,7 @@ import {lastPage, pageMeta} from '../../../../.storybook/page'
 import BlockPage from './page'
 import {BUSY, detail} from './page.stories.helpers'
 
-export default {title: 'Pages/Block/Transfers | Tokens', ...pageMeta(BlockPage)}
+export default {title: 'Pages/Block/Transfers | ERC20', ...pageMeta(BlockPage)}
 
 const H = BUSY.block.height
 const TOKENS = [WTMR, token(0), token(1), token(4)]

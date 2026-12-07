@@ -27,9 +27,9 @@ export const OperationCall: StoryObj = {
 export const SignatoriesWithTile: StoryObj = {
     ...story({multisigOps: asAddress(MULTISIG_ENDS.length), refs: PEOPLE}, {tab: 'multisig', mtab: 'signatories'}),
     play: async ({canvasElement}) => {
-        expect(strip(canvasElement, 'As a multisig address', 'mtab')).toEqual([
-            ['operations', String(MULTISIG_ENDS.length), null],
-            ['signatories', String(SIGNATORIES.length), 'page'],
+        expect(strip(canvasElement, 'Multisig', 'tab')).toEqual([
+            ['multisig', String(MULTISIG_ENDS.length), null],
+            ['multisig-signatories', String(SIGNATORIES.length), 'page'],
         ])
         expect(summaries(canvasElement)).toEqual([{Threshold: `3 of ${SIGNATORIES.length}`, Pending: '3', Operations: String(MULTISIG_ENDS.length)}])
         const cells = (i: number) => [...canvasElement.querySelectorAll('tbody tr')].map(tr => tr.children[i].textContent)
