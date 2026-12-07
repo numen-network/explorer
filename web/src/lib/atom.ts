@@ -759,7 +759,7 @@ export function buildAccountFeed(hex: string, data: AccountFeedData, chain: Chai
         const msigLabel = actorName(op.multisig, chain)
         for (const step of multisigSteps(op.timeline)) {
             const verb = MSIG_VERB[step.name] ?? camelLabel(step.name.split('.')[1] ?? step.name).toLowerCase()
-            const href = step.extrinsic ? `${base}/extrinsic/${extrinsicPath(step.extrinsic)}` : `${base}/account/${addr}?tab=multisig`
+            const href = step.extrinsic ? `${base}/extrinsic/${extrinsicPath(step.extrinsic)}` : `${base}/multisig/${encodeURIComponent(op.id)}`
             const date = new Date(step.timestamp)
             entries.push({
                 sortMs: date.getTime(),

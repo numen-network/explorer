@@ -13,6 +13,7 @@ import type {ArgNode} from '@/lib/args'
 import type {ChainProps} from '@/lib/chain'
 import {extrinsicPath, fmtCount} from '@/lib/format'
 import type {AccountRef, CallRow, MultisigOpRow, MultisigStep} from '@/lib/gql'
+import {isMultisigOpen} from '@/lib/multisig'
 import {ss58Encode} from '@/lib/ss58'
 import {variantName} from '@/lib/variant'
 
@@ -21,8 +22,6 @@ export interface MultisigCall {
     calls: (CallRow & {view: ArgNode | null})[]
     total: number
 }
-
-export const isOpen = (o: MultisigOpRow) => o.status === 'NewMultisig' || o.status === 'MultisigApproval'
 
 type Action = 'Opened' | 'Approved' | 'Executed' | 'Exec failed' | 'Cancelled' | 'Not yet' | 'Not signed'
 
@@ -52,7 +51,7 @@ const col = columnsFor<Row>()
 function Approvals({op, hex, accounts, chain}: {op: MultisigOpRow; hex: string; accounts: Record<string, AccountRef>; chain: ChainProps}) {
     const rows: Row[] = [
         ...op.timeline.map(step => ({account: step.account, action: actionOf(step, op), step})),
-        ...op.signatories.filter(s => !op.approvals.includes(s)).map(s => ({account: s, action: isOpen(op) ? ('Not yet' as const) : ('Not signed' as const), step: null})),
+        ...op.signatories.filter(s => !op.approvals.includes(s)).map(s => ({account: s, action: isMultisigOpen(op.status) ? ('Not yet' as const) : ('Not signed' as const), step: null})),
     ]
     const columns = useMemo(
         () =>
@@ -84,7 +83,12 @@ export function MultisigDetail({op, hex, call, accounts, chain}: {op: MultisigOp
     const hidden = (call?.total ?? 0) - calls.length
     return (
         <div className="bg-[#fafaf9] px-5 py-4">
-            <h3 className="text-[13px] font-semibold">Approvals</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[13px] font-semibold">Approvals</h3>
+                <Link href={`/multisig/${encodeURIComponent(op.id)}`} className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline">
+                    See more details <Jump />
+                </Link>
+            </div>
             <Approvals op={op} hex={hex} accounts={accounts} chain={chain} />
             <h3 className="mt-6 mb-2 text-[13px] font-semibold">Call</h3>
             {call ? <CallTree calls={calls} chain={chain} signer={op.multisig} /> : <div className="text-sm text-muted-foreground">None</div>}

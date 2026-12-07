@@ -21,7 +21,9 @@ export const Executed: StoryObj = {
     ...multisig(executedScene),
     play: async ctx => {
         const [, card] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        await expect(cardRow(card, 'Multisig address').getByText(ss58Encode(executedScene.multisigOps[0].multisig.id, chainInfo.ss58))).toBeVisible()
+        const op = executedScene.multisigOps[0]
+        await expect(cardRow(card, 'Call hash').getByRole('link', {name: op.callHash})).toHaveAttribute('href', `/multisig/${op.id}`)
+        await expect(cardRow(card, 'Multisig address').getByText(ss58Encode(op.multisig.id, chainInfo.ss58))).toBeVisible()
         await expect(cardRow(card, 'Threshold').getByText('2 of 3')).toBeVisible()
         const steps = cardRow(card, 'Signature list').getAllByRole('listitem')
         expect(steps).toHaveLength(2)
@@ -113,6 +115,7 @@ export const Threshold1: StoryObj = {
         const [main, card] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
         await expect(cardRow(main, 'Call').getByText('Proxy.proxy')).toBeVisible()
         await expect(cardRow(main, 'Signer').getByText('Orbit Labs')).toBeVisible()
+        expect(cardRow(card, 'Call hash').queryByRole('link')).toBeNull()
         await expect(cardRow(card, 'Threshold').getByText('1 of 3')).toBeVisible()
         const steps = cardRow(card, 'Signature list').getAllByRole('listitem')
         expect(steps).toHaveLength(1)

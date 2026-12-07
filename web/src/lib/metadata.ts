@@ -12,12 +12,14 @@ import type {
     EvmAddressMetaData,
     EvmTxMetaRow,
     ExtrinsicMetaRow,
+    MultisigOpMetaRow,
     NftCollectionMetaRow,
     NftItemMetaData,
     ReferendumMetaRow,
     TokenMetaRow,
 } from '@/lib/gql'
 import {identityLabel, splitBio, type IdentityRef} from '@/lib/identity'
+import {MULTISIG_STATE_LABEL, multisigStateOf} from '@/lib/multisig'
 import {shortTokenId} from '@/lib/nft'
 import {PHASE_LABEL, phaseOf} from '@/lib/referendum'
 import {ss58Encode} from '@/lib/ss58'
@@ -316,5 +318,18 @@ export function formatNftItemMeta(data: NftItemMetaData): Metadata | null {
                   item.totalSupply != null ? `Supply ${fmtInt(item.totalSupply)}` : null
               )
     const desc = joinParts(col.standard, ownership, fmtCount(item.transferCount, 'transfer'))
+    return pageMeta(title, desc)
+}
+
+export function formatMultisigMeta(op: MultisigOpMetaRow, chain: Pick<ChainProps, 'ss58'>): Metadata {
+    const call = op.call ? `${op.call.pallet}.${op.call.method}` : null
+    const title = call ? `Multisig ${call} (${shortHash(op.callHash)})` : `Multisig ${shortHash(op.callHash)}`
+    const multisig = actorLabel(op.multisig, chain.ss58)
+    const desc = joinParts(
+        MULTISIG_STATE_LABEL[multisigStateOf(op)],
+        `${fmtInt(op.approvals.length)}/${fmtInt(op.threshold)} approvals`,
+        multisig,
+        `Block #${fmtInt(op.createdBlock)}`
+    )
     return pageMeta(title, desc)
 }

@@ -131,6 +131,7 @@ async function SearchPage(props: PageProps<'/search'>) {
             }
         }
         if (!hashResolved) {
+            if (hit.multisigs.length === 1) redirect(`/multisig/${encodeURIComponent(hit.multisigs[0].id)}`)
             const multisigAccounts = uniqueBy(hit.multisigs.map(m => m.multisig), a => a.id)
             if (multisigAccounts.length === 1) redirect(`/account/${ss58Encode(multisigAccounts[0].id, chain.ss58)}?tab=multisig`)
             if (multisigAccounts.length > 1) {

@@ -95,14 +95,20 @@ export const TextHashMultiple: StoryObj = {
     },
 }
 
+// a single multisig operation sharing the call hash goes straight to its operation page
+export const MultisigCallHashSingleRedirects = pageStory(
+    lookups({multisigOps: [{id: `${PEOPLE[0].id}-${HASH}-100-1`, multisig: PEOPLE[0]}]}),
+    {searchParams: {q: HASH}, redirect: `/multisig/${PEOPLE[0].id}-${HASH}-100-1`}
+)
+
 // repeated operations on the same multisig account still resolve directly to that account's multisig tab
 export const MultisigCallHashRedirects = pageStory(
-    lookups({multisigOps: [{multisig: PEOPLE[0]}, {multisig: PEOPLE[0]}]}),
+    lookups({multisigOps: [{id: 'op-1', multisig: PEOPLE[0]}, {id: 'op-2', multisig: PEOPLE[0]}]}),
     {searchParams: {q: HASH}, redirect: `/account/${ss58Encode(PEOPLE[0].id, chainInfo.ss58)}?tab=multisig`}
 )
 
 export const MultisigCallHashMultiple: StoryObj = {
-    ...pageStory(lookups({multisigOps: [{multisig: PEOPLE[0]}, {multisig: PEOPLE[1]}]}), {searchParams: {q: HASH}}),
+    ...pageStory(lookups({multisigOps: [{id: 'op-1', multisig: PEOPLE[0]}, {id: 'op-2', multisig: PEOPLE[1]}]}), {searchParams: {q: HASH}}),
     play: async ({canvasElement}) => {
         const links = [...canvasElement.querySelectorAll<HTMLAnchorElement>('a[href^="/account/"]')]
         expect(links.map(a => a.getAttribute('href'))).toEqual([

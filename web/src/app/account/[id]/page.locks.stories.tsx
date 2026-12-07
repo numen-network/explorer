@@ -118,3 +118,12 @@ export const ChildBounties: StoryObj = {
     play: async ({canvasElement}) =>
         expect(columnTexts(canvasElement, 'Source')).toEqual(['#2-9', '#2-10', '#2-11', '#10-1'].map(child => `Child bounty ${child} curator deposit`)),
 }
+
+const singlePending = multisigOp(0, MULTISIG_ENDS[0])
+
+export const SingleMultisigDepositLinksToOp: StoryObj = {
+    ...story({account: subject(funds(numn(1250.5), numn(20.088))), multisigOps: [singlePending]}, {tab: 'locks'}),
+    play: async ({canvas}) => {
+        expect(canvas.getByRole('link', {name: 'Multisig deposit'})).toHaveAttribute('href', `/multisig/${singlePending.id}`)
+    },
+}

@@ -207,7 +207,10 @@ async function suggestHash(hex: string, ss58: number): Promise<{groups: SuggestG
 
     const multisigs = uniqueBy(hit.multisigs.map(m => m.multisig), a => a.id)
     const multisigIds = new Set(multisigs.map(a => a.id))
-    const accountItems = multisigs.map(a => accountItem(a.id, a, ss58, `/account/${ss58Encode(a.id, ss58)}?tab=multisig`, 'Multisig'))
+    const accountItems =
+        hit.multisigs.length === 1
+            ? [accountItem(hit.multisigs[0].multisig.id, hit.multisigs[0].multisig, ss58, `/multisig/${encodeURIComponent(hit.multisigs[0].id)}`, 'Multisig')]
+            : multisigs.map(a => accountItem(a.id, a, ss58, `/account/${ss58Encode(a.id, ss58)}?tab=multisig`, 'Multisig'))
     if (hit.acc && !multisigIds.has(hit.acc.id)) accountItems.push(accountItem(hit.acc.id, hit.acc, ss58))
     if (accountItems.length > 0) {
         groups.push({

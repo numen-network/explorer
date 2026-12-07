@@ -1,58 +1,45 @@
+import Link from 'next/link'
 import AccountLink from '@/components/AccountLink'
 import {qualified} from '@/components/calls'
+import CopyBtn from '@/components/CopyBtn'
 import {DetailCard, DetailRow, NONE} from '@/components/Detail'
 import {ExtrinsicLink} from '@/components/links'
-import {Tip} from '@/components/Tip'
-import {Badge} from '@/components/ui/badge'
+import {MultisigStatusBadge} from '@/components/multisig'
 import {dispatchErrorDoc, dispatchErrorName} from '@/lib/args'
 import type {ChainProps} from '@/lib/chain'
 import {fmtInt, shortHash} from '@/lib/format'
 import type {ExtrinsicMultisigOp} from '@/lib/gql'
+import {multisigStateOf} from '@/lib/multisig'
 import {ss58Encode} from '@/lib/ss58'
-import {variantName, variantValue} from '@/lib/variant'
+import {variantValue} from '@/lib/variant'
 
 function MultisigResult({op, extrinsicId, fallbackSpec}: {op: ExtrinsicMultisigOp; extrinsicId: string; fallbackSpec: number}) {
-    if (op.status === 'MultisigExecuted') {
-        if (variantName(op.result) !== 'Err') return <Badge variant="pos">Executed</Badge>
+    const state = multisigStateOf(op)
+    if (state === 'failed') {
         const err = variantValue(op.result)
         const spec = op.call?.specVersion ?? fallbackSpec
         const name = dispatchErrorName(err, spec)
         const doc = dispatchErrorDoc(err, spec)
-        const badge = <Badge variant="neg">Exec failed</Badge>
-        const badged =
-            name || doc ? (
-                <Tip
-                    text={
-                        <>
-                            {name && <span className="font-mono font-medium">{name}</span>}
-                            {doc && <span className="text-background/80">{doc}</span>}
-                        </>
-                    }
-                    className="flex-col items-start gap-0.5"
-                >
-                    <span>{badge}</span>
-                </Tip>
-            ) : (
-                badge
-            )
         return (
             <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                {badged}
+                <MultisigStatusBadge state={state} errorName={name} errorDoc={doc} />
                 {name && <span className="text-xs text-muted-foreground">{name}</span>}
             </span>
         )
     }
-    if (op.status === 'NewMultisig' || op.status === 'MultisigApproval') return <Badge variant="warn">Pending</Badge>
-    return (
-        <span className="inline-flex flex-wrap items-center gap-2">
-            <Badge variant="idle">Cancelled</Badge>
-            {op.cancelledIn && op.cancelledIn !== extrinsicId && (
-                <span className="text-xs">
-                    <ExtrinsicLink id={op.cancelledIn} />
-                </span>
-            )}
-        </span>
-    )
+    if (state === 'cancelled') {
+        return (
+            <span className="inline-flex flex-wrap items-center gap-2">
+                <MultisigStatusBadge state={state} />
+                {op.cancelledIn && op.cancelledIn !== extrinsicId && (
+                    <span className="text-xs">
+                        <ExtrinsicLink id={op.cancelledIn} />
+                    </span>
+                )}
+            </span>
+        )
+    }
+    return <MultisigStatusBadge state={state} />
 }
 
 export function MultisigPanel({ops, extrinsicId, specVersion, chain}: {ops: ExtrinsicMultisigOp[]; extrinsicId: string; specVersion: number; chain: ChainProps}) {
@@ -61,6 +48,16 @@ export function MultisigPanel({ops, extrinsicId, specVersion, chain}: {ops: Extr
         <div className="space-y-4">
             {ops.map(op => (
                 <DetailCard key={op.id} title={many ? (op.call ? qualified(op.call) : shortHash(op.callHash)) : undefined}>
+                    <DetailRow label="Call hash">
+                        {op.stored ? (
+                            <Link href={`/multisig/${encodeURIComponent(op.id)}`} className="text-primary hover:underline">
+                                {op.callHash}
+                            </Link>
+                        ) : (
+                            op.callHash
+                        )}
+                        <CopyBtn text={op.callHash} />
+                    </DetailRow>
                     <DetailRow label="Multisig address">
                         <AccountLink full addr={ss58Encode(op.multisig.id, chain.ss58)} acc={op.multisig} />
                     </DetailRow>

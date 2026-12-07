@@ -37,7 +37,9 @@ export const ExpandedExecuted: Story = {
     render: () => table([executed.op], 'signatory', {[executed.op.call!.id]: executed.tree}),
     play: async ({canvasElement}) => {
         expect(column(canvasElement, 2)[0]).toMatch(/^Utility\.batch_all0x/)
+        expect(within(canvasElement).getByRole('link', {name: /Utility\.batch_all/})).toHaveAttribute('href', `/multisig/${executed.op.id}`)
         await expand(canvasElement, 0)
+        expect(within(canvasElement).getByRole('link', {name: /See more details/})).toHaveAttribute('href', `/multisig/${executed.op.id}`)
         expect(approvals(canvasElement)).toEqual([
             ['Polaris Guild', 'Opened'],
             ['Orbit Labs', 'Executed'],

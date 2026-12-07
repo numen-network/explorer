@@ -183,6 +183,8 @@ const preview: Preview = {
                             'Governance | Treasury',
                             'Charts',
                         ],
+                        'Multisig',
+                        ['Overview', 'Tabs', 'Call', 'Timeline'],
                         'Referendum',
                         ['Overview', 'Request', 'Status', 'Tally', 'Tabs', 'Call', 'Upgrade', 'Metadata', 'Text history', 'Timeline', 'Votes', 'Curves', 'Statistics'],
                         'Bounty',

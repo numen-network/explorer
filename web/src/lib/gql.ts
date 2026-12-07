@@ -1074,6 +1074,7 @@ export interface ExtrinsicMsigEvent {
 
 export interface ExtrinsicMultisigOp {
     id: string
+    stored: boolean
     multisig: AccountRef
     callHash: string
     call: {pallet: string; method: string; specVersion: number} | null
@@ -1246,6 +1247,7 @@ export async function extrinsicMultisigOps(
             const who = ref(e.args.approving)
             out.push({
                 id: e.id,
+                stored: false,
                 multisig: ref(e.args.multisig),
                 callHash: e.args.callHash,
                 call: inner?.__kind && inner.value?.__kind ? {pallet: inner.__kind, method: inner.value.__kind, specVersion: x.block.specVersion} : null,
@@ -1268,6 +1270,7 @@ export async function extrinsicMultisigOps(
         const cancelStep = op.timeline.find(s => s.name === 'Multisig.MultisigCancelled')
         out.push({
             id: op.id,
+            stored: true,
             multisig: op.multisig,
             callHash: op.callHash,
             call: op.call ? {pallet: op.call.pallet, method: op.call.method, specVersion: op.call.block.specVersion} : null,
@@ -1371,6 +1374,24 @@ export interface MultisigOpRow {
     timeline: MultisigStep[]
 }
 
+export interface MultisigOpDetailRow extends Omit<MultisigOpRow, 'call'> {
+    deposit: string | null
+    updatedBlock: number
+    call: {id: string; pallet: string; method: string; block: {specVersion: number}; extrinsic: {id: string} | null} | null
+}
+
+export interface MultisigOpMetaRow {
+    id: string
+    callHash: string
+    approvals: string[]
+    threshold: number
+    status: string
+    result: unknown
+    createdBlock: number
+    multisig: AccountRef
+    call: {pallet: string; method: string} | null
+}
+
 export interface MembershipRow {
     id: string
     threshold: number
@@ -1418,7 +1439,7 @@ export interface AccountSummary {
     nMultisigSigner: {totalCount: number}
     nMemberships: {totalCount: number}
     /** Calls this account opened and nobody has finished, which is what it is holding a deposit for. */
-    msigPending: {deposit: string | null}[]
+    msigPending: {id: string; deposit: string | null}[]
     govDeposits: GovDepositRow[]
     bountyDeposits: BountyDepositRow[]
     childBountyDeposits: ChildBountyDepositRow[]
@@ -1488,7 +1509,7 @@ export function accountSummary(idHex: string) {
             nProxyIn: proxyRelationsConnection(orderBy: id_ASC, where: {delegatee: ${self}}) { totalCount }
             nMultisigSigner: multisigOpsConnection(orderBy: id_ASC, where: {signatories_containsAny: [$id]}) { totalCount }
             nMemberships: multisigsConnection(orderBy: id_ASC, where: {signatories_containsAny: [$id]}) { totalCount }
-            msigPending: multisigOps(where: {depositor: ${self}, status_in: ["NewMultisig", "MultisigApproval"]}, orderBy: id_ASC) { deposit }
+            msigPending: multisigOps(where: {depositor: ${self}, status_in: ["NewMultisig", "MultisigApproval"]}, orderBy: id_ASC) { id deposit }
             govDeposits: referendumDeposits(where: {who: ${self}, state_eq: Held}, orderBy: [referendum_index_ASC, id_DESC]) {
                 kind amount referendum { index status }
             }
@@ -1882,6 +1903,32 @@ export type MultisigSide = 'address' | 'signatory'
 const MULTISIG_SIDE: Record<MultisigSide, string> = {
     address: '{multisig: {id_eq: $id}}',
     signatory: '{signatories_containsAny: [$id]}',
+}
+
+export function multisigOpDetail(id: string) {
+    return gql<{multisigOpById: MultisigOpDetailRow | null}>(
+        `query ($id: String!) {
+            multisigOpById(id: $id) {
+                id callHash deposit approvals threshold signatories status result createdBlock updatedBlock timeline
+                multisig { ${ACCOUNT_REF} } depositor { ${ACCOUNT_REF} }
+                call { id pallet method block { specVersion } extrinsic { id } }
+            }
+        }`,
+        {id}
+    )
+}
+
+export function multisigOpMeta(id: string) {
+    return gql<{multisigOpById: MultisigOpMetaRow | null}>(
+        `query ($id: String!) {
+            multisigOpById(id: $id) {
+                id callHash approvals threshold status result createdBlock
+                multisig { ${ACCOUNT_REF} }
+                call { pallet method }
+            }
+        }`,
+        {id}
+    )
 }
 
 export function multisigOpsFor(idHex: string, side: MultisigSide, limit: number, offset: number) {
@@ -5643,7 +5690,7 @@ export function searchLookups(hex66: string) {
         evm: {id: string; success: boolean; block: {height: number}}[]
         proposalRefs: SearchReferendumHit[]
         textActions: {referendum: SearchReferendumHit}[]
-        multisigs: {multisig: AccountRef}[]
+        multisigs: {id: string; multisig: AccountRef}[]
         preimages: {id: string}[]
         acc: AccountRef | null
     }>(
@@ -5653,7 +5700,7 @@ export function searchLookups(hex66: string) {
             evm: evmTransactions(where: {id_eq: $h}, limit: 1) { id success block { height } }
             proposalRefs: referendums(where: {proposalHash_eq: $h}, orderBy: index_DESC, limit: 100) { ${SEARCH_REFERENDUM_FIELDS} }
             textActions: metadataActions(where: {hash_eq: $h}, orderBy: id_DESC, limit: 100) { referendum { ${SEARCH_REFERENDUM_FIELDS} } }
-            multisigs: multisigOps(where: {callHash_eq: $h}, orderBy: [createdBlock_DESC, id_DESC], limit: 100) { multisig { ${ACCOUNT_REF} } }
+            multisigs: multisigOps(where: {callHash_eq: $h}, orderBy: [createdBlock_DESC, id_DESC], limit: 100) { id multisig { ${ACCOUNT_REF} } }
             preimages: preimages(where: {hash_eq: $h}, limit: 1) { id }
             acc: accountById(id: $h) { ${ACCOUNT_REF} }
         }`,

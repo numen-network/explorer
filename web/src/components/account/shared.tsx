@@ -224,12 +224,13 @@ function bountyRows(bounties: BountyDepositRow[], children: ChildBountyDepositRo
     return rows
 }
 
-function msigRows(pending: {deposit: string | null}[], addr: string): LockRow[] {
+function msigRows(pending: {id: string; deposit: string | null}[], addr: string): LockRow[] {
     const total = pending.reduce((n, p) => n + BigInt(p.deposit ?? 0), 0n)
     if (total === 0n) return []
     const freedBy =
         pending.length === 1 ? 'until that call runs or is called off' : `until those ${fmtCount(pending.length, 'call')} run or are called off`
-    return [reserved('Multisig deposit', total, {href: tabHref(addr, 'multisig-signatory'), freedBy})]
+    const href = pending.length === 1 ? `/multisig/${encodeURIComponent(pending[0].id)}` : tabHref(addr, 'multisig-signatory')
+    return [reserved('Multisig deposit', total, {href, freedBy})]
 }
 
 // the tab strip needs the count before the tab renders, so the rows are data
