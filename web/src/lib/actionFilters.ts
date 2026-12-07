@@ -117,6 +117,9 @@ export type TreasuryTab = (typeof TREASURY_TABS)[number]
 export const PRIME_TABS = ['calls', 'keys'] as const
 export type PrimeTab = (typeof PRIME_TABS)[number]
 
+export const RUNTIME_TABS = ['constants', 'upgrades'] as const
+export type RuntimeTab = (typeof RUNTIME_TABS)[number]
+
 export const SCHEDULER_TABS = ['scheduled', 'executed'] as const
 export type SchedulerTab = (typeof SCHEDULER_TABS)[number]
 
@@ -177,6 +180,15 @@ export const primeFilters = {
 
 export const loadPrimeFilters = createLoader(primeFilters)
 export const primeFiltersUrl = createSerializer(primeFilters)
+
+export const runtimeFilters = {
+    tab: parseAsStringLiteral(RUNTIME_TABS),
+    pallet: parseAsString,
+    ...searchFilter,
+}
+
+export const loadRuntimeFilters = createLoader(runtimeFilters)
+export const runtimeFiltersUrl = createSerializer(runtimeFilters)
 
 export const preimageFilters = {
     ...searchFilter,

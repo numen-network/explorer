@@ -59,6 +59,8 @@ const preview: Preview = {
                         ['Overview', 'List'],
                         'Contracts',
                         ['Overview', 'Tabs', 'Contracts', 'Calls', 'Callers', 'Fees', 'Gas'],
+                        'Runtime',
+                        ['Tabs', 'Constants', 'Upgrades'],
                         'Prime',
                         ['Tabs', 'Calls', 'Key changes'],
                         'Accounts',

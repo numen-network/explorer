@@ -1,6 +1,21 @@
 import {TypeKind} from '@subsquid/scale-codec'
 import type {Runtime} from '@subsquid/substrate-runtime'
 import {fmtBalance, fmtCount, fmtInt, fmtSpan, trackLabel, truncFixed} from '@/lib/format'
+import type {RuntimeDiff} from '@/lib/runtimeDiff'
+
+export interface RuntimeVersionInfo {
+    specVersion: number
+    specName: string
+    implName: string
+    implVersion: number
+    transactionVersion: number
+    firstBlock: number
+    timestamp: string | null
+    codeHash: string | null
+    referendum: {index: number; title: string | null} | null
+    extrinsicId: string | null
+    event: {height: number; indexInBlock: number} | null
+}
 
 export interface TrackSummary {
     id: number
@@ -38,6 +53,56 @@ export type ConstantValue =
           raw: unknown
       }
 
+export interface ConstantHistoryEntry {
+    specVersion: number
+    firstBlock: number
+    timestamp: string | null
+    referendum: {index: number; title: string | null} | null
+    extrinsicId: string | null
+    value: ConstantValue
+    initial: boolean
+}
+
+export interface RuntimeConstantEntry {
+    id: string
+    pallet: string
+    name: string
+    doc: string
+    value: ConstantValue
+    sinceSpec: number
+    sinceBlock: number
+    validAt: string | null
+    referendum: {index: number; title: string | null} | null
+    extrinsicId: string | null
+    history: ConstantHistoryEntry[]
+    changes: number
+}
+
+export interface PalletConstantsGroup {
+    pallet: string
+    items: RuntimeConstantEntry[]
+}
+
+export interface RuntimeUpgradeEntry {
+    specVersion: number
+    specName: string
+    implVersion: number
+    prevImplVersion: number | null
+    transactionVersion: number
+    prevTransactionVersion: number | null
+    firstBlock: number
+    validAt: string | null
+    codeHash: string | null
+    referendum: {index: number; title: string | null} | null
+    extrinsicId: string | null
+    event: {height: number; indexInBlock: number} | null
+    current: boolean
+    genesis: boolean
+    palletCount: number
+    constantCount: number
+    diff: RuntimeDiff | null
+}
+
 const PER_DENOMINATORS: Record<string, bigint> = {
     'sp_arithmetic::per_things::Percent': 100n,
     'sp_arithmetic::per_things::Permill': 1_000_000n,
@@ -70,6 +135,7 @@ const MS_CONSTANTS = new Set(['Timestamp.MinimumPeriod'])
 const BYTE_CONSTANTS = new Set(['Identity.MaxSuffixLength', 'Identity.MaxUsernameLength', 'Bounties.MaximumReasonLength'])
 const SESSION_CONSTANTS = new Set(['Validator.OfflineThreshold'])
 const ID_CONSTANTS = new Set(['System.SS58Prefix', 'Revive.ChainId'])
+const VERSION_CONSTANT = 'System.Version'
 
 export function cleanDocs(docs: string[] = []): string {
     return docs
@@ -364,3 +430,82 @@ export function constantDisplayText(value: ConstantValue): string {
     }
 }
 
+function rawSignature(rt: Runtime, fullName: `${string}.${string}`): string | null {
+    const [pallet, item] = fullName.split('.')
+    if (!rt.description.constants[pallet]?.[item]) return null
+    return JSON.stringify(rt.getConstant(fullName), (_, v) => (typeof v === 'bigint' ? `${v}n` : v))
+}
+
+export function runtimePalletCount(rt: Runtime): number {
+    return rt.metadata.__kind === 'V14' ? rt.metadata.value.pallets.length : Object.keys(rt.description.constants).length
+}
+
+export function runtimeConstantCount(rt: Runtime): number {
+    return Object.values(rt.description.constants).reduce((sum, items) => sum + Object.keys(items).length, 0)
+}
+
+export function buildPalletConstants(
+    versionsAsc: RuntimeVersionInfo[],
+    runtimeOf: (specVersion: number) => Runtime,
+    decimals: number,
+    symbol: string
+): PalletConstantsGroup[] {
+    const latest = versionsAsc.at(-1)
+    if (!latest) return []
+    const latestRt = runtimeOf(latest.specVersion)
+    const runtimes = versionsAsc.map(v => ({info: v, rt: runtimeOf(v.specVersion)}))
+
+    const groups: PalletConstantsGroup[] = []
+    for (const pallet of Object.keys(latestRt.description.constants).sort()) {
+        const itemsObj = latestRt.description.constants[pallet]
+        const items: RuntimeConstantEntry[] = Object.keys(itemsObj)
+            .sort()
+            .map(name => {
+                const c = itemsObj[name]
+                const id = `${pallet}.${name}` as const
+                const currentValue = decodeConstantValue(latestRt, pallet, name, c.type, decimals, symbol)
+
+                const transitions: ConstantHistoryEntry[] = []
+                let prevSig: string | null = null
+                for (const {info, rt} of runtimes) {
+                    const sig = rawSignature(rt, id)
+                    if (sig == null) {
+                        prevSig = null
+                        continue
+                    }
+                    if (sig !== prevSig) {
+                        const metaConst = rt.description.constants[pallet][name]
+                        transitions.push({
+                            specVersion: info.specVersion,
+                            firstBlock: info.firstBlock,
+                            timestamp: info.timestamp,
+                            referendum: info.referendum,
+                            extrinsicId: info.extrinsicId,
+                            value: decodeConstantValue(rt, pallet, name, metaConst.type, decimals, symbol),
+                            initial: transitions.length === 0,
+                        })
+                        prevSig = sig
+                    }
+                }
+
+                const since = transitions.at(-1)!
+                const history = id === VERSION_CONSTANT ? [] : transitions.toReversed()
+                return {
+                    id,
+                    pallet,
+                    name,
+                    doc: cleanDocs(c.docs),
+                    value: currentValue,
+                    sinceSpec: since.specVersion,
+                    sinceBlock: since.firstBlock,
+                    validAt: since.timestamp,
+                    referendum: since.referendum,
+                    extrinsicId: since.extrinsicId,
+                    history,
+                    changes: Math.max(0, history.length - 1),
+                }
+            })
+        if (items.length > 0) groups.push({pallet, items})
+    }
+    return groups
+}

@@ -43,6 +43,7 @@ const ENTRIES: NavEntry[] = [
                 ],
                 [
                     {href: '/contracts', label: 'Contracts'},
+                    {href: '/runtime', label: 'Runtime'},
                     {href: '/prime', label: 'Prime'},
                 ],
             ],

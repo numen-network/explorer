@@ -893,6 +893,23 @@ export interface RuntimeVersionRow {
     metadata: string
 }
 
+export interface RuntimeVersionMetaRow {
+    specVersion: number
+    specName: string
+    implName: string
+    implVersion: number
+    transactionVersion: number
+    firstBlock: number
+}
+
+export interface RuntimeHistoryRow extends RuntimeVersionMetaRow {
+    timestamp: string | null
+    codeHash: string | null
+    referendum: {index: number; title: string | null} | null
+    extrinsicId: string | null
+    event: {height: number; indexInBlock: number} | null
+}
+
 export async function runtimeSpecVersions(): Promise<number[]> {
     const {runtimeVersions} = await gql<{runtimeVersions: {specVersion: number}[]}>(`{ runtimeVersions(orderBy: specVersion_ASC) { specVersion } }`)
     return runtimeVersions.map(r => r.specVersion)
@@ -901,6 +918,73 @@ export async function runtimeSpecVersions(): Promise<number[]> {
 export async function runtimeVersions(specVersions: number[]): Promise<RuntimeVersionRow[]> {
     const data = await gql<{runtimeVersions: RuntimeVersionRow[]}>(`query ($specVersions: [Int!]) { runtimeVersions(where: {specVersion_in: $specVersions}) { specName specVersion implName implVersion metadata } }`, {specVersions})
     return data.runtimeVersions
+}
+
+/** Every indexed runtime version in ascending spec order, paired with its activation block, CodeUpdated event and enacting referendum. */
+export async function runtimeHistory(): Promise<RuntimeHistoryRow[]> {
+    const {runtimeVersions: versions} = await gql<{runtimeVersions: RuntimeVersionMetaRow[]}>(
+        `{ runtimeVersions(orderBy: specVersion_ASC) { specVersion specName implName implVersion transactionVersion firstBlock } }`
+    )
+    if (versions.length === 0) return []
+
+    const firstBlocks = [...new Set(versions.map(v => v.firstBlock))]
+    const upgradeVersions = versions.filter(v => v.firstBlock > 0)
+    const upgradeBlocks = [...new Set(upgradeVersions.map(v => v.firstBlock - 1))]
+    const upgradeSpecs = [...new Set(upgradeVersions.map(v => v.specVersion))]
+
+    const hasUpgrades = upgradeBlocks.length > 0
+    const {blocks, events, referendums} = await gql<{
+        blocks: {height: number; timestamp: string | null}[]
+        events?: {id: string; indexInBlock: number; block: {height: number; timestamp: string | null}; extrinsic: {id: string} | null}[]
+        referendums?: {index: number; title: string | null; enactsAt: number | null; enactmentStatus: string | null; proposalRuntime: {id: string; specVersion: number | null} | null}[]
+    }>(
+        hasUpgrades
+            ? `query ($firstBlocks: [Int!], $upgradeBlocks: [Int!], $upgradeSpecs: [Int!]) {
+                blocks(where: {height_in: $firstBlocks}, limit: ${Math.max(firstBlocks.length, 1)}) { height timestamp }
+                events(where: {pallet_eq: "System", method_eq: "CodeUpdated", block: {height_in: $upgradeBlocks}}, orderBy: id_ASC, limit: ${upgradeBlocks.length * 4}) { id indexInBlock block { height timestamp } extrinsic { id } }
+                referendums(where: {proposalRuntime: {specVersion_in: $upgradeSpecs}, status_eq: Approved}, orderBy: index_DESC, limit: ${upgradeSpecs.length * 4}) { index title enactsAt enactmentStatus proposalRuntime { id specVersion } }
+            }`
+            : `query ($firstBlocks: [Int!]) {
+                blocks(where: {height_in: $firstBlocks}, limit: ${Math.max(firstBlocks.length, 1)}) { height timestamp }
+            }`,
+        hasUpgrades ? {firstBlocks, upgradeBlocks, upgradeSpecs} : {firstBlocks}
+    )
+
+    const blockTs = new Map(blocks.map(b => [b.height, b.timestamp]))
+    const codeEvents = new Map<number, {height: number; indexInBlock: number; extrinsicId: string | null}>()
+    for (const ev of events ?? []) {
+        if (!codeEvents.has(ev.block.height)) {
+            codeEvents.set(ev.block.height, {height: ev.block.height, indexInBlock: ev.indexInBlock, extrinsicId: ev.extrinsic?.id ?? null})
+        }
+    }
+    const refs = referendums ?? []
+
+    return versions.map(v => {
+        if (v.firstBlock === 0) {
+            return {
+                ...v,
+                timestamp: blockTs.get(0) ?? null,
+                codeHash: null,
+                referendum: null,
+                extrinsicId: null,
+                event: null,
+            }
+        }
+        const ev = codeEvents.get(v.firstBlock - 1) ?? null
+        const matchingRefs = refs.filter(r => r.proposalRuntime?.specVersion === v.specVersion)
+        const ref =
+            matchingRefs.find(r => r.enactsAt === v.firstBlock - 1 && r.enactmentStatus === 'Dispatched') ??
+            matchingRefs.find(r => r.enactsAt != null && r.enactsAt <= v.firstBlock - 1 && r.enactmentStatus === 'Dispatched') ??
+            null
+        return {
+            ...v,
+            timestamp: blockTs.get(v.firstBlock) ?? null,
+            codeHash: ref?.proposalRuntime?.id ?? null,
+            referendum: ref ? {index: ref.index, title: ref.title} : null,
+            extrinsicId: ev?.extrinsicId ?? null,
+            event: ev ? {height: ev.height, indexInBlock: ev.indexInBlock} : null,
+        }
+    })
 }
 
 /** The runtime a block ran under, which says how to read what it recorded. */

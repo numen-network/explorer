@@ -47,6 +47,8 @@ export const NestedChartActive: Story = {parameters: at('/charts/transfer-volume
 
 export const ChainGroupActive: Story = {parameters: at('/blocks'), play: all(litDesktop({group: 'Chain'})!, currentDesktop()!)}
 
+export const RuntimeUnderChainActive: Story = {parameters: at('/runtime'), play: all(litDesktop({group: 'Chain'})!, currentDesktop()!)}
+
 export const PrimeUnderChainActive: Story = {parameters: at('/prime'), play: all(litDesktop({group: 'Chain'})!, currentDesktop()!)}
 
 export const AccountsGroupActive: Story = {parameters: at('/identity'), play: all(litDesktop({group: 'Accounts'})!, currentDesktop()!)}
@@ -81,7 +83,7 @@ export const ChainDropdownOpen: Story = {
         await userEvent.click(nav.getByRole('button', {name: 'Chain'}))
         const popup = await openPopup()
         expectNamedNavs(document.body)
-        expect(hrefs(within(popup).getAllByRole('link'))).toEqual(['/blocks', '/transfers', '/extrinsics', '/events', '/txs', '/contracts', '/prime'])
+        expect(hrefs(within(popup).getAllByRole('link'))).toEqual(['/blocks', '/transfers', '/extrinsics', '/events', '/txs', '/contracts', '/runtime', '/prime'])
         expect(hrefs(within(popup).queryAllByRole('link', {current: 'page'}))).toEqual(['/prime'])
     },
 }
