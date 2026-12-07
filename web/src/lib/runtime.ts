@@ -19,6 +19,10 @@ export function runtimeAt(specVersion: number | null): Runtime | undefined {
     return specVersion == null ? undefined : runtimes.get(specVersion)
 }
 
+export function loadedSpecVersions(): number[] {
+    return [...runtimes.keys()].sort((a, b) => b - a)
+}
+
 export function knownRuntime(specVersion: number): Runtime {
     const rt = runtimeAt(specVersion)
     if (!rt) throw new Error(`no metadata for spec ${specVersion}`)

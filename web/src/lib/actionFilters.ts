@@ -296,6 +296,18 @@ export const approvalsFilters = {
 
 export const loadApprovalsFilters = createLoader(approvalsFilters)
 
+export const TOOLS_TABS = ['address', 'decode', 'verify'] as const
+export type ToolsTab = (typeof TOOLS_TABS)[number]
+
+export const toolsFilters = {
+    tab: parseAsStringLiteral(TOOLS_TABS),
+    hex: parseAsString.withDefault(''),
+    q: parseAsString.withDefault(''),
+}
+
+export const loadToolsFilters = createLoader(toolsFilters)
+export const toolsFiltersUrl = createSerializer(toolsFilters)
+
 // strips leading # and thousand commas so pasted heights like #187,929 match
 export function parseBlockFilter(raw: string): {height: number | null; invalid: boolean} {
     const trimmed = raw.trim()

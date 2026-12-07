@@ -471,6 +471,15 @@ export function findBytes(value: unknown, hash: string, specVersion: number | nu
     return undefined
 }
 
+/** A decoded call from Runtime.decodeCall or decodeExtrinsic laid out as a call tree. */
+export function describeDecodedCall(call: unknown, specVersion: number): CallNode[] | null {
+    const rt = runtimeAt(specVersion)
+    if (!rt) return null
+    const calls = new Walker(rt).callRows(call)
+    for (const nested of nodesOf(calls.map(c => c.view), 'hex')) nested.hex = briefHex(nested.hex)
+    return calls
+}
+
 /** Call rows with their args worked out, the way the call tree draws them. */
 export const withCallViews = <T extends {id: string; pallet: string; method: string; args: unknown; block: {specVersion: number}; subcalls: unknown[]}>(rows: T[]) =>
     rows.map(c => ({...c, args: briefCall(c), view: linkBytes(describeArgs({...c, specVersion: c.block.specVersion, nested: c.subcalls.length > 0}), `call=${c.id}`)}))

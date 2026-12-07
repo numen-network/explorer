@@ -45,6 +45,8 @@ export const TokensActive: Story = {parameters: at('/tokens'), play: all(litDesk
 
 export const NestedChartActive: Story = {parameters: at('/charts/transfer-volume'), play: all(litDesktop({link: '/charts'})!, currentDesktop()!)}
 
+export const ToolsActive: Story = {parameters: at('/tools'), play: all(litDesktop({link: '/tools'})!, currentDesktop('/tools')!)}
+
 export const ChainGroupActive: Story = {parameters: at('/blocks'), play: all(litDesktop({group: 'Chain'})!, currentDesktop()!)}
 
 export const RuntimeUnderChainActive: Story = {parameters: at('/runtime'), play: all(litDesktop({group: 'Chain'})!, currentDesktop()!)}
@@ -178,7 +180,7 @@ export const MenuOpen: Story = {
         await fireEvent.click(canvas.getByLabelText('Menu'))
         const menu = await screen.findByRole('dialog')
         expectNamedNavs(document.body)
-        expect([...menu.querySelectorAll('nav > div > div:first-child')].map(el => el.textContent)).toEqual(['Chain', 'Accounts', 'Assets', 'Governance', 'Network', 'Analytics'])
+        expect([...menu.querySelectorAll('nav > div > div:first-child')].map(el => el.textContent)).toEqual(['Chain', 'Accounts', 'Assets', 'Governance', 'Network', 'Analytics', 'Utilities'])
         await expect(hrefs(within(menu).queryAllByRole('link', {current: 'page'}))).toEqual(['/transfers'])
     },
 }

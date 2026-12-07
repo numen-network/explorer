@@ -128,6 +128,8 @@ const preview: Preview = {
                             'Locked Share',
                             'Treasury Pot',
                         ],
+                        'Tools',
+                        ['Tabs', 'Address', 'Decode', 'Verify'],
                         'Search',
                         ['Query', 'Tabs', 'Accounts', 'Tokens', 'Referenda', 'Bounties'],
                         'Block',

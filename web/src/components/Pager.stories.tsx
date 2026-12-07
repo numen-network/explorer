@@ -1,3 +1,4 @@
+import {useState} from 'react'
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor, within} from 'storybook/test'
 import {Card} from '@/components/ui/card'
@@ -176,5 +177,25 @@ export const ThreeSlotsInNarrowBox: Story = {
         await expect(nav.getAllByRole('link', {name: /page \d+$/}).map(link => link.textContent)).toEqual(['25000'])
         await expect(nav.getAllByRole('link', {name: /5 pages$/})).toHaveLength(2)
         expectPagersFit(canvasElement)
+    },
+}
+
+export const ClientCallback: Story = {
+    args: {paging: at(1, 20), total: 45},
+    render: args => {
+        const [pg, setPg] = useState(args.paging)
+        return (
+            <div>
+                <div data-testid="client-page">
+                    page {pg.page} · size {pg.size} · offset {pg.offset}
+                </div>
+                <Pager {...args} paging={pg} onPageChange={setPg} />
+            </div>
+        )
+    },
+    play: async ({canvas, userEvent}) => {
+        await expect(canvas.getByTestId('client-page')).toHaveTextContent('page 1 · size 20 · offset 0')
+        await userEvent.click(canvas.getByRole('link', {name: /page 2$/}))
+        await expect(canvas.getByTestId('client-page')).toHaveTextContent('page 2 · size 20 · offset 20')
     },
 }

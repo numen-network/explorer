@@ -92,6 +92,7 @@ const ENTRIES: NavEntry[] = [
         },
     },
     {kind: 'link', href: '/charts', label: 'Charts', drawerGroup: 'Analytics'},
+    {kind: 'link', href: '/tools', label: 'Tools', drawerGroup: 'Utilities'},
 ]
 
 const matches = (path: string, href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`))

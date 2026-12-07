@@ -1,4 +1,5 @@
-import {hexToBytes} from '@noble/hashes/utils.js'
+import {keccak_256} from '@noble/hashes/sha3.js'
+import {bytesToHex, hexToBytes} from '@noble/hashes/utils.js'
 import {blake2_256} from './hash'
 import {variantName, variantValue} from './variant'
 
@@ -61,4 +62,11 @@ export function evmMappedAccount(h160: string, revive: boolean): string {
     data.set(prefix)
     data.set(addr, prefix.length)
     return blake2_256(data)
+}
+
+// AccountId32Mapper::to_address under pallet-revive drops 0xEE padding from
+// fallback accounts and takes the last 20 bytes of keccak256 for all others
+export function reviveEvmAddress(accountHex: string): string {
+    const lower = accountHex.toLowerCase()
+    return isRevivePaddedAccount(lower) ? lower.slice(0, 42) : '0x' + bytesToHex(keccak_256(hexToBytes(lower.slice(2)))).slice(24)
 }
