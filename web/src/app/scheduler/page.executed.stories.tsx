@@ -7,10 +7,10 @@ import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, hashOf, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {all, cardsFit, columnTexts, expectPagersFit, filterOptions} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
-import GovernancePage from './page'
+import SchedulerPage from './page'
 import {lookupId, moduleError, scheduledTask, schedulerStory} from './page.stories.helpers'
 
-export default {title: 'Pages/Governance/Executed', ...pageMeta(GovernancePage)}
+export default {title: 'Pages/Scheduler/Executed', ...pageMeta(SchedulerPage)}
 
 const ANON_SHORT = shortAddr(ss58Encode(PEOPLE[2].id, chainInfo.ss58))
 const WASM_SAMPLE = '0x0061736d01000000' + 'ab'.repeat(24)
@@ -61,7 +61,7 @@ const MANY_EXECUTED = Array.from({length: 25}, (_, i) =>
 )
 
 const executedTab = (rows: ReturnType<typeof scheduledTask>[], filters: Record<string, string> = {}) =>
-    schedulerStory({executed: rows, searchParams: {tab: 'scheduler-executed', ...filters}})
+    schedulerStory({executed: rows, searchParams: {tab: 'executed', ...filters}})
 
 export const Empty: StoryObj = {
     ...executedTab([]),
@@ -122,7 +122,7 @@ export const FilteredByResult: StoryObj = {
         expect(columnTexts(canvasElement, 'Result')).toEqual(['Success'])
         await userEvent.click(resultSelect)
         await userEvent.click(await screen.findByRole('option', {name: /^Failed\b/}))
-        expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=scheduler-executed&status=Failed', {scroll: false})
+        expect(getRouter().push).toHaveBeenCalledWith('/scheduler?tab=executed&status=Failed', {scroll: false})
     },
 }
 
@@ -175,7 +175,7 @@ export const Many: StoryObj = {
     ...executedTab(MANY_EXECUTED),
     play: all(cardsFit, async ({canvasElement}) => {
         expectPagersFit(canvasElement)
-        expect(within(canvasElement).getByRole('link', {name: /page 2$/})).toHaveAttribute('href', '/governance?tab=scheduler-executed&page=2&size=20')
+        expect(within(canvasElement).getByRole('link', {name: /page 2$/})).toHaveAttribute('href', '/scheduler?tab=executed&page=2&size=20')
     }),
 }
 

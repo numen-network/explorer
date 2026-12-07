@@ -6,10 +6,10 @@ import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, hashOf, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {all, cardsFit, columnTexts, expectPagersFit, tileText} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
-import GovernancePage from './page'
+import SchedulerPage from './page'
 import {lookupId, scheduledTask, schedulerStory} from './page.stories.helpers'
 
-export default {title: 'Pages/Governance/Scheduler', ...pageMeta(GovernancePage)}
+export default {title: 'Pages/Scheduler/Scheduled', ...pageMeta(SchedulerPage)}
 
 const ANON_SHORT = shortAddr(ss58Encode(PEOPLE[2].id, chainInfo.ss58))
 const NUDGE_CALL = {__kind: 'Referenda', value: {__kind: 'nudge_referendum', index: 5}}
@@ -141,12 +141,12 @@ export const Many: StoryObj = {
     ...schedulerStory({scheduled: MANY_TASKS}),
     play: all(cardsFit, async ({canvasElement}) => {
         expectPagersFit(canvasElement)
-        expect(within(canvasElement).getByRole('link', {name: /page 2$/})).toHaveAttribute('href', '/governance?tab=scheduler&page=2&size=20')
+        expect(within(canvasElement).getByRole('link', {name: /page 2$/})).toHaveAttribute('href', '/scheduler?page=2&size=20')
     }),
 }
 
 export const LastPage: StoryObj = {
-    ...schedulerStory({scheduled: MANY_TASKS, searchParams: {tab: 'scheduler', page: lastPage(MANY_TASKS.length)}}),
+    ...schedulerStory({scheduled: MANY_TASKS, searchParams: {page: lastPage(MANY_TASKS.length)}}),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         expectPagersFit(canvasElement)
         await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')

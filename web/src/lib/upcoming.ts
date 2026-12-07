@@ -37,7 +37,7 @@ function spendDeadline(s: UpcomingSpendRow, w: UpcomingWindow): Deadline {
     return {
         id: `spend-${index}`,
         label: `Treasury spend #${index}`,
-        href: s.referendum ? `/referendum/${s.referendum.index}` : '/governance?tab=treasury',
+        href: s.referendum ? `/referendum/${s.referendum.index}` : '/treasury',
         title: s.referendum?.title ?? `Treasury spend #${index}`,
         action: valid ? 'will be valid' : 'will expire',
         blocks: (valid ? s.validFrom : s.expireAt) - w.head,

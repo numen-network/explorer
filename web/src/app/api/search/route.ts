@@ -225,7 +225,7 @@ async function suggestHash(hex: string, ss58: number): Promise<{groups: SuggestG
             label: 'Preimages',
             total: 1,
             moreHref: null,
-            items: [{kind: 'preimage', id: `pre:${hex}`, href: `/governance?tab=preimages&q=${hex}`, hash: hex}],
+            items: [{kind: 'preimage', id: `pre:${hex}`, href: `/preimages?q=${hex}`, hash: hex}],
         })
     }
 

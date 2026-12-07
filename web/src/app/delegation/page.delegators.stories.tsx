@@ -6,11 +6,11 @@ import {ss58Encode} from '@/lib/ss58'
 import data from '../../../../mock/data.js'
 import {acct, chainInfo, HEAD, identity, numn, PEOPLE, weigh} from '../../../../mock/fixtures.js'
 import {counted, listed} from '../../../../mock/fixtures/governance.js'
-import {all, axesLegible, cardsFit, columnTexts, expectNamedNavs, expectPagersFit, filterOptions, tabPanel, tileText} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, columnTexts, expectNamedNavs, expectPagersFit, filterOptions, tileText} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
-import GovernancePage from './page'
+import DelegationPage from './page'
 
-export default {title: 'Pages/Governance/Delegators', ...pageMeta(GovernancePage)}
+export default {title: 'Pages/Delegation/Delegators', ...pageMeta(DelegationPage)}
 
 const U128_MAX = (2n ** 128n - 1n).toString()
 
@@ -107,9 +107,8 @@ export const Empty: StoryObj = {
         expectNamedNavs(canvasElement)
         await expect(canvas.getByText('No delegators yet.')).toBeInTheDocument()
         expect(await filterOptions(canvasElement, 'Track')).toBeNull()
-        const panel = tabPanel(canvasElement, 'Governance')
-        expect(within(panel).queryByText('Track Delegation')).toBeNull()
-        expect(panel.querySelectorAll('[_echarts_instance_]')).toHaveLength(0)
+        expect(within(canvasElement).queryByText('Track Delegation')).toBeNull()
+        expect(canvasElement.querySelectorAll('[_echarts_instance_]')).toHaveLength(0)
     },
 }
 
@@ -255,6 +254,6 @@ export const ResetPageOnFilter: StoryObj = {
         await userEvent.click(canvas.getByRole('combobox', {name: 'Track'}))
         const listbox = await within(document.body).findByRole('listbox')
         await userEvent.click(within(listbox).getByRole('option', {name: /Small Spender/}))
-        await expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=delegators&track=30', {scroll: false})
+        await expect(getRouter().push).toHaveBeenCalledWith('/delegation?tab=delegators&track=30', {scroll: false})
     },
 }

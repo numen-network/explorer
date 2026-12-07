@@ -6,12 +6,12 @@ import {counted, listed, SPEND_STATUSES, spend, spendDetailsData, spendEvent, sp
 import {squidId} from '../../../../mock/fixtures.js'
 import {all, cardsFit, columnTexts, filterOptions, progressIn, tileText} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
-import GovernancePage from './page'
+import TreasuryPage from './page'
 
-export default {title: 'Pages/Governance/Treasury spends', ...pageMeta(GovernancePage)}
+export default {title: 'Pages/Treasury/Spends', ...pageMeta(TreasuryPage)}
 
 const treasuryTab = (rows: object[], filters: Record<string, string> = {}, extra: object = {}) =>
-    pageStory({...data, treasurySpends: listed(rows), treasurySpendsConnection: counted(rows), ...spendDetailsData(rows), ...extra}, {searchParams: {tab: 'treasury', ...filters}})
+    pageStory({...data, treasurySpends: listed(rows), treasurySpendsConnection: counted(rows), ...spendDetailsData(rows), ...extra}, {searchParams: {...filters}})
 
 const headAt = (height: number) => ({
     blocks: ({where}: {where?: {height_eq?: number}} = {}) =>
@@ -57,8 +57,8 @@ export const StatusTiles: StoryObj = {
 
         const awardCard = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')].find(c => c.querySelector('[data-slot=card-description]')?.textContent === 'To be awarded')!
         expect(within(awardCard).getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
-            ['180K · claimable', '/governance?tab=treasury&status=Claimable'],
-            ['≈70.5K · pending', '/governance?tab=treasury&status=Pending'],
+            ['180K · claimable', '/treasury?status=Claimable'],
+            ['≈70.5K · pending', '/treasury?status=Pending'],
         ])
 
         await userEvent.hover(canvas.getByLabelText(AWARD_TIP))
@@ -84,9 +84,9 @@ export const LocalApprovedAndFiltered: StoryObj = {
         expect(tileText(canvasElement, 'To be awarded')).toEqual(['To be awarded', '200K NUMN', '100K · claimable60K · pending40K · approved'])
         const awardCard = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')].find(c => c.querySelector('[data-slot=card-description]')?.textContent === 'To be awarded')!
         expect(within(awardCard).getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
-            ['100K · claimable', '/governance?tab=treasury&status=Claimable'],
-            ['60K · pending', '/governance?tab=treasury&status=Pending'],
-            ['40K · approved', '/governance?tab=treasury&status=Approved'],
+            ['100K · claimable', '/treasury?status=Claimable'],
+            ['60K · pending', '/treasury?status=Pending'],
+            ['40K · approved', '/treasury?status=Approved'],
         ])
     }),
 }

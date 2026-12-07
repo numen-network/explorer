@@ -8,10 +8,10 @@ import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, HEAD, PEOPLE} from '../../../../mock/fixtures.js'
 import {all, cardsFit, columnTexts, expectPagersFit, filterOptions} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
-import GovernancePage from './page'
+import PrimePage from './page'
 import {EXTRA_PRIME, keyChangeEvent, lookupId, OLD_PRIME, PRIME_KEY, primeCall, primeStory, SINCE_BLOCK, utf8Hex, wellKnown} from './page.stories.helpers'
 
-export default {title: 'Pages/Governance/Prime', ...pageMeta(GovernancePage), decorators: [wellKnown]}
+export default {title: 'Pages/Prime/Calls', ...pageMeta(PrimePage), decorators: [wellKnown]}
 
 const PRIME_ADDR = ss58Encode(PRIME_KEY.id, chainInfo.ss58)
 const PRIME_SHORT = shortAddr(PRIME_ADDR)
@@ -304,7 +304,7 @@ export const TenureAndOriginBoundaries: StoryObj = {
 }
 
 export const PalletFilter: StoryObj = {
-    ...primeStory({calls: EVERY_CALL, searchParams: {tab: 'prime', pallet: 'Identity'}}),
+    ...primeStory({calls: EVERY_CALL, searchParams: {pallet: 'Identity'}}),
     play: all(cardsFit, async ({canvasElement}) => {
         await expect(await filterOptions(canvasElement, 'Pallet')).toEqual([
             'All 17',
@@ -327,7 +327,7 @@ export const PalletFilter: StoryObj = {
 }
 
 export const PalletFilterEmpty: StoryObj = {
-    ...primeStory({calls: [EVERY_CALL[0]], searchParams: {tab: 'prime', pallet: 'Validator'}}),
+    ...primeStory({calls: [EVERY_CALL[0]], searchParams: {pallet: 'Validator'}}),
     play: all(cardsFit, async ({canvas}) => {
         await expect(canvas.getByText('No matching calls.')).toBeVisible()
     }),
@@ -339,7 +339,7 @@ export const Many: StoryObj = {
 }
 
 export const LastPage: StoryObj = {
-    ...primeStory({calls: MANY_CALLS, searchParams: {tab: 'prime', page: lastPage(MANY_CALLS.length)}}),
+    ...primeStory({calls: MANY_CALLS, searchParams: {page: lastPage(MANY_CALLS.length)}}),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         expectPagersFit(canvasElement)
         await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')

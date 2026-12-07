@@ -5,13 +5,13 @@ import {expect, waitFor, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
 import {acct, HEAD, identity, numn, PEOPLE, squidId} from '../../../../mock/fixtures.js'
 import {counted, listed, split, splitAbstain, standard} from '../../../../mock/fixtures/governance.js'
-import {all, axesLegible, cardsFit, columnTexts, expectArrowsWalkToEnd, expectFits, filterOptions, progressIn, tabPanel, tileText, tooltipsInView} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, columnTexts, expectArrowsWalkToEnd, expectFits, filterOptions, progressIn, tileText, tooltipsInView} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import {trackLabel} from '@/lib/format'
 import {DELEGATE_MATRIX_LIMIT} from '@/lib/gql'
-import GovernancePage from './page'
+import DelegationPage from './page'
 
-export default {title: 'Pages/Governance/Delegates', ...pageMeta(GovernancePage)}
+export default {title: 'Pages/Delegation/Delegates', ...pageMeta(DelegationPage)}
 
 const FROM_7D = HEAD - 7 * 8_640
 const U128_MAX = (2n ** 128n - 1n).toString()
@@ -128,7 +128,7 @@ function delegatesTab(rows: DelegateFixture[], {refs = referenda, actions = [], 
             delegationActions: listed(actions),
             votes: listed(votes),
         },
-        {searchParams: {tab: 'delegates', ...filters}}
+        {searchParams: {...filters}}
     )
 }
 
@@ -137,10 +137,9 @@ export const Empty: StoryObj = {
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No delegates yet.')).toBeInTheDocument()
         expect(await filterOptions(canvasElement, 'Track')).toBeNull()
-        const panel = tabPanel(canvasElement, 'Governance')
-        expect(within(panel).queryByText('Track Delegation')).toBeNull()
-        expect(within(panel).queryByText('Votes')).toBeNull()
-        expect(panel.querySelectorAll('[_echarts_instance_]')).toHaveLength(0)
+        expect(within(canvasElement).queryByText('Track Delegation')).toBeNull()
+        expect(within(canvasElement).queryByText('Votes')).toBeNull()
+        expect(canvasElement.querySelectorAll('[_echarts_instance_]')).toHaveLength(0)
     },
 }
 
@@ -305,10 +304,9 @@ export const Summary: StoryObj = {
 export const TrackCharts: StoryObj = {
     ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS}),
     play: all(cardsFit, axesLegible, async ({canvasElement}) => {
-        const panel = tabPanel(canvasElement, 'Governance')
-        await expect(within(panel).getByText('Track Delegation')).toBeInTheDocument()
-        await expect(within(panel).getByText('Delegation Accounts')).toBeInTheDocument()
-        const [delegationChart, accountsChart] = [...panel.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
+        await expect(within(canvasElement).getByText('Track Delegation')).toBeInTheDocument()
+        await expect(within(canvasElement).getByText('Delegation Accounts')).toBeInTheDocument()
+        const [delegationChart, accountsChart] = [...canvasElement.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
         const expectedLabels = data.tracks.map(t => trackLabel(t.name))
         const opt1 = delegationChart.getOption() as {yAxis: {data: string[]; inverse: boolean}[]; series: {name: string; data: number[]}[]}
         const opt2 = accountsChart.getOption() as {yAxis: {data: string[]; inverse: boolean}[]; series: {name: string; data: number[]}[]}
@@ -331,8 +329,7 @@ export const TrackCharts: StoryObj = {
 export const TrackChartsTooltip: StoryObj = {
     ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS}),
     play: all(tooltipsInView, async ({canvasElement}) => {
-        const panel = tabPanel(canvasElement, 'Governance')
-        const [delegationChart, accountsChart] = [...panel.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
+        const [delegationChart, accountsChart] = [...canvasElement.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
         const tipLinesAt = (chart: echarts.ECharts, dataIndex: number) => {
             chart.setOption({tooltip: {transitionDuration: 0}})
             chart.dispatchAction({type: 'showTip', seriesIndex: 0, dataIndex})
@@ -413,7 +410,7 @@ export const ResetPageOnFilter: StoryObj = {
         await userEvent.click(canvas.getByRole('combobox', {name: 'Track'}))
         const listbox = await within(document.body).findByRole('listbox')
         await userEvent.click(within(listbox).getByRole('option', {name: /Small Spender/}))
-        await expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=delegates&track=30', {scroll: false})
+        await expect(getRouter().push).toHaveBeenCalledWith('/delegation?track=30', {scroll: false})
     },
 }
 

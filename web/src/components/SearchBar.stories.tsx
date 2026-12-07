@@ -153,7 +153,7 @@ const EXACT_RESPONSE: SearchSuggestResponse = {
             label: 'Preimages',
             total: 1,
             moreHref: null,
-            items: [{kind: 'preimage', id: `pre:${HASH_C}`, href: `/governance?tab=preimages&q=${HASH_C}`, hash: HASH_C}],
+            items: [{kind: 'preimage', id: `pre:${HASH_C}`, href: `/preimages?q=${HASH_C}`, hash: HASH_C}],
         },
     ],
 }

@@ -157,7 +157,7 @@ function EvmMoved({tx, chain}: {tx: HomeEvmTxRow; chain: {decimals: number; symb
     )
 }
 
-const GOV_MORE: Record<string, string> = {referenda: '/governance', spends: '/governance?tab=treasury'}
+const GOV_MORE: Record<string, string> = {referenda: '/governance', spends: '/treasury'}
 const ACTIVITY_MORE: Record<string, string> = {transfers: '/transfers', evm: '/txs'}
 
 const chosen = (panels: Panel[], param: string | string[] | undefined) => (panels.find(p => p.slug === param) ?? panels[0]).slug

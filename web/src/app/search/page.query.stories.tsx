@@ -114,7 +114,7 @@ export const MultisigCallHashMultiple: StoryObj = {
 
 export const PreimageHashRedirects = pageStory(lookups({preimages: [{id: '0000100000-00000-000001'}]}), {
     searchParams: {q: HASH},
-    redirect: `/governance?tab=preimages&q=${HASH}`,
+    redirect: `/preimages?q=${HASH}`,
 })
 
 // a 32 byte hex that is no block, extrinsic, governance hash or transaction opens the account it names

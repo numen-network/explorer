@@ -85,8 +85,20 @@ export const delegateFilter = {delegate: parseAsString.withDefault('')}
 
 export const loadDelegateFilter = createLoader(delegateFilter)
 
-export const GOV_TABS = ['referenda', 'treasury', 'tracks', 'voters', 'delegates', 'delegators', 'statistics', 'prime', 'prime-keys', 'preimages', 'scheduler', 'scheduler-executed'] as const
+export const GOV_TABS = ['referenda', 'tracks', 'voters', 'statistics'] as const
 export type GovTab = (typeof GOV_TABS)[number]
+
+export const DELEGATION_TABS = ['delegates', 'delegators'] as const
+export type DelegationTab = (typeof DELEGATION_TABS)[number]
+
+export const TREASURY_TABS = ['spends', 'bounties'] as const
+export type TreasuryTab = (typeof TREASURY_TABS)[number]
+
+export const PRIME_TABS = ['calls', 'keys'] as const
+export type PrimeTab = (typeof PRIME_TABS)[number]
+
+export const SCHEDULER_TABS = ['scheduled', 'executed'] as const
+export type SchedulerTab = (typeof SCHEDULER_TABS)[number]
 
 export const SPEND_KINDS = ['spend_local', 'spend'] as const
 
@@ -110,19 +122,58 @@ export const REFERENDUM_SORTS = ['activity'] as const
 export type ReferendumSort = (typeof REFERENDUM_SORTS)[number]
 
 export const governanceFilters = {
-    ...searchFilter,
     tab: parseAsStringLiteral(GOV_TABS),
-    kind: parseAsStringLiteral(SPEND_KINDS),
     status: parseAsString,
     type: parseAsStringLiteral(REFERENDUM_TYPES),
     track: parseAsString,
-    pallet: parseAsString,
     sort: parseAsStringLiteral(REFERENDUM_SORTS),
 }
 
 export const loadGovernanceFilters = createLoader(governanceFilters)
-
 export const governanceFiltersUrl = createSerializer(governanceFilters)
+
+export const delegationFilters = {
+    tab: parseAsStringLiteral(DELEGATION_TABS),
+    track: parseAsString,
+}
+
+export const loadDelegationFilters = createLoader(delegationFilters)
+export const delegationFiltersUrl = createSerializer(delegationFilters)
+
+export const treasuryFilters = {
+    tab: parseAsStringLiteral(TREASURY_TABS),
+    kind: parseAsStringLiteral(SPEND_KINDS),
+    status: parseAsString,
+    track: parseAsString,
+}
+
+export const loadTreasuryFilters = createLoader(treasuryFilters)
+export const treasuryFiltersUrl = createSerializer(treasuryFilters)
+
+export const primeFilters = {
+    tab: parseAsStringLiteral(PRIME_TABS),
+    pallet: parseAsString,
+}
+
+export const loadPrimeFilters = createLoader(primeFilters)
+export const primeFiltersUrl = createSerializer(primeFilters)
+
+export const preimageFilters = {
+    ...searchFilter,
+    status: parseAsString,
+}
+
+export const loadPreimageFilters = createLoader(preimageFilters)
+export const preimageFiltersUrl = createSerializer(preimageFilters)
+
+export const schedulerFilters = {
+    tab: parseAsStringLiteral(SCHEDULER_TABS),
+    status: parseAsString,
+    pallet: parseAsString,
+}
+
+export const loadSchedulerFilters = createLoader(schedulerFilters)
+export const schedulerFiltersUrl = createSerializer(schedulerFilters)
 
 const PG_INT_MAX = 2_147_483_647
 

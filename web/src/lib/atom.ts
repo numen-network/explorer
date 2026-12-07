@@ -403,7 +403,7 @@ function treasuryEventCandidate(ev: FeedTreasuryEventRow, data: TreasuryFeedData
             title: xmlText(title),
             updated: date,
             published: date,
-            links: [{href: `${base}/governance?tab=treasury`, rel: 'alternate', type: 'text/html'}],
+            links: [{href: `${base}/treasury`, rel: 'alternate', type: 'text/html'}],
             authors: actorAuthor(ev.call?.origin ?? spend?.beneficiary, chain),
             categories: [{term: `Treasury.${ev.method}`, label: `Spend ${verb}`}],
             summary: xmlText(summary),
@@ -433,7 +433,7 @@ function treasuryRemovalCandidate(c: FeedTreasuryRemovalRow, data: TreasuryFeedD
             title: xmlText(title),
             updated: date,
             published: date,
-            links: [{href: `${base}/governance?tab=treasury`, rel: 'alternate', type: 'text/html'}],
+            links: [{href: `${base}/treasury`, rel: 'alternate', type: 'text/html'}],
             authors: actorAuthor(c.origin, chain),
             categories: [{term: 'Treasury.remove_approval', label: 'Spend removed'}],
             summary: xmlText(summary),
@@ -497,7 +497,7 @@ function childBountyEventCandidate(ev: FeedChildBountyEventRow, data: TreasuryFe
         `Block #${fmtInt(ev.block.height)}`
     )
     const date = new Date(ev.block.timestamp)
-    const href = parentIdx != null ? `${base}/bounty/${parentIdx}?tab=children` : `${base}/bounties`
+    const href = parentIdx != null ? `${base}/bounty/${parentIdx}?tab=children` : `${base}/treasury?tab=bounties`
     return {
         sortMs: date.getTime(),
         sortBlock: ev.block.height,
@@ -534,7 +534,7 @@ export function buildTreasuryFeed(data: TreasuryFeedData, chain: ChainProps, hea
     }
     return renderAtom({
         selfPath: '/treasury/atom.xml',
-        pagePath: '/governance?tab=treasury',
+        pagePath: '/treasury',
         title: 'Treasury & Bounties · Numen Explorer',
         subtitle: `Treasury spends, bounties, and child bounties on ${chain.chain}`,
         entries,

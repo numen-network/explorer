@@ -140,7 +140,7 @@ async function SearchPage(props: PageProps<'/search'>) {
                 hashResolved = true
             }
         }
-        if (!hashResolved && hit.preimages[0]) redirect(`/governance?tab=preimages&q=${hex}`)
+        if (!hashResolved && hit.preimages[0]) redirect(`/preimages?q=${hex}`)
         if (!hashResolved && hit.acc) redirect(`/account/${ss58Encode(hex, chain.ss58)}`)
     }
 

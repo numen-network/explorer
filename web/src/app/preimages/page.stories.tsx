@@ -7,9 +7,9 @@ import {counted, listed} from '../../../../mock/fixtures/governance.js'
 import {columnTexts, expectFits, filterOptions} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import {runtimeAt} from '@/lib/runtime'
-import GovernancePage from './page'
+import PreimagesPage from './page'
 
-export default {title: 'Pages/Governance/Preimages', ...pageMeta(GovernancePage)}
+export default {title: 'Pages/Preimages/List', ...pageMeta(PreimagesPage)}
 
 const hashOf = (n: number) => '0x' + n.toString(16).padStart(4, '0').repeat(16)
 const REMARK = {pallet: 'System', method: 'remark', address: [], args: {remark: '0x6772616e7473'}}
@@ -40,7 +40,7 @@ const preimage = (n: number, traits: object = {}) => ({
 })
 
 const preimagesTab = (rows: ReturnType<typeof preimage>[], filters: Record<string, string> = {}): StoryObj =>
-    pageStory({...data, preimages: listed(rows), preimagesConnection: counted(rows)}, {searchParams: {tab: 'preimages', ...filters}})
+    pageStory({...data, preimages: listed(rows), preimagesConnection: counted(rows)}, {searchParams: {...filters}})
 
 export const Empty: StoryObj = {
     ...preimagesTab([]),
@@ -93,7 +93,7 @@ export const FilteredByStatus: StoryObj = {
         expect(columnTexts(canvasElement, 'Status')).toEqual(['Unrequested', 'Unrequested'])
         await userEvent.click(trigger)
         await userEvent.click(await screen.findByRole('option', {name: /^Cleared\b/}))
-        expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=preimages&status=Cleared', {scroll: false})
+        expect(getRouter().push).toHaveBeenCalledWith('/preimages?status=Cleared', {scroll: false})
     },
 }
 

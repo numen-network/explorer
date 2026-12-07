@@ -71,7 +71,7 @@ export const ExtremeRequesting: StoryObj = {
             ]),
             referendumsConnection: {totalCount: 2},
         },
-        {searchParams: {tab: 'delegates'}}
+        {searchParams: {tab: 'tracks'}}
     ),
     play: all(cardsFit, async ({canvasElement}) => {
         expect(tileText(canvasElement, 'Treasury pot')).toEqual(['Treasury pot', '≈550M NUMN', '≈680.56E · requesting≈340.28E · confirming'])

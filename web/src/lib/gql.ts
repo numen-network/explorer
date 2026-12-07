@@ -2439,7 +2439,7 @@ export async function preimagesPage(status: string, hash: string, limit: number,
     const match = hash ? 'hash_containsInsensitive: $hash' : ''
     const where = (s: string) => `{${[match, s && `status_eq: "${s}"`].filter(Boolean).join(', ')}}`
     const counts = PREIMAGE_STATUSES.map(s => `${s}: preimagesConnection(where: ${where(s)}, orderBy: id_ASC) { totalCount }`)
-    const raw = await gql<{preimages: PreimageRow[]; conn: {totalCount: number}; all: {totalCount: number}} & Record<PreimageStatus, {totalCount: number}>>(
+    const raw = await gql<{preimages: PreimageRow[]; conn: {totalCount: number}; all: {totalCount: number}; any: {totalCount: number}} & Record<PreimageStatus, {totalCount: number}>>(
         `query (${hash ? '$hash: String!, ' : ''}$limit: Int!, $offset: Int!) {
             preimages(where: ${where(status)}, orderBy: id_DESC, limit: $limit, offset: $offset) {
                 id hash status requestCount len deposit notedBlock clearedBlock kind title bytes calls
@@ -2449,6 +2449,7 @@ export async function preimagesPage(status: string, hash: string, limit: number,
             }
             conn: preimagesConnection(where: ${where(status)}, orderBy: id_ASC) { totalCount }
             all: preimagesConnection(where: ${where('')}, orderBy: id_ASC) { totalCount }
+            any: preimagesConnection(orderBy: id_ASC) { totalCount }
             ${counts.join('\n            ')}
         }`,
         {...(hash && {hash}), limit, offset}
@@ -2457,6 +2458,7 @@ export async function preimagesPage(status: string, hash: string, limit: number,
         rows: raw.preimages,
         total: raw.conn.totalCount,
         all: raw.all.totalCount,
+        any: raw.any.totalCount,
         counts: Object.fromEntries(PREIMAGE_STATUSES.map(s => [s, raw[s].totalCount])) as Record<PreimageStatus, number>,
     }
 }
@@ -2552,6 +2554,7 @@ export async function executedTasksPage(status: SchedulerResult | '', pallet: st
             rows: scheduledTasks(where: ${whereOf(status, pallet)}, orderBy: [endedBlock_DESC, endedIndexInBlock_DESC, id_DESC], limit: $limit, offset: $offset) { ${SCHEDULED_TASK_FIELDS} }
             conn: scheduledTasksConnection(where: ${whereOf(status, pallet)}, orderBy: id_ASC) { totalCount }
             all: scheduledTasksConnection(where: {${EXECUTED_STATUS_WHERE}}, orderBy: id_ASC) { totalCount }
+            scheduled: scheduledTasksConnection(where: {status_eq: "Scheduled"}, orderBy: id_ASC) { totalCount }
             ${[...statusTallies, ...palletTallies, ...allPalletTallies].join('\n            ')}
         }`,
         {limit, offset}
@@ -2563,6 +2566,7 @@ export async function executedTasksPage(status: SchedulerResult | '', pallet: st
         rows: box.rows,
         total: box.conn.totalCount,
         all: box.all.totalCount,
+        scheduled: box.scheduled.totalCount,
         pallets: pallets.filter(p => seen[p] > 0 || p === pallet),
         counts: {
             status: Object.fromEntries(SCHEDULER_RESULTS.map((s, i) => [s, box[`s${i}`]?.totalCount ?? 0])) as Record<SchedulerResult, number>,
@@ -4289,26 +4293,50 @@ export function governanceSummary() {
         dailyStats: {issuanceTotal: string; issuanceInactive: string; treasuryPot: string}[]
         refs: {totalCount: number}
         ongoing: OngoingReferendumSummary[]
-        spends: {totalCount: number}
         tracks: {totalCount: number}
         voters: {totalCount: number}
-        delegates: {totalCount: number}
-        delegations: {totalCount: number}
-        preimages: {totalCount: number}
-        scheduled: {totalCount: number}
         trackList: TrackRow[]
     }>(
         `query {
             dailyStats(orderBy: date_DESC, limit: 1) { issuanceTotal issuanceInactive treasuryPot }
             refs: referendumsConnection(orderBy: index_ASC) { totalCount }
             ongoing: referendums(where: {status_eq: Ongoing}, orderBy: index_ASC) { index title status decidingSince confirmingSince inQueue timeline ayes proposalAmount track { id name } submitter { ${ACCOUNT_REF} } }
-            spends: treasurySpendsConnection(orderBy: block_DESC) { totalCount }
             tracks: tracksConnection(orderBy: index_ASC) { totalCount }
             voters: voterStatsConnection(orderBy: id_ASC) { totalCount }
+            trackList: tracks(orderBy: index_ASC) { ${TRACK_FIELDS} }
+        }`
+    )
+}
+
+export function delegationSummary() {
+    return gql<{
+        delegates: {totalCount: number}
+        delegations: {totalCount: number}
+        trackList: TrackRow[]
+    }>(
+        `query {
             delegates: delegatesConnection(orderBy: id_ASC) { totalCount }
             delegations: delegationsConnection(orderBy: id_ASC) { totalCount }
-            preimages: preimagesConnection(orderBy: id_ASC) { totalCount }
-            scheduled: scheduledTasksConnection(where: {status_eq: "Scheduled"}, orderBy: id_ASC) { totalCount }
+            trackList: tracks(orderBy: index_ASC) { ${TRACK_FIELDS} }
+        }`
+    )
+}
+
+export function treasurySummary(head: number) {
+    return gql<{
+        dailyStats: {treasuryPot: string}[]
+        ongoing: OngoingReferendumSummary[]
+        unpaid: UnpaidSpendRow[]
+        spends: {totalCount: number}
+        bounties: {totalCount: number}
+        trackList: TrackRow[]
+    }>(
+        `query {
+            dailyStats(orderBy: date_DESC, limit: 1) { treasuryPot }
+            ongoing: referendums(where: {status_eq: Ongoing}, orderBy: index_ASC) { index title status decidingSince confirmingSince inQueue timeline ayes proposalAmount track { id name } submitter { ${ACCOUNT_REF} } }
+            unpaid: treasurySpends(where: {OR: [{status_eq: "SpendApproved"}, {status_eq: "AssetSpendApproved", expireAt_gt: ${head}}]}, orderBy: id_ASC) { amount status validFrom expireAt paidAt }
+            spends: treasurySpendsConnection(orderBy: block_DESC) { totalCount }
+            bounties: bountiesConnection(orderBy: index_DESC) { totalCount }
             trackList: tracks(orderBy: index_ASC) { ${TRACK_FIELDS} }
         }`
     )
@@ -4514,6 +4542,14 @@ export function tracksPage(limit: number, offset: number) {
         }`,
         {limit, offset}
     )
+}
+
+export function ongoingReferendaCount() {
+    return gql<{referendumsConnection: {totalCount: number}}>(
+        `query {
+            referendumsConnection(where: {status_eq: Ongoing}, orderBy: index_ASC) { totalCount }
+        }`
+    ).then(r => r.referendumsConnection.totalCount)
 }
 
 export function primeState() {

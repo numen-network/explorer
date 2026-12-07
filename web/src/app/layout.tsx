@@ -10,7 +10,7 @@ import SearchBar from '@/components/SearchBar'
 import {TooltipProvider} from '@/components/ui/tooltip'
 import {WellKnownProvider} from '@/components/wellKnown'
 import {chainHeads, chainProps} from '@/lib/chain'
-import {primeState} from '@/lib/gql'
+import {ongoingReferendaCount, primeState} from '@/lib/gql'
 import {siteUrl} from '@/lib/metadata'
 import {loadRuntimes, runtimePrecompiles} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
 }
 
 export default async function RootLayout({children}: {children: ReactNode}) {
-    const [chain, heads, prime] = await Promise.all([
+    const [chain, heads, prime, ongoing] = await Promise.all([
         chainProps().then(
             p => p,
             () => null
@@ -47,6 +47,7 @@ export default async function RootLayout({children}: {children: ReactNode}) {
             r => r.primeStates[0]?.account.id,
             () => undefined
         ),
+        ongoingReferendaCount().catch(() => 0),
         loadRuntimes().catch(() => undefined),
     ])
     const addr = (hex: string | undefined) => (chain && hex ? ss58Encode(hex, chain.ss58) : '')
@@ -62,7 +63,7 @@ export default async function RootLayout({children}: {children: ReactNode}) {
                     precompiles={runtimePrecompiles()}
                 >
                     <TooltipProvider>
-                        <Nav chain={chain?.chain ?? ''} api={process.env.PUBLIC_GQL_URL} />
+                        <Nav chain={chain?.chain ?? ''} api={process.env.PUBLIC_GQL_URL} ongoing={ongoing} />
                         <div className="mx-auto w-full max-w-[1400px] grow px-6 pb-16">
                             <div className="mt-5">
                                 <SearchBar />

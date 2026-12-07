@@ -38,7 +38,7 @@ export const Many: StoryObj = {
 }
 
 // one row per status a spend can last have raised, each read as its state at the indexed head
-export const ViewAll: StoryObj = {...spendsTab([spend(0, 'Paid')]), play: async ({canvasElement}) => expect(viewAll(canvasElement, 'Governance')).toHaveAttribute('href', '/governance?tab=treasury')}
+export const ViewAll: StoryObj = {...spendsTab([spend(0, 'Paid')]), play: async ({canvasElement}) => expect(viewAll(canvasElement, 'Governance')).toHaveAttribute('href', '/treasury')}
 
 export const EveryStatus: StoryObj = {
     ...spendsTab(SPEND_STATUSES.map((status, i) => titled(i, status))),
@@ -57,7 +57,7 @@ export const NoReferendum: StoryObj = {
     play: async ({canvasElement}) => {
         const [row] = listRows(canvasElement, 'Governance')
         expect(within(row).getByText('Treasury spend #1')).toBeVisible()
-        expect(within(row).getByRole('link', {name: '#1'})).toHaveAttribute('href', '/governance?tab=treasury')
+        expect(within(row).getByRole('link', {name: '#1'})).toHaveAttribute('href', '/treasury')
         expect(within(row).queryByText(/^Referendum/)).toBeNull()
     },
 }

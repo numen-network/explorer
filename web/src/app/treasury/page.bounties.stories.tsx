@@ -1,10 +1,12 @@
+import data from '../../../../mock/data.js'
 import {bounty, BOUNTY_STATUSES, counted, listed} from '../../../../mock/fixtures/governance.js'
 import {lastPage, pageMeta, pageStory} from '../../../.storybook/page'
-import BountiesPage from './page'
+import TreasuryPage from './page'
 
-export default {title: 'Pages/Bounties/List', ...pageMeta(BountiesPage)}
+export default {title: 'Pages/Treasury/Bounties', ...pageMeta(TreasuryPage)}
 
-const list = (rows: object[], page = '1') => pageStory({bounties: listed(rows), bountiesConnection: counted(rows)}, {searchParams: {page}})
+const list = (rows: object[], page = '1') =>
+    pageStory({...data, bounties: listed(rows), bountiesConnection: counted(rows)}, {searchParams: {tab: 'bounties', page}})
 
 const many = Array.from({length: 120}, (_, i) => bounty(119 - i, BOUNTY_STATUSES[i % BOUNTY_STATUSES.length]))
 

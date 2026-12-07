@@ -5,10 +5,10 @@ import {ss58Encode} from '@/lib/ss58'
 import {acct, chainInfo, HEAD} from '../../../../mock/fixtures.js'
 import {all, cardsFit, expectPagersFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
-import GovernancePage from './page'
+import PrimePage from './page'
 import {EXTRA_PRIME, keyChangeEvent, OLD_PRIME, PRIME_KEY, primeCall, primeStory, SINCE_BLOCK, SINCE_ISO, wellKnown} from './page.stories.helpers'
 
-export default {title: 'Pages/Governance/Key changes', ...pageMeta(GovernancePage), decorators: [wellKnown]}
+export default {title: 'Pages/Prime/Key changes', ...pageMeta(PrimePage), decorators: [wellKnown]}
 
 const PRIME_ADDR = ss58Encode(PRIME_KEY.id, chainInfo.ss58)
 const OLD_PRIME_ADDR = ss58Encode(OLD_PRIME.id, chainInfo.ss58)
@@ -27,7 +27,7 @@ export const Empty: StoryObj = {
         prime: {since: 0, account: OLD_PRIME},
         keyChanges: [],
         calls: Array.from({length: 4}, (_, i) => primeCall({height: 1_000 + i * 50, pallet: 'Referenda', method: 'cancel', args: {index: i}, origin: OLD_PRIME})),
-        searchParams: {tab: 'prime-keys'},
+        searchParams: {tab: 'keys'},
     }),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         expectPagersFit(canvasElement)
@@ -42,7 +42,7 @@ export const One: StoryObj = {
     ...primeStory({
         prime: {since: SINCE_BLOCK, account: PRIME_KEY},
         keyChanges: [keyChangeEvent(SINCE_BLOCK, 4, OLD_PRIME, PRIME_KEY, 1, SINCE_ISO)],
-        searchParams: {tab: 'prime-keys'},
+        searchParams: {tab: 'keys'},
     }),
     play: all(cardsFit, async ({canvasElement}) => {
         expectPagersFit(canvasElement)
@@ -66,7 +66,7 @@ export const TwoRotations: StoryObj = {
             keyChangeEvent(SINCE_BLOCK, 4, EXTRA_PRIME, PRIME_KEY, 1, SINCE_ISO),
             keyChangeEvent(200_000, 2, OLD_PRIME, EXTRA_PRIME, 1),
         ],
-        searchParams: {tab: 'prime-keys'},
+        searchParams: {tab: 'keys'},
     }),
     play: all(cardsFit, async ({canvasElement}) => {
         const blocks = itemsIn(canvasElement).map(li => li.querySelector('a[href^="/block/"]')!.textContent)
@@ -78,7 +78,7 @@ export const Many: StoryObj = {
     ...primeStory({
         prime: {since: MANY_CHANGES[0].block.height, account: PRIME_KEY},
         keyChanges: MANY_CHANGES,
-        searchParams: {tab: 'prime-keys'},
+        searchParams: {tab: 'keys'},
     }),
     play: all(cardsFit, async ({canvasElement}) => expectPagersFit(canvasElement)),
 }
@@ -87,7 +87,7 @@ export const LastPage: StoryObj = {
     ...primeStory({
         prime: {since: MANY_CHANGES[0].block.height, account: PRIME_KEY},
         keyChanges: MANY_CHANGES,
-        searchParams: {tab: 'prime-keys', page: lastPage(MANY_CHANGES.length)},
+        searchParams: {tab: 'keys', page: lastPage(MANY_CHANGES.length)},
     }),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         expectPagersFit(canvasElement)
