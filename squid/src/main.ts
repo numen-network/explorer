@@ -563,7 +563,9 @@ async function finalizeAccounts(ctx: Ctx, batch: BatchData, last: BlockHeader<Fi
         a.frozen = info?.data.frozen ?? 0n
         a.transferable = info ? transferable(info, ed) : 0n
         a.locked = a.balance - a.transferable
-        a.locksJson = (locks[i] ?? []).map(l => ({id: lockId(l.id), amount: l.amount.toString(), reasons: l.reasons.__kind}))
+        const accountLocks = (locks[i] ?? []).map(l => ({id: lockId(l.id), amount: l.amount}))
+        a.vestingLocked = accountLocks.find(l => l.id === 'vesting')?.amount ?? 0n
+        a.locksJson = (locks[i] ?? []).map((l, j) => ({id: accountLocks[j].id, amount: l.amount.toString(), reasons: l.reasons.__kind}))
         a.holdsJson = (holds[i] ?? []).map(h => ({reason: toJSON(h.id), amount: h.amount.toString()}))
         a.depositsJson = deposits([
             ['subs', subs[i]?.[0]],

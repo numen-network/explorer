@@ -58,6 +58,7 @@ const ENTRIES: NavEntry[] = [
                     {href: '/accounts', label: 'Accounts'},
                     {href: '/identity', label: 'Identity'},
                     {href: '/usernames', label: 'Usernames'},
+                    {href: '/vesting', label: 'Vesting'},
                 ],
             ],
         },

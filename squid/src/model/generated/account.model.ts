@@ -38,6 +38,13 @@ export class Account {
     @BigIntColumn_({nullable: false})
     locked!: bigint
 
+    /**
+     * amount currently held by the pallet_vesting balance lock, zero without one
+     */
+    @Index_("idx_account_vesting_locked_cf8279b8")
+    @BigIntColumn_({nullable: false})
+    vestingLocked!: bigint
+
     @IntColumn_({nullable: false})
     nonce!: number
 

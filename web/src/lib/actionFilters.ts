@@ -308,6 +308,17 @@ export const toolsFilters = {
 export const loadToolsFilters = createLoader(toolsFilters)
 export const toolsFiltersUrl = createSerializer(toolsFilters)
 
+export const VESTING_ORDERS = ['asc', 'desc'] as const
+export type VestingOrder = (typeof VESTING_ORDERS)[number]
+
+export const vestingFilters = {
+    ...searchFilter,
+    order: parseAsStringLiteral(VESTING_ORDERS).withDefault('desc'),
+}
+
+export const loadVestingFilters = createLoader(vestingFilters)
+export const vestingFiltersUrl = createSerializer(vestingFilters)
+
 // strips leading # and thousand commas so pasted heights like #187,929 match
 export function parseBlockFilter(raw: string): {height: number | null; invalid: boolean} {
     const trimmed = raw.trim()

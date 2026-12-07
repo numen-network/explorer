@@ -93,6 +93,8 @@ type Account @entity {
   transferable: BigInt!
   "balance minus transferable, what transfer_allow_death cannot move"
   locked: BigInt! @index
+  "amount currently held by the pallet_vesting balance lock, zero without one"
+  vestingLocked: BigInt! @index
   nonce: Int!
   firstSeenBlock: Int!
   "timestamp of the first seen block, null for an account born at genesis"

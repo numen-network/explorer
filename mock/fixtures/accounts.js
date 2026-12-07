@@ -42,6 +42,7 @@ export const subject = (traits = {}) => ({
     identitySubData: null,
     identitySuper: null,
     evmAddress: null,
+    vestingLocked: '0',
     vestingJson: null,
     locksJson: null,
     holdsJson: null,

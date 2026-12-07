@@ -57,6 +57,8 @@ export const AccountsGroupActive: Story = {parameters: at('/identity'), play: al
 
 export const UsernamesUnderAccountsActive: Story = {parameters: at('/usernames'), play: all(litDesktop({group: 'Accounts'})!, currentDesktop()!)}
 
+export const VestingUnderAccountsActive: Story = {parameters: at('/vesting'), play: all(litDesktop({group: 'Accounts'})!, currentDesktop()!)}
+
 export const GovernanceGroupActive: Story = {parameters: at('/treasury'), play: all(litDesktop({group: 'Governance'})!, currentDesktop()!)}
 
 export const NetworkGroupActive: Story = {parameters: at('/validators'), play: all(litDesktop({group: 'Network'})!, currentDesktop()!)}
@@ -118,7 +120,7 @@ export const SwitchGroupShowsSinglePopup: Story = {
         await waitFor(() => {
             const popups = document.querySelectorAll('[data-slot="nav-popup"]')
             expect(popups).toHaveLength(1)
-            expect(hrefs(within(popups[0] as HTMLElement).getAllByRole('link'))).toEqual(['/accounts', '/identity', '/usernames'])
+            expect(hrefs(within(popups[0] as HTMLElement).getAllByRole('link'))).toEqual(['/accounts', '/identity', '/usernames', '/vesting'])
         })
         expect(screen.queryByRole('link', {name: 'Blocks'})).toBeNull()
     },
@@ -140,7 +142,7 @@ export const TripleClickThenSwitch: Story = {
         await waitFor(() => {
             const popups = document.querySelectorAll('[data-slot="nav-popup"]')
             expect(popups).toHaveLength(1)
-            expect(hrefs(within(popups[0] as HTMLElement).getAllByRole('link'))).toEqual(['/accounts', '/identity', '/usernames'])
+            expect(hrefs(within(popups[0] as HTMLElement).getAllByRole('link'))).toEqual(['/accounts', '/identity', '/usernames', '/vesting'])
         })
         expect(screen.queryByRole('link', {name: 'Blocks'})).toBeNull()
         await userEvent.keyboard('{Escape}')

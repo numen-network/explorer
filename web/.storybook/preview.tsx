@@ -69,6 +69,8 @@ const preview: Preview = {
                         ['Overview', 'Tabs', 'Identities', 'Pending', 'Registrars'],
                         'Usernames',
                         ['Overview', 'Tabs', 'Usernames', 'Authorities'],
+                        'Vesting',
+                        ['List'],
                         'Tokens',
                         ['Overview', 'Tabs', 'ERC20', 'LP', 'ERC721', 'ERC1155'],
                         'Governance',

@@ -1,4 +1,4 @@
-import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, USERNAME_STATUSES, VALIDATOR_STATES, type ActionKind, type ActionMove, type ContractSort, type ContractStatus, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type ReferendumSort, type SchedulerResult, type ValidatorSort, type ValidatorSortBy, type ValidatorState} from './actionFilters'
+import {PREIMAGE_STATUSES, PRIME_PALLETS, SCHEDULER_RESULTS, USERNAME_STATUSES, VALIDATOR_STATES, type ActionKind, type ActionMove, type ContractSort, type ContractStatus, type CounterpartySort, type DelegationSort, type DelegationSortBy, type PreimageStatus, type PrimePallet, type ReferendumSort, type SchedulerResult, type ValidatorSort, type ValidatorSortBy, type ValidatorState, type VestingOrder} from './actionFilters'
 import {decisionOf, weigh, type Decision, type OwnVoteAction, type VoteChange, type VoteShape} from './conviction'
 import {referendumStatusWhere, referendumTypeWhere, type EnactmentMoment, type ReferendumFilterStatus, type ReferendumType, type RefPhaseFields} from './referendum'
 import {isH256} from './evm'
@@ -1946,6 +1946,32 @@ export function membershipsFor(idHex: string, limit: number, offset: number) {
         }`,
         {id: idHex, limit, offset}
     )
+}
+
+export interface VestingAccountRow extends AccountRef {
+    vestingLocked: string
+    vestingJson: unknown
+}
+
+export async function vestingPage({account, name}: AccountSearch, order: VestingOrder, limit: number, offset: number) {
+    const where = `{${['vestingJson_isNull: false', account != null && 'id_eq: $account', name != null && `AND: ${nameMatch('$name')}`].filter(Boolean).join(', ')}}`
+    const vars = [account != null && '$account: String!', name != null && '$name: String!'].filter(Boolean).join(', ')
+    const dir = order === 'asc' ? 'ASC' : 'DESC'
+    const raw = await gql<{accounts: VestingAccountRow[]; conn: {totalCount: number}; any: {totalCount: number}}>(
+        `query (${vars ? `${vars}, ` : ''}$limit: Int!, $offset: Int!) {
+            accounts(where: ${where}, orderBy: [vestingLocked_${dir}, id_ASC], limit: $limit, offset: $offset) {
+                ${ACCOUNT_REF} vestingLocked vestingJson
+            }
+            conn: accountsConnection(where: ${where}, orderBy: id_ASC) { totalCount }
+            any: accountsConnection(where: {vestingJson_isNull: false}, orderBy: id_ASC) { totalCount }
+        }`,
+        {...(account != null && {account}), ...(name != null && {name}), limit, offset}
+    )
+    return {
+        rows: raw.accounts,
+        total: raw.conn.totalCount,
+        any: raw.any.totalCount,
+    }
 }
 
 export type TransfersTab = 'native' | 'erc20' | 'erc721' | 'erc1155'
