@@ -7,7 +7,7 @@ import {create} from 'zustand'
 import {cn} from 'cn'
 
 // the negative margin keeps the text in place while the box clears it
-const BOX = '-mx-1 rounded-[4px] px-1'
+const BOX = '-ml-1 -mr-1 rounded-[4px] px-1'
 const HOT = 'bg-primary-soft in-[.bg-background]:bg-primary-soft ring-1 ring-primary/30'
 
 const useHot = create<{addr: string | null; set: (addr: string | null) => void}>(set => ({addr: null, set: addr => set({addr})}))

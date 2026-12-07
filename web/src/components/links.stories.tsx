@@ -376,7 +376,7 @@ export const ContractMarks: Story = {
             <EvmLabelsProvider tokens={LABEL_TOKENS} contracts={[CONTRACT_ADDR, BRIDGE_EVM, WTMR.id, LP_PAIR.id, chainInfo.nativeErc20]}>
                 <div className="space-y-4">
                     <div className="overflow-x-auto rounded-lg border bg-card px-4 py-2">
-                        <div className="grid w-max grid-cols-[150px_190px_auto_150px_170px] items-center gap-x-6 gap-y-2.5 text-sm">
+                        <div className="grid w-max grid-cols-[150px_190px_auto_160px_170px] items-center gap-x-6 gap-y-2.5 text-sm">
                             <span className="text-xs font-medium text-muted-foreground">Case</span>
                             <span className="text-xs font-medium text-muted-foreground">Compact</span>
                             <span className="text-xs font-medium text-muted-foreground">Full</span>
@@ -436,6 +436,31 @@ export const ContractMarks: Story = {
         await expect(tokenTip).toHaveTextContent('Wrapped WTMR')
         await expect(tokenTip).toHaveTextContent(WTMR.id)
         await userEvent.unhover(wtmrLink)
+
+        const midY = (el: Element) => {
+            const r = el.getBoundingClientRect()
+            return (r.top + r.bottom) / 2
+        }
+        for (const id of ['sc-compact-unlabeled contract', 'sc-plain-token contract', 'sc-full-unlabeled contract']) {
+            const grp = canvas.getByTestId(id).querySelector('[class*="group/addr"]')!
+            const sc = within(grp as HTMLElement).getByText('SC')
+            const link = within(grp as HTMLElement).getByRole('link')
+            expect(sc.getBoundingClientRect().height).toBeLessThanOrEqual(17)
+            expect(link.getBoundingClientRect().left - sc.getBoundingClientRect().right).toBeGreaterThanOrEqual(3)
+        }
+        for (const id of ['sc-full-token contract', 'sc-full-LP pair contract', 'sc-full-native ERC20', 'sc-full-zero address']) {
+            const grp = canvas.getByTestId(id).querySelector('[class*="group/addr"]')!
+            const link = within(grp as HTMLElement).getByRole('link')
+            const sc = within(grp as HTMLElement).queryByText('SC')
+            const badge = [...grp.children].find(el => el.tagName === 'SPAN' && el !== sc)!
+            if (sc) {
+                expect(sc.getBoundingClientRect().height).toBeLessThanOrEqual(17)
+                expect(link.getBoundingClientRect().left - sc.getBoundingClientRect().right).toBeGreaterThanOrEqual(3)
+                expect(Math.abs(midY(sc) - midY(link))).toBeLessThanOrEqual(1.5)
+            }
+            expect(badge.getBoundingClientRect().left - link.getBoundingClientRect().right).toBeGreaterThanOrEqual(3)
+            expect(Math.abs(midY(badge) - midY(link))).toBeLessThanOrEqual(1.5)
+        }
 
         expectFits(canvas.getByTestId('sc-muted-surface'))
     },

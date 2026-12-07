@@ -256,9 +256,9 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
                             )}
                         </div>
                         <div className="mt-1 font-mono text-[13px] break-all text-muted-foreground">
-                            <ContractMark size="lg" className="mr-1 align-[0.06em]" />
+                            <ContractMark size="lg" inline />
                             {'\u00a0'}
-                            <AddrMark addr={col.id} render={<Link href={`/address/${col.id}`} className="text-primary hover:underline" />}>
+                            <AddrMark addr={col.id} className="ml-0" render={<Link href={`/address/${col.id}`} className="text-primary hover:underline" />}>
                                 {col.id}
                             </AddrMark>
                             <CopyBtn text={col.id} />

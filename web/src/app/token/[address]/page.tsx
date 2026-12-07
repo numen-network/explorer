@@ -293,9 +293,9 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
                         )}
                     </h1>
                     <div className="mt-1 font-mono text-[13px] break-all text-muted-foreground">
-                        <ContractMark size="lg" className="mr-1 align-[0.06em]" />
+                        <ContractMark size="lg" inline />
                         {'\u00a0'}
-                        <AddrMark addr={token.id} render={<Link href={`/address/${token.id}`} className="text-primary hover:underline" />}>
+                        <AddrMark addr={token.id} className="ml-0" render={<Link href={`/address/${token.id}`} className="text-primary hover:underline" />}>
                             {token.id}
                         </AddrMark>
                         <CopyBtn text={token.id} />

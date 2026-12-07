@@ -304,11 +304,13 @@ async function EvmAddressPage(props: PageProps<'/address/[address]'>) {
                 <div className="mt-1 font-mono text-[13px] break-all text-muted-foreground">
                     {isContract && (
                         <>
-                            <ContractMark size="lg" className="mr-1 align-[0.06em]" />
+                            <ContractMark size="lg" inline />
                             {'\u00a0'}
                         </>
                     )}
-                    <AddrMark addr={address}>{address}</AddrMark>
+                    <AddrMark addr={address} className={isContract ? 'ml-0' : undefined}>
+                        {address}
+                    </AddrMark>
                     <CopyBtn text={address} />
                 </div>
                 <div className="mt-1 text-[13px] text-muted-foreground">

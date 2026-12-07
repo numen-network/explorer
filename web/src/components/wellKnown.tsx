@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import {createContext, useContext, useMemo, type ReactNode} from 'react'
+import {cn} from 'cn'
 import {AddrMark} from '@/components/addrHot'
 import {ContractMark} from '@/components/ContractMark'
 import {InlineCopy} from '@/components/CopyBtn'
@@ -140,6 +141,33 @@ function LabelTip({label, addr}: {label: Exclude<EvmLabel, {kind: 'wellKnown'}>;
     }
 }
 
+function FullEvmAddr({addr, showContract, copy, badge}: {addr: string; showContract: boolean; copy: boolean; badge?: ReactNode}) {
+    return (
+        <span className="group/addr">
+            {showContract && (
+                <>
+                    <ContractMark inline />
+                    {'\u00a0'}
+                </>
+            )}
+            <AddrMark
+                addr={addr}
+                className={cn(showContract && 'ml-0', badge != null && 'mr-0')}
+                render={<Link href={`/address/${addr}`} className="font-mono text-primary hover:underline" />}
+            >
+                <HashText hash={addr} full />
+            </AddrMark>
+            {badge != null && (
+                <>
+                    {' '}
+                    {badge}
+                </>
+            )}
+            {copy && <InlineCopy text={addr} inline />}
+        </span>
+    )
+}
+
 export function WellKnownEvmAddr({addr, full = false, plain = false, contract, copy = true}: {addr: string; full?: boolean; plain?: boolean; contract?: boolean; copy?: boolean}) {
     const resolved = useEvmLabel(addr)
     const icon = useTokenIcon(addr)
@@ -147,25 +175,14 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract, c
     const showContract = contract ?? indexedContract
     const label = plain ? null : resolved
     if (!label) {
-        if (full) {
-            return (
-                <span className="group/addr">
-                    {showContract && (
-                        <>
-                            <ContractMark className="align-[0.06em]" />
-                            {'\u00a0'}
-                        </>
-                    )}
-                    <AddrMark addr={addr} render={<Link href={`/address/${addr}`} className="font-mono text-primary hover:underline" />}>
-                        <HashText hash={addr} full />
-                    </AddrMark>
-                    {copy && <InlineCopy text={addr} inline />}
-                </span>
-            )
-        }
+        if (full) return <FullEvmAddr addr={addr} showContract={showContract} copy={copy} />
         const link = (
             <Tip text={addr}>
-                <AddrMark addr={addr} render={<Link href={`/address/${addr}`} className="font-mono text-primary hover:underline" />}>
+                <AddrMark
+                    addr={addr}
+                    className={showContract ? 'ml-0' : undefined}
+                    render={<Link href={`/address/${addr}`} className="font-mono whitespace-nowrap text-primary hover:underline" />}
+                >
                     <HashText hash={addr} />
                 </AddrMark>
             </Tip>
@@ -230,7 +247,7 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract, c
         const badge = (
             <Badge
                 variant="idle"
-                className="inline-flex max-w-44 items-center gap-1 align-[0.05em] font-sans leading-tight font-normal in-[.bg-background]:bg-card"
+                className="relative top-[calc(0.5ex-0.5cap)] inline-flex max-w-44 items-center gap-1 align-middle font-sans leading-tight font-normal in-[.bg-background]:bg-card"
             >
                 {label.kind === 'token' && icon && <img src={icon} alt="" className="size-3.5 shrink-0" />}
                 <span className="truncate">{label.text}</span>
@@ -242,21 +259,7 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract, c
                 : label.kind === 'token'
                   ? (label.name ?? (label.text.length > 20 ? label.text : undefined))
                   : undefined
-        return (
-            <span className="group/addr">
-                {showContract && (
-                    <>
-                        <ContractMark className="align-[0.06em]" />
-                        {'\u00a0'}
-                    </>
-                )}
-                <AddrMark addr={addr} render={<Link href={`/address/${addr}`} className="font-mono text-primary hover:underline" />}>
-                    <HashText hash={addr} full />
-                </AddrMark>{' '}
-                {badgeTip ? <Tip text={badgeTip}>{badge}</Tip> : badge}
-                {copy && <InlineCopy text={addr} inline />}
-            </span>
-        )
+        return <FullEvmAddr addr={addr} showContract={showContract} copy={copy} badge={badgeTip ? <Tip text={badgeTip}>{badge}</Tip> : badge} />
     }
     return (
         <span className="group/addr inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
