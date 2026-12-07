@@ -60,3 +60,9 @@ export const NotARuntime = withPlay(against(upgrade({id: CODE_HASH, specName: nu
     await expect(row(canvasElement, 'Spec version').getByText('Null')).toBeVisible()
     await expect(within(canvasElement).queryByText('Constants')).toBeNull()
 })
+
+export const ReviveRatios = withPlay(against(upgrade(runtimeCode(10200), 'Runtime v10200'), 10100), async ({canvasElement}) => {
+    await expect(row(canvasElement, 'Revive.MaxEthExtrinsicWeight').getByText('90%')).toBeVisible()
+    await expect(row(canvasElement, 'Revive.CodeHashLockupDepositPercent').getByText('30%')).toBeVisible()
+    await expect(row(canvasElement, 'Balances.ExistentialDeposit').getByText('0.000000000000000001 NUMN')).toBeVisible()
+})

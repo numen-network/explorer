@@ -1,6 +1,6 @@
 import {TypeKind} from '@subsquid/scale-codec'
 import type {Runtime} from '@subsquid/substrate-runtime'
-import {fmtBalance, fmtInt} from '@/lib/format'
+import {constantDisplayText, decodeConstantValue, firstDocSentence} from '@/lib/runtimeConstants'
 
 export type Change = 'Added' | 'Removed' | 'Changed'
 
@@ -35,8 +35,6 @@ interface CallShape {
     args: string[]
 }
 
-const firstSentence = (docs: string[] = []) => docs.map(line => line.trim()).filter(Boolean).join(' ').match(/^.*?[.!](?=\s|$)|^.*$/)![0]
-
 // the wasm's version sits in the Spec table, this constant only repeats it
 const SPEC_CONSTANT = 'System.Version'
 
@@ -48,7 +46,7 @@ function palletCalls(rt: Runtime): Map<string, Map<string, CallShape>> {
         pallets.variants.map(pallet => {
             const list = types[pallet.fields[0].type]
             if (list.kind !== TypeKind.Variant) throw new Error(`${pallet.name} calls of spec ${rt.specVersion} are not an enum`)
-            return [pallet.name, new Map(list.variants.map(v => [v.name, {doc: firstSentence(v.docs), args: v.fields.map(f => f.name ?? '')}]))]
+            return [pallet.name, new Map(list.variants.map(v => [v.name, {doc: firstDocSentence(v.docs), args: v.fields.map(f => f.name ?? '')}]))]
         })
     )
 }
@@ -59,39 +57,35 @@ function palletNames(rt: Runtime): string[] {
     return rt.metadata.value.pallets.map(p => p.name)
 }
 
-const isU128 = (rt: Runtime, ti: number) => {
-    const type = rt.description.types[ti]
-    return type.kind === TypeKind.Primitive && type.primitive === 'U128'
-}
-
-// every u128 constant of the runtime is an amount, in or out of an Option
-function isAmount(rt: Runtime, ti: number): boolean {
-    const type = rt.description.types[ti]
-    return isU128(rt, ti) || (type.kind === TypeKind.Option && isU128(rt, type.type))
-}
-
-function constantText(rt: Runtime, name: `${string}.${string}`, ti: number, decimals: number, symbol: string): string {
-    const value: unknown = rt.getConstant(name)
-    if (value == null) return 'None'
-    if (typeof value === 'bigint' && isAmount(rt, ti)) return fmtBalance(value, decimals, symbol)
-    if (typeof value === 'bigint' || typeof value === 'number') return fmtInt(value)
-    return JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? String(v) : v))
-}
-
 function constantRows(previous: Runtime, next: Runtime, decimals: number, symbol: string): ConstantRow[] {
     const read = (rt: Runtime) =>
         new Map(
             Object.entries(rt.description.constants).flatMap(([pallet, items]) =>
                 Object.entries(items).map(([item, c]) => {
                     const name = `${pallet}.${item}` as const
-                    return [name, {text: constantText(rt, name, c.type, decimals, symbol), doc: firstSentence(c.docs)}] as const
+                    const decoded = decodeConstantValue(rt, pallet, item, c.type, decimals, symbol)
+                    const text = constantDisplayText(decoded)
+                    const val: unknown = rt.getConstant(name)
+                    const raw = JSON.stringify(val, (_, v) => (typeof v === 'bigint' ? `${v}n` : v))
+                    const json = JSON.stringify(val, (_, v) => (typeof v === 'bigint' ? String(v) : typeof v === 'string' ? v.replace(/\0+$/, '') : v))
+                    return [name, {text, raw, json, doc: firstDocSentence(c.docs)}] as const
                 })
             )
         )
     const [before, after] = [read(previous), read(next)]
     return [...new Set([...before.keys(), ...after.keys()])]
-        .filter(name => name !== SPEC_CONSTANT && before.get(name)?.text !== after.get(name)?.text)
-        .map(name => ({name, doc: (after.get(name) ?? before.get(name))!.doc, previous: before.get(name)?.text ?? null, next: after.get(name)?.text ?? null}))
+        .filter(name => name !== SPEC_CONSTANT && before.get(name)?.raw !== after.get(name)?.raw)
+        .map(name => {
+            const prev = before.get(name)
+            const cur = after.get(name)
+            const sameSummary = prev != null && cur != null && prev.text === cur.text
+            return {
+                name,
+                doc: (cur ?? prev)!.doc,
+                previous: prev ? (sameSummary ? prev.json : prev.text) : null,
+                next: cur ? (sameSummary ? cur.json : cur.text) : null,
+            }
+        })
 }
 
 function callRows(before: Map<string, Map<string, CallShape>>, after: Map<string, Map<string, CallShape>>): CallRow[] {
