@@ -3,7 +3,7 @@ import CardLink from '@/components/CardLink'
 import {NONE} from '@/components/Detail'
 import KpiValueView from '@/components/KpiValueView'
 import {Tip} from '@/components/Tip'
-import {ThumbChart, type OverlaySeries, type StackedPart} from '@/components/charts'
+import {ThumbChart, type OverlaySeries, type RangeSeries, type StackedPart} from '@/components/charts'
 import {CardContent, CardHeader} from '@/components/ui/card'
 import {Empty, EmptyDescription} from '@/components/ui/empty'
 import {KPI_TONE, chartUnit, type ChartDef, type ChartKpi} from '@/lib/charts'
@@ -16,6 +16,7 @@ export interface ChartCardSeries {
     planck?: string[]
     parts?: StackedPart[]
     overlay?: OverlaySeries
+    range?: RangeSeries
 }
 
 export default function ChartCard({
@@ -74,6 +75,7 @@ export default function ChartCard({
                         partsKind={def.partsKind}
                         showShares={def.partsShare !== false}
                         overlay={series.overlay}
+                        range={series.range}
                         signed={def.signed}
                         decimals={unit.decimals}
                         symbol={unit.symbol}

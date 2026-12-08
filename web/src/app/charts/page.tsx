@@ -89,6 +89,22 @@ async function ChartsPage(props: PageProps<'/charts'>) {
                 },
             }
         }
+        if (def.range) {
+            const lowRaw = windowDays.map(d => def.range!.low(d))
+            const highRaw = windowDays.map(d => def.range!.high(d))
+            return {
+                dates,
+                labels,
+                values,
+                tips: ratios.map(r => def.format(r, input)),
+                range: {
+                    lows: lowRaw.map(Number),
+                    highs: highRaw.map(Number),
+                    lowTips: lowRaw.map(v => fmtInt(v)),
+                    highTips: highRaw.map(v => fmtInt(v)),
+                },
+            }
+        }
         if (def.kpiUnit === 'amount') {
             return {dates, labels, values, planck: ratios.map(r => String(r[0]))}
         }

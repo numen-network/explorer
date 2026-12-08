@@ -353,7 +353,7 @@ export interface ChartContext {
 // read from it, only the plotted point is a float
 export type Ratio = [num: bigint, den: bigint]
 
-export type KpiMode = 'flow' | 'stock' | 'blockTime' | 'dailyAvg' | 'ratio'
+export type KpiMode = 'flow' | 'stock' | 'blockTime' | 'blockAvg' | 'dailyAvg' | 'ratio'
 export type KpiUnit = 'count' | 'compact' | 'amount' | 'seconds' | 'percent'
 export type KpiTone = 'pos' | 'neg' | 'idle'
 
@@ -380,6 +380,12 @@ export interface ChartPart {
     tip?: string
     pick: (d: DailyRow, ctx?: ChartContext) => bigint
     pickAccounts?: (d: DailyRow, ctx?: ChartContext) => number
+}
+
+export interface ChartRangeSpec {
+    low: (d: DailyRow) => bigint
+    high: (d: DailyRow) => bigint
+    labels: Record<ChartGranularity, string>
 }
 
 export interface ChartOverlay {
@@ -488,6 +494,8 @@ export interface ChartDef {
     ratioLabels?: [string, string]
     // secondary flow series drawn over the primary bars and shown beside it in the table
     overlay?: ChartOverlay
+    // per-period low/high bounds drawn behind the primary average line
+    range?: ChartRangeSpec
     annualized?: boolean
     granularityLabels?: Record<ChartGranularity, string>
 }
@@ -539,6 +547,21 @@ const count = (pick: (d: DailyRow) => number | string, kpiUnit: 'count' | 'compa
     values: ({days}) => days.map(d => [BigInt(pick(d)), 1n]),
     plot: ratioToNum,
     format: ([n]) => fmtInt(n),
+})
+
+const weightedAvg = (
+    pickSum: (d: DailyRow) => bigint | string,
+    pickWeight: (d: DailyRow) => number | bigint | string,
+    kpiUnit: 'count' | 'compact' = 'count'
+): Reading => ({
+    kpiUnit,
+    values: ({days}) =>
+        days.map(d => {
+            const w = BigInt(pickWeight(d))
+            return w > 0n ? [BigInt(pickSum(d)), w] : [0n, 1n]
+        }),
+    plot: ratioToNum,
+    format: ([num, den]) => fmtInt(den > 0n ? num / den : 0n),
 })
 
 // an amount is its planck over the planck in one coin
@@ -670,11 +693,17 @@ export const CHARTS: ChartDef[] = [
         slug: 'difficulty',
         group: 'Network',
         title: 'Difficulty',
-        about: 'Difficulty at the last block of each day. It tracks how much scanning work the network is throwing at the chain.',
+        about: 'Block-weighted average mining difficulty and low to high range per period. Numen adjusts difficulty every block via ASERT, so the vertical bar shows how widely difficulty swung within each period.',
         kind: 'line',
-        unit: 'Difficulty',
-        kpiMode: 'stock',
-        ...count(d => d.difficultyClose, 'compact'),
+        unit: 'Average',
+        valueLabel: 'Average',
+        kpiMode: 'blockAvg',
+        ...weightedAvg(d => d.difficultySum, d => d.blocks, 'compact'),
+        range: {
+            low: d => BigInt(d.difficultyMin),
+            high: d => BigInt(d.difficultyMax),
+            labels: {day: 'Daily range', week: 'Weekly range', month: 'Monthly range'},
+        },
     },
     {
         slug: 'miners',
@@ -1324,6 +1353,28 @@ export function chartKpis(
                     ...move,
                 }
             }
+            case 'blockAvg': {
+                const avgIn = (from: string, to: string): Ratio | null => {
+                    let num = 0n
+                    let den = 0n
+                    for (let i = 0; i < completed.length; i++) {
+                        const id = completed[i].id
+                        if (id < from || id > to || completed[i].blocks <= 0) continue
+                        num += vals[i][0]
+                        den += vals[i][1]
+                    }
+                    return den > 0n ? [num, den] : null
+                }
+                const cur = avgIn(start, endDay)
+                const prev = hasPrev ? avgIn(prevStart, prevEnd) : null
+                const move = cur && prev ? pctChange(cur, prev) : IDLE
+                return {
+                    label: n === 1 ? 'Yesterday' : `${n}d avg`,
+                    tip: n === 1 ? `UTC day ${endDay}. Block-weighted mean. Percentage change compared to the previous day.` : `Block-weighted mean from ${shownStart} to ${endDay} (UTC). Percentage change compared to the previous ${n} days.`,
+                    value: cur ? fmtUnitValue(def.kpiUnit, cur[0] / cur[1], false) : {kind: 'none'},
+                    ...move,
+                }
+            }
             case 'dailyAvg': {
                 const curSum = sumIn(shownStart, endDay)![0]
                 const span = BigInt(daysBetween(shownStart, endDay) + 1)
@@ -1576,6 +1627,7 @@ export interface ChartTableRow {
     tone: KpiTone
     parts?: ChartTablePart[]
     ratioParts?: [{value: string; csvValue: string}, {value: string; csvValue: string}]
+    range?: [{value: string; csvValue: string}, {value: string; csvValue: string}]
     overlay?: {value: string; csvValue: string}
 }
 
@@ -1597,6 +1649,7 @@ export function chartValueHeader(def: ChartDef, symbol: string): string {
 
 function dayReading(def: ChartDef, day: DailyRow, decimals: number, symbol: string, ctx?: ChartContext): Ratio | null {
     if (def.kpiMode === 'blockTime' && day.blocks <= 1) return null
+    if (def.kpiMode === 'blockAvg' && day.blocks <= 0) return null
     const r = def.values({days: [day], decimals, symbol, ...(ctx ?? {})})[0]
     if (def.kpiMode === 'ratio' && r[1] <= 0n) return null
     return r
@@ -1643,6 +1696,17 @@ export function bucketReading(
             }
             return den > 0n ? [num, den] : null
         }
+        case 'blockAvg': {
+            const vals = def.values({days: bucket.days, decimals, symbol, ...(ctx ?? {})})
+            let num = 0n
+            let den = 0n
+            for (let i = 0; i < bucket.days.length; i++) {
+                if (bucket.days[i].blocks <= 0) continue
+                num += vals[i][0]
+                den += vals[i][1]
+            }
+            return den > 0n ? [num, den] : null
+        }
         case 'dailyAvg':
             return [BigInt(miners?.get(bucket.key) ?? 0), 1n]
         case 'ratio': {
@@ -1674,6 +1738,20 @@ export function bucketOverlay(def: ChartDef, bucket: ChartBucket): bigint | unde
     return bucket.days.reduce((sum, d) => sum + pick(d), 0n)
 }
 
+export function bucketRange(def: ChartDef, bucket: ChartBucket): [low: bigint, high: bigint] | null {
+    if (!def.range) return null
+    let lo: bigint | null = null
+    let hi: bigint | null = null
+    for (const d of bucket.days) {
+        if (d.blocks <= 0) continue
+        const l = def.range.low(d)
+        const h = def.range.high(d)
+        if (lo === null || l < lo) lo = l
+        if (hi === null || h > hi) hi = h
+    }
+    return lo !== null && hi !== null ? [lo, hi] : null
+}
+
 function formatTableValue(def: ChartDef, ratio: Ratio | null, decimals: number): {value: string; csvValue: string} {
     if (!ratio) return {value: '—', csvValue: ''}
     switch (def.kpiUnit) {
@@ -1696,8 +1774,10 @@ function formatTableValue(def: ChartDef, ratio: Ratio | null, decimals: number):
             const p = fmtPct(ratio[0], ratio[1])
             return {value: p, csvValue: p === '—' ? '' : p}
         }
-        default:
-            return {value: fmtInt(ratio[0]), csvValue: String(ratio[0])}
+        default: {
+            const v = ratio[1] > 0n ? ratio[0] / ratio[1] : 0n
+            return {value: fmtInt(v), csvValue: String(v)}
+        }
     }
 }
 
@@ -1752,6 +1832,18 @@ export function chartTableRows(
                       {value: fmtBalance(cur[1], decimals), csvValue: fmtDecimal(cur[1], decimals)},
                   ]
                 : undefined
+        const rawRange = bucketRange(def, bucket)
+        const range: [{value: string; csvValue: string}, {value: string; csvValue: string}] | undefined = def.range
+            ? rawRange
+                ? [
+                      {value: fmtInt(rawRange[0]), csvValue: String(rawRange[0])},
+                      {value: fmtInt(rawRange[1]), csvValue: String(rawRange[1])},
+                  ]
+                : [
+                      {value: '—', csvValue: ''},
+                      {value: '—', csvValue: ''},
+                  ]
+            : undefined
         const rawOverlay = bucketOverlay(def, bucket)
         const overlay =
             rawOverlay !== undefined
@@ -1768,6 +1860,7 @@ export function chartTableRows(
             tone: move.tone,
             ...(parts ? {parts} : {}),
             ...(ratioParts ? {ratioParts} : {}),
+            ...(range ? {range} : {}),
             ...(overlay ? {overlay} : {}),
         }
     })
@@ -1799,13 +1892,15 @@ export function chartCsv(
                     : [p.label]
         ) ?? []
     const ratioHeaders = def.ratioLabels ? [`${def.ratioLabels[0]} (${symbol})`, `${def.ratioLabels[1]} (${symbol})`] : []
+    const rangeHeaders = def.range ? ['Low', 'High'] : []
     const overlayHeaders = def.overlay ? [def.overlay.kind === 'count' ? def.overlay.label : `${def.overlay.label} (${symbol})`] : []
-    const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, ...ratioHeaders, ...overlayHeaders, 'Change'].map(csvCell).join(',')
+    const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, ...ratioHeaders, ...rangeHeaders, ...overlayHeaders, 'Change'].map(csvCell).join(',')
     const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol, granularity, miners, ctx).map(r => {
         const partCells = r.parts?.flatMap(p => (showPartShares ? [p.csvValue, p.csvShare] : [p.csvValue])) ?? []
         const ratioCells = r.ratioParts ? [r.ratioParts[0].csvValue, r.ratioParts[1].csvValue] : []
+        const rangeCells = r.range ? [r.range[0].csvValue, r.range[1].csvValue] : []
         const overlayCells = r.overlay ? [r.overlay.csvValue] : []
-        return [r.date, r.csvValue, ...partCells, ...ratioCells, ...overlayCells, r.csvChange].map(csvCell).join(',')
+        return [r.date, r.csvValue, ...partCells, ...ratioCells, ...rangeCells, ...overlayCells, r.csvChange].map(csvCell).join(',')
     })
     return [header, ...lines].join('\r\n') + '\r\n'
 }

@@ -1491,6 +1491,12 @@ type DailyStat @entity {
   tsFirst: DateTime!
   tsLast: DateTime!
   difficultyClose: BigInt!
+  "sum of block difficulties across that day's blocks"
+  difficultySum: BigInt!
+  "lowest block difficulty in that day"
+  difficultyMin: BigInt!
+  "highest block difficulty in that day"
+  difficultyMax: BigInt!
   "EVM base fee per gas in wei at the day's last block, from BaseFee under Frontier and Revive.EthereumBlock under revive"
   baseFeeClose: BigInt!
   "TransactionPayment.NextFeeMultiplier FixedU128 raw value at the day's last block"

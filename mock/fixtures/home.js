@@ -86,6 +86,12 @@ export function chainDays(head = HEAD) {
         cumContractCallGas += contractCallGasBig
         cumContractCallFees += contractCallFeesBig
         if (contractCalls > 0) cumContractCallers += Math.max(1, Math.round(1 + (d % 3)))
+        const difficultyClose = Math.round(3.6e9 * (1 + 0.004 * d) * (1 + 0.04 * swing(d, 1)))
+        const difficultyAvg = Math.round(difficultyClose * (1 + 0.05 * swing(d, 16)))
+        const difficultySpan = Math.round(difficultyAvg * (0.18 + 0.22 * Math.abs(swing(d, 17))))
+        const difficultyMin = Math.max(1, Math.min(difficultyClose, difficultyAvg - Math.round(difficultySpan * 0.75)))
+        const difficultyMax = Math.max(difficultyClose, difficultyAvg + difficultySpan)
+        const difficultySum = String(BigInt(difficultyAvg) * BigInt(blocks))
         const date = new Date(first + d * DAY).toISOString()
         return {
             id: date.slice(0, 10),
@@ -110,7 +116,10 @@ export function chainDays(head = HEAD) {
             cumTransfers: String(cumTransfers),
             cumTransferVolume: String(cumVolume),
             cumFees: String(cumFees),
-            difficultyClose: String(Math.round(3.6e9 * (1 + 0.004 * d) * (1 + 0.04 * swing(d, 1)))),
+            difficultyClose: String(difficultyClose),
+            difficultySum,
+            difficultyMin: String(difficultyMin),
+            difficultyMax: String(difficultyMax),
             baseFeeClose,
             feeMultiplierClose,
             accountsTotal: accounts,

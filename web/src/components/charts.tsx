@@ -953,6 +953,165 @@ export function SeriesChart({
     )
 }
 
+export interface RangeSeries {
+    lows: number[]
+    highs: number[]
+    lowTips: string[]
+    highTips: string[]
+}
+
+const RANGE_LEGEND = tint(ACCENT, 0.28)
+const RANGE_FILL_WIDE = 'rgba(8,145,178,0.20)'
+const RANGE_STROKE_WIDE = 'rgba(8,145,178,0.42)'
+const RANGE_FILL_HOVER_WIDE = 'rgba(8,145,178,0.34)'
+const RANGE_FILL_MID = 'rgba(8,145,178,0.28)'
+const RANGE_FILL_HOVER_MID = 'rgba(8,145,178,0.52)'
+const RANGE_FILL_DENSE = 'rgba(8,145,178,0.34)'
+
+function renderRangeBar(compact: boolean): echarts.CustomSeriesRenderItem {
+    return (_params, api) => {
+        const idx = Number(api.value(0))
+        const lo = Number(api.value(1))
+        const hi = Number(api.value(2))
+        const pHi = api.coord([idx, hi])
+        const pLo = api.coord([idx, lo])
+        const band = (api.size!([1, 0]) as number[])[0]
+        const rawH = pLo[1] - pHi[1]
+        const h = Math.max(2, rawH)
+        const y = rawH < 2 ? (pHi[1] + pLo[1]) / 2 - 1 : pHi[1]
+        if (compact) {
+            const w = Math.max(2, Math.min(6, band * 0.48))
+            return {
+                type: 'rect',
+                shape: {x: pHi[0] - w / 2, y, width: w, height: h, r: Math.min(2, w / 2)},
+                style: {fill: RANGE_FILL_MID},
+                emphasis: {style: {fill: RANGE_FILL_HOVER_MID}},
+            }
+        }
+        if (band < 4) {
+            const w = Math.max(1.5, Math.min(2.5, band * 0.55))
+            return {
+                type: 'rect',
+                shape: {x: pHi[0] - w / 2, y, width: w, height: h, r: w / 2},
+                style: {fill: RANGE_FILL_DENSE},
+                emphasis: {style: {fill: ACCENT}},
+            }
+        }
+        if (band < 10) {
+            const w = Math.max(2.5, band * 0.52)
+            return {
+                type: 'rect',
+                shape: {x: pHi[0] - w / 2, y, width: w, height: h, r: Math.min(2.5, w / 2)},
+                style: {fill: RANGE_FILL_MID},
+                emphasis: {style: {fill: RANGE_FILL_HOVER_MID}},
+            }
+        }
+        const w = Math.min(12, band * 0.42)
+        return {
+            type: 'rect',
+            shape: {x: pHi[0] - w / 2, y, width: w, height: h, r: Math.min(3, w / 2)},
+            style: {fill: RANGE_FILL_WIDE, stroke: RANGE_STROKE_WIDE, lineWidth: 1},
+            emphasis: {style: {fill: RANGE_FILL_HOVER_WIDE, stroke: ACCENT, lineWidth: 1}},
+        }
+    }
+}
+
+export function RangeSeriesChart({
+    labels,
+    sublabels,
+    values,
+    tips,
+    range,
+    name,
+    rangeName,
+    integer = false,
+    height = 420,
+}: {
+    labels: string[]
+    sublabels?: string[]
+    values: number[]
+    tips: string[]
+    range: RangeSeries
+    name: string
+    rangeName: string
+    integer?: boolean
+    height?: number
+}) {
+    const room = catRoom(labels)
+    const chartTip = useChartTip()
+    const ref = useChart(
+        {
+            tooltip: {
+                ...TOOLTIP,
+                axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}},
+                formatter: (params: unknown) => {
+                    const [{dataIndex: i}] = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
+                    const sub = sublabels?.[i]
+                    return chartTip(
+                        <>
+                            <div className={sub ? '' : 'mb-1'}>{sub ? labels[i] : `${labels[i]} (UTC)`}</div>
+                            {sub && <div className="mb-1 text-muted-foreground">{sub}</div>}
+                            <div className="flex items-center justify-between gap-4">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={ACCENT} />
+                                    {name}
+                                </span>{' '}
+                                <span className="font-semibold">{tips[i] ?? values[i]}</span>
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-4">
+                                <span className="text-muted-foreground">High</span>
+                                <span className="font-semibold">{range.highTips[i]}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-4">
+                                <span className="text-muted-foreground">Low</span>
+                                <span className="font-semibold">{range.lowTips[i]}</span>
+                            </div>
+                        </>
+                    )
+                },
+            },
+            legend: {
+                bottom: 46,
+                itemGap: 18,
+                textStyle: {color: SUB, fontSize: 11},
+                data: [
+                    {name, icon: SOLID_LEGEND, itemStyle: {color: ACCENT}},
+                    {name: rangeName, icon: 'roundRect', itemStyle: {color: RANGE_LEGEND}},
+                ],
+            },
+            grid: plotGrid({left: room, right: room, top: 20, bottom: 86}),
+            dataZoom: [{type: 'inside'}, zoomRail(values.length > 1)],
+            xAxis: catAxis(labels),
+            yAxis: {...(valAxis(false) as object), ...(integer ? {minInterval: 1} : {})} as never,
+            series: [
+                {
+                    name,
+                    type: 'line' as const,
+                    z: 4,
+                    symbol: 'circle',
+                    showSymbol: values.length <= 35,
+                    symbolSize: values.length === 1 ? 8 : 4,
+                    lineStyle: {width: 2, color: ACCENT},
+                    itemStyle: {color: ACCENT},
+                    data: values,
+                },
+                {
+                    name: rangeName,
+                    type: 'custom' as const,
+                    z: 2,
+                    clip: true,
+                    encode: {x: 0, y: [1, 2]},
+                    renderItem: renderRangeBar(false),
+                    data: range.lows.map((lo, i) => [i, lo, range.highs[i]]),
+                },
+            ],
+        },
+        undefined,
+        true
+    )
+    return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
+}
+
 export interface StackedPart {
     name: string
     color: string
@@ -1729,6 +1888,7 @@ export function ThumbChart({
     partsKind = 'bar',
     showShares = true,
     overlay,
+    range,
     signed = false,
     decimals,
     symbol,
@@ -1747,6 +1907,7 @@ export function ThumbChart({
     partsKind?: 'bar' | 'area' | 'lines'
     showShares?: boolean
     overlay?: OverlaySeries
+    range?: RangeSeries
     signed?: boolean
     decimals?: number
     symbol?: string
@@ -1761,7 +1922,7 @@ export function ThumbChart({
     const isAmount = planck != null && decimals != null && symbol != null
     const flat = values.length > 0 && Math.min(...values) === Math.max(...values)
     const swatchColor = kind === 'bar' ? ACCENT_SOFT : ACCENT
-    const shadowPointer = Boolean((parts && partsKind === 'bar') || overlay || (!parts && kind === 'bar'))
+    const shadowPointer = Boolean((parts && partsKind === 'bar') || overlay || range || (!parts && kind === 'bar'))
     const ref = useChart({
         animation: false,
         tooltip: {
@@ -1828,6 +1989,28 @@ export function ThumbChart({
                         </>
                     )
                 }
+                if (range) {
+                    return chartTip(
+                        <>
+                            <div className="mb-1">{dates[i]} (UTC)</div>
+                            <div className="flex items-center justify-between gap-4">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={ACCENT} />
+                                    {name}
+                                </span>
+                                <span className="font-semibold">{tips?.[i] ?? values[i]}</span>
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-4">
+                                <span className="text-muted-foreground">High</span>
+                                <span className="font-semibold">{range.highTips[i]}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-4">
+                                <span className="text-muted-foreground">Low</span>
+                                <span className="font-semibold">{range.lowTips[i]}</span>
+                            </div>
+                        </>
+                    )
+                }
                 return chartTip(
                     <>
                         <div className="mb-1">{dates[i]} (UTC)</div>
@@ -1860,7 +2043,7 @@ export function ThumbChart({
                   ? percentAxis(values, 2)
                   : percentBarAxis(2)
               : {
-                    ...(valAxis(kind === 'line' && !parts && !overlay && !flat) as object),
+                    ...(valAxis(kind === 'line' && !parts && !overlay && !range && !flat) as object),
                     splitNumber: 2,
                     ...(integer ? {minInterval: 1} : {}),
                 }) as never,
@@ -1911,31 +2094,54 @@ export function ThumbChart({
                         data: overlay.values,
                     },
                 ]
-              : kind === 'bar'
+              : range
                 ? [
                       {
                           name,
-                          type: 'bar' as const,
-                          cursor: 'pointer',
-                          barMaxWidth: 14,
-                          itemStyle: {color: ACCENT_SOFT, borderRadius: [2, 2, 0, 0]},
-                          emphasis: {itemStyle: {color: ACCENT}},
-                          data: values,
-                      },
-                  ]
-                : [
-                      {
-                          name,
                           type: 'line' as const,
+                          z: 4,
                           cursor: 'pointer',
-                          smooth: 0.2,
                           ...lineSymbol(values),
                           lineStyle: {width: 2, color: ACCENT},
                           itemStyle: {color: ACCENT},
-                          areaStyle: {opacity: 0.08, color: ACCENT},
                           data: values,
                       },
-                  ],
+                      {
+                          name: 'Range',
+                          type: 'custom' as const,
+                          z: 2,
+                          clip: true,
+                          cursor: 'pointer',
+                          encode: {x: 0, y: [1, 2]},
+                          renderItem: renderRangeBar(true),
+                          data: range.lows.map((lo, i) => [i, lo, range.highs[i]]),
+                      },
+                  ]
+                : kind === 'bar'
+                  ? [
+                        {
+                            name,
+                            type: 'bar' as const,
+                            cursor: 'pointer',
+                            barMaxWidth: 14,
+                            itemStyle: {color: ACCENT_SOFT, borderRadius: [2, 2, 0, 0]},
+                            emphasis: {itemStyle: {color: ACCENT}},
+                            data: values,
+                        },
+                    ]
+                  : [
+                        {
+                            name,
+                            type: 'line' as const,
+                            cursor: 'pointer',
+                            smooth: 0.2,
+                            ...lineSymbol(values),
+                            lineStyle: {width: 2, color: ACCENT},
+                            itemStyle: {color: ACCENT},
+                            areaStyle: {opacity: 0.08, color: ACCENT},
+                            data: values,
+                        },
+                    ],
     })
     return <div ref={ref} style={{height}} />
 }

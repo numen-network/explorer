@@ -23,6 +23,9 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
         return {
             ...pacedDay(id, 42, 20_000),
             difficultyClose: '99000000000',
+            difficultySum: String(42n * 99_000_000_000n),
+            difficultyMin: '80000000000',
+            difficultyMax: '110000000000',
             baseFeeClose: '99999000000000',
             feeMultiplierClose: '99999000000000000000000',
             weightNormalRefTime: '9999000000000000',
@@ -58,9 +61,13 @@ const FULL_HISTORY = buildDays(36, (back, id) => {
     const feeTreasuryN = baseN - feeMinerN
     const evmN = Math.floor(totalFees * 0.3)
     const subN = totalFees - evmN
+    const difficulty = back === 1 ? 5_000_000_000 : back === 2 ? 4_000_000_000 : 4_200_000_000 + (35 - back) * 20_000_000
     return {
         ...pacedDay(id, blocks, msPerBlock),
-        difficultyClose: String(back === 1 ? 5_000_000_000 : back === 2 ? 4_000_000_000 : 4_200_000_000 + (35 - back) * 20_000_000),
+        difficultyClose: String(difficulty),
+        difficultySum: String(BigInt(difficulty) * BigInt(blocks)),
+        difficultyMin: String(Math.round(difficulty * 0.8)),
+        difficultyMax: String(Math.round(difficulty * 1.25)),
         baseFeeClose: String(back === 1 ? 360_000_000_000 : back === 2 ? 400_000_000_000 : (360 + (back % 6) * 10) * 1_000_000_000),
         feeMultiplierClose: String(BigInt(back === 1 ? 1_000 : back === 2 ? 800 : 900 + (back % 5) * 25) * 10n ** 18n),
         weightNormalRefTime: String(BigInt(back === 1 ? 210 : back === 2 ? 172 : 100 + (back % 7) * 20) * 1_000_000_000_000n),

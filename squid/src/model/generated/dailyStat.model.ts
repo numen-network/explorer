@@ -41,6 +41,24 @@ export class DailyStat {
     difficultyClose!: bigint
 
     /**
+     * sum of block difficulties across that day's blocks
+     */
+    @BigIntColumn_({nullable: false})
+    difficultySum!: bigint
+
+    /**
+     * lowest block difficulty in that day
+     */
+    @BigIntColumn_({nullable: false})
+    difficultyMin!: bigint
+
+    /**
+     * highest block difficulty in that day
+     */
+    @BigIntColumn_({nullable: false})
+    difficultyMax!: bigint
+
+    /**
      * EVM base fee per gas in wei at the day's last block, from BaseFee under Frontier and Revive.EthereumBlock under revive
      */
     @BigIntColumn_({nullable: false})

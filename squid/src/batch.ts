@@ -116,6 +116,9 @@ export interface DayDelta {
     tsFirst: Date
     tsLast: Date
     difficultyClose: bigint
+    difficultySum: bigint
+    difficultyMin: bigint
+    difficultyMax: bigint
     // the last block of the day this batch holds, storage reads for the day land there
     header: any
 }

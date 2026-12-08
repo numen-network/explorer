@@ -15,6 +15,7 @@ export default function ChartDataTable({
     partsShare = true,
     partsUnit,
     ratioCols,
+    rangeCols,
     overlayHeader,
 }: {
     rows: ChartTableRow[]
@@ -24,9 +25,10 @@ export default function ChartDataTable({
     partsShare?: boolean
     partsUnit?: string
     ratioCols?: [string, string]
+    rangeCols?: [string, string]
     overlayHeader?: string
 }) {
-    const wide = Boolean(parts || ratioCols || overlayHeader)
+    const wide = Boolean(parts || ratioCols || rangeCols || overlayHeader)
     const pad = wide ? 'max-lg:px-2.5' : 'max-sm:px-2.5'
     const firstPad = wide ? 'max-lg:px-2.5 max-lg:first:pl-4' : 'max-sm:px-2.5 max-sm:first:pl-4'
     const lastPad = wide ? 'max-lg:px-2.5 max-lg:last:pr-4' : 'max-sm:px-2.5 max-sm:last:pr-4'
@@ -81,6 +83,14 @@ export default function ChartDataTable({
                         cell: ({row}) => row.original.ratioParts?.[i]?.value ?? '—',
                     })
                 ),
+                ...(rangeCols ?? []).map((header, i) =>
+                    col.display({
+                        id: `range-${i}`,
+                        header,
+                        meta: {align: 'right', className: pad, cellClassName: 'text-muted-foreground'},
+                        cell: ({row}) => row.original.range?.[i]?.value ?? '—',
+                    })
+                ),
                 ...(overlayHeader
                     ? [
                           col.display({
@@ -98,7 +108,7 @@ export default function ChartDataTable({
                     cell: ({row}) => <span className={KPI_TONE[row.original.tone]}>{row.original.change}</span>,
                 }),
             ]),
-        [firstPad, lastPad, overlayHeader, pad, parts, partsShare, partsUnit, ratioCols, valueHeader, valueTip]
+        [firstPad, lastPad, overlayHeader, pad, parts, partsShare, partsUnit, rangeCols, ratioCols, valueHeader, valueTip]
     )
     return <DataTable columns={columns} rows={rows} empty="No Data" getRowId={r => r.date} />
 }

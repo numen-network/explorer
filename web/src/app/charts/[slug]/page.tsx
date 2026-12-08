@@ -18,7 +18,7 @@ import SegmentedControl from '@/components/SegmentedControl'
 import StatList, {type StatItem} from '@/components/StatList'
 import StatTile from '@/components/StatTile'
 import SupplyProjection from '@/components/SupplyProjection'
-import {OverlaySeriesChart, SeriesChart, StackedSeriesChart, type OverlaySeries, type StackedPart} from '@/components/charts'
+import {OverlaySeriesChart, RangeSeriesChart, SeriesChart, StackedSeriesChart, type OverlaySeries, type RangeSeries, type StackedPart} from '@/components/charts'
 import {buttonVariants} from '@/components/ui/button'
 import {Card, CardContent, CardHeader} from '@/components/ui/card'
 import {Empty, EmptyDescription} from '@/components/ui/empty'
@@ -30,6 +30,7 @@ import {
     bucketDays,
     bucketOverlay,
     bucketParts,
+    bucketRange,
     bucketReading,
     chartBySlug,
     chartFetchBounds,
@@ -208,6 +209,17 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
               }
           })()
         : null
+    const rangeSeries: RangeSeries | null = def.range
+        ? (() => {
+              const rows = buckets.map(b => bucketRange(def, b) ?? [0n, 0n])
+              return {
+                  lows: rows.map(([lo]) => Number(lo)),
+                  highs: rows.map(([, hi]) => Number(hi)),
+                  lowTips: rows.map(([lo]) => fmtInt(lo)),
+                  highTips: rows.map(([, hi]) => fmtInt(hi)),
+              }
+          })()
+        : null
     const allTableRows = isDaily
         ? chartTableRows(def, data.table ?? [], history, chain.decimals, chain.symbol, 'day', undefined, chartCtx)
         : chartTableRows(def, data.series, history, chain.decimals, chain.symbol, granularity, distinct, chartCtx)
@@ -376,6 +388,18 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             integer={def.kpiUnit === 'count' || def.kpiUnit === 'compact'}
                                             signed={def.signed}
                                         />
+                                    ) : rangeSeries && def.range ? (
+                                        <RangeSeriesChart
+                                            key={view?.key}
+                                            labels={labels}
+                                            sublabels={sublabels}
+                                            values={values.map(v => def.plot(v, input))}
+                                            tips={values.map(v => def.format(v, input))}
+                                            range={rangeSeries}
+                                            name={def.unit}
+                                            rangeName={def.range.labels[granularity]}
+                                            integer={def.kpiUnit === 'count' || def.kpiUnit === 'compact'}
+                                        />
                                     ) : (
                                         <SeriesChart
                                             key={view?.key}
@@ -435,6 +459,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         partsShare={def.partsShare !== false}
                         partsUnit={isAmountParts ? chain.symbol : isPercentParts ? '%' : undefined}
                         ratioCols={def.ratioLabels ? [`${def.ratioLabels[0]} (${chain.symbol})`, `${def.ratioLabels[1]} (${chain.symbol})`] : undefined}
+                        rangeCols={def.range ? ['Low', 'High'] : undefined}
                         overlayHeader={def.overlay ? (def.overlay.kind === 'count' ? def.overlay.label : `${def.overlay.label} (${chain.symbol})`) : undefined}
                     />
                 </Card>

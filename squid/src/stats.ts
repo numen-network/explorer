@@ -13,6 +13,7 @@ const TYPE_ID = Buffer.from('modl').toString('hex')
 export const STORAGE_PAGE = 1000
 
 const bigMax = (a: bigint, b: bigint) => (a > b ? a : b)
+const bigMin = (a: bigint, b: bigint) => (a < b ? a : b)
 
 // a lock identifier is eight ascii bytes chosen by the pallet that set it
 export function lockId(hex: string): string {
@@ -126,6 +127,9 @@ export function accumulateDay(
         | 'tsFirst'
         | 'tsLast'
         | 'difficultyClose'
+        | 'difficultySum'
+        | 'difficultyMin'
+        | 'difficultyMax'
         | 'blocks'
         | 'rewards'
         | 'minerFees'
@@ -168,6 +172,9 @@ export function accumulateDay(
             tsFirst: at,
             tsLast: at,
             difficultyClose: block.difficulty,
+            difficultySum: 0n,
+            difficultyMin: block.difficulty,
+            difficultyMax: block.difficulty,
             header,
         }
         batch.dayDeltas.set(day, d)
@@ -199,6 +206,9 @@ export function accumulateDay(
     d.minerFees += block.minerFees
     d.tsLast = at
     d.difficultyClose = block.difficulty
+    d.difficultySum += block.difficulty
+    d.difficultyMin = bigMin(d.difficultyMin, block.difficulty)
+    d.difficultyMax = bigMax(d.difficultyMax, block.difficulty)
     d.header = header
     batch.hourDeltas.set(at.toISOString().slice(0, 13), {header, block})
 
@@ -332,6 +342,9 @@ export async function finalizeStats(
                 tsFirst: delta.tsFirst,
                 tsLast: delta.tsLast,
                 difficultyClose: delta.difficultyClose,
+                difficultySum: 0n,
+                difficultyMin: delta.difficultyMin,
+                difficultyMax: delta.difficultyMax,
                 baseFeeClose: 0n,
                 feeMultiplierClose: 0n,
                 issuanceTotal: 0n,
@@ -383,6 +396,9 @@ export async function finalizeStats(
         row.fees += delta.fees
         row.tsLast = delta.tsLast
         row.difficultyClose = delta.difficultyClose
+        row.difficultySum += delta.difficultySum
+        row.difficultyMin = bigMin(row.difficultyMin, delta.difficultyMin)
+        row.difficultyMax = bigMax(row.difficultyMax, delta.difficultyMax)
         row.cumExtrinsicsSigned = cumExtrinsicsSigned + BigInt(row.extrinsicsSigned)
         row.cumTransfers = cumTransfers + BigInt(row.transfers)
         row.cumTransferVolume = cumTransferVolume + row.transferVolume
