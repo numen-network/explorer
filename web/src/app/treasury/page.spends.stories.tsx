@@ -271,7 +271,7 @@ export const SpendLifecycleTimeline: StoryObj = {
 
         const panels = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=spend-detail]')]
         expect(panels[0].querySelector('[data-slot=spend-window]')).toBeNull()
-        const stepTitles = (el: HTMLElement) => [...el.querySelectorAll('ol > li .text-sm.font-medium')].map(n => n.textContent)
+        const stepTitles = (el: HTMLElement) => [...el.querySelectorAll('ol > li')].map(li => li.querySelector('div.text-sm.font-medium')!.textContent)
         expect(stepTitles(panels[0])).toEqual(['Processed', 'Paid', 'Payment failed', 'Approved'])
         expect(within(panels[0]).getByText('43')).toBeInTheDocument()
         expect(within(panels[0]).getByText('42')).toBeInTheDocument()
@@ -314,7 +314,7 @@ export const LocalSpendDetails: StoryObj = {
         expect(within(panels[0]).getByRole('heading', {name: 'Metadata'})).toBeInTheDocument()
         expect(within(panels[0]).queryByText('Valid from')).toBeNull()
         expect(within(panels[0]).queryByText('Expire at')).toBeNull()
-        const stepTitles = (el: HTMLElement) => [...el.querySelectorAll('ol > li .text-sm.font-medium')].map(n => n.textContent)
+        const stepTitles = (el: HTMLElement) => [...el.querySelectorAll('ol > li')].map(li => li.querySelector('div.text-sm.font-medium')!.textContent)
         expect(stepTitles(panels[0])).toEqual(['Removed', 'Approved'])
         expect(within(panels[0]).getByRole('link', {name: '999400-2'})).toHaveAttribute('href', '/extrinsic/999400-2')
         expect(within(panels[0]).queryByRole('link', {name: '999300-1'})).toBeNull()
