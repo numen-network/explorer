@@ -14,7 +14,7 @@ export const metadata = {title: 'Blocks'}
 
 async function BlocksPage(props: PageProps<'/blocks'>) {
     const sp = await props.searchParams
-    const pg = paging(sp)
+    const pg = paging(sp, Infinity)
     const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
     const {blocks, conn} = await blocksPage(pg.size, pg.offset, head.height)
 
@@ -27,7 +27,7 @@ async function BlocksPage(props: PageProps<'/blocks'>) {
             <Card size="flush" className="mt-3">
                 <BlocksTable rows={blocks.map(b => ({...b, timestamp: datedOrGenesis(b.timestamp, b.height, chain.evmChainId)}))} chain={chain} />
             </Card>
-            <Pager paging={pg} total={conn.totalCount} href="/blocks" />
+            <Pager paging={pg} total={conn.totalCount} maxRows={Infinity} href="/blocks" />
         </div>
     )
 }

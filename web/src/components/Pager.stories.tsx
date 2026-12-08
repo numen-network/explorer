@@ -3,6 +3,7 @@ import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor, within} from 'storybook/test'
 import {Card} from '@/components/ui/card'
 import {fmtInt} from '@/lib/format'
+import {MAX_LIST_ROWS} from '@/lib/paging'
 import {all, expectPagersFit} from '../../.storybook/fit'
 import Pager from './Pager'
 
@@ -22,7 +23,7 @@ async function paddingKept(root: HTMLElement) {
 const meta = {
     title: 'Components/Pager',
     component: Pager,
-    args: {paging: at(1), total: 1_000, href: '/blocks'},
+    args: {paging: at(1), total: 1_000, maxRows: Infinity, href: '/blocks'},
     // the list it pages sits right above it, the way every list page lays them out
     decorators: [
         (Story, {args}) => (
@@ -123,6 +124,17 @@ export const ThreeAndFourDigits: Story = {args: {paging: at(999), total: 21_000}
 export const HugeTotal: Story = {args: {paging: at(41_666), total: 1_000_000}, play: padded}
 
 export const HugeTotalLastPage: Story = {args: {paging: at(50_000), total: 1_000_000}, play: all(opens(50_000, 50_000), padded)}
+
+export const Capped: Story = {
+    args: {paging: at(1), total: 100_000, maxRows: MAX_LIST_ROWS, href: '/extrinsics'},
+    play: async ({canvasElement}) => {
+        const nav = pagerIn(canvasElement)
+        await expect(nav.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
+        await expect(nav.getByText('Latest 10,000')).toBeVisible()
+        for (const link of nav.getAllByRole('link')) await expect(link).toHaveAttribute('rel', 'nofollow')
+        expectPagersFit(canvasElement)
+    },
+}
 
 export const PageSizeMenuOpen: Story = {
     play: async ({canvas, userEvent}) => {

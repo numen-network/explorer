@@ -10,13 +10,14 @@ import {Input} from '@/components/ui/input'
 import {Label} from '@/components/ui/label'
 import {Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious} from '@/components/ui/pagination'
 import {Tip} from '@/components/Tip'
-import {fmtCount} from '@/lib/format'
-import {PAGE_SIZES, type Paging} from '@/lib/paging'
+import {fmtCount, fmtInt} from '@/lib/format'
+import {MAX_LIST_ROWS, PAGE_SIZES, type Paging} from '@/lib/paging'
 
 interface Props {
     paging: Paging
     total: number
     href: string
+    maxRows?: number
     onPageChange?: (paging: Paging) => void
     className?: string
 }
@@ -34,7 +35,7 @@ const slot = (p: pagination.Api['pages'][number]) => (p.type === 'page' ? Math.m
 const span = ({pages}: pagination.Api, arrows: number) => pages.reduce((px, p) => px + GAP + slot(p), arrows + GAP - OVERHANG)
 
 // the url is the state unless onPageChange owns it in memory, the machines only lay out the page windows and their aria
-export default function Pager({paging: {page, size}, total, href, onPageChange, className = 'mt-3'}: Props) {
+export default function Pager({paging: {page, size}, total, href, maxRows = MAX_LIST_ROWS, onPageChange, className = 'mt-3'}: Props) {
     const router = useRouter()
     const [goto, setGoto] = useState('')
     const url = (p: number, s: number) => {
@@ -55,7 +56,9 @@ export default function Pager({paging: {page, size}, total, href, onPageChange, 
                   if (!disabled) go(p, size)
               }
             : undefined
-    const props = {count: Math.max(total, 1), pageSize: size, page, type: 'link', getPageUrl: d => url(d.page, d.pageSize)} satisfies Partial<pagination.Props>
+    const capped = Number.isFinite(maxRows) && total > maxRows
+    const shown = capped ? maxRows : total
+    const props = {count: Math.max(shown, 1), pageSize: size, page, type: 'link', getPageUrl: d => url(d.page, d.pageSize)} satisfies Partial<pagination.Props>
     const api = pagination.connect(useMachine(pagination.machine, {...props, id: useId(), siblingCount: 2}), normalizeProps)
     const narrow = pagination.connect(useMachine(pagination.machine, {...props, id: useId(), siblingCount: 0}), normalizeProps)
     const narrowest = pagination.connect(useMachine(pagination.machine, {...props, id: useId(), siblingCount: 0, boundaryCount: 0}), normalizeProps)
@@ -77,7 +80,7 @@ export default function Pager({paging: {page, size}, total, href, onPageChange, 
             if (p.type === 'page')
                 return (
                     <PaginationItem key={i} className={hide} data-slots={n}>
-                        <PaginationLink {...getItemProps(p)} href={url(p.value, size)} scroll={false} onClick={navClick(p.value)} isActive={p.value === page} size="default" className={cn('min-w-8 px-1.5 transition-none', p.value === page && ACTIVE)}>
+                        <PaginationLink {...getItemProps(p)} href={url(p.value, size)} rel="nofollow" scroll={false} onClick={navClick(p.value)} isActive={p.value === page} size="default" className={cn('min-w-8 px-1.5 transition-none', p.value === page && ACTIVE)}>
                             {p.value}
                         </PaginationLink>
                     </PaginationItem>
@@ -89,7 +92,7 @@ export default function Pager({paging: {page, size}, total, href, onPageChange, 
             return (
                 <PaginationItem key={i} className={hide} data-slots={n}>
                     <Tip text={label}>
-                        <PaginationLink href={url(target, size)} scroll={false} onClick={navClick(target)} aria-label={label}>
+                        <PaginationLink href={url(target, size)} rel="nofollow" scroll={false} onClick={navClick(target)} aria-label={label}>
                             <Ellipsis className="group-hover/button:hidden" />
                             <Arrows className="hidden group-hover/button:block" />
                         </PaginationLink>
@@ -105,15 +108,16 @@ export default function Pager({paging: {page, size}, total, href, onPageChange, 
                     {swap(widths[0], '(width >= 48rem)', 9, 5) + swap(widths[1], '(width >= 40rem)', 5, 3) + swap(widths[2], '(width < 40rem)', 5, 3)}
                 </style>
                 <PaginationItem>
-                    <PaginationPrevious {...api.getPrevTriggerProps()} href={url(api.previousPage ?? 1, size)} scroll={false} onClick={navClick(api.previousPage ?? 1, api.previousPage === null)} aria-disabled={api.previousPage === null} className={cn(api.previousPage === null && off)} />
+                    <PaginationPrevious {...api.getPrevTriggerProps()} href={url(api.previousPage ?? 1, size)} rel="nofollow" scroll={false} onClick={navClick(api.previousPage ?? 1, api.previousPage === null)} aria-disabled={api.previousPage === null} className={cn(api.previousPage === null && off)} />
                 </PaginationItem>
                 {slots(narrowest, 3, 'hidden')}
                 {slots(narrow, 5, 'md:hidden')}
                 {slots(api, 9, 'max-md:hidden')}
                 <PaginationItem>
-                    <PaginationNext {...api.getNextTriggerProps()} href={url(api.nextPage ?? page, size)} scroll={false} onClick={navClick(api.nextPage ?? page, api.nextPage === null)} aria-disabled={api.nextPage === null} className={cn(api.nextPage === null && off)} />
+                    <PaginationNext {...api.getNextTriggerProps()} href={url(api.nextPage ?? page, size)} rel="nofollow" scroll={false} onClick={navClick(api.nextPage ?? page, api.nextPage === null)} aria-disabled={api.nextPage === null} className={cn(api.nextPage === null && off)} />
                 </PaginationItem>
             </PaginationContent>
+            {capped && <span className="text-xs text-muted-foreground">Latest {fmtInt(maxRows)}</span>}
             <Dropdown label="Rows per page" value={String(size)} options={PAGE_SIZES.map(n => ({value: String(n), label: `${n} / page`}))} onChange={v => go(1, Number(v))} />
             <Label className="font-normal">
                 Go to page
