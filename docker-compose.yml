@@ -2,6 +2,27 @@ services:
   db:
     image: postgres:16
     restart: unless-stopped
+    shm_size: 512m
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-4GB}
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - join_collapse_limit=16
+      - -c
+      - from_collapse_limit=16
+      - -c
+      - jit=off
+      - -c
+      - log_min_duration_statement=500
     environment:
       POSTGRES_DB: ${DB_NAME:-squid}
       POSTGRES_USER: ${DB_USER:-squid}
@@ -34,7 +55,13 @@ services:
   graphql:
     build: ./squid
     restart: unless-stopped
-    command: npx squid-graphql-server
+    command: >-
+      npx squid-graphql-server
+      --sql-statement-timeout 8000
+      --dumb-cache in-memory
+      --dumb-cache-ttl 3000
+      --dumb-cache-max-age 3000
+      --dumb-cache-size 100
     environment:
       DB_HOST: db
       DB_PORT: 5432
@@ -42,6 +69,9 @@ services:
       DB_USER: ${DB_USER:-squid}
       DB_PASS: ${DB_PASS:-squid}
       GQL_PORT: 4350
+      GQL_DB_CONNECTION_POOL_SIZE: ${GQL_POOL_SIZE:-16}
+      NODE_OPTIONS: "--max-old-space-size=1024"
+    mem_limit: 1536m
     depends_on:
       db:
         condition: service_healthy
@@ -87,7 +117,9 @@ services:
       PUBLIC_GQL_URL: ${PUBLIC_GQL_URL:-}
       PUBLIC_RPC_URL: ${PUBLIC_RPC_URL:-}
       IPFS_GATEWAY: ${IPFS_GATEWAY:-https://ipfs.io/ipfs/}
+      NODE_OPTIONS: "--max-old-space-size=1536"
       PORT: 3000
+    mem_limit: 2048m
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

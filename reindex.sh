@@ -25,6 +25,7 @@ while :; do
     sleep 60
 done
 
+docker compose -p "$next" exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "ANALYZE;"'
 docker compose -p "$live" stop web graphql-public
 docker compose -p "$next" up -d
 docker ps -q --filter "label=com.docker.compose.project=$live" | xargs -r docker stop
