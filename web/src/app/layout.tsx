@@ -9,8 +9,7 @@ import Nav from '@/components/Nav'
 import SearchBar from '@/components/SearchBar'
 import {TooltipProvider} from '@/components/ui/tooltip'
 import {WellKnownProvider} from '@/components/wellKnown'
-import {chainHeads, chainProps} from '@/lib/chain'
-import {ongoingReferendaCount, primeState} from '@/lib/gql'
+import {chainLayout} from '@/lib/chain'
 import {siteUrl} from '@/lib/metadata'
 import {loadRuntimes, runtimePrecompiles} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
@@ -34,22 +33,12 @@ export const metadata: Metadata = {
 }
 
 export default async function RootLayout({children}: {children: ReactNode}) {
-    const [chain, heads, prime, ongoing] = await Promise.all([
-        chainProps().then(
-            p => p,
-            () => null
-        ),
-        chainHeads().then(
-            h => h,
-            () => null
-        ),
-        primeState().then(
-            r => r.primeStates[0]?.account.id,
-            () => undefined
-        ),
-        ongoingReferendaCount().catch(() => 0),
-        loadRuntimes().catch(() => undefined),
-    ])
+    const layout = await chainLayout().catch(() => null)
+    await loadRuntimes(layout?.headSpec).catch(() => undefined)
+    const chain = layout?.chain ?? null
+    const heads = layout?.heads ?? null
+    const prime = layout?.prime
+    const ongoing = layout?.ongoing ?? 0
     const addr = (hex: string | undefined) => (chain && hex ? ss58Encode(hex, chain.ss58) : '')
     return (
         <html lang="en" className={inter.variable}>

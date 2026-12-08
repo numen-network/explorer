@@ -54,7 +54,7 @@ async function ExtrinsicsPage(props: PageProps<'/extrinsics'>) {
 
     const filter: ExtrinsicFilter = {pallet, method, signer, result, after, before}
     const pallets = [...new Set(kinds.map(k => k.pallet))].sort()
-    const {rows, total, counts} = await extrinsicsPage(pg.size, pg.offset, filter, pallets)
+    const {rows, total, counts} = await extrinsicsPage(pg.size, pg.offset, filter, kinds)
 
     const href = (patch: Record<string, string>) => {
         const q = new URLSearchParams()

@@ -37,18 +37,32 @@ export interface DbHead {
     specVersion: number
 }
 
-const chainInfo = cache(async (): Promise<{info: InfoRow; genesis: string; dbHead: DbHead}> => {
-    const {chainInfos, genesis, dbHead} = await gql<{chainInfos: InfoRow[]; genesis: {hash: string}[]; dbHead: DbHead[]}>(
+const chainInfo = cache(async (): Promise<{info: InfoRow; genesis: string; dbHead: DbHead; prime: string | undefined; ongoing: number}> => {
+    const {chainInfos, genesis, dbHead, primeStates, ongoing} = await gql<{
+        chainInfos: InfoRow[]
+        genesis: {hash: string}[]
+        dbHead: DbHead[]
+        primeStates: {account: {id: string}}[]
+        ongoing: {totalCount: number}
+    }>(
         `query {
             chainInfos(limit: 1) { name symbol decimals ss58 blockTime existentialDeposit evmChainId nativeErc20 sessionLength sessionOffset voteLockingPeriod submissionDeposit treasuryAccount head finalizedHead }
             genesis: blocks(where: {height_eq: 0}, limit: 1) { hash }
             dbHead: blocks(orderBy: height_DESC, limit: 1) { height timestamp specVersion }
+            primeStates(limit: 1) { account { id } }
+            ongoing: referendumsConnection(where: {status_eq: Ongoing}, orderBy: index_ASC) { totalCount }
         }`
     )
     if (!chainInfos[0]) throw new Error('chain info row is missing, the indexer has not written it yet')
     if (!genesis[0]) throw new Error('the genesis block is missing, the indexer has not written it yet')
     if (!dbHead[0]) throw new Error('the block table is empty, the indexer has not written it yet')
-    return {info: chainInfos[0], genesis: genesis[0].hash, dbHead: dbHead[0]}
+    return {
+        info: chainInfos[0],
+        genesis: genesis[0].hash,
+        dbHead: dbHead[0],
+        prime: primeStates[0]?.account.id,
+        ongoing: ongoing.totalCount,
+    }
 })
 
 export async function chainProps(): Promise<ChainProps> {
@@ -64,6 +78,18 @@ export async function chainHeads(): Promise<Heads> {
 
 export async function chainDbHead(): Promise<DbHead> {
     return (await chainInfo()).dbHead
+}
+
+export async function chainLayout(): Promise<{chain: ChainProps; heads: Heads; headSpec: number; prime: string | undefined; ongoing: number}> {
+    const {info, genesis, dbHead, prime, ongoing} = await chainInfo()
+    const {name, head, finalizedHead, ...props} = info
+    return {
+        chain: {chain: name, genesis, ...props},
+        heads: {best: head, finalized: finalizedHead, indexed: dbHead.height, indexedAt: dbHead.timestamp},
+        headSpec: dbHead.specVersion,
+        prime,
+        ongoing,
+    }
 }
 
 // where a window of this many days opens, run back from the newest indexed

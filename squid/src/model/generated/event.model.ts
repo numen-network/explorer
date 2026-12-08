@@ -1,8 +1,12 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, ManyToOne as ManyToOne_, Index as Index_, Relation as Relation_, IntColumn as IntColumn_, StringColumn as StringColumn_, JSONColumn as JSONColumn_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, Index as Index_, ManyToOne as ManyToOne_, Relation as Relation_, IntColumn as IntColumn_, StringColumn as StringColumn_, JSONColumn as JSONColumn_} from "@subsquid/typeorm-store"
 import {Block} from "./block.model"
 import {Extrinsic} from "./extrinsic.model"
 import {Call} from "./call.model"
 
+@Index_("idx_event_block_height_index_in_block_2ea1ba9d", ["blockHeight", "indexInBlock"], {unique: false})
+@Index_("idx_event_pallet_block_height_index_in_block_dffc25f3", ["pallet", "blockHeight", "indexInBlock"], {unique: false})
+@Index_("idx_event_pallet_method_block_height_index_in_block_b844d86a", ["pallet", "method", "blockHeight", "indexInBlock"], {unique: false})
+@Index_("idx_event_phase_block_height_index_in_block_2a867b70", ["phase", "blockHeight", "indexInBlock"], {unique: false})
 @Entity_()
 export class Event {
     constructor(props?: Partial<Event>) {
@@ -15,6 +19,9 @@ export class Event {
     @Index_("idx_event_block_26900bcf")
     @ManyToOne_(() => Block, {nullable: true})
     block!: Relation_<Block>
+
+    @IntColumn_({nullable: false})
+    blockHeight!: number
 
     @Index_("idx_event_extrinsic_297167ec")
     @ManyToOne_(() => Extrinsic, {nullable: true})
@@ -33,11 +40,9 @@ export class Event {
     @StringColumn_({nullable: false})
     phase!: string
 
-    @Index_("idx_event_pallet_97942426")
     @StringColumn_({nullable: false})
     pallet!: string
 
-    @Index_("idx_event_method_ce4b1f83")
     @StringColumn_({nullable: false})
     method!: string
 

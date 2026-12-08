@@ -84,7 +84,7 @@ export function transfersStory(opts: TransfersStoryOptions = {}) {
     return pageStory(
         {
             blocks: ({where}: {where?: {height_eq?: number}} = {}) =>
-                where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height: HEAD, timestamp: headAt, specVersion: 10200}],
+                where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH, cumTransfers: '0'}] : [{height: HEAD, timestamp: headAt, specVersion: 10200, cumTransfers: String(nativeTotal)}],
             transfers,
             transfersConnection: () => ({totalCount: nativeTotal}),
             tokenTransfers,

@@ -48,11 +48,18 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
         rpc.batchCall<{block: {extrinsics: string[]}} | null>(ctx.blocks.map(b => ({method: 'chain_getBlock', params: [b.header.hash]}))),
     ])
     const batch = new BatchData()
+    const firstHeight = ctx.blocks[0].header.height
+    const prevBlock = firstHeight > 0 ? await ctx.store.findOne(Block, {where: {height: firstHeight - 1}}) : undefined
+    const cum: BlockCum = {
+        signed: prevBlock?.cumExtrinsicsSigned ?? 0n,
+        transfers: prevBlock?.cumTransfers ?? 0n,
+        evmTxs: prevBlock?.cumEvmTxs ?? 0n,
+    }
     const lastHeader = ctx.blocks[ctx.blocks.length - 1].header
     for (let i = 0; i < ctx.blocks.length; i++) {
         const raw = rawBlocks[i]?.block
         if (raw == null) throw new Error(`missing raw block at ${ctx.blocks[i].header.height}`)
-        await mapBlock(batch, ctx.blocks[i], raw.extrinsics, finalizedHeight)
+        await mapBlock(batch, ctx.blocks[i], raw.extrinsics, finalizedHeight, cum)
     }
     if (ctx.blocks[0].header.height === 0) {
         await seedGenesisBalances(batch, ctx.blocks[0].header)
@@ -83,12 +90,19 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
     const newContractCallers = await finalizeContracts(ctx, batch)
     await finalizeStats(ctx, batch, newlyActive, newContractCallers)
     await finalizeAnnotations(batch, lastHeader, ctx.store)
+    await finalizeKinds(ctx, batch)
     await persist(ctx, batch)
     await markFinalized(ctx, finalizedHeight)
     await refreshChainInfo(ctx, lastHeader, finalizedHeight)
 })
 
-async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: string[], finalizedHeight: number): Promise<void> {
+interface BlockCum {
+    signed: bigint
+    transfers: bigint
+    evmTxs: bigint
+}
+
+async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: string[], finalizedHeight: number, cum: BlockCum): Promise<void> {
     const h = b.header
     if (rawExtrinsics.length !== b.extrinsics.length) throw new Error(`block ${h.height} extrinsic count mismatch`)
     const engine = constants.poscan.engine.v100
@@ -136,6 +150,9 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         weightMandatoryRefTime: weight.mandatory.refTime,
         weightMandatoryProofSize: weight.mandatory.proofSize,
         logs,
+        cumExtrinsicsSigned: cum.signed,
+        cumTransfers: cum.transfers,
+        cumEvmTxs: cum.evmTxs,
     })
     batch.blocks.push(block)
     // only genesis goes undated, and it has no extrinsics, events or day to book
@@ -197,15 +214,23 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         tipTotal += tip
         if (evmExtrinsics.has(x.id)) evmFees += total
         else substrateFees += total
-        if (ext.signature != null) signed += 1
+        if (x.signer != null) signed += 1
     }
+    const transfersAdded = batch.transfers.length - transfersBefore
+    const evmAdded = batch.evmTxs.length - evmBefore
+    cum.signed += BigInt(signed)
+    cum.transfers += BigInt(transfersAdded)
+    cum.evmTxs += BigInt(evmAdded)
+    block.cumExtrinsicsSigned = cum.signed
+    block.cumTransfers = cum.transfers
+    block.cumEvmTxs = cum.evmTxs
     const contractTotals = await collectBlockContracts(batch, b, era, timestamp, evmBefore, h => evmStateAt(rpc, h))
     const limits = blockLimits(h)
     accumulateDay(batch, block, timestamp, h, {
         extrinsicsSigned: signed,
-        transfers: batch.transfers.length - transfersBefore,
+        transfers: transfersAdded,
         transferVolume,
-        evmTxs: batch.evmTxs.length - evmBefore,
+        evmTxs: evmAdded,
         fees,
         feeTreasury,
         feeMiner,
@@ -305,6 +330,7 @@ function mapExtrinsic(batch: BatchData, block: Block, ext: ExtrinsicData<Fields>
     const e = new Extrinsic({
         id: ext.id,
         block,
+        blockHeight: block.height,
         indexInBlock: ext.index,
         hash: ext.hash,
         length,
@@ -347,11 +373,21 @@ function leafCalls(tree: Call[]): CallCount[] | null {
 
 function addCall(batch: BatchData, block: Block, extrinsic: Extrinsic, node: CallNode, origin: Account | undefined): void {
     const [pallet, method] = splitName(node.name)
-    const c = new Call({id: node.id, extrinsic, block, address: node.address, pallet, method, args: toJSON(node.args), success: node.success, origin})
+    const c = new Call({
+        id: node.id,
+        extrinsic,
+        extrinsicIndex: extrinsic.indexInBlock,
+        block,
+        blockHeight: block.height,
+        address: node.address,
+        pallet,
+        method,
+        args: toJSON(node.args),
+        success: node.success,
+        origin,
+    })
     batch.calls.push(c)
     batch.callById.set(c.id, c)
-    const kind = `${pallet}.${method}`
-    if (!batch.callKinds.has(kind)) batch.callKinds.set(kind, new CallKind({id: kind, pallet, method}))
 }
 
 // the whole tree, so what a batch or a proxy wraps is a row of its own rather
@@ -385,6 +421,7 @@ function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields
         new Event({
             id: ev.id,
             block,
+            blockHeight: block.height,
             extrinsic,
             call,
             indexInBlock: ev.index,
@@ -394,8 +431,6 @@ function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields
             args: toJSON(ev.args),
         })
     )
-    const kind = `${pallet}.${method}`
-    if (!batch.eventKinds.has(kind)) batch.eventKinds.set(kind, new EventKind({id: kind, pallet, method}))
     if (events.system.newAccount.v100.is(ev)) batch.touch(events.system.newAccount.v100.decode(ev).account, block.height)
     if (events.balances.transfer.v100.is(ev)) {
         const t = events.balances.transfer.v100.decode(ev)
@@ -403,6 +438,7 @@ function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields
             new Transfer({
                 id: ev.id,
                 block,
+                blockHeight: block.height,
                 extrinsic,
                 call,
                 from: batch.touch(t.from, block.height),
@@ -624,6 +660,72 @@ async function addUsernameDeposits(batch: BatchData, last: BlockHeader<Fields>, 
     for (const [id, amount] of owed) {
         const a = batch.accounts.get(id)!
         a.depositsJson = [...(a.depositsJson as {id: string; amount: string}[]), {id: 'username', amount: amount.toString()}]
+    }
+}
+
+async function finalizeKinds(ctx: Ctx, batch: BatchData): Promise<void> {
+    const callDeltas = new Map<string, CallKind>()
+    for (const c of [...batch.calls, ...batch.enactedCalls]) {
+        const id = `${c.pallet}.${c.method}`
+        let row = callDeltas.get(id)
+        if (row == null) {
+            row = new CallKind({
+                id,
+                pallet: c.pallet,
+                method: c.method,
+                total: 0,
+                rootTotal: 0,
+                successTotal: 0,
+                failedTotal: 0,
+                unappliedTotal: 0,
+                rootSuccessTotal: 0,
+                rootFailedTotal: 0,
+                rootUnappliedTotal: 0,
+            })
+            callDeltas.set(id, row)
+        }
+        const root = c.address.length === 0
+        row.total += 1
+        if (c.success === true) row.successTotal += 1
+        else if (c.success === false) row.failedTotal += 1
+        else row.unappliedTotal += 1
+        if (root) {
+            row.rootTotal += 1
+            if (c.success === true) row.rootSuccessTotal += 1
+            else if (c.success === false) row.rootFailedTotal += 1
+            else row.rootUnappliedTotal += 1
+        }
+    }
+    if (callDeltas.size > 0) {
+        const existing = await ctx.store.findBy(CallKind, {id: In([...callDeltas.keys()])})
+        for (const e of existing) {
+            const d = callDeltas.get(e.id)!
+            d.total += e.total
+            d.rootTotal += e.rootTotal
+            d.successTotal += e.successTotal
+            d.failedTotal += e.failedTotal
+            d.unappliedTotal += e.unappliedTotal
+            d.rootSuccessTotal += e.rootSuccessTotal
+            d.rootFailedTotal += e.rootFailedTotal
+            d.rootUnappliedTotal += e.rootUnappliedTotal
+        }
+        batch.callKinds = callDeltas
+    }
+
+    const eventDeltas = new Map<string, EventKind>()
+    for (const ev of batch.events) {
+        const id = `${ev.pallet}.${ev.method}`
+        let row = eventDeltas.get(id)
+        if (row == null) {
+            row = new EventKind({id, pallet: ev.pallet, method: ev.method, total: 0})
+            eventDeltas.set(id, row)
+        }
+        row.total += 1
+    }
+    if (eventDeltas.size > 0) {
+        const existing = await ctx.store.findBy(EventKind, {id: In([...eventDeltas.keys()])})
+        for (const e of existing) eventDeltas.get(e.id)!.total += e.total
+        batch.eventKinds = eventDeltas
     }
 }
 

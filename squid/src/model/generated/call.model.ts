@@ -1,4 +1,4 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, ManyToOne as ManyToOne_, Index as Index_, Relation as Relation_, IntColumn as IntColumn_, OneToMany as OneToMany_, StringColumn as StringColumn_, JSONColumn as JSONColumn_, BooleanColumn as BooleanColumn_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, Index as Index_, ManyToOne as ManyToOne_, Relation as Relation_, IntColumn as IntColumn_, OneToMany as OneToMany_, StringColumn as StringColumn_, JSONColumn as JSONColumn_, BooleanColumn as BooleanColumn_} from "@subsquid/typeorm-store"
 import {Extrinsic} from "./extrinsic.model"
 import {Referendum} from "./referendum.model"
 import {Block} from "./block.model"
@@ -8,6 +8,12 @@ import {Event} from "./event.model"
 /**
  * one node of an extrinsic call tree, the root included
  */
+@Index_("idx_call_block_height_extrinsic_index_id_f233592a", ["blockHeight", "extrinsicIndex", "id"], {unique: false})
+@Index_("idx_call_parent_block_height_a7d29e64", ["parent", "blockHeight"], {unique: false})
+@Index_("idx_call_pallet_block_height_7d543d09", ["pallet", "blockHeight"], {unique: false})
+@Index_("idx_call_pallet_method_block_height_25baf461", ["pallet", "method", "blockHeight"], {unique: false})
+@Index_("idx_call_success_block_height_beb3d70d", ["success", "blockHeight"], {unique: false})
+@Index_("idx_call_origin_block_height_36e689db", ["origin", "blockHeight"], {unique: false})
 @Entity_()
 export class Call {
     constructor(props?: Partial<Call>) {
@@ -25,6 +31,12 @@ export class Call {
     extrinsic!: Relation_<Extrinsic> | undefined | null
 
     /**
+     * index of the carrying extrinsic in the block, null when an enacted referendum ran it
+     */
+    @IntColumn_({nullable: true})
+    extrinsicIndex!: number | undefined | null
+
+    /**
      * the referendum whose enactment ran it, null for a call an extrinsic carried
      */
     @Index_("idx_call_referendum_2838103f")
@@ -35,24 +47,24 @@ export class Call {
     @ManyToOne_(() => Block, {nullable: true})
     block!: Relation_<Block>
 
+    @IntColumn_({nullable: false})
+    blockHeight!: number
+
     /**
      * path of subcall indexes down from the root, empty at the root
      */
     @IntColumn_({array: true, nullable: false})
     address!: (number)[]
 
-    @Index_("idx_call_parent_d9400c51")
     @ManyToOne_(() => Call, {nullable: true})
     parent!: Relation_<Call> | undefined | null
 
     @OneToMany_(() => Call, e => e.parent)
     subcalls!: Relation_<Call[]>
 
-    @Index_("idx_call_pallet_7d7fb025")
     @StringColumn_({nullable: false})
     pallet!: string
 
-    @Index_("idx_call_method_235f10f9")
     @StringColumn_({nullable: false})
     method!: string
 
@@ -68,7 +80,6 @@ export class Call {
     /**
      * who the call dispatches as, which proxy and multisig move away from the signer
      */
-    @Index_("idx_call_origin_6f603f05")
     @ManyToOne_(() => Account, {nullable: true})
     origin!: Relation_<Account> | undefined | null
 

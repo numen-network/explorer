@@ -17,6 +17,7 @@ export async function gql<T>(query: string, variables?: Record<string, unknown>)
         headers: {'content-type': 'application/json'},
         body: JSON.stringify({query, variables}),
         cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
     })
     if (!res.ok) throw new Error(`graphql http ${res.status}`)
     const json = (await res.json()) as {data?: T; errors?: {message: string}[]}
@@ -158,7 +159,7 @@ const ACCOUNT_REF = `${IDENTITY_REF} username`
 
 const BLOCK_FIELDS = `id height hash parentHash timestamp extrinsicCount eventCount difficulty reward minerFees treasuryFees nonce workHash specVersion author { ${ACCOUNT_REF} }`
 const TRANSFER_FIELDS = `id amount timestamp call { pallet method } from { ${ACCOUNT_REF} } to { ${ACCOUNT_REF} } block { height } extrinsic { id }`
-const BASELINE_FIELDS = `difficulty issuanceTotal issuanceInactive treasuryPot`
+const BASELINE_FIELDS = `difficulty issuanceTotal issuanceInactive treasuryPot cumExtrinsicsSigned cumTransfers cumEvmTxs`
 const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable issuanceReserved issuanceFrozen lockedAccounts reservedAccounts treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose baseFeeClose feeMultiplierClose accountsTotal accountsActive referendaTotal minersActive rewards minerFees feeTreasury feeMiner tip evmFees substrateFees weightNormalRefTime weightOperationalRefTime weightMandatoryRefTime weightMaxRefTime blockSize blockSizeMax evmGasUsed contractCalls cumContractCalls contractsDeployed contractsTotal contractCallGas cumContractCallGas contractCallFees cumContractCallFees cumContractCallers`
 
 // a transfer is keyed by the event that raised it, so id order is event order
@@ -169,6 +170,9 @@ export interface BaselineRow {
     issuanceTotal: string
     issuanceInactive: string
     treasuryPot: string
+    cumExtrinsicsSigned: string
+    cumTransfers: string
+    cumEvmTxs: string
 }
 
 export interface HourlyRow {
@@ -183,7 +187,7 @@ export interface HomeEvmTxRow extends EvmTxRow {
 
 export interface HomeData {
     blocks: BlockRow[]
-    minedObjects: ObjectRow[]
+    minedObjects: (ObjectRow & {topology: TopologyRow})[]
     transfers: TransferRow[]
     dailyStats: DailyRow[]
     accounts: {totalCount: number}
@@ -255,18 +259,21 @@ export interface UpcomingWindow {
 
 const CLAIMABLE = '["AssetSpendApproved", "PaymentFailed"]'
 
-export async function homeData(since24: string | null, since30: string | null, headAt: string | null, upcoming: UpcomingWindow) {
-    const data = await gql<HomeData>(
+export async function homeData(since24: string | null, since30: string | null, headAt: string | null, upcoming: UpcomingWindow): Promise<HomeData> {
+    const data = await gql<
+        Omit<HomeData, 'blocks' | 'evmTotal' | 'ext24' | 'ext30' | 'transfers24' | 'transfers30' | 'evm24' | 'evm30'> & {
+            blocks: (BlockRow & Pick<BaselineRow, 'cumExtrinsicsSigned' | 'cumTransfers' | 'cumEvmTxs'>)[]
+        }
+    >(
         `query ($since24: DateTime, $since30: DateTime, $headAt: DateTime, $head: Int!, $until: Int!, $validUntil: Int!) {
-            blocks(where: {height_lte: $head}, orderBy: height_DESC, limit: 1) { ${BLOCK_FIELDS} }
+            blocks(where: {height_lte: $head}, orderBy: height_DESC, limit: 1) { ${BLOCK_FIELDS} cumExtrinsicsSigned cumTransfers cumEvmTxs }
             minedObjects(where: {block: {height_lte: $head}}, orderBy: id_DESC, limit: 5) { block { height hash timestamp extrinsicCount eventCount workHash author { ${ACCOUNT_REF} } } protocol vertices }
-            transfers(where: {block: {height_lte: $head}}, orderBy: ${TRANSFER_ORDER}, limit: 5) { ${TRANSFER_FIELDS} }
+            transfers(where: {blockHeight_lte: $head}, orderBy: ${TRANSFER_ORDER}, limit: 5) { ${TRANSFER_FIELDS} }
             dailyStats(where: {tsFirst_lte: $headAt}, orderBy: date_DESC, limit: 90) { ${DAILY_FIELDS} }
             accounts: accountsConnection(orderBy: id_ASC, where: {firstSeenBlock_lte: $head}) { totalCount }
             validators: validatorsConnection(orderBy: id_ASC, where: {active_eq: true}) { totalCount }
             sessionHead: sessions(where: {startBlock_lte: $head}, orderBy: index_DESC, limit: 1) { index }
-            evmTotal: evmTransactionsConnection(orderBy: id_ASC, where: {block: {height_lte: $head}}) { totalCount }
-            evmTxs: evmTransactions(where: {block: {height_lte: $head}}, orderBy: [timestamp_DESC, txIndex_DESC], limit: 5) { ${EVM_TX_FIELDS} tokenTransfers(where: {thirdParty_eq: false}, orderBy: logIndex_ASC, limit: 20) { from amount token { id symbol decimals } } extrinsic { transfers(orderBy: id_ASC, limit: 20) { amount from { id } to { id } } } }
+            evmTxs: evmTransactions(where: {blockHeight_lte: $head}, orderBy: [timestamp_DESC, txIndex_DESC], limit: 5) { ${EVM_TX_FIELDS} tokenTransfers(where: {thirdParty_eq: false}, orderBy: logIndex_ASC, limit: 20) { from amount token { id symbol decimals } } extrinsic { transfers(orderBy: id_ASC, limit: 20) { amount from { id } to { id } } } }
             referendums(where: {submittedAt_lte: $head}, orderBy: index_DESC, limit: 5) { ${REFERENDUM_FIELDS} }
             referendaCount: referendumsConnection(orderBy: id_ASC, where: {submittedAt_lte: $head}) { totalCount }
             spends: treasurySpends(where: {block_lte: $head}, orderBy: [block_DESC, indexInBlock_DESC], limit: 5) { id kind status validFrom expireAt paidAt amount beneficiary { ${ACCOUNT_REF} } referendum { index title } }
@@ -280,12 +287,6 @@ export async function homeData(since24: string | null, since30: string | null, h
             miners24: accountsConnection(orderBy: id_ASC, where: {lastMinedTimestamp_gt: $since24}) { totalCount }
             miners30: accountsConnection(orderBy: id_ASC, where: {lastMinedTimestamp_gt: $since30}) { totalCount }
             minersTotal: accountsConnection(orderBy: id_ASC, where: {lastMinedTimestamp_isNull: false}) { totalCount }
-            ext24: extrinsicsConnection(orderBy: id_ASC, where: {signer_isNull: false, block: {timestamp_gt: $since24, height_lte: $head}}) { totalCount }
-            ext30: extrinsicsConnection(orderBy: id_ASC, where: {signer_isNull: false, block: {timestamp_gt: $since30, height_lte: $head}}) { totalCount }
-            transfers24: transfersConnection(orderBy: id_ASC, where: {timestamp_gt: $since24, block: {height_lte: $head}}) { totalCount }
-            transfers30: transfersConnection(orderBy: id_ASC, where: {timestamp_gt: $since30, block: {height_lte: $head}}) { totalCount }
-            evm24: evmTransactionsConnection(orderBy: id_ASC, where: {timestamp_gt: $since24, block: {height_lte: $head}}) { totalCount }
-            evm30: evmTransactionsConnection(orderBy: id_ASC, where: {timestamp_gt: $since30, block: {height_lte: $head}}) { totalCount }
             ongoing: referendums(where: {status_eq: Ongoing, submittedAt_lte: $head}, orderBy: index_ASC, limit: 500) { index title submittedAt decidingSince confirmingSince trackParams { preparePeriod decisionPeriod confirmPeriod } }
             spendsValid: treasurySpends(where: {kind_eq: "spend", status_in: ${CLAIMABLE}, validFrom_gt: $head, validFrom_lte: $validUntil}, orderBy: validFrom_ASC, limit: 500) { id validFrom expireAt referendum { index title } }
             spendsExpire: treasurySpends(where: {kind_eq: "spend", status_in: ${CLAIMABLE}, validFrom_lte: $head, expireAt_gt: $head, expireAt_lte: $until}, orderBy: expireAt_ASC, limit: 500) { id validFrom expireAt referendum { index title } }
@@ -293,7 +294,21 @@ export async function homeData(since24: string | null, since30: string | null, h
         }`,
         {since24, since30, headAt, ...upcoming}
     )
-    return {...data, minedObjects: await withTopology(data.minedObjects)}
+    const headBlock = data.blocks[0]
+    const b24 = data.base24[0]
+    const b30 = data.base30[0]
+    const diff = (now: string | undefined, prev: string | undefined) => Number(BigInt(now ?? '0') - BigInt(prev ?? '0'))
+    return {
+        ...data,
+        minedObjects: await withTopology(data.minedObjects),
+        evmTotal: {totalCount: Number(BigInt(headBlock?.cumEvmTxs ?? '0'))},
+        ext24: {totalCount: diff(headBlock?.cumExtrinsicsSigned, b24?.cumExtrinsicsSigned)},
+        ext30: {totalCount: diff(headBlock?.cumExtrinsicsSigned, b30?.cumExtrinsicsSigned)},
+        transfers24: {totalCount: diff(headBlock?.cumTransfers, b24?.cumTransfers)},
+        transfers30: {totalCount: diff(headBlock?.cumTransfers, b30?.cumTransfers)},
+        evm24: {totalCount: diff(headBlock?.cumEvmTxs, b24?.cumEvmTxs)},
+        evm30: {totalCount: diff(headBlock?.cumEvmTxs, b30?.cumEvmTxs)},
+    }
 }
 
 export interface MinedBlockRow {
@@ -314,14 +329,18 @@ export function minedBlocks(authorHex: string, limit: number, offset: number) {
     )
 }
 
-export function blocksPage(limit: number, offset: number, head: number) {
-    return gql<{blocks: BlockRow[]; conn: {totalCount: number}}>(
-        `query ($limit: Int!, $offset: Int!, $head: Int!) {
-            blocks(where: {height_lte: $head}, orderBy: height_DESC, limit: $limit, offset: $offset) { ${BLOCK_FIELDS} }
-            conn: blocksConnection(where: {height_lte: $head}, orderBy: height_DESC) { totalCount }
+// block heights 0..head are dense, so jumping straight to head - offset stays O(1) at any depth
+export async function blocksPage(limit: number, offset: number, head: number) {
+    const total = head + 1
+    const top = head - offset
+    if (top < 0) return {blocks: [] as BlockRow[], conn: {totalCount: total}}
+    const {blocks} = await gql<{blocks: BlockRow[]}>(
+        `query ($limit: Int!, $top: Int!) {
+            blocks(where: {height_lte: $top}, orderBy: height_DESC, limit: $limit) { ${BLOCK_FIELDS} }
         }`,
-        {limit, offset, head}
+        {limit, top}
     )
+    return {blocks, conn: {totalCount: total}}
 }
 
 export interface AccountListRow extends AccountRef {
@@ -786,7 +805,7 @@ const EVENT_FIELDS = `id indexInBlock phase pallet method args call { id pallet 
 
 // newest first by chain position. event indices run across the whole
 // block, so they already follow the extrinsic order
-const TIMELINE_ORDER = '[block_height_DESC, indexInBlock_DESC]'
+const TIMELINE_ORDER = '[blockHeight_DESC, indexInBlock_DESC]'
 
 export interface Slice {
     limit: number
@@ -812,36 +831,103 @@ export interface ExtrinsicDetailRow extends ExtrinsicRow {
     paysFee: string
 }
 
-export async function blockDetail(idOrHash: string, page: Slice) {
+export type BlockTab = 'extrinsics' | 'transfers' | 'tokens' | 'nfts' | 'events' | 'logs'
+
+export async function blockDetail(idOrHash: string, page: Slice, rawTab = '') {
     const byHeight = /^\d+$/.test(idOrHash)
     const where = byHeight ? '{height_eq: $height}' : '{OR: [{hash_eq: $hash}, {evmHash_eq: $hash}]}'
-    const data = await gql<{
-        blocks: BlockDetailRow[]
-        extrinsics: ExtrinsicRow[]
-        transfers: TransferRow[]
-        transferCount: {totalCount: number}
-        tokenTransfers: TokenTransferRow[]
-        tokenTransferCount: {totalCount: number}
-        nftTransfers: NftTransferRow[]
-        nftTransferCount: {totalCount: number}
-        events: EventRow[]
-        minedObjects: {protocol: string; vertexCount: number; vertices: string}[]
-    }>(
-        `query (${byHeight ? '$height: Int!' : '$hash: String!'}, $limit: Int!, $offset: Int!) {
+    const {blocks} = await gql<{blocks: BlockDetailRow[]}>(
+        `query (${byHeight ? '$height: Int!' : '$hash: String!'}) {
             blocks(where: ${where}, limit: 1) { ${BLOCK_FIELDS} logs size weightNormalRefTime weightNormalProofSize weightOperationalRefTime weightOperationalProofSize weightMandatoryRefTime weightMandatoryProofSize }
-            extrinsics(where: {block: ${where}}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EXTRINSIC_FIELDS} }
-            transfers(where: {block: ${where}}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }
-            transferCount: transfersConnection(where: {block: ${where}}, orderBy: id_ASC) { totalCount }
-            tokenTransfers(where: {block: ${where}}, orderBy: ${LOG_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }
-            tokenTransferCount: tokenTransfersConnection(where: {block: ${where}}, orderBy: id_ASC) { totalCount }
-            nftTransfers(where: {block: ${where}}, orderBy: ${NFT_LOG_ORDER}, limit: $limit, offset: $offset) { ${NFT_TRANSFER_FIELDS} }
-            nftTransferCount: nftTransfersConnection(where: {block: ${where}}, orderBy: id_ASC) { totalCount }
-            events(where: {block: ${where}}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }
-            minedObjects(where: {block: ${where}}, limit: 1) { protocol vertexCount vertices }
         }`,
-        {...(byHeight ? {height: Number(idOrHash)} : {hash: idOrHash.toLowerCase()}), limit: page.limit, offset: page.offset}
+        byHeight ? {height: Number(idOrHash)} : {hash: idOrHash.toLowerCase()}
     )
-    return {...data, minedObjects: await withTopology(data.minedObjects)}
+    const block = blocks[0]
+    if (!block) {
+        return {
+            blocks: [] as BlockDetailRow[],
+            extrinsics: [] as ExtrinsicRow[],
+            transfers: [] as TransferRow[],
+            transferCount: {totalCount: 0},
+            tokenTransfers: [] as TokenTransferRow[],
+            tokenTransferCount: {totalCount: 0},
+            nftTransfers: [] as NftTransferRow[],
+            nftTransferCount: {totalCount: 0},
+            events: [] as EventRow[],
+            minedObjects: [] as {protocol: string; vertexCount: number; vertices: string; topology: TopologyRow}[],
+            callMix: {failed: 0, pallets: [] as PalletCount[]},
+        }
+    }
+    const wanted: BlockTab = rawTab === 'transfers' || rawTab === 'tokens' || rawTab === 'nfts' || rawTab === 'events' || rawTab === 'logs' ? rawTab : 'extrinsics'
+    const tabField =
+        wanted === 'extrinsics'
+            ? `extrinsics(where: {blockHeight_eq: $height}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EXTRINSIC_FIELDS} }`
+            : wanted === 'transfers'
+              ? `transfers(where: {blockHeight_eq: $height}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }`
+              : wanted === 'tokens'
+                ? `tokenTransfers(where: {blockHeight_eq: $height}, orderBy: ${LOG_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }`
+                : wanted === 'nfts'
+                  ? `nftTransfers(where: {blockHeight_eq: $height}, orderBy: ${NFT_LOG_ORDER}, limit: $limit, offset: $offset) { ${NFT_TRANSFER_FIELDS} }`
+                  : wanted === 'events'
+                    ? `events(where: {blockHeight_eq: $height}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }`
+                    : ''
+    const needsPaging = wanted !== 'logs'
+    const sub = await gql<{
+        extrinsics?: ExtrinsicRow[]
+        transfers?: TransferRow[]
+        transferCount: {totalCount: number}
+        tokenTransfers?: TokenTransferRow[]
+        tokenTransferCount: {totalCount: number}
+        nftTransfers?: NftTransferRow[]
+        nftTransferCount: {totalCount: number}
+        events?: EventRow[]
+        minedObjects: {protocol: string; vertexCount: number; vertices: string}[]
+        failed: {totalCount: number}
+        blockCalls: {pallet: string}[]
+    }>(
+        `query ($blockId: String!, $height: Int!${needsPaging ? ', $limit: Int!, $offset: Int!' : ''}) {
+            ${tabField}
+            transferCount: transfersConnection(where: {blockHeight_eq: $height}, orderBy: id_ASC) { totalCount }
+            tokenTransferCount: tokenTransfersConnection(where: {blockHeight_eq: $height}, orderBy: id_ASC) { totalCount }
+            nftTransferCount: nftTransfersConnection(where: {blockHeight_eq: $height}, orderBy: id_ASC) { totalCount }
+            minedObjects(where: {id_eq: $blockId}, limit: 1) { protocol vertexCount vertices }
+            failed: extrinsicsConnection(where: {blockHeight_eq: $height, success_eq: false}, orderBy: id_ASC) { totalCount }
+            blockCalls: calls(where: {blockId_eq: $blockId}, limit: 10000) { pallet }
+        }`,
+        needsPaging ? {blockId: block.id, height: block.height, limit: page.limit, offset: page.offset} : {blockId: block.id, height: block.height}
+    )
+    let extrinsics = sub.extrinsics ?? []
+    const hiddenTab =
+        (wanted === 'transfers' && sub.transferCount.totalCount === 0) ||
+        (wanted === 'tokens' && sub.tokenTransferCount.totalCount === 0) ||
+        (wanted === 'nfts' && sub.nftTransferCount.totalCount === 0)
+    if (hiddenTab) {
+        const fb = await gql<{extrinsics: ExtrinsicRow[]}>(
+            `query ($height: Int!, $limit: Int!, $offset: Int!) {
+                extrinsics(where: {blockHeight_eq: $height}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EXTRINSIC_FIELDS} }
+            }`,
+            {height: block.height, limit: page.limit, offset: page.offset}
+        )
+        extrinsics = fb.extrinsics
+    }
+    const tally = new Map<string, number>()
+    for (const {pallet} of sub.blockCalls) tally.set(pallet, (tally.get(pallet) ?? 0) + 1)
+    const pallets = [...tally.entries()]
+        .map(([pallet, count]) => ({pallet, count}))
+        .sort((a, b) => b.count - a.count || a.pallet.localeCompare(b.pallet))
+    return {
+        blocks,
+        extrinsics,
+        transfers: sub.transfers ?? [],
+        transferCount: sub.transferCount,
+        tokenTransfers: sub.tokenTransfers ?? [],
+        tokenTransferCount: sub.tokenTransferCount,
+        nftTransfers: sub.nftTransfers ?? [],
+        nftTransferCount: sub.nftTransferCount,
+        events: sub.events ?? [],
+        minedObjects: await withTopology(sub.minedObjects),
+        callMix: {failed: sub.failed.totalCount, pallets},
+    }
 }
 
 export interface PalletCount {
@@ -852,22 +938,6 @@ export interface PalletCount {
 export interface BlockCallMix {
     failed: number
     pallets: PalletCount[]
-}
-
-export async function blockCallMix(blockId: string, pallets: string[]): Promise<BlockCallMix> {
-    const tallies = pallets.map((p, i) => `p${i}: callsConnection(where: {blockId_eq: $blockId, pallet_eq: ${JSON.stringify(p)}}, orderBy: id_ASC) { totalCount }`)
-    const raw = await gql<Record<string, {totalCount: number}>>(
-        `query ($blockId: String!) {
-            failed: extrinsicsConnection(where: {blockId_eq: $blockId, success_eq: false}, orderBy: id_ASC) { totalCount }
-            ${tallies.join('\n            ')}
-        }`,
-        {blockId}
-    )
-    const counts = pallets
-        .map((pallet, i) => ({pallet, count: raw[`p${i}`]?.totalCount ?? 0}))
-        .filter(p => p.count > 0)
-        .sort((a, b) => b.count - a.count || a.pallet.localeCompare(b.pallet))
-    return {failed: raw.failed.totalCount, pallets: counts}
 }
 
 export interface PreimageHit {
@@ -942,7 +1012,7 @@ export async function runtimeHistory(): Promise<RuntimeHistoryRow[]> {
         hasUpgrades
             ? `query ($firstBlocks: [Int!], $upgradeBlocks: [Int!], $upgradeSpecs: [Int!]) {
                 blocks(where: {height_in: $firstBlocks}, limit: ${Math.max(firstBlocks.length, 1)}) { height timestamp }
-                events(where: {pallet_eq: "System", method_eq: "CodeUpdated", block: {height_in: $upgradeBlocks}}, orderBy: id_ASC, limit: ${upgradeBlocks.length * 4}) { id indexInBlock block { height timestamp } extrinsic { id } }
+                events(where: {pallet_eq: "System", method_eq: "CodeUpdated", blockHeight_in: $upgradeBlocks}, orderBy: id_ASC, limit: ${upgradeBlocks.length * 4}) { id indexInBlock block { height timestamp } extrinsic { id } }
                 referendums(where: {proposalRuntime: {specVersion_in: $upgradeSpecs}, status_eq: Approved}, orderBy: index_DESC, limit: ${upgradeSpecs.length * 4}) { index title enactsAt enactmentStatus proposalRuntime { id specVersion } }
             }`
             : `query ($firstBlocks: [Int!]) {
@@ -1006,7 +1076,7 @@ export async function preimageNotes(hash: string): Promise<{height: number; extr
 /** The note_preimage calls of an extrinsic with their bytes and the runtime they ran under. */
 export async function preimageNoteCalls(extrinsic: string): Promise<{id: string; bytes: string; specVersion: number}[]> {
     const {calls} = await gql<{calls: {id: string; args: {bytes: string}; block: {specVersion: number}}[]}>(
-        `query ($extrinsic: String!) { calls(where: {extrinsic: {id_eq: $extrinsic}, pallet_eq: "Preimage", method_eq: "note_preimage"}, limit: 100) { id args block { specVersion } } }`,
+        `query ($extrinsic: String!) { calls(where: {extrinsicId_eq: $extrinsic, pallet_eq: "Preimage", method_eq: "note_preimage"}, limit: 100) { id args block { specVersion } } }`,
         {extrinsic}
     )
     return calls.map(c => ({id: c.id, bytes: c.args.bytes, specVersion: c.block.specVersion}))
@@ -1095,46 +1165,125 @@ export interface RemarkCallRow {
 
 // squid pads every step of a call's address into its id, so id order is the
 // call tree in preorder and a page of it keeps each call at its own depth
-export function extrinsicDetail(height: number, index: number, page: Slice) {
-    const of = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}}`
-    const msigOf = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}, pallet_eq: "Multisig"}`
-    const remarkOf = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}, pallet_eq: "System", method_in: ["remark", "remark_with_event"]}`
-    return gql<{
-        extrinsics: ExtrinsicDetailRow[]
-        transfers: TransferRow[]
+export async function extrinsicDetail(height: number, index: number, page: Slice, rawTab = '') {
+    const {extrinsics} = await gql<{extrinsics: ExtrinsicDetailRow[]}>(
+        `query ($height: Int!, $index: Int!) {
+            extrinsics(where: {blockHeight_eq: $height, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} length refTime proofSize dispatchClass paysFee }
+        }`,
+        {height, index}
+    )
+    const x = extrinsics[0]
+    if (!x) {
+        return {
+            extrinsics: [] as ExtrinsicDetailRow[],
+            transfers: [] as TransferRow[],
+            transferCount: {totalCount: 0},
+            calls: [] as CallRow[],
+            callCount: {totalCount: 0},
+            remarks: [] as RemarkCallRow[],
+            events: [] as EventRow[],
+            eventCount: {totalCount: 0},
+            msigEvents: [] as ExtrinsicMsigEvent[],
+            evm: [] as {id: string}[],
+        }
+    }
+    const of = '{extrinsicId_eq: $id}'
+    const msigOf = '{extrinsicId_eq: $id, pallet_eq: "Multisig"}'
+    const remarkOf = '{extrinsicId_eq: $id, pallet_eq: "System", method_in: ["remark", "remark_with_event"]}'
+    const wantTransfers = rawTab === '' || rawTab === 'transfers'
+    const wantCalls = rawTab === '' || rawTab === 'calls' || (rawTab !== 'transfers' && rawTab !== 'multisig' && rawTab !== 'events')
+    const wantEvents = rawTab === 'events'
+    const needsPaging = wantTransfers || wantCalls || wantEvents
+    const sub = await gql<{
+        transfers?: TransferRow[]
         transferCount: {totalCount: number}
-        calls: CallRow[]
+        calls?: CallRow[]
         callCount: {totalCount: number}
         remarks: RemarkCallRow[]
-        events: EventRow[]
+        events?: EventRow[]
         eventCount: {totalCount: number}
         msigEvents: ExtrinsicMsigEvent[]
         evm: {id: string}[]
     }>(
-        `query ($height: Int!, $index: Int!, $limit: Int!, $offset: Int!) {
-            extrinsics(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} length refTime proofSize dispatchClass paysFee }
-            transfers(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }
+        `query ($id: String!${needsPaging ? ', $limit: Int!, $offset: Int!' : ''}) {
+            ${wantTransfers ? `transfers(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }` : ''}
             transferCount: transfersConnection(where: ${of}, orderBy: id_ASC) { totalCount }
-            calls(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${CALL_FIELDS} }
+            ${wantCalls ? `calls(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${CALL_FIELDS} }` : ''}
             callCount: callsConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             remarks: calls(where: ${remarkOf}, orderBy: id_ASC, limit: 20) { id args }
-            events(where: ${of}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }
+            ${wantEvents ? `events(where: ${of}, orderBy: indexInBlock_ASC, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }` : ''}
             eventCount: eventsConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             msigEvents: events(where: ${msigOf}, orderBy: indexInBlock_ASC, limit: 100) { id pallet method args call { id pallet method args } }
             evm: evmTransactions(where: ${of}, limit: 1) { id }
         }`,
-        {height, index, limit: page.limit, offset: page.offset}
+        needsPaging ? {id: x.id, limit: page.limit, offset: page.offset} : {id: x.id}
     )
+    let calls = sub.calls ?? []
+    let transfers = sub.transfers ?? []
+    const hiddenRequested =
+        (rawTab === 'transfers' && sub.transferCount.totalCount === 0) ||
+        (rawTab === 'multisig' && sub.msigEvents.length === 0)
+    if (hiddenRequested) {
+        if (sub.transferCount.totalCount > 0 && !wantTransfers) {
+            const fb = await gql<{transfers: TransferRow[]}>(
+                `query ($id: String!, $limit: Int!, $offset: Int!) {
+                    transfers(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }
+                }`,
+                {id: x.id, limit: page.limit, offset: page.offset}
+            )
+            transfers = fb.transfers
+        } else if (sub.transferCount.totalCount === 0 && sub.msigEvents.length === 0 && !wantCalls) {
+            const fb = await gql<{calls: CallRow[]}>(
+                `query ($id: String!, $limit: Int!, $offset: Int!) {
+                    calls(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${CALL_FIELDS} }
+                }`,
+                {id: x.id, limit: page.limit, offset: page.offset}
+            )
+            calls = fb.calls
+        }
+    }
+    return {
+        extrinsics,
+        transfers,
+        transferCount: sub.transferCount,
+        calls,
+        callCount: sub.callCount,
+        remarks: sub.remarks,
+        events: sub.events ?? [],
+        eventCount: sub.eventCount,
+        msigEvents: sub.msigEvents,
+        evm: sub.evm,
+    }
 }
 
 export const PREVIEW_LIMIT = 5
 
-export function extrinsicPreview(height: number, index: number) {
-    const of = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}}`
-    const remarkOf = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}, pallet_eq: "System", method_in: ["remark", "remark_with_event"]}`
-    const executedOf = `{extrinsic: {block: {height_eq: $height}, indexInBlock_eq: $index}, pallet_eq: "Ethereum", method_eq: "Executed"}`
-    return gql<{
-        extrinsics: ExtrinsicDetailRow[]
+export async function extrinsicPreview(height: number, index: number) {
+    const {extrinsics} = await gql<{extrinsics: ExtrinsicDetailRow[]}>(
+        `query ($height: Int!, $index: Int!) {
+            extrinsics(where: {blockHeight_eq: $height, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} length refTime proofSize dispatchClass paysFee }
+        }`,
+        {height, index}
+    )
+    const x = extrinsics[0]
+    if (!x) {
+        return {
+            extrinsics: [] as ExtrinsicDetailRow[],
+            transfers: [] as TransferRow[],
+            transferCount: {totalCount: 0},
+            tokenTransfers: [] as TokenTransferRow[],
+            tokenTransferCount: {totalCount: 0},
+            calls: [] as CallRow[],
+            callCount: {totalCount: 0},
+            remarks: [] as RemarkCallRow[],
+            evm: [] as EvmTxRow[],
+            evmExecuted: [] as {args: {extraData?: unknown} | null}[],
+        }
+    }
+    const of = '{extrinsicId_eq: $id}'
+    const remarkOf = '{extrinsicId_eq: $id, pallet_eq: "System", method_in: ["remark", "remark_with_event"]}'
+    const executedOf = '{extrinsicId_eq: $id, pallet_eq: "Ethereum", method_eq: "Executed"}'
+    const sub = await gql<{
         transfers: TransferRow[]
         transferCount: {totalCount: number}
         tokenTransfers: TokenTransferRow[]
@@ -1145,8 +1294,7 @@ export function extrinsicPreview(height: number, index: number) {
         evm: EvmTxRow[]
         evmExecuted: {args: {extraData?: unknown} | null}[]
     }>(
-        `query ($height: Int!, $index: Int!, $limit: Int!) {
-            extrinsics(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} length refTime proofSize dispatchClass paysFee }
+        `query ($id: String!, $limit: Int!) {
             transfers(where: ${of}, orderBy: id_ASC, limit: $limit) { ${TRANSFER_FIELDS} }
             transferCount: transfersConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             tokenTransfers(where: ${of}, orderBy: ${LOG_ORDER}, limit: $limit) { ${TOKEN_TRANSFER_FIELDS} }
@@ -1157,8 +1305,9 @@ export function extrinsicPreview(height: number, index: number) {
             evm: evmTransactions(where: ${of}, limit: 1) { ${EVM_TX_FIELDS} }
             evmExecuted: events(where: ${executedOf}, orderBy: indexInBlock_ASC, limit: 1) { args }
         }`,
-        {height, index, limit: PREVIEW_LIMIT}
+        {id: x.id, limit: PREVIEW_LIMIT}
     )
+    return {extrinsics, ...sub}
 }
 
 export interface Neighbors {
@@ -1293,7 +1442,7 @@ export async function extrinsicMultisigOps(
 export function eventDetail(height: number, index: number) {
     return gql<{events: EventRow[]}>(
         `query ($height: Int!, $index: Int!) {
-            events(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { ${EVENT_FIELDS} }
+            events(where: {blockHeight_eq: $height, indexInBlock_eq: $index}, limit: 1) { ${EVENT_FIELDS} }
         }`,
         {height, index}
     )
@@ -2052,10 +2201,10 @@ export async function transfersPage(
 }> {
     const vars = ['$limit: Int!', '$offset: Int!', '$head: Int!']
     const fields = [
-        `nativeTotal: transfersConnection(where: {block: {height_lte: $head}}, orderBy: id_ASC) { totalCount }`,
-        `erc20Total: tokenTransfersConnection(where: {block: {height_lte: $head}}, orderBy: id_ASC) { totalCount }`,
-        `erc721Total: nftTransfersConnection(where: {standard_eq: "ERC721", block: {height_lte: $head}}, orderBy: id_ASC) { totalCount }`,
-        `erc1155Total: nftTransfersConnection(where: {standard_eq: "ERC1155", block: {height_lte: $head}}, orderBy: id_ASC) { totalCount }`,
+        `headBlock: blocks(where: {height_eq: $head}, limit: 1) { cumTransfers }`,
+        `erc20Total: tokenTransfersConnection(where: {blockHeight_lte: $head}, orderBy: id_ASC) { totalCount }`,
+        `erc721Total: nftTransfersConnection(where: {standard_eq: "ERC721", blockHeight_lte: $head}, orderBy: id_ASC) { totalCount }`,
+        `erc1155Total: nftTransfersConnection(where: {standard_eq: "ERC1155", blockHeight_lte: $head}, orderBy: id_ASC) { totalCount }`,
     ]
     const values: Record<string, unknown> = {limit, offset, head}
 
@@ -2067,7 +2216,7 @@ export async function transfersPage(
 
     if (yesterday != null) {
         vars.push('$yesterdayId: String!', '$yStart: DateTime!', '$yEnd: DateTime!')
-        const yWhere = 'timestamp_gte: $yStart, timestamp_lt: $yEnd, block: {height_lte: $head}'
+        const yWhere = 'timestamp_gte: $yStart, timestamp_lt: $yEnd, blockHeight_lte: $head'
         fields.push(
             `yesterdayDaily: dailyStats(where: {id_eq: $yesterdayId}, limit: 1) { transfers transferVolume }`,
             `yesterdayErc20: tokenTransfersConnection(where: {${yWhere}}, orderBy: id_ASC) { totalCount }`,
@@ -2079,20 +2228,20 @@ export async function transfersPage(
     }
 
     if (tab === 'native') {
-        fields.push(`transfers(where: {block: {height_lte: $head}}, orderBy: ${TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }`)
+        fields.push(`transfers(where: {blockHeight_lte: $head}, orderBy: ${TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }`)
     } else if (tab === 'erc20') {
-        const erc20Where = hideRisky ? `{AND: [{block: {height_lte: $head}}, ${NOT_POISONING}]}` : '{block: {height_lte: $head}}'
+        const erc20Where = hideRisky ? `{AND: [{blockHeight_lte: $head}, ${NOT_POISONING}]}` : '{blockHeight_lte: $head}'
         fields.push(`tokenTransfers(where: ${erc20Where}, orderBy: ${TOKEN_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${TOKEN_TRANSFER_FIELDS} }`)
         if (hideRisky) {
             fields.push(`erc20Filtered: tokenTransfersConnection(where: ${erc20Where}, orderBy: id_ASC) { totalCount }`)
         }
     } else {
         const standard = tab === 'erc721' ? 'ERC721' : 'ERC1155'
-        fields.push(`nftTransfers(where: {standard_eq: "${standard}", block: {height_lte: $head}}, orderBy: ${NFT_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${NFT_TRANSFER_FIELDS} }`)
+        fields.push(`nftTransfers(where: {standard_eq: "${standard}", blockHeight_lte: $head}, orderBy: ${NFT_TRANSFER_ORDER}, limit: $limit, offset: $offset) { ${NFT_TRANSFER_FIELDS} }`)
     }
 
     const raw = await gql<{
-        nativeTotal: {totalCount: number}
+        headBlock: {cumTransfers: string}[]
         erc20Total: {totalCount: number}
         erc721Total: {totalCount: number}
         erc1155Total: {totalCount: number}
@@ -2106,7 +2255,7 @@ export async function transfersPage(
         nftTransfers?: NftTransferRow[]
     }>(`query (${vars.join(', ')}) {\n            ${fields.join('\n            ')}\n        }`, values)
 
-    const native = raw.nativeTotal.totalCount
+    const native = Number(BigInt(raw.headBlock[0]?.cumTransfers ?? '0'))
     const erc20 = raw.erc20Total.totalCount
     const erc721 = raw.erc721Total.totalCount
     const erc1155 = raw.erc1155Total.totalCount
@@ -3102,14 +3251,59 @@ export async function counterpartyTokens(address: string) {
     return holders.map(h => h.token)
 }
 
-export interface CallKindRow {
+export interface KindRef {
     id: string
     pallet: string
     method: string
 }
 
+export interface CallKindRow extends KindRef {
+    total: number
+    rootTotal: number
+    successTotal: number
+    failedTotal: number
+    unappliedTotal: number
+    rootSuccessTotal: number
+    rootFailedTotal: number
+    rootUnappliedTotal: number
+}
+
+export interface EventKindRow extends KindRef {
+    total: number
+}
+
 export function callKinds() {
-    return gql<{callKinds: CallKindRow[]}>(`query { callKinds(orderBy: id_ASC, limit: 1000) { id pallet method } }`)
+    return gql<{callKinds: CallKindRow[]}>(
+        `query { callKinds(orderBy: id_ASC, limit: 1000) { id pallet method total rootTotal successTotal failedTotal unappliedTotal rootSuccessTotal rootFailedTotal rootUnappliedTotal } }`
+    )
+}
+
+interface HeightRange {
+    min?: number
+    max?: number
+}
+
+async function blockHeightRange(after?: string, before?: string): Promise<HeightRange | null> {
+    if (!after && !before) return {}
+    const vars: string[] = []
+    const fields: string[] = []
+    const values: Record<string, string> = {}
+    if (after) {
+        vars.push('$after: DateTime!')
+        fields.push('lo: blocks(where: {timestamp_gte: $after}, orderBy: timestamp_ASC, limit: 1) { height }')
+        values.after = `${after}T00:00:00.000Z`
+    }
+    if (before) {
+        vars.push('$before: DateTime!')
+        fields.push('hi: blocks(where: {timestamp_lte: $before}, orderBy: timestamp_DESC, limit: 1) { height }')
+        values.before = `${before}T23:59:59.999Z`
+    }
+    const res = await gql<{lo?: {height: number}[]; hi?: {height: number}[]}>(`query (${vars.join(', ')}) { ${fields.join(' ')} }`, values)
+    const min = after ? res.lo?.[0]?.height : undefined
+    const max = before ? res.hi?.[0]?.height : undefined
+    if ((after && min == null) || (before && max == null)) return null
+    if (min != null && max != null && min > max) return null
+    return {min, max}
 }
 
 export interface ExtrinsicFilter {
@@ -3124,21 +3318,32 @@ export interface ExtrinsicFilter {
 // every value here is checked against the call list or a shape before it lands
 // in the query, so the clause can be built by hand. a call reaches its signer
 // through the extrinsic
-function filterParts(f: ExtrinsicFilter, on: 'extrinsic' | 'call', skipCall = false): string[] {
+function filterParts(f: ExtrinsicFilter, on: 'extrinsic' | 'call', range: HeightRange, skipCall = false): string[] {
     const parts: string[] = []
     if (f.pallet && !skipCall) parts.push(`pallet_eq: "${f.pallet}"`)
     if (f.method && !skipCall) parts.push(`method_eq: "${f.method}"`)
-    if (f.signer) parts.push(on === 'call' ? `extrinsic: {signer: {id_eq: "${f.signer}"}}` : `signer: {id_eq: "${f.signer}"}`)
+    if (f.signer) parts.push(on === 'call' ? `extrinsic: {signerId_eq: "${f.signer}"}` : `signer: {id_eq: "${f.signer}"}`)
     if (f.result === 'unapplied') parts.push('success_isNull: true')
     else if (f.result) parts.push(`success_eq: ${f.result === 'success'}`)
-    const span: string[] = []
-    if (f.after) span.push(`timestamp_gte: "${f.after}T00:00:00.000Z"`)
-    if (f.before) span.push(`timestamp_lte: "${f.before}T23:59:59.999Z"`)
-    if (span.length) parts.push(`block: {${span.join(', ')}}`)
+    if (range.min != null) parts.push(`blockHeight_gte: ${range.min}`)
+    if (range.max != null) parts.push(`blockHeight_lte: ${range.max}`)
     return parts
 }
 
 const clause = (parts: string[]) => (parts.length ? `where: {${parts.join(', ')}}, ` : '')
+
+function callKindCount(k: CallKindRow, result: ExtrinsicFilter['result'], rootOnly: boolean): number {
+    if (rootOnly) {
+        if (result === 'success') return k.rootSuccessTotal
+        if (result === 'failed') return k.rootFailedTotal
+        if (result === 'unapplied') return k.rootUnappliedTotal
+        return k.rootTotal
+    }
+    if (result === 'success') return k.successTotal
+    if (result === 'failed') return k.failedTotal
+    if (result === 'unapplied') return k.unappliedTotal
+    return k.total
+}
 
 interface CallHit {
     id: string
@@ -3170,19 +3375,40 @@ const callRow = ({id, address, pallet, method, success, block, extrinsic: x, ref
 // spread over one row per call, and so does asking for calls that never took
 // effect, which only sit under a root. Otherwise the list stays one row per root,
 // an extrinsic or an enactment, and a signer rules out every enactment
-export async function extrinsicsPage(limit: number, offset: number, f: ExtrinsicFilter, pallets: string[]) {
+export async function extrinsicsPage(limit: number, offset: number, f: ExtrinsicFilter, kinds: CallKindRow[]) {
+    const pallets = [...new Set(kinds.map(k => k.pallet))].sort()
     const anyDepth = !!(f.pallet || f.method || f.result === 'unapplied')
     const byCall = anyDepth || !f.signer
-    const w = clause([...filterParts(f, byCall ? 'call' : 'extrinsic'), ...(anyDepth || !byCall ? [] : ['parent_isNull: true'])])
+    const range = await blockHeightRange(f.after, f.before)
+    if (range == null) {
+        return {rows: [] as ExtrinsicRow[], total: 0, counts: Object.fromEntries(pallets.map(p => [p, 0]))}
+    }
+    const w = clause([...filterParts(f, byCall ? 'call' : 'extrinsic', range), ...(anyDepth || !byCall ? [] : ['parent_isNull: true'])])
+    const precounted = !f.signer && !f.after && !f.before && kinds.length > 0
+    if (precounted) {
+        const total = kinds
+            .filter(k => (!f.pallet || k.pallet === f.pallet) && (!f.method || k.method === f.method))
+            .reduce((n, k) => n + callKindCount(k, f.result, !anyDepth), 0)
+        const counts: Record<string, number> = Object.fromEntries(pallets.map(p => [p, 0]))
+        for (const k of kinds) counts[k.pallet] += callKindCount(k, f.result, false)
+        const {rows} = await gql<{rows: CallHit[]}>(
+            `query ($limit: Int!, $offset: Int!) {
+                rows: calls(${w}orderBy: [blockHeight_DESC, extrinsicIndex_DESC_NULLS_LAST, id_ASC], limit: $limit, offset: $offset) { id address pallet method success block { height timestamp specVersion } extrinsic { ${EXTRINSIC_FIELDS} } referendum { index } }
+            }`,
+            {limit, offset}
+        )
+        return {rows: rows.map(callRow), total, counts}
+    }
     // each pallet option counts the calls it would show, with the other filters still on
-    const others = filterParts(f, 'call', true)
+    const others = filterParts(f, 'call', range, true)
+    const connOrder = f.signer ? 'extrinsic_id_ASC' : 'blockHeight_DESC'
     const tallies = pallets.map(
-        (p, i) => `p${i}: callsConnection(${clause([...others, `pallet_eq: "${p}"`])}orderBy: id_ASC) { totalCount }`
+        (p, i) => `p${i}: callsConnection(${clause([...others, `pallet_eq: "${p}"`])}orderBy: ${connOrder}) { totalCount }`
     )
     const rows = byCall
-        ? `rows: calls(${w}orderBy: [block_height_DESC, extrinsic_indexInBlock_DESC_NULLS_LAST, id_ASC], limit: $limit, offset: $offset) { id address pallet method success block { height timestamp specVersion } extrinsic { ${EXTRINSIC_FIELDS} } referendum { index } }
-            conn: callsConnection(${w}orderBy: id_ASC) { totalCount }`
-        : `rows: extrinsics(${w}orderBy: ${TIMELINE_ORDER}, limit: $limit, offset: $offset) { ${EXTRINSIC_FIELDS} }
+        ? `rows: calls(${w}orderBy: [blockHeight_DESC, extrinsicIndex_DESC_NULLS_LAST, id_ASC], limit: $limit, offset: $offset) { id address pallet method success block { height timestamp specVersion } extrinsic { ${EXTRINSIC_FIELDS} } referendum { index } }
+            conn: callsConnection(${w}orderBy: ${connOrder}) { totalCount }`
+        : `rows: extrinsics(${w}orderBy: id_DESC, limit: $limit, offset: $offset) { ${EXTRINSIC_FIELDS} }
             conn: extrinsicsConnection(${w}orderBy: id_ASC) { totalCount }`
     const raw = await gql<Record<string, never>>(
         `query ($limit: Int!, $offset: Int!) {
@@ -3200,7 +3426,7 @@ export async function extrinsicsPage(limit: number, offset: number, f: Extrinsic
 }
 
 export function eventKinds() {
-    return gql<{eventKinds: CallKindRow[]}>(`query { eventKinds(orderBy: id_ASC, limit: 1000) { id pallet method } }`)
+    return gql<{eventKinds: EventKindRow[]}>(`query { eventKinds(orderBy: id_ASC, limit: 1000) { id pallet method total } }`)
 }
 
 export interface EventFilter {
@@ -3212,27 +3438,45 @@ export interface EventFilter {
 }
 
 // every value here is checked against the event list or a shape before it lands in the query
-function eventParts(f: EventFilter, skipKind = false): string[] {
+function eventParts(f: EventFilter, range: HeightRange, skipKind = false): string[] {
     const parts: string[] = []
     if (f.pallet && !skipKind) parts.push(`pallet_eq: "${f.pallet}"`)
     if (f.method && !skipKind) parts.push(`method_eq: "${f.method}"`)
     if (f.phase) parts.push(`phase_eq: "${f.phase}"`)
-    const span: string[] = []
-    if (f.after) span.push(`timestamp_gte: "${f.after}T00:00:00.000Z"`)
-    if (f.before) span.push(`timestamp_lte: "${f.before}T23:59:59.999Z"`)
-    if (span.length) parts.push(`block: {${span.join(', ')}}`)
+    if (range.min != null) parts.push(`blockHeight_gte: ${range.min}`)
+    if (range.max != null) parts.push(`blockHeight_lte: ${range.max}`)
     return parts
 }
 
-export async function eventsPage(limit: number, offset: number, f: EventFilter, pallets: string[]) {
-    const w = clause(eventParts(f))
+export async function eventsPage(limit: number, offset: number, f: EventFilter, kinds: EventKindRow[]) {
+    const pallets = [...new Set(kinds.map(k => k.pallet))].sort()
+    const range = await blockHeightRange(f.after, f.before)
+    if (range == null) {
+        return {rows: [] as EventRow[], total: 0, counts: Object.fromEntries(pallets.map(p => [p, 0]))}
+    }
+    const w = clause(eventParts(f, range))
+    const precounted = !f.phase && !f.after && !f.before && kinds.length > 0
+    if (precounted) {
+        const total = kinds
+            .filter(k => (!f.pallet || k.pallet === f.pallet) && (!f.method || k.method === f.method))
+            .reduce((n, k) => n + k.total, 0)
+        const counts: Record<string, number> = Object.fromEntries(pallets.map(p => [p, 0]))
+        for (const k of kinds) counts[k.pallet] += k.total
+        const {rows} = await gql<{rows: EventRow[]}>(
+            `query ($limit: Int!, $offset: Int!) {
+                rows: events(${w}orderBy: ${TIMELINE_ORDER}, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }
+            }`,
+            {limit, offset}
+        )
+        return {rows, total, counts}
+    }
     // each pallet option counts what it would show, with the other filters still on
-    const others = eventParts(f, true)
-    const tallies = pallets.map((p, i) => `p${i}: eventsConnection(${clause([...others, `pallet_eq: "${p}"`])}orderBy: id_ASC) { totalCount }`)
+    const others = eventParts(f, range, true)
+    const tallies = pallets.map((p, i) => `p${i}: eventsConnection(${clause([...others, `pallet_eq: "${p}"`])}orderBy: blockHeight_DESC) { totalCount }`)
     const raw = await gql<Record<string, never>>(
         `query ($limit: Int!, $offset: Int!) {
             rows: events(${w}orderBy: ${TIMELINE_ORDER}, limit: $limit, offset: $offset) { ${EVENT_FIELDS} }
-            conn: eventsConnection(${w}orderBy: id_ASC) { totalCount }
+            conn: eventsConnection(${w}orderBy: blockHeight_DESC) { totalCount }
             ${tallies.join('\n            ')}
         }`,
         {limit, offset}
@@ -3930,14 +4174,14 @@ export async function evmTxsPage(
 ): Promise<{rows: EvmTxListRow[]; overview: EvmTxsOverview}> {
     const vars = ['$limit: Int!', '$offset: Int!', '$head: Int!']
     const fields = [
-        `rows: evmTransactions(where: {block: {height_lte: $head}}, orderBy: [timestamp_DESC, txIndex_DESC], limit: $limit, offset: $offset) { ${EVM_TX_FIELDS} extrinsic { fee tip } }`,
-        `total: evmTransactionsConnection(orderBy: id_ASC, where: {block: {height_lte: $head}}) { totalCount }`,
+        `rows: evmTransactions(where: {blockHeight_lte: $head}, orderBy: [timestamp_DESC, txIndex_DESC], limit: $limit, offset: $offset) { ${EVM_TX_FIELDS} extrinsic { fee tip } }`,
+        `headBlock: blocks(where: {height_eq: $head}, limit: 1) { cumEvmTxs }`,
     ]
     const values: Record<string, unknown> = {limit, offset, head}
 
     if (yesterday != null) {
         vars.push('$yesterdayId: String!', '$yStart: DateTime!', '$yEnd: DateTime!')
-        const yWhere = 'timestamp_gte: $yStart, timestamp_lt: $yEnd, block: {height_lte: $head}'
+        const yWhere = 'timestamp_gte: $yStart, timestamp_lt: $yEnd, blockHeight_lte: $head'
         fields.push(
             `yesterdayDaily: dailyStats(where: {id_eq: $yesterdayId}, limit: 1) { evmFees evmGasUsed }`,
             `yesterdayTotal: evmTransactionsConnection(orderBy: id_ASC, where: {${yWhere}}) { totalCount }`,
@@ -3952,7 +4196,7 @@ export async function evmTxsPage(
 
     const raw = await gql<{
         rows: EvmTxListRow[]
-        total: {totalCount: number}
+        headBlock: {cumEvmTxs: string}[]
         yesterdayDaily?: {evmFees: string; evmGasUsed: string}[]
         yesterdayTotal?: {totalCount: number}
         yesterdayTransfers?: {totalCount: number}
@@ -3964,7 +4208,7 @@ export async function evmTxsPage(
     return {
         rows: raw.rows,
         overview: {
-            total: raw.total.totalCount,
+            total: Number(BigInt(raw.headBlock[0]?.cumEvmTxs ?? '0')),
             yesterdayTotal: yesterday == null ? null : (raw.yesterdayTotal?.totalCount ?? 0),
             yesterdayTransfers: yesterday == null ? null : (raw.yesterdayTransfers?.totalCount ?? 0),
             yesterdayCalls: yesterday == null ? null : (raw.yesterdayCalls?.totalCount ?? 0),
@@ -4268,7 +4512,7 @@ export async function contractEventsPage(
     includeAnonymous: boolean
 ) {
     const baseParts = ['address_eq: $a']
-    if (filter.block != null) baseParts.push(`block: {height_eq: ${filter.block}}`)
+    if (filter.block != null) baseParts.push(`blockHeight_eq: ${filter.block}`)
     const pageParts = [...baseParts]
     if (filter.anonymous) pageParts.push('topic0_isNull: true')
     else if (filter.topic0) pageParts.push(`topic0_eq: "${filter.topic0}"`)
@@ -4278,7 +4522,7 @@ export async function contractEventsPage(
 
     const raw = await gql<Record<string, never>>(
         `query ($a: String!, $limit: Int!, $offset: Int!) {
-            rows: evmLogs(${clause(pageParts)}orderBy: [block_height_DESC, logIndex_DESC], limit: $limit, offset: $offset) {
+            rows: evmLogs(${clause(pageParts)}orderBy: [blockHeight_DESC, logIndex_DESC], limit: $limit, offset: $offset) {
                 id logIndex address topic0 topics data
                 block { height timestamp }
                 transaction { id to input inputSelector }
@@ -4658,7 +4902,7 @@ export async function treasurySpendDetails(rows: TreasurySpendRow[], head: numbe
             const ev = `e${i}: events(where: {pallet_eq: "Treasury", method_in: ${LOCAL_SPEND_METHODS}, args_jsonContains: {proposalIndex: ${idx}}}, orderBy: ${TIMELINE_ORDER}, limit: 50) { ${SPEND_EVENT_FIELDS} }`
             const rm =
                 r.status === 'Removed'
-                    ? [`c${i}: calls(where: {pallet_eq: "Treasury", method_eq: "remove_approval", success_eq: true, block: {height_gte: ${r.block}}, args_jsonContains: {proposalId: ${idx}}}, orderBy: [block_height_DESC, id_DESC], limit: 1) { id block { height timestamp } extrinsic { id } origin { ${ACCOUNT_REF} } }`]
+                    ? [`c${i}: calls(where: {pallet_eq: "Treasury", method_eq: "remove_approval", success_eq: true, blockHeight_gte: ${r.block}, args_jsonContains: {proposalId: ${idx}}}, orderBy: [blockHeight_DESC, id_DESC], limit: 1) { id block { height timestamp } extrinsic { id } origin { ${ACCOUNT_REF} } }`]
                     : []
             return [ev, ...rm]
         }
@@ -4828,8 +5072,8 @@ function primeTenures(prime: {account: {id: string}} | null, changes: {args: {ol
 }
 
 function tenureWhere({account, from, to}: PrimeTenure): string {
-    const bounds = [from > 0 && `height_gte: ${from}`, to != null && `height_lte: ${to}`].filter(Boolean)
-    return `{origin: {id_eq: "${account}"}${bounds.length ? `, block: {${bounds.join(', ')}}` : ''}}`
+    const bounds = [from > 0 && `blockHeight_gte: ${from}`, to != null && `blockHeight_lte: ${to}`].filter(Boolean)
+    return `{origin: {id_eq: "${account}"}${bounds.length ? `, ${bounds.join(', ')}` : ''}}`
 }
 
 const primeHolderWhere = (tenures: PrimeTenure[]) =>
@@ -4847,7 +5091,7 @@ export async function primeOverview(): Promise<PrimeOverview> {
     }>(
         `query {
             primeStates(limit: 1) { since account { ${ACCOUNT_REF} } }
-            changes: events(where: ${KEY_CHANGED_WHERE}, orderBy: [block_height_ASC, indexInBlock_ASC, id_ASC], limit: 1000) { args block { height } }
+            changes: events(where: ${KEY_CHANGED_WHERE}, orderBy: [blockHeight_ASC, indexInBlock_ASC, id_ASC], limit: 1000) { args block { height } }
             count: eventsConnection(where: ${KEY_CHANGED_WHERE}, orderBy: id_ASC) { totalCount }
         }`
     )
@@ -4878,7 +5122,7 @@ export async function primeCallsPage(tenures: PrimeTenure[], pallet: PrimePallet
     const tallies = PRIME_PALLETS.map(p => `${p}: callsConnection(where: ${primeCallsWhere(tenures, PRIME_PALLET_WHERE[p])}, orderBy: id_ASC) { totalCount }`)
     const raw = await gql<Record<string, never>>(
         `query ($limit: Int!, $offset: Int!) {
-            rows: calls(where: ${activeWhere}, orderBy: [block_height_DESC, extrinsic_indexInBlock_DESC_NULLS_LAST, id_ASC], limit: $limit, offset: $offset) { ${PRIME_CALL_FIELDS} }
+            rows: calls(where: ${activeWhere}, orderBy: [blockHeight_DESC, extrinsicIndex_DESC_NULLS_LAST, id_ASC], limit: $limit, offset: $offset) { ${PRIME_CALL_FIELDS} }
             conn: callsConnection(where: ${activeWhere}, orderBy: id_ASC) { totalCount }
             all: callsConnection(where: ${allWhere}, orderBy: id_ASC) { totalCount }
             ${tallies.join('\n            ')}
@@ -5880,7 +6124,7 @@ export function searchBlockByHeight(height: number) {
 export function searchExtrinsicAt(height: number, index: number) {
     return gql<{extrinsics: SearchExtrinsicHit[]}>(
         `query ($h: Int!, $i: Int!) {
-            extrinsics(where: {block: {height_eq: $h}, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method success block { height } }
+            extrinsics(where: {blockHeight_eq: $h, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method success block { height } }
         }`,
         {h: height, i: index}
     ).then(r => r.extrinsics[0] ?? null)
@@ -5889,7 +6133,7 @@ export function searchExtrinsicAt(height: number, index: number) {
 export function searchEventAt(height: number, index: number) {
     return gql<{events: SearchEventHit[]}>(
         `query ($h: Int!, $i: Int!) {
-            events(where: {block: {height_eq: $h}, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method phase block { height } }
+            events(where: {blockHeight_eq: $h, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method phase block { height } }
         }`,
         {h: height, i: index}
     ).then(r => r.events[0] ?? null)
@@ -5902,8 +6146,8 @@ export function searchHeightIndex(height: number, index: number) {
         childBountyById: SearchChildBountyHit | null
     }>(
         `query ($h: Int!, $i: Int!, $childId: String!) {
-            extrinsics(where: {block: {height_eq: $h}, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method success block { height } }
-            events(where: {block: {height_eq: $h}, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method phase block { height } }
+            extrinsics(where: {blockHeight_eq: $h, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method success block { height } }
+            events(where: {blockHeight_eq: $h, indexInBlock_eq: $i}, limit: 1) { id indexInBlock pallet method phase block { height } }
             childBountyById(id: $childId) { ${SEARCH_CHILD_BOUNTY_FIELDS} }
         }`,
         {h: height, i: index, childId: `${height}-${index}`}
@@ -6143,9 +6387,9 @@ export async function searchNames(q: string, page: Slice) {
         childBountyCount: {totalCount: number}
         preimages: SearchPreimageHit[]
         preimageCount: {totalCount: number}
-        callKinds: CallKindRow[]
+        callKinds: KindRef[]
         callKindCount: {totalCount: number}
-        eventKinds: CallKindRow[]
+        eventKinds: KindRef[]
         eventKindCount: {totalCount: number}
         tracks: SearchTrackHit[]
         runtimeVersions: SearchRuntimeVersionHit[]
@@ -6292,7 +6536,7 @@ const EXTRINSIC_META_FIELDS = `id indexInBlock pallet method success fee tip blo
 export function extrinsicMeta(height: number, index: number) {
     return gql<{extrinsics: ExtrinsicMetaRow[]}>(
         `query ($height: Int!, $index: Int!) {
-            extrinsics(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_META_FIELDS} }
+            extrinsics(where: {blockHeight_eq: $height, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_META_FIELDS} }
         }`,
         {height, index}
     )
@@ -6320,7 +6564,7 @@ export interface EventMetaRow {
 export function eventMeta(height: number, index: number) {
     return gql<{events: EventMetaRow[]}>(
         `query ($height: Int!, $index: Int!) {
-            events(where: {block: {height_eq: $height}, indexInBlock_eq: $index}, limit: 1) { indexInBlock pallet method phase block { height timestamp } extrinsic { id } }
+            events(where: {blockHeight_eq: $height, indexInBlock_eq: $index}, limit: 1) { indexInBlock pallet method phase block { height timestamp } extrinsic { id } }
         }`,
         {height, index}
     )

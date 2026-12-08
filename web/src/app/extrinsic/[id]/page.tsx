@@ -95,7 +95,8 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
         return <Ambiguous hash={raw} hits={extrinsics} total={conn.totalCount} pg={pg} />
     }
 
-    const data = await extrinsicDetail(Number(canonical[1]), Number(canonical[2]), {limit: pg.size, offset: pg.offset})
+    const tab = typeof sp.tab === 'string' ? sp.tab : ''
+    const data = await extrinsicDetail(Number(canonical[1]), Number(canonical[2]), {limit: pg.size, offset: pg.offset}, tab)
     const x = data.extrinsics[0]
     if (!x) notFound()
     const path = `/extrinsic/${x.block.height}-${x.indexInBlock}`

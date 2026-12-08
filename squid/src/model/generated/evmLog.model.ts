@@ -5,6 +5,8 @@ import {Block} from "./block.model"
 
 @Index_("idx_evm_log_address_log_index_bd062870", ["address", "logIndex"], {unique: false})
 @Index_("idx_evm_log_address_topic0_2af77c1c", ["address", "topic0"], {unique: false})
+@Index_("idx_evm_log_address_block_height_log_index_bfb3f795", ["address", "blockHeight", "logIndex"], {unique: false})
+@Index_("idx_evm_log_block_height_log_index_92756941", ["blockHeight", "logIndex"], {unique: false})
 @Entity_()
 export class EvmLog {
     constructor(props?: Partial<EvmLog>) {
@@ -31,6 +33,9 @@ export class EvmLog {
     @Index_("idx_evm_log_block_c9cb892d")
     @ManyToOne_(() => Block, {nullable: true})
     block!: Relation_<Block>
+
+    @IntColumn_({nullable: false})
+    blockHeight!: number
 
     /**
      * a Frontier transaction's log takes its position among the block's transaction logs, any other log takes the event index

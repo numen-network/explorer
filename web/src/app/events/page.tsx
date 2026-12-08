@@ -52,7 +52,7 @@ async function EventsPage(props: PageProps<'/events'>) {
 
     const filter: EventFilter = {pallet, method, phase, after, before}
     const pallets = [...new Set(kinds.map(k => k.pallet))].sort()
-    const {rows, total, counts} = await eventsPage(pg.size, pg.offset, filter, pallets)
+    const {rows, total, counts} = await eventsPage(pg.size, pg.offset, filter, kinds)
     const eventRows = withEventViews(rows)
     await markArgs(eventRows.map(r => r.view))
 

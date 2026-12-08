@@ -243,6 +243,7 @@ export function matchEvmLog(row, where) {
     if (where.topic0_isNull != null && (row.topic0 == null) !== where.topic0_isNull) return false
     if (where.topic0_gt != null && (row.topic0 == null || row.topic0 <= where.topic0_gt)) return false
     if (where.block?.height_eq != null && row.block?.height !== where.block.height_eq) return false
+    if (where.blockHeight_eq != null && (row.blockHeight ?? row.block?.height) !== where.blockHeight_eq) return false
     return true
 }
 

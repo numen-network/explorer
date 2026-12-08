@@ -5,6 +5,7 @@ import {Call} from "./call.model"
 import {Transfer} from "./transfer.model"
 
 @Index_("idx_extrinsic_signer_id_1437cc79", ["signer", "id"], {unique: false})
+@Index_("idx_extrinsic_block_height_index_in_block_90a9ae75", ["blockHeight", "indexInBlock"], {unique: false})
 @Entity_()
 export class Extrinsic {
     constructor(props?: Partial<Extrinsic>) {
@@ -17,6 +18,9 @@ export class Extrinsic {
     @Index_("idx_extrinsic_block_bdb25d72")
     @ManyToOne_(() => Block, {nullable: true})
     block!: Relation_<Block>
+
+    @IntColumn_({nullable: false})
+    blockHeight!: number
 
     @IntColumn_({nullable: false})
     indexInBlock!: number

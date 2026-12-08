@@ -118,8 +118,10 @@ export function runtimeStory({versions = ALL_FIXTURES, searchParams = {}}: Runti
                 if (where?.height_eq != null) return blocksByHeight.has(where.height_eq) ? [blocksByHeight.get(where.height_eq)] : []
                 return [{height: HEAD, timestamp: '2026-12-07T12:00:00.000Z', specVersion: versions.at(-1)?.specVersion ?? 10200}]
             },
-            events: ({where}: {where?: {block?: {height_in?: number[]}}} = {}) =>
-                where?.block?.height_in ? codeEvents.filter(e => where.block!.height_in!.includes(e.block.height)) : codeEvents,
+            events: ({where}: {where?: {blockHeight_in?: number[]; block?: {height_in?: number[]}}} = {}) => {
+                const hs = where?.blockHeight_in ?? where?.block?.height_in
+                return hs ? codeEvents.filter(e => hs.includes(e.block.height)) : codeEvents
+            },
             referendums: ({where}: {where?: {proposalRuntime?: {specVersion_in?: number[]}}} = {}) =>
                 where?.proposalRuntime?.specVersion_in
                     ? upgradeRefs.filter(r => where.proposalRuntime!.specVersion_in!.includes(r.proposalRuntime.specVersion))

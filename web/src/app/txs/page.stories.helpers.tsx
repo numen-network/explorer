@@ -58,7 +58,7 @@ export function txsStory(rows: unknown[], opts: TxsStoryOptions = {}) {
     return pageStory(
         {
             blocks: ({where}: {where?: {height_eq?: number}} = {}) =>
-                where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height: HEAD, timestamp: headAt, specVersion: 10200}],
+                where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH, cumEvmTxs: '0'}] : [{height: HEAD, timestamp: headAt, specVersion: 10200, cumEvmTxs: String(total)}],
             evmTransactions: rows,
             evmTransactionsConnection: ({where}: {where?: EvmTxConnectionWhere} = {}) => {
                 if (where?.timestamp_gte == null) return {totalCount: total}

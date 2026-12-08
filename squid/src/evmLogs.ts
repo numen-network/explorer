@@ -24,6 +24,7 @@ export function recordLog(batch: BatchData, log: EvmLogData, src: LogSource): vo
             transaction: src.transaction,
             extrinsic: src.extrinsic,
             block: src.block,
+            blockHeight: src.block.height,
             logIndex: src.logIndex,
             address: log.address,
             topic0: log.topics[0],

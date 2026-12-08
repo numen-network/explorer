@@ -14,7 +14,7 @@ type Mined = ReturnType<typeof mined>
 type Row = Mined['extrinsics'][number]
 type Call = Mined['calls'][number]
 type Kind = [id: string, ok: number, failed: number, unapplied?: number]
-type Where = {pallet_eq?: string; method_eq?: string; success_eq?: boolean; success_isNull?: boolean; block?: {timestamp_gte?: string; timestamp_lte?: string}}
+type Where = {pallet_eq?: string; method_eq?: string; success_eq?: boolean; success_isNull?: boolean; blockHeight_gte?: number; blockHeight_lte?: number}
 
 // the calls the chain has run, how often each succeeded and how often it failed
 const KINDS: Kind[] = [
@@ -39,7 +39,28 @@ const KINDS: Kind[] = [
     ['Vesting.vest', 11, 0],
 ]
 
-const callKinds = KINDS.map(([id]) => ({id, pallet: id.split('.')[0], method: id.split('.')[1]}))
+const callKindRows = (kinds: Kind[]) => {
+    const byId = new Map<string, Kind>()
+    for (const [id] of KINDS) byId.set(id, [id, 0, 0, 0])
+    for (const k of kinds) byId.set(k[0], k)
+    return [...byId.values()].map(([id, ok, failed, unapplied = 0]) => {
+        const total = ok + failed + unapplied
+        return {
+            id,
+            pallet: id.split('.')[0],
+            method: id.split('.')[1],
+            total,
+            rootTotal: total,
+            successTotal: ok,
+            failedTotal: failed,
+            unappliedTotal: unapplied,
+            rootSuccessTotal: ok,
+            rootFailedTotal: failed,
+            rootUnappliedTotal: unapplied,
+        }
+    })
+}
+const callKinds = callKindRows(KINDS)
 
 const matches = (id: string, where?: Where) => (!where?.pallet_eq || id.startsWith(where.pallet_eq + '.')) && (!where?.method_eq || id.endsWith('.' + where.method_eq))
 const outcome = ([, ok, failed, unapplied = 0]: Kind, where?: Where) =>
@@ -63,7 +84,7 @@ const hits = (blocks: Mined[], keep: (c: Call) => boolean) =>
 const roots = (rows: Row[]) => rows.map((x: Row) => ({id: x.id, address: [], pallet: x.pallet, method: x.method, success: x.success, block: x.block, extrinsic: x, referendum: null}))
 
 const list = (extrinsics: Row[], searchParams: Record<string, string> = {}, kinds = KINDS, calls: unknown[] = roots(extrinsics)) =>
-    pageStory({callKinds, extrinsics, calls, extrinsicsConnection: counting(kinds), callsConnection: counting(kinds)}, {searchParams})
+    pageStory({callKinds: callKindRows(kinds), extrinsics, calls, extrinsicsConnection: counting(kinds), callsConnection: counting(kinds)}, {searchParams})
 
 const RECENT = [
     mined(HEAD, [timestampSet, transfer]),
@@ -233,9 +254,9 @@ const badDay = (after: string): StoryObj => {
         ...pageStory(
             {
                 callKinds,
-                calls: ({where}: {where?: Where}) => (where?.block ? [] : roots(extrinsics)),
-                extrinsicsConnection: ({where}: {where?: Where}) => (where?.block ? {totalCount: 0} : counting(KINDS)({where})),
-                callsConnection: ({where}: {where?: Where}) => (where?.block ? {totalCount: 0} : counting(KINDS)({where})),
+                calls: ({where}: {where?: Where}) => (where?.blockHeight_gte != null || where?.blockHeight_lte != null ? [] : roots(extrinsics)),
+                extrinsicsConnection: ({where}: {where?: Where}) => (where?.blockHeight_gte != null || where?.blockHeight_lte != null ? {totalCount: 0} : counting(KINDS)({where})),
+                callsConnection: ({where}: {where?: Where}) => (where?.blockHeight_gte != null || where?.blockHeight_lte != null ? {totalCount: 0} : counting(KINDS)({where})),
             },
             {searchParams: {after}}
         ),

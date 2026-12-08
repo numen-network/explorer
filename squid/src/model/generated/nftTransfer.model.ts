@@ -9,6 +9,9 @@ import {Block} from "./block.model"
  */
 @Index_("idx_nft_transfer_collection_timestamp_log_index_25654db3", ["collection", "timestamp", "logIndex"], {unique: false})
 @Index_("idx_nft_transfer_collection_token_id_timestamp_log_ind_7f357de9", ["collection", "tokenId", "timestamp", "logIndex"], {unique: false})
+@Index_("idx_nft_transfer_block_height_log_index_858db360", ["blockHeight", "logIndex"], {unique: false})
+@Index_("idx_nft_transfer_standard_timestamp_log_index_1d21b35b", ["standard", "timestamp", "logIndex"], {unique: false})
+@Index_("idx_nft_transfer_timestamp_log_index_e41df7c2", ["timestamp", "logIndex"], {unique: false})
 @Entity_()
 export class NftTransfer {
     constructor(props?: Partial<NftTransfer>) {
@@ -27,7 +30,6 @@ export class NftTransfer {
     /**
      * ERC721 or ERC1155
      */
-    @Index_("idx_nft_transfer_standard_4686e0b4")
     @StringColumn_({nullable: false})
     standard!: string
 
@@ -78,9 +80,11 @@ export class NftTransfer {
     block!: Relation_<Block>
 
     @IntColumn_({nullable: false})
+    blockHeight!: number
+
+    @IntColumn_({nullable: false})
     logIndex!: number
 
-    @Index_("idx_nft_transfer_timestamp_eb494e68")
     @DateTimeColumn_({nullable: false})
     timestamp!: Date
 }

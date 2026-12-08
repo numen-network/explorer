@@ -1,4 +1,4 @@
-type Block @entity {
+type Block @entity @index(fields: ["author", "height"]) {
   id: ID!
   height: Int! @index
   hash: String! @index @unique
@@ -9,7 +9,7 @@ type Block @entity {
   timestamp: DateTime @index
   "the runtime that ran the block, the old one in a block that sets new code"
   specVersion: Int!
-  author: Account @index
+  author: Account
   difficulty: BigInt!
   "minted for the miner on finalization"
   reward: BigInt!
@@ -37,6 +37,12 @@ type Block @entity {
   weightMandatoryProofSize: BigInt!
   "scale encoded digest items of the header, in header order"
   logs: [String!]!
+  "running total of signed extrinsics from genesis through this block"
+  cumExtrinsicsSigned: BigInt!
+  "running total of native transfers from genesis through this block"
+  cumTransfers: BigInt!
+  "running total of EVM transactions from genesis through this block"
+  cumEvmTxs: BigInt!
 }
 
 "single row the explorer reads instead of talking to a node"
@@ -173,9 +179,10 @@ type Account @entity {
   delegatedReferenda: Int!
 }
 
-type Extrinsic @entity @index(fields: ["signer", "id"]) {
+type Extrinsic @entity @index(fields: ["signer", "id"]) @index(fields: ["blockHeight", "indexInBlock"]) {
   id: ID!
   block: Block! @index
+  blockHeight: Int!
   indexInBlock: Int!
   hash: String! @index
   "scale encoded byte length of the extrinsic"
@@ -207,44 +214,62 @@ type Extrinsic @entity @index(fields: ["signer", "id"]) {
 }
 
 "one node of an extrinsic call tree, the root included"
-type Call @entity {
+type Call @entity
+  @index(fields: ["blockHeight", "extrinsicIndex", "id"])
+  @index(fields: ["parent", "blockHeight"])
+  @index(fields: ["pallet", "blockHeight"])
+  @index(fields: ["pallet", "method", "blockHeight"])
+  @index(fields: ["success", "blockHeight"])
+  @index(fields: ["origin", "blockHeight"]) {
   id: ID!
   "null when an enacted referendum ran it, which no extrinsic did"
   extrinsic: Extrinsic @index
+  "index of the carrying extrinsic in the block, null when an enacted referendum ran it"
+  extrinsicIndex: Int
   "the referendum whose enactment ran it, null for a call an extrinsic carried"
   referendum: Referendum @index
   block: Block! @index
+  blockHeight: Int!
   "path of subcall indexes down from the root, empty at the root"
   address: [Int!]!
-  parent: Call @index
+  parent: Call
   subcalls: [Call!]! @derivedFrom(field: "parent")
-  pallet: String! @index
-  method: String! @index
+  pallet: String!
+  method: String!
   args: JSON
   "null when the chain records no outcome for it, which only happens where nothing it did took effect, under a call that failed or past where its wrapper stopped, every call of an enactment carries the result of its Scheduler.Dispatched"
   success: Boolean
   "who the call dispatches as, which proxy and multisig move away from the signer"
-  origin: Account @index
+  origin: Account
   events: [Event!]! @derivedFrom(field: "call")
 }
 
-type Event @entity {
+type Event @entity
+  @index(fields: ["blockHeight", "indexInBlock"])
+  @index(fields: ["pallet", "blockHeight", "indexInBlock"])
+  @index(fields: ["pallet", "method", "blockHeight", "indexInBlock"])
+  @index(fields: ["phase", "blockHeight", "indexInBlock"]) {
   id: ID!
   block: Block! @index
+  blockHeight: Int!
   extrinsic: Extrinsic @index
   "the call that raised it, which for a batch is one of the subcalls"
   call: Call @index
   indexInBlock: Int!
   phase: String!
-  pallet: String! @index
-  method: String! @index
+  pallet: String!
+  method: String!
   args: JSON
 }
 
-type EvmTransaction @entity @index(fields: ["from", "timestamp", "txIndex"]) {
+type EvmTransaction @entity
+  @index(fields: ["from", "timestamp", "txIndex"])
+  @index(fields: ["blockHeight", "txIndex"])
+  @index(fields: ["timestamp", "txIndex"]) {
   id: ID!
   extrinsic: Extrinsic! @unique
   block: Block! @index
+  blockHeight: Int!
   "the index the eth RPC reports, the position among the block's Ethereum transactions under Frontier and the extrinsic index under revive"
   txIndex: Int!
   from: String!
@@ -268,18 +293,23 @@ type EvmTransaction @entity @index(fields: ["from", "timestamp", "txIndex"]) {
   exitReason: JSON
   "the DispatchError of the EthExtrinsicRevert revive raised for it, null when it succeeded or ran under Frontier"
   dispatchError: JSON
-  timestamp: DateTime! @index
+  timestamp: DateTime!
   tokenTransfers: [TokenTransfer!]! @derivedFrom(field: "transaction")
   nftTransfers: [NftTransfer!]! @derivedFrom(field: "transaction")
 }
 
-type EvmLog @entity @index(fields: ["address", "logIndex"]) @index(fields: ["address", "topic0"]) {
+type EvmLog @entity
+  @index(fields: ["address", "logIndex"])
+  @index(fields: ["address", "topic0"])
+  @index(fields: ["address", "blockHeight", "logIndex"])
+  @index(fields: ["blockHeight", "logIndex"]) {
   id: ID!
   "null for a log no Ethereum transaction raised, like one from a substrate signed Revive.call or an EVM.call dispatched as Root"
   transaction: EvmTransaction @index
   "the extrinsic that raised it, null when no extrinsic did"
   extrinsic: Extrinsic
   block: Block!
+  blockHeight: Int!
   "a Frontier transaction's log takes its position among the block's transaction logs, any other log takes the event index"
   logIndex: Int!
   address: String! @index
@@ -324,7 +354,9 @@ type Token @entity {
   implementations: [String!]
 }
 
-type TokenTransfer @entity {
+type TokenTransfer @entity
+  @index(fields: ["blockHeight", "logIndex"])
+  @index(fields: ["timestamp", "logIndex", "id"]) {
   id: ID!
   token: Token! @index
   from: String! @index
@@ -333,12 +365,13 @@ type TokenTransfer @entity {
   "neither from nor to set it off, judged by the sender of its Ethereum transaction or else the origin of the call that raised its log"
   thirdParty: Boolean!
   "null for a transfer no Ethereum transaction made"
-  transaction: EvmTransaction
+  transaction: EvmTransaction @index
   "the extrinsic that made it, null when no extrinsic did"
-  extrinsic: Extrinsic
-  block: Block!
+  extrinsic: Extrinsic @index
+  block: Block! @index
+  blockHeight: Int!
   logIndex: Int!
-  timestamp: DateTime! @index
+  timestamp: DateTime!
 }
 
 type TokenHolder @entity @index(fields: ["token", "balance"]) {
@@ -469,7 +502,10 @@ type NftHolder @entity
 "one ERC721 Transfer, ERC1155 TransferSingle, or one item of an ERC1155 TransferBatch"
 type NftTransfer @entity
   @index(fields: ["collection", "timestamp", "logIndex"])
-  @index(fields: ["collection", "tokenId", "timestamp", "logIndex"]) {
+  @index(fields: ["collection", "tokenId", "timestamp", "logIndex"])
+  @index(fields: ["blockHeight", "logIndex"])
+  @index(fields: ["standard", "timestamp", "logIndex"])
+  @index(fields: ["timestamp", "logIndex"]) {
   "log id for single transfers, or logId-batchIndex for TransferBatch entries"
   id: ID!
   collection: NftCollection! @index
@@ -488,8 +524,9 @@ type NftTransfer @entity
   "the extrinsic that made it, null when no extrinsic did"
   extrinsic: Extrinsic @index
   block: Block! @index
+  blockHeight: Int!
   logIndex: Int!
-  timestamp: DateTime! @index
+  timestamp: DateTime!
 }
 
 "current on-chain state of an ERC20 allowance, ERC721 token approval or ApprovalForAll grant"
@@ -577,6 +614,14 @@ type CallKind @entity {
   id: ID!
   pallet: String! @index
   method: String!
+  total: Int!
+  rootTotal: Int!
+  successTotal: Int!
+  failedTotal: Int!
+  unappliedTotal: Int!
+  rootSuccessTotal: Int!
+  rootFailedTotal: Int!
+  rootUnappliedTotal: Int!
 }
 
 """every pallet and method of an event the chain has actually raised, so an event picker offers real options"""
@@ -585,6 +630,7 @@ type EventKind @entity {
   id: ID!
   pallet: String! @index
   method: String!
+  total: Int!
 }
 
 type Judgement @entity @index(fields: ["registrar", "block"]) {
@@ -1625,16 +1671,21 @@ type ActiveAccountPeriod @entity @index(fields: ["granularity", "period"]) {
   accountsActive: Int!
 }
 
-type Transfer @entity @index(fields: ["from", "timestamp"]) @index(fields: ["to", "timestamp"]) {
+type Transfer @entity
+  @index(fields: ["from", "timestamp"])
+  @index(fields: ["to", "timestamp"])
+  @index(fields: ["blockHeight", "id"])
+  @index(fields: ["timestamp", "id"]) {
   id: ID!
   block: Block!
+  blockHeight: Int!
   extrinsic: Extrinsic
   "the call that moved the money, which a batch or a proxy hides from the extrinsic"
   call: Call @index
   from: Account!
   to: Account!
   amount: BigInt!
-  timestamp: DateTime! @index
+  timestamp: DateTime!
 }
 
 "a contract the chain saw deployed or called"

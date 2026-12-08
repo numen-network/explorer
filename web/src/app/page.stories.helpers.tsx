@@ -85,8 +85,13 @@ function windowsOf(days: Day[]): Windows {
 
 const close = (d: Day) => ({difficulty: d.difficultyClose, issuanceTotal: d.issuanceTotal, issuanceInactive: d.issuanceInactive, treasuryPot: d.treasuryPot})
 
+const cumTotal = (w: Window) => BigInt(Math.max(w[0], w[1], w[2]))
+
 export function home({head, best = head, finalized = Math.max(0, head - 5), days, objects = [], transfers = [], evmTxs = [], referendums = [], spends = [], upcoming = {}, validators = 4, windows = {}, sessionLength = chainInfo.sessionLength, evmChainId = chainInfo.evmChainId, specVersion = FRONTIER_SPEC}: Scene) {
     const counts = {...windowsOf(days), ...windows}
+    const headSigned = cumTotal(counts.extrinsics)
+    const headTransfers = cumTotal(counts.transfers)
+    const headEvm = BigInt(counts.evm[0])
     // a baseline exists once the chain is older than its window
     const baseline = (since: string) => {
         const back = isDay(since) ? 1 : 30
@@ -99,9 +104,27 @@ export function home({head, best = head, finalized = Math.max(0, head - 5), days
             // a null bound matches no block
             if ('timestamp_lte' in where) {
                 const day = where.timestamp_lte != null && baseline(where.timestamp_lte)
-                return day ? [close(day)] : []
+                if (!day) return []
+                const slot = isDay(where.timestamp_lte!) ? 1 : 2
+                return [
+                    {
+                        ...close(day),
+                        cumExtrinsicsSigned: String(headSigned - BigInt(counts.extrinsics[slot])),
+                        cumTransfers: String(headTransfers - BigInt(counts.transfers[slot])),
+                        cumEvmTxs: String(headEvm - BigInt(counts.evm[slot])),
+                    },
+                ]
             }
-            return [block(head, {timestamp: head > 0 ? new Date().toISOString() : null, difficulty: days.at(-1)?.difficultyClose ?? '3600000000', specVersion})]
+            return [
+                block(head, {
+                    timestamp: head > 0 ? new Date().toISOString() : null,
+                    difficulty: days.at(-1)?.difficultyClose ?? '3600000000',
+                    specVersion,
+                    cumExtrinsicsSigned: String(headSigned),
+                    cumTransfers: String(headTransfers),
+                    cumEvmTxs: String(headEvm),
+                }),
+            ]
         },
         hourlyStats: ({where = {}}: {where?: Where}) => {
             const day = where.block?.timestamp_lte ? baseline(where.block.timestamp_lte) : undefined

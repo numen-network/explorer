@@ -131,6 +131,7 @@ function mapTransaction(batch: BatchData, b: BlockData<Fields>, ext: ExtrinsicDa
         id: '0x' + bytesToHex(keccak_256(hexToBytes(payload.slice(2)))),
         extrinsic,
         block,
+        blockHeight: block.height,
         txIndex: ext.index,
         from,
         to,

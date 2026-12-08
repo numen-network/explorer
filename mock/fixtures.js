@@ -67,7 +67,9 @@ export const issuance = {
 export const headUnder = specVersion => ({
     blocks: ({where} = {}) => {
         if (where?.timestamp_in != null) return []
-        return where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH, issuanceTotal: GENESIS_ISSUANCE}] : [{height: HEAD, timestamp: new Date().toISOString(), specVersion: specVersion ?? block(HEAD).specVersion}]
+        return where?.height_eq === 0
+            ? [{height: 0, hash: GENESIS_HASH, issuanceTotal: GENESIS_ISSUANCE, cumExtrinsicsSigned: '0', cumTransfers: '0', cumEvmTxs: '0'}]
+            : [{height: HEAD, timestamp: new Date().toISOString(), specVersion: specVersion ?? block(HEAD).specVersion, cumExtrinsicsSigned: '0', cumTransfers: '0', cumEvmTxs: '0'}]
     },
 })
 
@@ -162,12 +164,16 @@ export const block = (height, traits = {}) => ({
     weightOperationalProofSize: '0',
     weightMandatoryRefTime: '249065000',
     weightMandatoryProofSize: '1493',
+    cumExtrinsicsSigned: '0',
+    cumTransfers: '0',
+    cumEvmTxs: '0',
     ...traits,
 })
 
 export const extrinsic = (height, index, traits = {}) => ({
     id: squidId(height, index),
     block: {height, timestamp: at(height), specVersion: block(height).specVersion},
+    blockHeight: height,
     indexInBlock: index,
     hash: hashOf('extrinsic', height, index),
     pallet: 'Balances',
@@ -191,6 +197,7 @@ export const extrinsic = (height, index, traits = {}) => ({
 export const event = (height, index, traits = {}) => ({
     id: squidId(height, index),
     block: {height, timestamp: at(height), specVersion: block(height).specVersion},
+    blockHeight: height,
     indexInBlock: index,
     phase: 'ApplyExtrinsic',
     pallet: 'Balances',
@@ -209,6 +216,7 @@ export const transfer = (height, index, traits = {}) => ({
     from: person(height),
     to: person(height + index + 1),
     block: {height},
+    blockHeight: height,
     extrinsic: {id: squidId(height, index)},
     ...traits,
 })

@@ -37,6 +37,7 @@ export function detail(
     })
     const data = {
         blocks: [b.block],
+        calls: blockCalls,
         callKinds,
         callsConnection: ({where}: {where?: {pallet_eq?: string}}) => ({
             totalCount: where?.pallet_eq ? blockCalls.filter(c => c.pallet === where.pallet_eq).length : blockCalls.length,

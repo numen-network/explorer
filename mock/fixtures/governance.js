@@ -34,6 +34,9 @@ const FACETS = {
         (v.height_eq == null || row.block?.height === v.height_eq) &&
         (v.height_gte == null || row.block?.height >= v.height_gte) &&
         (v.height_lte == null || row.block?.height <= v.height_lte),
+    blockHeight_eq: (row, v) => (row.blockHeight ?? row.block?.height) === v,
+    blockHeight_gte: (row, v) => (row.blockHeight ?? row.block?.height) >= v,
+    blockHeight_lte: (row, v) => (row.blockHeight ?? row.block?.height) <= v,
     kind_eq: (row, v) => row.kind === v,
     success_eq: (row, v) => row.success === v,
     status_eq: (row, v) => row.status === v,

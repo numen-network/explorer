@@ -29,7 +29,7 @@ import {
     searchNames,
     searchSelector,
     searchSpendsByIndex,
-    type CallKindRow,
+    type KindRef,
     type NftCollectionHit,
     type SearchAccountHit,
     type SearchBountyHit,
@@ -220,9 +220,9 @@ async function SearchPage(props: PageProps<'/search'>) {
     let transactions: SearchEvmTxHit[] = []
     let transactionTotal = 0
     let txMethodLabel: string | null = null
-    let callKinds: CallKindRow[] = []
+    let callKinds: KindRef[] = []
     let callKindTotal = 0
-    let eventKinds: CallKindRow[] = []
+    let eventKinds: KindRef[] = []
     let eventKindTotal = 0
     let tracks: SearchTrackHit[] = []
     let runtimeVersions: SearchRuntimeVersionHit[] = []

@@ -4,15 +4,26 @@ import {isH160} from '@/lib/evm'
 import {runtimeSpecVersions, runtimeVersions, type RuntimeVersionRow} from '@/lib/gql'
 
 const runtimes = new Map<number, Runtime>()
+let synced = false
+let inflight: Promise<void> | null = null
 
 export function addRuntimes(rows: RuntimeVersionRow[]): void {
     for (const row of rows) runtimes.set(row.specVersion, new Runtime(row, row.metadata))
 }
 
-// the sync readers below only see what this has loaded, every page awaits it first
-export async function loadRuntimes(): Promise<void> {
-    const missing = (await runtimeSpecVersions()).filter(spec => !runtimes.has(spec))
-    if (missing.length > 0) addRuntimes(await runtimeVersions(missing))
+// the sync readers below only see what this has loaded, every page awaits it first.
+// once synced, skip the network unless a newer runtime spec version arrives
+export async function loadRuntimes(headSpec?: number): Promise<void> {
+    if (synced && (headSpec == null || runtimes.has(headSpec))) return
+    if (inflight != null) return inflight
+    inflight = (async () => {
+        const missing = (await runtimeSpecVersions()).filter(spec => !runtimes.has(spec))
+        if (missing.length > 0) addRuntimes(await runtimeVersions(missing))
+        if (runtimes.size > 0) synced = true
+    })().finally(() => {
+        inflight = null
+    })
+    return inflight
 }
 
 export function runtimeAt(specVersion: number | null): Runtime | undefined {

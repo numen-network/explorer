@@ -29,7 +29,12 @@ const KINDS: Kind[] = [
     ['Utility.BatchCompleted', 'ApplyExtrinsic', 6_832],
 ]
 
-const eventKinds = [...new Set(KINDS.map(([id]) => id))].map(id => ({id, pallet: id.split('.')[0], method: id.split('.')[1]}))
+const kindRows = (kinds: Kind[]) => {
+    const totals = new Map<string, number>()
+    for (const [id] of KINDS) totals.set(id, 0)
+    for (const [id, , count] of kinds) totals.set(id, (totals.get(id) ?? 0) + count)
+    return [...totals.entries()].map(([id, total]) => ({id, pallet: id.split('.')[0], method: id.split('.')[1], total}))
+}
 
 const matches = ([id, phase]: Kind, where?: Where) =>
     (!where?.pallet_eq || id.startsWith(where.pallet_eq + '.')) && (!where?.method_eq || id.endsWith('.' + where.method_eq)) && (!where?.phase_eq || phase === where.phase_eq)
@@ -42,7 +47,7 @@ const counting =
 // newest first, as the list orders them
 const take = (blocks: Mined[], keep: (e: Row) => boolean = () => true) => blocks.flatMap(b => [...b.events].reverse()).filter(keep).slice(0, 20)
 
-const list = (events: Row[], searchParams: Record<string, string> = {}, kinds = KINDS) => pageStory({eventKinds, events, eventsConnection: counting(kinds)}, {searchParams})
+const list = (events: Row[], searchParams: Record<string, string> = {}, kinds = KINDS) => pageStory({eventKinds: kindRows(kinds), events, eventsConnection: counting(kinds)}, {searchParams})
 
 const RECENT = [mined(HEAD, [timestampSet, transfer]), busy(HEAD - 1), mined(HEAD - 2, [timestampSet, heartbeat], {initialization: sessionStart(HEAD - 2)})]
 

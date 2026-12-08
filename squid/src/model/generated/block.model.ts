@@ -1,6 +1,7 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, IntColumn as IntColumn_, Index as Index_, StringColumn as StringColumn_, DateTimeColumn as DateTimeColumn_, ManyToOne as ManyToOne_, Relation as Relation_, BigIntColumn as BigIntColumn_, BooleanColumn as BooleanColumn_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, Index as Index_, IntColumn as IntColumn_, StringColumn as StringColumn_, DateTimeColumn as DateTimeColumn_, ManyToOne as ManyToOne_, Relation as Relation_, BigIntColumn as BigIntColumn_, BooleanColumn as BooleanColumn_} from "@subsquid/typeorm-store"
 import {Account} from "./account.model"
 
+@Index_("idx_block_author_height_6a19c179", ["author", "height"], {unique: false})
 @Entity_()
 export class Block {
     constructor(props?: Partial<Block>) {
@@ -41,7 +42,6 @@ export class Block {
     @IntColumn_({nullable: false})
     specVersion!: number
 
-    @Index_("idx_block_author_c116954b")
     @ManyToOne_(() => Account, {nullable: true})
     author!: Relation_<Account> | undefined | null
 
@@ -128,4 +128,22 @@ export class Block {
      */
     @StringColumn_({array: true, nullable: false})
     logs!: (string)[]
+
+    /**
+     * running total of signed extrinsics from genesis through this block
+     */
+    @BigIntColumn_({nullable: false})
+    cumExtrinsicsSigned!: bigint
+
+    /**
+     * running total of native transfers from genesis through this block
+     */
+    @BigIntColumn_({nullable: false})
+    cumTransfers!: bigint
+
+    /**
+     * running total of EVM transactions from genesis through this block
+     */
+    @BigIntColumn_({nullable: false})
+    cumEvmTxs!: bigint
 }

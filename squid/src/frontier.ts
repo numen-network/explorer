@@ -172,6 +172,7 @@ async function mapTransactions(batch: BatchData, b: BlockData<Fields>, block: Bl
             id: decoded.hash,
             extrinsic,
             block,
+            blockHeight: block.height,
             txIndex,
             from: decoded.from,
             to: decoded.to,

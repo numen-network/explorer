@@ -25,7 +25,7 @@ import {
     searchSpendsByIndex,
     searchTrackByIndex,
     type AccountRef,
-    type CallKindRow,
+    type KindRef,
     type NftCollectionHit,
     type SearchAccountHit,
     type SearchBlockHit,
@@ -293,7 +293,7 @@ function spendItem(s: SearchSpendHit): SuggestItem {
     }
 }
 
-function callKindItem(c: CallKindRow): SuggestItem {
+function callKindItem(c: KindRef): SuggestItem {
     return {
         kind: 'callKind',
         id: `call:${c.id}`,
@@ -303,7 +303,7 @@ function callKindItem(c: CallKindRow): SuggestItem {
     }
 }
 
-function eventKindItem(e: CallKindRow): SuggestItem {
+function eventKindItem(e: KindRef): SuggestItem {
     return {
         kind: 'eventKind',
         id: `evk:${e.id}`,

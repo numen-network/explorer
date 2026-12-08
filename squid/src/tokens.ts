@@ -74,6 +74,7 @@ export async function finalizeTokens(
                 transaction: q.tx,
                 extrinsic: q.extrinsic,
                 block: q.block,
+                blockHeight: q.block.height,
                 logIndex: q.logIndex,
                 timestamp: q.timestamp,
             })

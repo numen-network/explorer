@@ -7,7 +7,7 @@ import type {Runtime} from '@subsquid/substrate-runtime'
 import {In, IsNull, Not} from 'typeorm'
 import {BatchData, GovEvent} from './batch'
 import {trackParamsId} from './tracks'
-import {Account, Block, Call as CallRow, CallKind, Delegate, DelegateTrack, Delegator, DelegatedVote, DelegatedVoteAction, Delegation, DelegationAction, DelegationSummary, Event, Extrinsic, MetadataAction, Preimage, Referendum, ReferendumDeposit, ReferendumDepositKind, ReferendumDepositState, ReferendumStatus, ReferendumTallySnapshot, RuntimeCode, ScheduledTask, Track, TrackDelegation, TreasuryPayout, TreasuryPayoutRole, TreasuryPayoutSource, TrackParams, TreasurySpend, Vote, VoterStat, VotingAction} from './model'
+import {Account, Block, Call as CallRow, Delegate, DelegateTrack, Delegator, DelegatedVote, DelegatedVoteAction, Delegation, DelegationAction, DelegationSummary, Event, Extrinsic, MetadataAction, Preimage, Referendum, ReferendumDeposit, ReferendumDepositKind, ReferendumDepositState, ReferendumStatus, ReferendumTallySnapshot, RuntimeCode, ScheduledTask, Track, TrackDelegation, TreasuryPayout, TreasuryPayoutRole, TreasuryPayoutSource, TrackParams, TreasurySpend, Vote, VoterStat, VotingAction} from './model'
 import {convictionVotes, lockPeriods, ownVotes} from './conviction'
 import {readRuntime} from './runtimeCode'
 import {decodeUtf8} from './utf8'
@@ -1019,6 +1019,8 @@ function addEnactedCall(batch: BatchData, r: Referendum, header: any, node: Prop
         new CallRow({
             id: id(node.address),
             block: new Block({id: header.id}),
+            blockHeight: header.height,
+            extrinsicIndex: null,
             referendum: new Referendum({id: r.id}),
             address: node.address,
             parent: node.address.length === 0 ? undefined : new CallRow({id: id(node.address.slice(0, -1))}),
@@ -1028,8 +1030,6 @@ function addEnactedCall(batch: BatchData, r: Referendum, header: any, node: Prop
             success,
         })
     )
-    const kind = `${node.pallet}.${node.method}`
-    if (!batch.callKinds.has(kind)) batch.callKinds.set(kind, new CallKind({id: kind, pallet: node.pallet, method: node.method}))
 }
 
 // an inline proposal carries its bytes, a lookup leaves them in the preimage

@@ -28,7 +28,7 @@ import {parseDigest} from '@/lib/digest'
 import {isH256} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtCount, fmtInt, fmtPct, shortHash} from '@/lib/format'
-import {blockCallMix, blockDetail, blockMeta, callKinds, evmLabels} from '@/lib/gql'
+import {blockDetail, blockMeta, evmLabels} from '@/lib/gql'
 import {formatBlockMeta, pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
 import {markArgs} from '@/lib/argMarks'
@@ -57,16 +57,15 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
     const sp = await props.searchParams
     const tab = String(sp.tab ?? '')
     const pg = paging(sp)
-    const [chain, {callKinds: kinds}, data] = await Promise.all([chainProps(), callKinds(), blockDetail(id, {limit: pg.size, offset: pg.offset})])
+    const [chain, data] = await Promise.all([chainProps(), blockDetail(id, {limit: pg.size, offset: pg.offset}, tab)])
     const block = data.blocks[0]
     if (!block) notFound()
     const eventRows = withEventViews(data.events)
-    const pallets = [...new Set(kinds.map(k => k.pallet))].sort()
-    const [, callMix, tokenLabels] = await Promise.all([
+    const [, tokenLabels] = await Promise.all([
         markArgs(eventRows.map(r => r.view)),
-        blockCallMix(block.id, pallets),
         evmLabels(uniqueEvmAddresses([...data.tokenTransfers.flatMap(t => [t.from, t.to]), ...data.nftTransfers.flatMap(t => [t.from, t.to, t.collection.id])])),
     ])
+    const callMix = data.callMix
     const callItems = callMix.pallets.map(({pallet, count}) => ({label: pallet, count}))
     const totalCalls = callMix.pallets.reduce((sum, p) => sum + p.count, 0)
     const object = data.minedObjects[0]

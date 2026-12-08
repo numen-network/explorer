@@ -1,4 +1,4 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, StringColumn as StringColumn_, Index as Index_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, StringColumn as StringColumn_, Index as Index_, IntColumn as IntColumn_} from "@subsquid/typeorm-store"
 
 /**
  * every pallet and method of an event the chain has actually raised, so an event picker offers real options
@@ -21,4 +21,7 @@ export class EventKind {
 
     @StringColumn_({nullable: false})
     method!: string
+
+    @IntColumn_({nullable: false})
+    total!: number
 }

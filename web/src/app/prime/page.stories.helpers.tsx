@@ -111,7 +111,7 @@ export function primeStory({
     const eventsFn = ({where, orderBy, limit, offset = 0}: {where?: Record<string, unknown>; orderBy?: string[]; limit?: number; offset?: number} = {}) => {
         if (Array.isArray(where?.id_in)) return (where.id_in as string[]).map(id => ({id, indexInBlock: Number(/-(\d+)$/.exec(id)?.[1] ?? 0)}))
         const matched = keyChanges.filter(e => (!where?.pallet_eq || e.pallet === where.pallet_eq) && (!where?.method_eq || e.method === where.method_eq))
-        const ordered = orderBy?.includes('block_height_ASC') ? matched.toReversed() : matched
+        const ordered = orderBy?.includes('blockHeight_ASC') || orderBy?.includes('block_height_ASC') ? matched.toReversed() : matched
         return limit == null ? ordered : ordered.slice(offset, offset + limit)
     }
     return pageStory(

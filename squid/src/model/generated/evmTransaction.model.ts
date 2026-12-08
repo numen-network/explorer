@@ -5,6 +5,8 @@ import {TokenTransfer} from "./tokenTransfer.model"
 import {NftTransfer} from "./nftTransfer.model"
 
 @Index_("idx_evm_transaction_from_timestamp_tx_index_bde12306", ["from", "timestamp", "txIndex"], {unique: false})
+@Index_("idx_evm_transaction_block_height_tx_index_38b76d7e", ["blockHeight", "txIndex"], {unique: false})
+@Index_("idx_evm_transaction_timestamp_tx_index_304b1988", ["timestamp", "txIndex"], {unique: false})
 @Entity_()
 export class EvmTransaction {
     constructor(props?: Partial<EvmTransaction>) {
@@ -22,6 +24,9 @@ export class EvmTransaction {
     @Index_("idx_evm_transaction_block_4ee56ee5")
     @ManyToOne_(() => Block, {nullable: true})
     block!: Relation_<Block>
+
+    @IntColumn_({nullable: false})
+    blockHeight!: number
 
     /**
      * the index the eth RPC reports, the position among the block's Ethereum transactions under Frontier and the extrinsic index under revive
@@ -95,7 +100,6 @@ export class EvmTransaction {
     @JSONColumn_({nullable: true})
     dispatchError!: unknown | undefined | null
 
-    @Index_("idx_evm_transaction_timestamp_2aa7be18")
     @DateTimeColumn_({nullable: false})
     timestamp!: Date
 

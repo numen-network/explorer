@@ -10,7 +10,15 @@ export default {title: 'Pages/Blocks/List', ...pageMeta(BlocksPage)}
 
 const TOTAL = HEAD + 1
 const chain = (count: number, from = HEAD) => Array.from({length: count}, (_, i) => sealed(from - i))
-const list = (rows: object[], searchParams: Record<string, string> = {}) => pageStory({blocks: rows, blocksConnection: {totalCount: TOTAL}}, {searchParams})
+const list = (rows: object[], searchParams: Record<string, string> = {}) =>
+    pageStory(
+        {
+            blocks: ({where}: {where?: {height_eq?: number; height_lte?: number}} = {}) =>
+                where?.height_eq === 0 ? [GENESIS] : where?.height_lte != null ? rows : [sealed(HEAD)],
+            blocksConnection: {totalCount: TOTAL},
+        },
+        {searchParams}
+    )
 
 export const Many = list(chain(20))
 
