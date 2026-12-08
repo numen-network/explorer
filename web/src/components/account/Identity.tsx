@@ -10,9 +10,11 @@ import {ss58Encode} from '@/lib/ss58'
 const ROW = 'flex items-center gap-3 px-5 py-2.5 text-sm'
 const LABEL = 'w-20 shrink-0 text-muted-foreground'
 
+type IdentityAccount = Pick<AccountRow, 'id' | 'identityDisplay' | 'identityJson' | 'identitySubName' | 'identitySubData' | 'identitySuper'>
+
 // the registration the account made itself, the sub card below it only
 // names the super it hangs under
-function Registration({a, chain}: {a: AccountRow; chain: ChainProps}) {
+function Registration({a, chain}: {a: IdentityAccount; chain: ChainProps}) {
     const json = a.identityJson
     const {short, full} = splitBio(json)
     const bio = short || null
@@ -29,7 +31,7 @@ function Registration({a, chain}: {a: AccountRow; chain: ChainProps}) {
     )
 }
 
-export default function Identity({a, chain}: {a: AccountRow; chain: ChainProps}) {
+export default function Identity({a, chain}: {a: IdentityAccount; chain: ChainProps}) {
     const sup = a.identitySuper
     return (
         <div className="grid gap-4">

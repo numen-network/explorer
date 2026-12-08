@@ -1,6 +1,5 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, userEvent, within} from 'storybook/test'
-import type {AccountRow} from '@/lib/gql'
 import {CHAIN, FULL_FIELDS, subject, subUnder} from '../../../../mock/fixtures/accounts.js'
 import {identity, PEOPLE} from '../../../../mock/fixtures.js'
 import Identity from './Identity'
@@ -11,7 +10,7 @@ type Story = StoryObj<typeof meta>
 
 const card = (traits: object) => (
     <div className="max-w-2xl">
-        <Identity a={subject(traits) as AccountRow} chain={CHAIN} />
+        <Identity a={subject(traits)} chain={CHAIN} />
     </div>
 )
 
