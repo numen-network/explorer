@@ -7130,3 +7130,40 @@ export async function accountFeedData(idHex: string, limit: number): Promise<Acc
         multisigOps: [...msigMap.values()],
     }
 }
+
+export const SITEMAP_LIMITS = {
+    referendums: 1_000,
+    bounties: 500,
+    tokens: 1_000,
+    nftCollections: 500,
+    contracts: 1_000,
+    validators: 500,
+    delegates: 200,
+    identities: 1_000,
+} as const
+
+export interface SitemapData {
+    referendums: {index: number; lastActivityAt: string}[]
+    bounties: {index: number}[]
+    tokens: {id: string}[]
+    nftCollections: {id: string}[]
+    contracts: {id: string; lastCallTimestamp: string | null; deployTimestamp: string | null}[]
+    validators: {id: string}[]
+    delegates: {id: string}[]
+    identities: {id: string}[]
+}
+
+export function sitemapData(): Promise<SitemapData> {
+    return gql<SitemapData>(
+        `query {
+            referendums(orderBy: index_DESC, limit: ${SITEMAP_LIMITS.referendums}) { index lastActivityAt }
+            bounties(orderBy: index_DESC, limit: ${SITEMAP_LIMITS.bounties}) { index }
+            tokens(orderBy: ${TOKEN_ORDER}, limit: ${SITEMAP_LIMITS.tokens}) { id }
+            nftCollections(orderBy: [holderCount_DESC, id_ASC], limit: ${SITEMAP_LIMITS.nftCollections}) { id }
+            contracts(orderBy: [calls_DESC, id_ASC], limit: ${SITEMAP_LIMITS.contracts}) { id lastCallTimestamp deployTimestamp }
+            validators(orderBy: id_ASC, limit: ${SITEMAP_LIMITS.validators}) { id }
+            delegates(orderBy: [delegated_DESC, delegators_DESC], limit: ${SITEMAP_LIMITS.delegates}) { id }
+            identities: accounts(where: {OR: [{identityDisplay_isNull: false}, {username_isNull: false}]}, orderBy: balance_DESC, limit: ${SITEMAP_LIMITS.identities}) { id }
+        }`
+    )
+}

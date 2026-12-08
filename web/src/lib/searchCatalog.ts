@@ -37,7 +37,7 @@ export interface PageSearchHit {
     keywords: readonly string[]
 }
 
-const EXPLORER_PAGES: readonly PageSearchHit[] = [
+export const EXPLORER_PAGES: readonly PageSearchHit[] = [
     {href: '/blocks', title: 'Blocks', section: 'Chain', keywords: ['blocks']},
     {href: '/transfers', title: 'Transfers', section: 'Chain', keywords: ['transfers']},
     {href: '/extrinsics', title: 'Extrinsics', section: 'Chain', keywords: ['extrinsics', 'calls']},
