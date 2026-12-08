@@ -474,7 +474,7 @@ type NftBalance @entity
   "collection address, decimal tokenId and owner address joined by dashes"
   id: ID!
   collection: NftCollection! @index
-  token: NftToken! @index
+  item: NftToken! @index
   tokenId: BigInt! @index
   owner: String! @index
   "1 or 0 from ownerOf(tokenId) for ERC721, or balanceOf(owner, tokenId) for ERC1155, null when the contract answered nothing"

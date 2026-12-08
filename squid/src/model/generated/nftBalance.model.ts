@@ -23,9 +23,9 @@ export class NftBalance {
     @ManyToOne_(() => NftCollection, {nullable: true})
     collection!: Relation_<NftCollection>
 
-    @Index_("idx_nft_balance_token_8ae05c67")
+    @Index_("idx_nft_balance_item_829a4d40")
     @ManyToOne_(() => NftToken, {nullable: true})
-    token!: Relation_<NftToken>
+    item!: Relation_<NftToken>
 
     @Index_("idx_nft_balance_token_id_9929c922")
     @BigIntColumn_({nullable: false})

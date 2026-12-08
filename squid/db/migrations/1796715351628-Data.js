@@ -1,5 +1,5 @@
-module.exports = class Data1796709988153 {
-    name = 'Data1796709988153'
+module.exports = class Data1796715351628 {
+    name = 'Data1796715351628'
 
     async up(db) {
         await db.query(`CREATE TABLE "runtime_version" ("id" character varying NOT NULL, "spec_version" integer NOT NULL, "spec_name" text NOT NULL, "impl_name" text NOT NULL, "impl_version" integer NOT NULL, "transaction_version" integer NOT NULL, "first_block" integer NOT NULL, "metadata" bytea NOT NULL, CONSTRAINT "PK_22d250b0d7733ed68a3700308a5" PRIMARY KEY ("id"))`)
@@ -182,8 +182,8 @@ module.exports = class Data1796709988153 {
         await db.query(`CREATE INDEX "idx_nft_token_collection_last_transfer_timestamp_a9b3603a" ON "nft_token" ("collection_id", "last_transfer_timestamp") `)
         await db.query(`CREATE INDEX "idx_nft_token_collection_owner_token_id_d79d1aa7" ON "nft_token" ("collection_id", "owner", "token_id") `)
         await db.query(`CREATE INDEX "idx_nft_token_collection_holder_count_token_id_ed105da8" ON "nft_token" ("collection_id", "holder_count", "token_id") `)
-        await db.query(`CREATE TABLE "nft_balance" ("id" character varying NOT NULL, "token_id" character varying NOT NULL, "owner" text NOT NULL, "balance" numeric, "last_transfer_block" integer NOT NULL, "last_transfer_timestamp" TIMESTAMP WITH TIME ZONE NOT NULL, "collection_id" character varying, CONSTRAINT "PK_011bcf0e8b36671d116dc7ca4d3" PRIMARY KEY ("id"))`)
-        await db.query(`CREATE INDEX "idx_nft_balance_token_8ae05c67" ON "nft_balance" ("token_id") `)
+        await db.query(`CREATE TABLE "nft_balance" ("id" character varying NOT NULL, "token_id" numeric NOT NULL, "owner" text NOT NULL, "balance" numeric, "last_transfer_block" integer NOT NULL, "last_transfer_timestamp" TIMESTAMP WITH TIME ZONE NOT NULL, "collection_id" character varying, "item_id" character varying, CONSTRAINT "PK_011bcf0e8b36671d116dc7ca4d3" PRIMARY KEY ("id"))`)
+        await db.query(`CREATE INDEX "idx_nft_balance_item_829a4d40" ON "nft_balance" ("item_id") `)
         await db.query(`CREATE INDEX "idx_nft_balance_token_id_9929c922" ON "nft_balance" ("token_id") `)
         await db.query(`CREATE INDEX "idx_nft_balance_owner_balance_afdacb10" ON "nft_balance" ("owner", "balance") `)
         await db.query(`CREATE INDEX "idx_nft_balance_collection_owner_balance_8bc700c9" ON "nft_balance" ("collection_id", "owner", "balance") `)
@@ -445,7 +445,7 @@ module.exports = class Data1796709988153 {
         await db.query(`ALTER TABLE "token_day_stat" ADD CONSTRAINT "FK_9dbc12d6e9e7d5d440f9394e041" FOREIGN KEY ("token_id") REFERENCES "token"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
         await db.query(`ALTER TABLE "nft_token" ADD CONSTRAINT "FK_a8d0423b59eba1fa1a39e6c1232" FOREIGN KEY ("collection_id") REFERENCES "nft_collection"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
         await db.query(`ALTER TABLE "nft_balance" ADD CONSTRAINT "FK_55e94dab876683fdeb81453f432" FOREIGN KEY ("collection_id") REFERENCES "nft_collection"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
-        await db.query(`ALTER TABLE "nft_balance" ADD CONSTRAINT "FK_30d310b876beb969919be540d64" FOREIGN KEY ("token_id") REFERENCES "nft_token"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
+        await db.query(`ALTER TABLE "nft_balance" ADD CONSTRAINT "FK_00cab4db954cebcfb0fad042794" FOREIGN KEY ("item_id") REFERENCES "nft_token"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
         await db.query(`ALTER TABLE "nft_holder" ADD CONSTRAINT "FK_bb28884598f9c34a157465eac31" FOREIGN KEY ("collection_id") REFERENCES "nft_collection"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
         await db.query(`ALTER TABLE "token_approval" ADD CONSTRAINT "FK_41ef65909f41ae40ea7f5832545" FOREIGN KEY ("last_transaction_id") REFERENCES "evm_transaction"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
         await db.query(`ALTER TABLE "token_approval" ADD CONSTRAINT "FK_f30f773319f71c92b4e55a74135" FOREIGN KEY ("last_extrinsic_id") REFERENCES "extrinsic"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`)
@@ -593,7 +593,7 @@ module.exports = class Data1796709988153 {
         await db.query(`ALTER TABLE "token_approval" DROP CONSTRAINT "FK_f30f773319f71c92b4e55a74135"`)
         await db.query(`ALTER TABLE "token_approval" DROP CONSTRAINT "FK_41ef65909f41ae40ea7f5832545"`)
         await db.query(`ALTER TABLE "nft_holder" DROP CONSTRAINT "FK_bb28884598f9c34a157465eac31"`)
-        await db.query(`ALTER TABLE "nft_balance" DROP CONSTRAINT "FK_30d310b876beb969919be540d64"`)
+        await db.query(`ALTER TABLE "nft_balance" DROP CONSTRAINT "FK_00cab4db954cebcfb0fad042794"`)
         await db.query(`ALTER TABLE "nft_balance" DROP CONSTRAINT "FK_55e94dab876683fdeb81453f432"`)
         await db.query(`ALTER TABLE "nft_token" DROP CONSTRAINT "FK_a8d0423b59eba1fa1a39e6c1232"`)
         await db.query(`ALTER TABLE "token_day_stat" DROP CONSTRAINT "FK_9dbc12d6e9e7d5d440f9394e041"`)
@@ -855,7 +855,7 @@ module.exports = class Data1796709988153 {
         await db.query(`DROP INDEX "public"."idx_nft_balance_collection_owner_balance_8bc700c9"`)
         await db.query(`DROP INDEX "public"."idx_nft_balance_owner_balance_afdacb10"`)
         await db.query(`DROP INDEX "public"."idx_nft_balance_token_id_9929c922"`)
-        await db.query(`DROP INDEX "public"."idx_nft_balance_token_8ae05c67"`)
+        await db.query(`DROP INDEX "public"."idx_nft_balance_item_829a4d40"`)
         await db.query(`DROP TABLE "nft_balance"`)
         await db.query(`DROP INDEX "public"."idx_nft_token_collection_holder_count_token_id_ed105da8"`)
         await db.query(`DROP INDEX "public"."idx_nft_token_collection_owner_token_id_d79d1aa7"`)

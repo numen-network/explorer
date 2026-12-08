@@ -85,7 +85,7 @@ export async function finalizeNfts(
     }
 
     const storedBalances =
-        balanceIds.size > 0 ? await ctx.store.find(NftBalance, {where: {id: In([...balanceIds])}, relations: {collection: true, token: true}}) : []
+        balanceIds.size > 0 ? await ctx.store.find(NftBalance, {where: {id: In([...balanceIds])}, relations: {collection: true, item: true}}) : []
     const storedHolders = holderIds.size > 0 ? await ctx.store.find(NftHolder, {where: {id: In([...holderIds])}, relations: {collection: true}}) : []
 
     const balances = new Map(storedBalances.map(b => [b.id, b]))
@@ -237,7 +237,7 @@ export async function finalizeNfts(
         if (!holders.has(hId) && !holderIds.has(hId)) extraHolderIds.push(hId)
     }
     if (extraBalanceIds.length > 0) {
-        for (const b of await ctx.store.find(NftBalance, {where: {id: In(extraBalanceIds)}, relations: {collection: true, token: true}})) {
+        for (const b of await ctx.store.find(NftBalance, {where: {id: In(extraBalanceIds)}, relations: {collection: true, item: true}})) {
             balances.set(b.id, b)
         }
     }
@@ -332,7 +332,7 @@ export async function finalizeNfts(
                 bal = new NftBalance({
                     id: bId,
                     collection,
-                    token,
+                    item: token,
                     tokenId: token.tokenId,
                     owner: addr,
                     balance: nowBal,
@@ -381,7 +381,7 @@ export async function finalizeNfts(
             bal = new NftBalance({
                 id: bId,
                 collection,
-                token,
+                item: token,
                 tokenId,
                 owner,
                 balance: fetchedBal,
