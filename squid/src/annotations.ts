@@ -6,6 +6,7 @@ import {BatchData} from './batch'
 import {convictionLevel, convictionVotes} from './conviction'
 import {events, storage} from './types'
 import type {Judgement as ChainJudgement} from './types/v100'
+import {STORAGE_PAGE} from './stats'
 import {decodeUtf8} from './utf8'
 
 type ChainEvent = Parameters<(typeof events.convictionVoting.delegated.v100)['is']>[0]
@@ -300,10 +301,11 @@ export async function finalizeRegistrars(batch: BatchData, lastHeader: any, stor
 export async function seedGenesisVesting(batch: BatchData, genesisHeader: any): Promise<void> {
     const s = storage.vesting.vesting.v100
     if (!s.is(genesisHeader)) return
-    const pairs = await s.getPairs(genesisHeader)
-    for (const [who, schedules] of pairs) {
-        const a = batch.touch(who, 0)
-        a.vestingJson = toJSON(schedules)
+    for await (const page of s.getPairsPaged(STORAGE_PAGE, genesisHeader)) {
+        for (const [who, schedules] of page) {
+            const a = batch.touch(who, 0)
+            a.vestingJson = toJSON(schedules)
+        }
     }
 }
 

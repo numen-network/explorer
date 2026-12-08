@@ -6,6 +6,7 @@ import {storage} from './types'
 import type {Provider} from './types/v100'
 import {decodeUtf8} from './utf8'
 import {seatHolder} from './annotations'
+import {STORAGE_PAGE} from './stats'
 
 export interface UsernameEvent {
     name: string
@@ -54,19 +55,24 @@ async function finalizeAuthorities(batch: BatchData, lastHeader: any, store: Sto
     for (const e of batch.usernameEvents) {
         if (e.name !== 'AuthorityAdded' && e.name !== 'AuthorityRemoved') continue
         if (!s.is(e.header)) throw new Error(`unhandled spec version for username authorities at block ${e.height}`)
-        const now = new Set((await s.getKeys(e.header)).map(nameOf))
+        const now = new Set<string>()
+        for await (const page of s.getKeysPaged(STORAGE_PAGE, e.header)) {
+            for (const key of page) now.add(nameOf(key))
+        }
         for (const sfx of now) if (!present.has(sfx)) added.set(sfx, {height: e.height, at: e.at})
         present = now
     }
     if (!s.is(lastHeader)) throw new Error('unhandled spec version for username authorities')
     const live = new Map<string, UsernameAuthority>()
-    for (const [key, props] of await s.getPairs(lastHeader)) {
-        if (props == null) continue
-        const id = nameOf(key)
-        const a = (added.has(id) ? null : stored.get(id)) ?? new UsernameAuthority({id, usernameCount: 0, addedBlock: added.get(id)?.height ?? null, addedAt: added.get(id)?.at ?? null})
-        a.account = await seatHolder(batch, store, props.accountId, added.get(id)?.height ?? batch.blocks[0].height)
-        a.allocation = props.allocation
-        live.set(id, a)
+    for await (const page of s.getPairsPaged(STORAGE_PAGE, lastHeader)) {
+        for (const [key, props] of page) {
+            if (props == null) continue
+            const id = nameOf(key)
+            const a = (added.has(id) ? null : stored.get(id)) ?? new UsernameAuthority({id, usernameCount: 0, addedBlock: added.get(id)?.height ?? null, addedAt: added.get(id)?.at ?? null})
+            a.account = await seatHolder(batch, store, props.accountId, added.get(id)?.height ?? batch.blocks[0].height)
+            a.allocation = props.allocation
+            live.set(id, a)
+        }
     }
     batch.usernameAuthorities = [...live.values()]
     batch.usernameAuthorityRemovals = [...stored.keys()].filter(id => !live.has(id))

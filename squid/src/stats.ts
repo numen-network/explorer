@@ -10,7 +10,7 @@ import type {RuntimeCtx} from './types/support'
 const TYPE_ID = Buffer.from('modl').toString('hex')
 
 // the largest page state_getKeysPaged accepts
-const ACCOUNT_PAGE = 1000
+export const STORAGE_PAGE = 1000
 
 const bigMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
@@ -41,7 +41,7 @@ async function sumAccountBalances(at: HourDelta['header'], ed: bigint): Promise<
     let frozenSum = 0n
     let lockedAccounts = 0
     let reservedAccounts = 0
-    for await (const page of storage.system.account.v100.getPairsPaged(ACCOUNT_PAGE, at)) {
+    for await (const page of storage.system.account.v100.getPairsPaged(STORAGE_PAGE, at)) {
         for (const [, info] of page) {
             const {free, reserved, frozen} = info!.data
             const tr = transferable(info!, ed)
@@ -57,7 +57,7 @@ async function sumAccountBalances(at: HourDelta['header'], ed: bigint): Promise<
 
 async function sumLocks(at: HourDelta['header']): Promise<Map<string, {amount: bigint; accounts: number}>> {
     const out = new Map<string, {amount: bigint; accounts: number}>()
-    for await (const page of storage.balances.locks.v100.getPairsPaged(ACCOUNT_PAGE, at)) {
+    for await (const page of storage.balances.locks.v100.getPairsPaged(STORAGE_PAGE, at)) {
         for (const [, locks] of page) {
             if (!locks?.length) continue
             const seen = new Set<string>()

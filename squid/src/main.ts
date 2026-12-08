@@ -26,7 +26,7 @@ import {collectValidatorEvent, finalizeValidators, seedGenesisValidators} from '
 import {collectAnnotationCall, collectAnnotationEvent, finalizeAnnotations, finalizeRegistrars, refreshPrime, seedGenesisVesting} from './annotations'
 import {collectMultisigCall, collectMultisigEvent, finalizeMultisig, refreshMultisigs} from './multisig'
 import {collectBountyCall, collectBountyEvent, finalizeBounties} from './bounties'
-import {accountDay, accumulateDay, finalizeAccountDays, finalizeStats, lockId, transferable, treasuryAccount} from './stats'
+import {accountDay, accumulateDay, finalizeAccountDays, finalizeStats, lockId, STORAGE_PAGE, transferable, treasuryAccount} from './stats'
 import {bookPair, finalizeTokenTransferPairs, finalizeTransferPairs} from './pairs'
 import {readBatchTracks} from './tracks'
 import {readNewRuntimeVersions} from './runtimeVersions'
@@ -497,7 +497,9 @@ async function fetchObjects(ctx: Ctx, batch: BatchData): Promise<void> {
 async function seedGenesisBalances(batch: BatchData, h: BlockHeader<Fields>): Promise<void> {
     const s = storage.system.account.v100
     if (!s.is(h)) throw new Error('unhandled spec version for system accounts at genesis')
-    for (const [who] of await s.getPairs(h)) batch.touch(who, 0)
+    for await (const page of s.getPairsPaged(STORAGE_PAGE, h)) {
+        for (const [who] of page) batch.touch(who, 0)
+    }
 }
 
 const PAYOUT_FIELD = {Spend: 'spendsReceived', Bounty: 'bountiesReceived', ChildBounty: 'childBountiesReceived'} as const
@@ -602,18 +604,22 @@ async function addUsernameDeposits(batch: BatchData, last: BlockHeader<Fields>, 
     if (!authorityStore.is(last) || !infoStore.is(last)) throw new Error(`unhandled spec version at block ${last.height}`)
     const wanted = new Set(ids)
     const authorities: {suffix: string; account: string}[] = []
-    for (const [suffix, props] of await authorityStore.getPairs(last)) {
-        if (props != null && wanted.has(props.accountId)) authorities.push({suffix: suffix.slice(2), account: props.accountId})
+    for await (const page of authorityStore.getPairsPaged(STORAGE_PAGE, last)) {
+        for (const [suffix, props] of page) {
+            if (props != null && wanted.has(props.accountId)) authorities.push({suffix: suffix.slice(2), account: props.accountId})
+        }
     }
     if (authorities.length === 0) return
     const owed = new Map<string, bigint>()
-    for (const [name, info] of await infoStore.getPairs(last)) {
-        const provider = info?.provider
-        if (provider?.__kind !== 'AuthorityDeposit') continue
-        // a name ends in a dot followed by the suffix its authority registered
-        const owner = authorities.find(a => name.endsWith(`2e${a.suffix}`))?.account
-        if (owner == null) continue
-        owed.set(owner, (owed.get(owner) ?? 0n) + provider.value)
+    for await (const page of infoStore.getPairsPaged(STORAGE_PAGE, last)) {
+        for (const [name, info] of page) {
+            const provider = info?.provider
+            if (provider?.__kind !== 'AuthorityDeposit') continue
+            // a name ends in a dot followed by the suffix its authority registered
+            const owner = authorities.find(a => name.endsWith(`2e${a.suffix}`))?.account
+            if (owner == null) continue
+            owed.set(owner, (owed.get(owner) ?? 0n) + provider.value)
+        }
     }
     for (const [id, amount] of owed) {
         const a = batch.accounts.get(id)!
