@@ -301,7 +301,7 @@ export function contractAnalysisView(
             const planck = days.map(d => d.own?.fees ?? '0')
             return {
                 kind: 'series',
-                seriesKind: 'line',
+                seriesKind: 'bar',
                 name: 'Fees',
                 labels,
                 values: planck.map(p => planckToNum(p, decimals)),

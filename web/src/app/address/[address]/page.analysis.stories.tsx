@@ -135,7 +135,7 @@ export const Fees: StoryObj = {
     ...analyzed({}, {chart: 'fees'}),
     play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
         const {series} = chartOption(canvasElement)
-        expect(series.map(s => [s.name, s.type])).toEqual([['Fees', 'line']])
+        expect(series.map(s => [s.name, s.type])).toEqual([['Fees', 'bar']])
         await noteAligned(canvasElement, 'summed over each UTC day · fees paid by direct calls')
         expect(canvasElement.querySelector('[data-slot="contract-calling-details"]')).toBeNull()
     }),
