@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/Link'
 import AccountLink from '@/components/AccountLink'
 import {qualified} from '@/components/calls'
 import CopyBtn from '@/components/CopyBtn'

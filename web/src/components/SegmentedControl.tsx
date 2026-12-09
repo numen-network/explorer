@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {cn} from 'cn'
 import {TabsList, TabsTrigger} from '@/components/ui/tabs'
 

@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {useMemo, type MouseEvent, type ReactNode} from 'react'
 import {FileText, ScrollText} from 'lucide-react'
 import {cn} from 'cn'

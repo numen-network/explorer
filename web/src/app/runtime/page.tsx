@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {NONE} from '@/components/Detail'
 import {BlockLink, ExtrinsicLink} from '@/components/links'
 import Pager from '@/components/Pager'

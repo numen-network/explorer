@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {notFound} from 'next/navigation'
 import {Fragment, type ReactNode} from 'react'
 import AccountLink from '@/components/AccountLink'

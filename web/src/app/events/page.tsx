@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/Link'
 import ApplyButton from '@/components/ApplyButton'
 import DateRange from '@/components/DateRange'
 import {emptyText} from '@/components/EmptyList'

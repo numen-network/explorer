@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {notFound} from 'next/navigation'
 import AccountLink from '@/components/AccountLink'
 import HashText from '@/components/HashText'

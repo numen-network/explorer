@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {useMemo, type ReactNode} from 'react'
 import Approx from '@/components/Approx'
 import {columnsFor, DataTable} from '@/components/DataTable'

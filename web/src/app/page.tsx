@@ -1,5 +1,5 @@
 import type {Metadata} from 'next'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {Fragment} from 'react'
 import Approx from '@/components/Approx'
 import BlocksRail, {type BlockCard} from '@/components/BlocksRail'

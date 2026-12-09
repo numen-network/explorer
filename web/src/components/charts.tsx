@@ -24,7 +24,7 @@ import {fmtUtcDay, formatSupplyTick, supplyAxisTicks, type SupplyProjectionData}
 import type {GridCell, GridVote} from '@/lib/voteGrid'
 import * as echarts from 'echarts'
 import {toSvg} from 'jdenticon'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {useRouter} from 'next/navigation'
 import {useEffect, useId, useRef, useState, type CSSProperties, type ReactNode} from 'react'
 import {create} from 'zustand'

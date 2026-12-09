@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/Link'
 import Asteroid from './Asteroid'
 import DownloadObj from './DownloadObj'
 import EmptyList from './EmptyList'

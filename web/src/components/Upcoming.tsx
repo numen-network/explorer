@@ -1,7 +1,7 @@
 'use client'
 
 import {useState, type ReactNode} from 'react'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {cn} from 'cn'
 import {Tip} from '@/components/Tip'
 import {Card} from '@/components/ui/card'

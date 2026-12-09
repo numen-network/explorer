@@ -1,5 +1,5 @@
 import {cn} from 'cn'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {ReactNode} from 'react'
 import HelpTip from '@/components/HelpTip'
 import {Jump} from '@/components/links'

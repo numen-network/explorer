@@ -27,7 +27,7 @@ export default function ChartRange({
 }) {
     return (
         <div className="flex flex-wrap items-center gap-2">
-            <Form className="flex flex-wrap items-center gap-2 text-xs" action={action} scroll={false}>
+            <Form className="flex flex-wrap items-center gap-2 text-xs" action={action} scroll={false} prefetch={false}>
                 {Object.entries(keep).map(([k, v]) => (
                     <input key={k} type="hidden" name={k} value={v} />
                 ))}

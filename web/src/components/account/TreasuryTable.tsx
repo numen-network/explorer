@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {useMemo} from 'react'
 import {RefCell} from '@/components/bounties'
 import {columnsFor, DataTable} from '@/components/DataTable'

@@ -1,5 +1,5 @@
 'use client'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {Check, ChevronDown} from 'lucide-react'
 import {cn} from 'cn'
 import TabScroller from '@/components/TabScroller'

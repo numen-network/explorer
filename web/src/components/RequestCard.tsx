@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {hexToBytes} from '@noble/hashes/utils.js'
 import AccountLink from '@/components/AccountLink'
 import CopyBtn from '@/components/CopyBtn'

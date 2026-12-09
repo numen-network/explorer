@@ -1,5 +1,5 @@
 import {ArrowDown, ArrowDownUp, ArrowUp} from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {cn} from 'cn'
 
 // a column heading that sorts the list through the url, the arrow showing

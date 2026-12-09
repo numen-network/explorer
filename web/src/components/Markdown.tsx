@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/Link'
 import type {ComponentProps} from 'react'
 import ReactMarkdown, {type Components} from 'react-markdown'
 import remarkBreaks from 'remark-breaks'

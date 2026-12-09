@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {Fragment, useMemo, useState} from 'react'
 import {ChevronRight} from 'lucide-react'
 import {cn} from 'cn'

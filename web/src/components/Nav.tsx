@@ -1,6 +1,6 @@
 'use client'
 import {Fragment, useState} from 'react'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {usePathname} from 'next/navigation'
 import {NavigationMenu} from '@base-ui/react/navigation-menu'
 import {Check, ChevronDown, Menu} from 'lucide-react'

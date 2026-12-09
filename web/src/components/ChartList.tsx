@@ -1,5 +1,5 @@
 'use client'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {useState} from 'react'
 import {cn} from 'cn'
 import {buttonVariants} from '@/components/ui/button'

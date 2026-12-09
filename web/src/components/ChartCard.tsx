@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/Link'
 import CardLink from '@/components/CardLink'
 import {NONE} from '@/components/Detail'
 import KpiValueView from '@/components/KpiValueView'

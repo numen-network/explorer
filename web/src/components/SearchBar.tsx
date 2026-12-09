@@ -26,7 +26,7 @@ import {
     X,
     Zap,
 } from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {usePathname, useRouter} from 'next/navigation'
 import {type FormEvent, type MouseEvent, useEffect, useRef, useState} from 'react'
 import {useDebouncedCallback} from 'use-debounce'

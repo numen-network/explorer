@@ -1,6 +1,6 @@
 import type {CSSProperties, ReactNode} from 'react'
 import {ChevronRight} from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {cn} from 'cn'
 import AccountLink from '@/components/AccountLink'
 import {CallTree} from '@/components/CallTree'

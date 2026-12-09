@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {notFound} from 'next/navigation'
 import Balance from '@/components/Balance'
 import {AmountGroup, AmountRow, AmountRows, DetailCard, DetailRow} from '@/components/Detail'

@@ -1,7 +1,7 @@
 'use client'
 
 import {useMemo} from 'react'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {columnsFor, DataTable} from '@/components/DataTable'
 import {BlockLink} from '@/components/links'
 import {Badge} from '@/components/ui/badge'

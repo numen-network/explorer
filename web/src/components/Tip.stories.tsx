@@ -1,5 +1,5 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {expect, screen, waitFor} from 'storybook/test'
 import {ss58Encode} from '@/lib/ss58'
 import {account, chainInfo} from '../../../mock/fixtures.js'

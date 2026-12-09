@@ -1,5 +1,5 @@
 import {Download} from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {notFound} from 'next/navigation'
 import {cn} from 'cn'
 import Approx from '@/components/Approx'

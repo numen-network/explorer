@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {useMemo, type MouseEvent} from 'react'
 import AccountLink from '@/components/AccountLink'
 import {useHeads} from '@/components/blockStatus'

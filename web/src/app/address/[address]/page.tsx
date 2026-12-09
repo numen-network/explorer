@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react'
-import Link from 'next/link'
+import Link from '@/components/Link'
 import {notFound} from 'next/navigation'
 import ApprovalsPanel from '@/components/ApprovalsPanel'
 import CallingOverviewCard from '@/components/CallingOverviewCard'
