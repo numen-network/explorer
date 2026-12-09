@@ -9,20 +9,29 @@ import {InlineCopy} from '@/components/CopyBtn'
 import HashText from '@/components/HashText'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
-import {CONFIG, tokenIcon, tokenProfile, wellKnownAccount, type TokenProfile, type WellKnown} from '@/lib/config'
+import {CONFIG, tokenProfile, wellKnownAccount, type TokenProfile, type WellKnown} from '@/lib/config'
 import {RECEIPT_TOKEN_TIP, resolveEvmLabel, type EvmLabel, type EvmTokenRef} from '@/lib/evmLabels'
 
 const EMPTY_PRECOMPILES: Record<string, string> = {}
 const EMPTY_TOKENS: Record<string, EvmTokenRef> = {}
 const EMPTY_CONTRACTS: ReadonlySet<string> = new Set()
 
-const Ctx = createContext({
+const Ctx = createContext<{
+    treasury: string
+    prime: string
+    evmChainId: number
+    nativeErc20: string
+    symbol: string
+    precompiles: Record<string, string>
+    tokenProfiles: Record<string, TokenProfile> | undefined
+}>({
     treasury: '',
     prime: '',
     evmChainId: 0,
     nativeErc20: '',
     symbol: '',
     precompiles: EMPTY_PRECOMPILES,
+    tokenProfiles: undefined,
 })
 
 const TokenCtx = createContext<Record<string, EvmTokenRef>>(EMPTY_TOKENS)
@@ -35,6 +44,7 @@ export function WellKnownProvider({
     nativeErc20,
     symbol,
     precompiles,
+    tokenProfiles,
     children,
 }: {
     treasury: string
@@ -43,6 +53,7 @@ export function WellKnownProvider({
     nativeErc20?: string
     symbol?: string
     precompiles?: Record<string, string>
+    tokenProfiles?: Record<string, TokenProfile>
     children: ReactNode
 }) {
     const parent = useContext(Ctx)
@@ -54,8 +65,22 @@ export function WellKnownProvider({
             nativeErc20: (nativeErc20 ?? parent.nativeErc20).toLowerCase(),
             symbol: symbol ?? parent.symbol,
             precompiles: precompiles ?? parent.precompiles,
+            tokenProfiles: tokenProfiles ?? (evmChainId === parent.evmChainId ? parent.tokenProfiles : undefined),
         }),
-        [treasury, prime, evmChainId, nativeErc20, symbol, precompiles, parent.nativeErc20, parent.symbol, parent.precompiles]
+        [
+            treasury,
+            prime,
+            evmChainId,
+            nativeErc20,
+            symbol,
+            precompiles,
+            tokenProfiles,
+            parent.evmChainId,
+            parent.nativeErc20,
+            parent.symbol,
+            parent.precompiles,
+            parent.tokenProfiles,
+        ]
     )
     return <Ctx value={value}>{children}</Ctx>
 }
@@ -98,11 +123,13 @@ export function useWellKnown(addr: string): WellKnown | null {
 }
 
 export function useTokenProfile(addr: string): TokenProfile | null {
-    return tokenProfile(addr, useContext(Ctx).evmChainId)
+    const {evmChainId, tokenProfiles} = useContext(Ctx)
+    if (tokenProfiles) return tokenProfiles[addr.toLowerCase()] ?? null
+    return tokenProfile(addr, evmChainId)
 }
 
 export function useTokenIcon(addr: string): string | undefined {
-    return tokenIcon(addr, useContext(Ctx).evmChainId)
+    return useTokenProfile(addr)?.logo
 }
 
 export function useEvmLabel(addr: string): EvmLabel | null {

@@ -1,12 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
-import wtmr from '@/assets/tokens/wtmr.svg'
 import {shortHash} from '@/lib/format'
 import type {NftCollectionRow} from '@/lib/gql'
 import {TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
 import {evmAddress, proxy} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectFits, expectTimesFit} from '../../../../.storybook/fit'
-import {withNetworkConfig} from '../../../../.storybook/networkConfig'
+import {MOCK_TOKEN_LOGO, withNetworkConfig} from '../../../../.storybook/networkConfig'
 import {pageMeta} from '../../../../.storybook/page'
 import NftCollectionPage from './page'
 import {badges, bare721, nftCollectionPage, stones} from './page.stories.helpers'
@@ -121,7 +120,7 @@ export const WithProfile: StoryObj = withNetworkConfig(
     {
         tokens: {
             [stones.id]: {
-                logo: wtmr.src,
+                logo: MOCK_TOKEN_LOGO,
                 description: STONES_DESC,
                 links: {
                     website: 'https://stones.example',

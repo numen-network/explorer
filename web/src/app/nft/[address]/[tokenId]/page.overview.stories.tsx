@@ -1,7 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {http, HttpResponse} from 'msw'
 import {expect, waitFor, within} from 'storybook/test'
-import wtmr from '@/assets/tokens/wtmr.svg'
 import NftItemMediaSection from '@/components/NftItemMediaSection'
 import {shortHash} from '@/lib/format'
 import type {NftCollectionRow} from '@/lib/gql'
@@ -14,7 +13,7 @@ import {
 } from '@/lib/nftMetadata'
 import {NFT_LONG_ID} from '../../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectFits, expectTimesFit} from '../../../../../.storybook/fit'
-import {withNetworkConfig} from '../../../../../.storybook/networkConfig'
+import {MOCK_TOKEN_LOGO, withNetworkConfig} from '../../../../../.storybook/networkConfig'
 import {mockJsonUrl, nftUriRpc, svgDataUri, utf8Base64JsonUri} from '../../../../../.storybook/nftMetadata'
 import {pageMeta} from '../../../../../.storybook/page'
 import {encodeRevert} from '../../../../../.storybook/rpc'
@@ -303,7 +302,7 @@ export const WithCollectionProfile: StoryObj = withNetworkConfig(
     {
         tokens: {
             [stones.id]: {
-                logo: wtmr.src,
+                logo: MOCK_TOKEN_LOGO,
                 links: {
                     website: 'https://stones.example',
                     x: 'https://x.com/numen_stones',

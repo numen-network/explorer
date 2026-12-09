@@ -46,6 +46,8 @@ const LINK_CHANNELS: readonly [key: TokenLinkKey, label: string][] = [
     ['youtube', 'YouTube'],
 ]
 
+export const TOKEN_LINK_KEYS: readonly TokenLinkKey[] = LINK_CHANNELS.map(([key]) => key)
+
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
 const SCHEME_RE = /^[a-zA-Z][a-zA-Z\d+.-]*:/
 

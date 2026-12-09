@@ -1,10 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import wtmr from '@/assets/tokens/wtmr.svg'
 import {shortHash} from '@/lib/format'
 import {nftCollection} from '../../../../mock/fixtures/evm.js'
 import {columnTexts} from '../../../.storybook/fit'
-import {withNetworkConfig} from '../../../.storybook/networkConfig'
+import {MOCK_TOKEN_LOGO, withNetworkConfig} from '../../../.storybook/networkConfig'
 import {pageMeta} from '../../../.storybook/page'
 import TokensPage from './page'
 import {tokensTracker} from './page.stories.helpers'
@@ -62,7 +61,7 @@ export const WithProfile: StoryObj = withNetworkConfig(
     },
     {
         tokens: {
-            [first.id]: {logo: wtmr.src, description: NFT_DESC},
+            [first.id]: {logo: MOCK_TOKEN_LOGO, description: NFT_DESC},
         },
     }
 )

@@ -8,18 +8,21 @@ import {HeadsProvider} from '../src/components/blockStatus'
 import {useCurveToggles} from '../src/components/charts'
 import {TooltipProvider} from '../src/components/ui/tooltip'
 import {WellKnownProvider} from '../src/components/wellKnown'
+import {setTokenAssets} from '../src/lib/assets'
 import {addRuntimes, runtimePrecompiles} from '../src/lib/runtime'
 import {clearFourByteCache} from '../src/lib/fourbyte'
 import {clearNftMetadataCache} from '../src/lib/nftMetadata'
 import {clearSourcifyAbiCache, clearSourcifyContractsCache} from '../src/lib/sourcify'
 import {ss58Encode} from '../src/lib/ss58'
 import {HEAD, chainInfo} from '../../mock/fixtures.js'
-import {networkConfigLoader, restoreNetworkConfig} from './networkConfig'
+import {WTMR} from '../../mock/fixtures/evm.js'
+import {MOCK_TOKEN_LOGO, networkConfigLoader, restoreNetworkConfig} from './networkConfig'
 import {specVersions} from './specVersions'
 import {urlUpdates} from './url'
 import '../src/app/globals.css'
 
 addRuntimes(specVersions())
+setTokenAssets(chainInfo.evmChainId, {[WTMR.id]: {logo: MOCK_TOKEN_LOGO}})
 
 const inter = Inter({subsets: ['latin'], variable: '--font-inter'})
 document.documentElement.classList.add(inter.variable)

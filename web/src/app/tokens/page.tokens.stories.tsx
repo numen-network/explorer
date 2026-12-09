@@ -1,10 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, waitFor, within} from 'storybook/test'
-import wtmr from '@/assets/tokens/wtmr.svg'
 import {shortHash} from '@/lib/format'
 import {token, UINT256_MAX, units, WTMR} from '../../../../mock/fixtures/evm.js'
 import {columnTexts} from '../../../.storybook/fit'
-import {withNetworkConfig} from '../../../.storybook/networkConfig'
+import {MOCK_TOKEN_LOGO, withNetworkConfig} from '../../../.storybook/networkConfig'
 import {pageMeta} from '../../../.storybook/page'
 import TokensPage from './page'
 import {list} from './page.stories.helpers'
@@ -107,7 +106,7 @@ export const WithProfiles: StoryObj = withNetworkConfig(
     },
     {
         tokens: {
-            [WTMR.id]: {logo: wtmr.src, description: DESC_LONG},
+            [WTMR.id]: {logo: MOCK_TOKEN_LOGO, description: DESC_LONG},
             [PROFILE_SHORT.id]: {description: DESC_SHORT},
         },
     }

@@ -1,4 +1,5 @@
 import {cache} from 'react'
+import {loadTokenAssets} from './assets'
 import {gql} from './gql'
 
 export interface ChainProps {
@@ -56,6 +57,7 @@ const chainInfo = cache(async (): Promise<{info: InfoRow; genesis: string; dbHea
     if (!chainInfos[0]) throw new Error('chain info row is missing, the indexer has not written it yet')
     if (!genesis[0]) throw new Error('the genesis block is missing, the indexer has not written it yet')
     if (!dbHead[0]) throw new Error('the block table is empty, the indexer has not written it yet')
+    await loadTokenAssets(chainInfos[0].evmChainId)
     return {
         info: chainInfos[0],
         genesis: genesis[0].hash,

@@ -1,5 +1,5 @@
+import {tokenAssets} from './assets'
 import {ss58TryDecode} from './ss58'
-import wtmr from '@/assets/tokens/wtmr.svg'
 import type {TokenProfile} from './tokenProfile'
 
 export type {TokenLinkKey, TokenLinks, TokenProfile} from './tokenProfile'
@@ -21,8 +21,6 @@ export interface ExternalRef {
 interface Network {
     // genesis carries no timestamp, this is when the network launched
     genesisTime: string
-    // off-chain token profiles (ERC20, LP, ERC721, ERC1155) keyed by lowercase EVM address
-    tokens: Record<string, TokenProfile>
     // protocol contracts and bridge operators keyed by lowercase EVM address
     accounts: Record<string, WellKnown>
     // official contracts on other chains linked from Network info
@@ -54,9 +52,6 @@ export const CONFIG = {
     networks: {
         32026: {
             genesisTime: '2026-09-14T01:00:00Z',
-            tokens: {
-                '0xa1795b3c6f74866c7def1df390f9e2e403dca2e9': {logo: wtmr.src},
-            },
             accounts: {
                 '0x0cd52bf83734f86bf3c1e74b702a816001299e96': {...HYPERLANE, label: 'Hyperlane Bridge'},
                 '0x31122dee12ef19c33ab9a6e6cfb5d505b83ed362': {...HYPERLANE, label: 'Hyperlane Fee'},
@@ -98,7 +93,7 @@ export function wellKnownAccount(id: string, evmChainId: number): WellKnown | nu
 }
 
 export function tokenProfile(addr: string, evmChainId: number): TokenProfile | null {
-    return CONFIG.networks[evmChainId]?.tokens[addr.toLowerCase()] ?? null
+    return tokenAssets(evmChainId)[addr.toLowerCase()] ?? null
 }
 
 export function tokenIcon(addr: string, evmChainId: number): string | undefined {

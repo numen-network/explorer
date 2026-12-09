@@ -1,5 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
+import {setTokenAssets, tokenAssets} from '@/lib/assets'
 import {CONFIG, type TokenProfile, type WellKnown} from '@/lib/config'
+
+export const MOCK_TOKEN_LOGO =
+    'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="%2364748b"/></svg>'
 
 export interface NetworkConfigOverride {
     chainId?: number
@@ -17,28 +21,31 @@ export function restoreNetworkConfig() {
 }
 
 function applyNetworkConfig({chainId = 32026, tokens = {}, accounts = {}}: NetworkConfigOverride) {
+    const tokenEntries = Object.entries(tokens)
+    const prevTokens = tokenEntries.length > 0 ? tokenAssets(chainId) : null
+    if (prevTokens) {
+        const nextTokens: Record<string, TokenProfile> = {...prevTokens}
+        for (const [raw, profile] of tokenEntries) nextTokens[raw.toLowerCase()] = profile
+        setTokenAssets(chainId, nextTokens)
+    }
+
     const net = CONFIG.networks[chainId]
-    if (!net) return
-    const prevTokens: [string, TokenProfile | undefined][] = []
     const prevAccounts: [string, WellKnown | undefined][] = []
-    for (const [raw, profile] of Object.entries(tokens)) {
-        const key = raw.toLowerCase()
-        prevTokens.push([key, net.tokens[key]])
-        net.tokens[key] = profile
-    }
-    for (const [raw, info] of Object.entries(accounts)) {
-        const key = raw.toLowerCase()
-        prevAccounts.push([key, net.accounts[key]])
-        net.accounts[key] = info
-    }
-    restore = () => {
-        for (const [key, prev] of prevTokens) {
-            if (prev === undefined) delete net.tokens[key]
-            else net.tokens[key] = prev
+    if (net) {
+        for (const [raw, info] of Object.entries(accounts)) {
+            const key = raw.toLowerCase()
+            prevAccounts.push([key, net.accounts[key]])
+            net.accounts[key] = info
         }
-        for (const [key, prev] of prevAccounts) {
-            if (prev === undefined) delete net.accounts[key]
-            else net.accounts[key] = prev
+    }
+
+    restore = () => {
+        if (prevTokens) setTokenAssets(chainId, prevTokens)
+        if (net) {
+            for (const [key, prev] of prevAccounts) {
+                if (prev === undefined) delete net.accounts[key]
+                else net.accounts[key] = prev
+            }
         }
     }
 }

@@ -1,12 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
-import wtmr from '@/assets/tokens/wtmr.svg'
 import {shortHash} from '@/lib/format'
 import type {TokenRow} from '@/lib/gql'
 import {TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
 import {evmAddress, holder, holders, NUMN, pair, proxy, token, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectFits, expectTimesFit} from '../../../../.storybook/fit'
-import {withNetworkConfig} from '../../../../.storybook/networkConfig'
+import {MOCK_TOKEN_LOGO, withNetworkConfig} from '../../../../.storybook/networkConfig'
 import {pageMeta} from '../../../../.storybook/page'
 import TokenPage from './page'
 import {tokenPage, orbit, bare, huge} from './page.stories.helpers'
@@ -400,7 +399,7 @@ export const WithProfile: StoryObj = withNetworkConfig(
     {
         tokens: {
             [orbit.id]: {
-                logo: wtmr.src,
+                logo: MOCK_TOKEN_LOGO,
                 description: ORBIT_DESC,
                 links: {
                     website: 'https://orbit.example',

@@ -9,6 +9,7 @@ import Nav from '@/components/Nav'
 import SearchBar from '@/components/SearchBar'
 import {TooltipProvider} from '@/components/ui/tooltip'
 import {WellKnownProvider} from '@/components/wellKnown'
+import {tokenAssets} from '@/lib/assets'
 import {chainLayout} from '@/lib/chain'
 import {siteUrl} from '@/lib/metadata'
 import {loadRuntimes, runtimePrecompiles} from '@/lib/runtime'
@@ -50,6 +51,7 @@ export default async function RootLayout({children}: {children: ReactNode}) {
                     nativeErc20={chain?.nativeErc20 ?? ''}
                     symbol={chain?.symbol ?? ''}
                     precompiles={runtimePrecompiles()}
+                    tokenProfiles={chain ? tokenAssets(chain.evmChainId) : undefined}
                 >
                     <TooltipProvider>
                         <Nav chain={chain?.chain ?? ''} api={process.env.PUBLIC_GQL_URL} ongoing={ongoing} />
