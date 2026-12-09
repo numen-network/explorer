@@ -33,7 +33,10 @@ export function DetailRow({label, tip, children}: {label: string; tip?: string; 
 // line up. A share goes after the amount, or after the label on a phone
 export function AmountRows({children}: {children: ReactNode}) {
     return (
-        <div className="grid grid-cols-[1.25rem_fit-content(calc(100%_-_2.5rem))_1fr] divide-y sm:grid-cols-[1.25rem_11rem_fit-content(calc(100%_-_17rem))_auto_1fr]">
+        <div
+            data-slot="amount-rows"
+            className="grid grid-cols-[1.25rem_fit-content(calc(100%_-_2.5rem))_1fr] divide-y sm:grid-cols-[1.25rem_calc(var(--detail-label,10rem)_+_1rem)_fit-content(calc(100%_-_var(--detail-label,10rem)_-_7rem))_auto_1fr]"
+        >
             {children}
         </div>
     )

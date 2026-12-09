@@ -272,71 +272,79 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
         <div>
             <Header a={a} addr={addr} roles={roles} />
 
-            <div className="mt-4">
-                <DetailCard>
-                    <AmountRows>
-                        <AmountGroup>
-                            <AmountRow label="Balance">
-                                <Balance planck={a.balance} chain={chain} />
-                                <BalanceBar transferable={transferable} locked={locked} />
+            <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
+                <div className="flex min-w-0 flex-col">
+                    <DetailCard title="Balance" className="flex-1 sm:[--detail-label:8.5rem]">
+                        <AmountRows>
+                            <AmountGroup>
+                                <AmountRow label="Total">
+                                    <Balance planck={a.balance} chain={chain} />
+                                    <BalanceBar transferable={transferable} locked={locked} />
+                                </AmountRow>
+                                <AmountRow label="Transferable *" mark="good" share={share(transferable)}>
+                                    <Balance planck={transferable} chain={chain} />
+                                </AmountRow>
+                                <AmountRow label="Locked *" mark="dim" share={share(locked)}>
+                                    <Balance planck={locked} chain={chain} />
+                                </AmountRow>
+                            </AmountGroup>
+                            <AmountRow label="Free">
+                                <Balance planck={free} chain={chain} />
                             </AmountRow>
-                            <AmountRow label="Transferable *" mark="good" share={share(transferable)}>
-                                <Balance planck={transferable} chain={chain} />
+                            <AmountRow label="Reserved">
+                                <Balance planck={reserved} chain={chain} />
                             </AmountRow>
-                            <AmountRow label="Locked *" mark="dim" share={share(locked)}>
-                                <Balance planck={locked} chain={chain} />
+                            <AmountRow label="Frozen">
+                                <Balance planck={frozen} chain={chain} />
                             </AmountRow>
-                        </AmountGroup>
-                        <AmountRow label="Free">
-                            <Balance planck={free} chain={chain} />
-                        </AmountRow>
-                        <AmountRow label="Reserved">
-                            <Balance planck={reserved} chain={chain} />
-                        </AmountRow>
-                        <AmountRow label="Frozen">
-                            <Balance planck={frozen} chain={chain} />
-                        </AmountRow>
-                        <AmountRow label="Votes power **">
-                            <Balance planck={votesPower(a.balance, maxTrackVotes)} chain={chain} />
-                        </AmountRow>
-                        <AmountRow label="Max delegations">
-                            <Balance planck={maxTrackVotes} chain={chain} />
-                        </AmountRow>
-                    </AmountRows>
-                    <DetailRow label="Nonce">{fmtInt(a.nonce)}</DetailRow>
-                    <DetailRow label="First seen">
-                        <BlockLink height={a.firstSeenBlock} />
-                        <span className="ml-3 text-muted-foreground">
-                            <TimeCell iso={datedOrGenesis(a.firstSeenTimestamp, a.firstSeenBlock, chain.evmChainId)} cycle />
-                        </span>
-                    </DetailRow>
-                    {a.lastActiveBlock != null && (
-                        <DetailRow label="Last active">
-                            <BlockLink height={a.lastActiveBlock} />
+                        </AmountRows>
+                    </DetailCard>
+                    <div className="mt-2 px-1 text-xs text-dim">* computed from on-chain data, not raw on-chain data</div>
+                </div>
+                <div className="flex min-w-0 flex-col">
+                    <DetailCard title="Details" className="flex-1 sm:[--detail-label:8.5rem]">
+                        <AmountRows>
+                            <AmountRow label="Votes power **">
+                                <Balance planck={votesPower(a.balance, maxTrackVotes)} chain={chain} />
+                            </AmountRow>
+                            <AmountRow label="Max delegations">
+                                <Balance planck={maxTrackVotes} chain={chain} />
+                            </AmountRow>
+                        </AmountRows>
+                        <DetailRow label="Nonce">{fmtInt(a.nonce)}</DetailRow>
+                        <DetailRow label="First seen">
+                            <BlockLink height={a.firstSeenBlock} />
                             <span className="ml-3 text-muted-foreground">
-                                <TimeCell iso={lastActiveTime} cycle />
+                                <TimeCell iso={datedOrGenesis(a.firstSeenTimestamp, a.firstSeenBlock, chain.evmChainId)} cycle />
                             </span>
                         </DetailRow>
-                    )}
-                    {a.evmAddress && (
-                        <DetailRow label={!revive ? 'EVM origin' : numenOnlyEvm ? '0x address' : 'EVM address'}>
-                            <span className={numenOnlyEvm ? 'inline-flex flex-wrap items-center gap-x-2 gap-y-1' : undefined}>
-                                <AddrMark addr={a.evmAddress} render={<Link href={`/address/${a.evmAddress}`} className="text-primary hover:underline" />}>
-                                    {a.evmAddress}
-                                </AddrMark>
-                                {numenOnlyEvm && <NumenOnlyBadge />}
-                                {!revive && (
-                                    <>
-                                        {' '}
-                                        <span className="ml-1 text-xs text-dim">mapped account of this H160</span>
-                                    </>
-                                )}
-                            </span>
-                        </DetailRow>
-                    )}
-                </DetailCard>
-                <div className="mt-2 px-1 text-xs text-dim">* computed from on-chain data, not raw on-chain data</div>
-                <div className="mt-1 px-1 text-xs text-dim">** balance × 6 + max delegated votes on one track</div>
+                        {a.lastActiveBlock != null && (
+                            <DetailRow label="Last active">
+                                <BlockLink height={a.lastActiveBlock} />
+                                <span className="ml-3 text-muted-foreground">
+                                    <TimeCell iso={lastActiveTime} cycle />
+                                </span>
+                            </DetailRow>
+                        )}
+                        {a.evmAddress && (
+                            <DetailRow label={!revive ? 'EVM origin' : numenOnlyEvm ? '0x address' : 'EVM address'}>
+                                <span className={numenOnlyEvm ? 'inline-flex flex-wrap items-center gap-x-2 gap-y-1' : undefined}>
+                                    <AddrMark addr={a.evmAddress} render={<Link href={`/address/${a.evmAddress}`} className="text-primary hover:underline" />}>
+                                        {a.evmAddress}
+                                    </AddrMark>
+                                    {numenOnlyEvm && <NumenOnlyBadge />}
+                                    {!revive && (
+                                        <>
+                                            {' '}
+                                            <span className="ml-1 text-xs text-dim">mapped account of this H160</span>
+                                        </>
+                                    )}
+                                </span>
+                            </DetailRow>
+                        )}
+                    </DetailCard>
+                    <div className="mt-2 px-1 text-xs text-dim">** balance × 6 + max delegated votes on one track</div>
+                </div>
             </div>
 
             <div className="mt-7">

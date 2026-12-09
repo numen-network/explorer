@@ -17,20 +17,27 @@ const barParts = (root: HTMLElement) =>
 
 const shares = (root: HTMLElement) => [...root.querySelectorAll('[data-slot=share]')].map(e => e.textContent)
 
-// every amount ends at the same x, which is what lines the decimal points up
+// every amount in a card ends at the same x, which is what lines the decimal points up
 const expectAligned = (root: HTMLElement) => {
-    const rights = [...root.querySelectorAll('[data-slot=amount-label] + div > span:first-child')].map(e => Math.round(e.getBoundingClientRect().right))
-    expect(rights.length).toBe(8)
-    expect(new Set(rights).size).toBe(1)
+    const groups = [...root.querySelectorAll('[data-slot=amount-rows]')]
+    expect(groups).toHaveLength(2)
+    expect(groups.map(g => g.querySelectorAll('[data-slot=amount-label]').length)).toEqual([6, 2])
+    for (const group of groups) {
+        const rights = [...group.querySelectorAll('[data-slot=amount-label] + div > span:first-child')].map(e => Math.round(e.getBoundingClientRect().right))
+        expect(new Set(rights).size).toBe(1)
+        const labels = [...group.querySelectorAll('[data-slot=amount-label]')]
+        const lefts = labels.map(l => Math.round(l.getBoundingClientRect().left))
+        expect(new Set(lefts).size).toBe(1)
+        for (const label of labels) expect(label.firstElementChild!.getClientRects()).toHaveLength(1)
+    }
     const nonce = within(root).getByText('Nonce', {selector: 'div'}).getBoundingClientRect()
-    for (const label of root.querySelectorAll('[data-slot=amount-label]')) {
+    for (const label of groups[1].querySelectorAll('[data-slot=amount-label]')) {
         expect(Math.round(label.getBoundingClientRect().left)).toBe(Math.round(nonce.left))
-        expect(label.firstElementChild!.getClientRects()).toHaveLength(1)
     }
 }
 
 const expectSplit = (root: HTMLElement, balance: string, transferable: string, locked: string) =>
-    expect([rowValue(root, 'Balance'), rowValue(root, 'Transferable *'), rowValue(root, 'Locked *')]).toEqual([balance, transferable, locked].map(v => `${v} NUMN`))
+    expect([rowValue(root, 'Total'), rowValue(root, 'Transferable *'), rowValue(root, 'Locked *')]).toEqual([balance, transferable, locked].map(v => `${v} NUMN`))
 
 // a valid address the index has never seen, the message stands where the balance and the tabs would
 export const NotActivated: StoryObj = {
@@ -70,10 +77,10 @@ export const Extremes: StoryObj = {
         }),
         transfers: accountTransferCases(HEAD - 3),
     }),
-    play: ({canvasElement}) => {
+    play: all(cardsFit, ({canvasElement}) => {
         expect(barParts(canvasElement)).toEqual(['bg-good', 'bg-dim'])
         expectAligned(canvasElement)
-    },
+    }),
 }
 
 export const ReserveOverLocks: StoryObj = {
