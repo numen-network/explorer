@@ -194,3 +194,36 @@ export const EndAlignedWraps: Story = {
         expectFits(canvasElement.querySelector('[data-slot=card]')!)
     },
 }
+
+// three end-aligned facts keep two on the first line and wrap the third cleanly without hanging dots
+export const EndAlignedThreeItems: Story = {
+    render: () => (
+        <div className="max-w-44 text-right text-xs">
+            <DotRow align="end">
+                <span>#12,500,000</span>
+                <span>14d</span>
+                <span>in 3y 7mo</span>
+            </DotRow>
+        </div>
+    ),
+    play: async ({canvas, canvasElement}) => {
+        const first = canvas.getByText('#12,500,000')
+        const second = canvas.getByText('14d')
+        const third = canvas.getByText('in 3y 7mo')
+        expect(Math.abs(second.getBoundingClientRect().top - first.getBoundingClientRect().top)).toBeLessThan(2)
+        expect(third.getBoundingClientRect().top).toBeGreaterThanOrEqual(first.getBoundingClientRect().bottom)
+        const row = canvasElement.querySelector('[data-slot=dot-row]')!
+        const [f0, f1, f2] = [...row.children]
+        const box = row.getBoundingClientRect()
+        const shown = (dot: Element) => {
+            const r = dot.getBoundingClientRect()
+            return r.left >= box.left && r.right <= box.right
+        }
+        expect(shown(f0.firstElementChild!)).toBe(true)
+        expect(shown(f1.firstElementChild!)).toBe(false)
+        expect(shown(f2.firstElementChild!)).toBe(false)
+        expectNoHangingDots(canvasElement)
+        expectInContentBox(canvasElement.querySelector('.max-w-44')!, first, second, third)
+        expectFits(canvasElement.querySelector('[data-slot=card]')!)
+    },
+}

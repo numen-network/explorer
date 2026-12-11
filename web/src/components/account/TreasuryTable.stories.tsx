@@ -4,7 +4,7 @@ import {Card} from '@/components/ui/card'
 import type {TreasuryPayoutRow} from '@/lib/gql'
 import {numn} from '../../../../mock/fixtures.js'
 import {CHAIN, EVERY_PAYOUT, payouts} from '../../../../mock/fixtures/accounts.js'
-import {columnTexts} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts} from '../../../.storybook/fit'
 import {TreasuryTable} from './TreasuryTable'
 
 const meta = {title: 'Pages/Account/Governance | Treasury'} satisfies Meta
@@ -19,15 +19,24 @@ const table = (rows: TreasuryPayoutRow[], filtered?: boolean) => (
 
 export const Empty: Story = {
     render: () => table([]),
-    play: async ({canvasElement}) => expect(canvasElement.querySelector('tbody td')!.textContent).toBe('No payments yet.'),
+    play: all(cardsFit, async ({canvasElement}) => expect(canvasElement.querySelector('tbody td')!.textContent).toBe('No payments yet.')),
 }
 
 export const FilteredEmpty: Story = {
     render: () => table([], true),
-    play: async ({canvasElement}) => expect(canvasElement.querySelector('tbody td')!.textContent).toBe('No matching payments.'),
+    play: all(cardsFit, async ({canvasElement}) => expect(canvasElement.querySelector('tbody td')!.textContent).toBe('No matching payments.')),
 }
 
-export const One: Story = {render: () => table(payouts(1))}
+export const One: Story = {
+    render: () => table(payouts(1)),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Source')).toEqual(['Spend #1'])
+        expect(columnTexts(canvasElement, 'Role')).toEqual(['Beneficiary'])
+        expect(columnTexts(canvasElement, 'Referendum')).toEqual(['#1'])
+        expect(columnTexts(canvasElement, 'Amount')).toEqual(['100 NUMN'])
+        expect(columnTexts(canvasElement, 'Block')).toEqual(['#999,000'])
+    }),
+}
 
 // every source and role, nullable descriptions and referenda (including bounty.referendum === null),
 // bounty/child-bounty links vs plain spend text, and full-precision decimal amounts
@@ -43,7 +52,7 @@ const EVERY_ROW: TreasuryPayoutRow[] = (EVERY_PAYOUT as TreasuryPayoutRow[]).map
 
 export const EverySourceAndRole: Story = {
     render: () => table(EVERY_ROW),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(columnTexts(canvasElement, 'Source')).toEqual([
             'Spend #4',
             'Child bounty #3-1 · Audit report review',
@@ -61,5 +70,5 @@ export const EverySourceAndRole: Story = {
         expect(columnTexts(canvasElement, 'Role')).toEqual(['Beneficiary', 'Beneficiary', 'Beneficiary', 'Curator', 'Curator', 'Beneficiary', 'Beneficiary'])
         expect(columnTexts(canvasElement, 'Referendum')).toEqual(['#28', '—', '#12', '#12', '—', '—', '—'])
         expect(columnTexts(canvasElement, 'Amount')).toEqual(['4,321.123456 NUMN', '500 NUMN', '4,500 NUMN', '380 NUMN', '25 NUMN', '1,200 NUMN', '0.000001 NUMN'])
-    },
+    }),
 }

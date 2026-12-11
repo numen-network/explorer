@@ -220,17 +220,46 @@ export const InText: Story = {
     },
 }
 
-// hovering floats the full address and the identity's contact fields
+const longContact = acct(
+    32,
+    identity('Long Contact Validator', {
+        judgements: ['KnownGood'],
+        web: 'https://validator.extremely-long-subdomain-example-for-tooltip-truncation.example.com/charter/2026',
+        email: 'governance-operations-team-contact@extremely-long-validator-domain.example.com',
+    })
+)
+
+// hovering floats the full address and the identity's contact fields within the viewport
 export const HoverShowsAddressAndFields: Story = {
-    render: () => <AccountLink addr={addr(polaris)} acc={polaris} />,
+    render: () => (
+        <div className="space-y-3 pt-28">
+            <div>
+                <AccountLink addr={addr(polaris)} acc={polaris} />
+            </div>
+            <div>
+                <AccountLink addr={addr(longContact)} acc={longContact} />
+            </div>
+        </div>
+    ),
     play: async ({canvas, userEvent}) => {
-        await userEvent.hover(canvas.getByRole('link'))
+        const [first, second] = canvas.getAllByRole('link')
+        await userEvent.hover(first)
         const tooltip = await screen.findByRole('tooltip')
         const box = tooltip.getBoundingClientRect()
         expect(box.left).toBeGreaterThanOrEqual(-0.5)
         expect(box.right).toBeLessThanOrEqual(document.documentElement.clientWidth + 0.5)
         const tip = within(tooltip)
         for (const text of [addr(polaris), 'Web', 'polaris.example', 'X', '@polaris_guild', 'Discord', 'polarisguild']) expect(tip.getByText(text)).toBeInTheDocument()
+        await userEvent.unhover(first)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        await userEvent.hover(second)
+        const longTip = await screen.findByRole('tooltip')
+        const longBox = longTip.getBoundingClientRect()
+        expect(longBox.left).toBeGreaterThanOrEqual(-0.5)
+        expect(longBox.right).toBeLessThanOrEqual(document.documentElement.clientWidth + 0.5)
+        expectFits(longTip)
+        await userEvent.unhover(second)
     },
 }
 

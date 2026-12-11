@@ -8,9 +8,9 @@ import {blockTimeAt, blocksConstant} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import {referenda} from '../../../mock/data.js'
 import {CHAIN} from '../../../mock/fixtures/accounts.js'
-import {at, block, HEAD, person} from '../../../mock/fixtures.js'
-import {expectFits} from '../../.storybook/fit'
-import {DepositState, Gauge, ReferendumByline, StatusBadge, StatusTag, ThresholdBar, TrackDeciding, TrackPhaseCount} from './referenda'
+import {at, block, HEAD, PEOPLE, person} from '../../../mock/fixtures.js'
+import {expectFits, expectNoHangingDots, expectTimesFit} from '../../.storybook/fit'
+import {DepositState, Gauge, ReferendumByline, StatusBadge, StatusTag, ThresholdBar, ThresholdPair, TrackDeciding, TrackPhaseCount} from './referenda'
 
 const meta = {title: 'Components/Referenda'} satisfies Meta
 export default meta
@@ -262,17 +262,105 @@ export const BylineStates: Story = {
             <Case label="with countdown" wide>
                 <ReferendumByline r={{...byIndex(6), submitter: person(0)} as unknown as ReferendumRow} chain={CHAIN} countdown={countdownOf(byIndex(6))} />
             </Case>
+            <Case label="long submitter and split failure badge" wide>
+                <ReferendumByline
+                    r={{...REFERENDUM, submitter: PEOPLE[7], timeline: [{name: 'Scheduler.PermanentlyOverweight'}]} as unknown as ReferendumRow}
+                    chain={CHAIN}
+                />
+            </Case>
         </>
     ),
     play: async ({canvasElement}) => {
         const cells = [...canvasElement.querySelectorAll<HTMLElement>('[data-case] > .min-w-0')]
         expectFits(...cells)
-        const [withSub, withoutSub, withCountdown] = cells
+        expectTimesFit(canvasElement)
+        expectNoHangingDots(canvasElement)
+        const [withSub, withoutSub, withCountdown, longSplit] = cells
         expect(withSub.querySelector('a[href^="/account/"]')).toHaveTextContent('Polaris Guild')
         expect(withoutSub.querySelector('a[href^="/account/"]')).toBeNull()
         expect(within(withoutSub).getByText('—')).toBeInTheDocument()
         expect(withCountdown.querySelector('[data-slot=status-countdown]')?.firstElementChild).toHaveTextContent('Confirming')
         expect(withCountdown.querySelector('[data-slot=referendum-countdown]')).toHaveTextContent('ends in 1d 20h')
+        expect(longSplit.querySelector('a[href^="/account/"]')).toHaveTextContent('Longest display a chain can hold')
+        const split = longSplit.querySelector('[data-slot=status-split]')!
+        expect([split.firstElementChild!.textContent, split.lastElementChild!.textContent]).toEqual(['Approved', 'Permanently overweight'])
+    },
+}
+
+const PAIR_CASES: {
+    label: string
+    ayes: bigint
+    nays: bigint
+    support: bigint
+    issuance: bigint
+    need: {approval: number; support: number}
+    empty: [approval: boolean, support: boolean]
+    tip: string
+}[] = [
+    {
+        label: 'passing both',
+        ayes: 800n,
+        nays: 200n,
+        support: 60n,
+        issuance: 1000n,
+        need: {approval: 65, support: 4},
+        empty: [false, false],
+        tip: 'Approval 80.00% need 65.00%Support 6.00% need 4.00%',
+    },
+    {
+        label: 'failing both',
+        ayes: 400n,
+        nays: 600n,
+        support: 10n,
+        issuance: 1000n,
+        need: {approval: 85, support: 5},
+        empty: [false, false],
+        tip: 'Approval 40.00% need 85.00%Support 1.00% need 5.00%',
+    },
+    {
+        label: 'no votes cast',
+        ayes: 0n,
+        nays: 0n,
+        support: 0n,
+        issuance: 1000n,
+        need: {approval: 100, support: 5},
+        empty: [true, false],
+        tip: 'Approval — need 100.00%Support 0.00% need 5.00%',
+    },
+    {
+        label: 'zero active issuance',
+        ayes: 0n,
+        nays: 0n,
+        support: 0n,
+        issuance: 0n,
+        need: {approval: 50, support: 0},
+        empty: [true, true],
+        tip: 'Approval — need 50.00%Support — need 0.00%',
+    },
+]
+
+export const ThresholdPairs: Story = {
+    render: () => (
+        <>
+            {PAIR_CASES.map(({label, ayes, nays, support, issuance, need}) => (
+                <Case key={label} label={label}>
+                    <ThresholdPair ayes={ayes} nays={nays} support={support} issuance={issuance} need={need} />
+                </Case>
+            ))}
+        </>
+    ),
+    play: async ({canvasElement, userEvent}) => {
+        const cells = [...canvasElement.querySelectorAll<HTMLElement>('[data-case] > .min-w-0')]
+        expectFits(...cells)
+        const pairs = [...canvasElement.querySelectorAll('[data-slot=threshold-pair]')]
+        expect(pairs).toHaveLength(PAIR_CASES.length)
+        for (let i = 0; i < PAIR_CASES.length; i++) {
+            const gauges = [...pairs[i].children]
+            expect(gauges.map(g => g.querySelector('.bg-border') !== null)).toEqual(PAIR_CASES[i].empty)
+            await expect(await tipOf(pairs[i], userEvent)).toBe(PAIR_CASES[i].tip)
+            await userEvent.unhover(pairs[i])
+            await waitFor(() => expect(within(document.body).queryByRole('tooltip')).toBeNull())
+        }
     },
 }
 

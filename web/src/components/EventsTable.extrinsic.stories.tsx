@@ -4,6 +4,7 @@ import {withEventViews} from '@/lib/args'
 import type {EventRow} from '@/lib/gql'
 import {HEAD} from '../../../mock/fixtures.js'
 import {CHAIN_PROPS, mined, pick, proxied, timestampSet} from '../../../mock/fixtures/blocks.js'
+import {cardsFit, expectFits} from '../../.storybook/fit'
 import {EventsTable} from './EventsTable'
 import {Card} from './ui/card'
 import {opening} from './EventsTable.stories.helpers'
@@ -48,9 +49,13 @@ export const RowExpanded: Story = {
         await expect(transferPanel.getByRole('tab', {name: 'Table'})).toHaveAttribute('aria-selected', 'true')
         await userEvent.click(transferPanel.getByRole('tab', {name: 'JSON'}))
         await expect(transferPanel.getByText(/"amount"/)).toBeVisible()
+        await cardsFit(context)
+        expectFits(...context.canvasElement.querySelectorAll('.sticky > div'))
         await userEvent.click(transferPanel.getByRole('tab', {name: 'Table'}))
         await expect(transferPanel.getByText('from')).toBeVisible()
         await expect(transferPanel.getByText('amount')).toBeVisible()
+        await cardsFit(context)
+        expectFits(...context.canvasElement.querySelectorAll('.sticky > div'))
     },
 }
 
@@ -62,5 +67,7 @@ export const RowExpandedUnknownRuntime: Story = {
         const canvas = within(context.canvasElement)
         await expect(canvas.queryByRole('tab', {name: 'Table'})).toBeNull()
         await expect(canvas.getByText(/"amount"/)).toBeVisible()
+        await cardsFit(context)
+        expectFits(...context.canvasElement.querySelectorAll('.sticky > div'))
     },
 }

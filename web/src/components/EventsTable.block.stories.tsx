@@ -3,6 +3,7 @@ import {expect, within} from 'storybook/test'
 import {withEventViews} from '@/lib/args'
 import type {EventRow} from '@/lib/gql'
 import {CHAIN_PROPS} from '../../../mock/fixtures/blocks.js'
+import {cardsFit, expectFits} from '../../.storybook/fit'
 import {EventsTable} from './EventsTable'
 import {Card} from './ui/card'
 import {BLOCK_EVENTS, opening} from './EventsTable.stories.helpers'
@@ -21,10 +22,11 @@ const inBlock = (rows: EventRow[]): Story => ({
 
 export const OneRow: Story = {
     ...inBlock(BLOCK_EVENTS.slice(0, 1)),
-    play: async ({canvas}) => {
-        const table = canvas.getByRole('table')
+    play: async context => {
+        const table = context.canvas.getByRole('table')
         expect(within(table).getAllByRole('row')).toHaveLength(2)
         await expect(within(table).getByText(`${BLOCK_EVENTS[0].pallet}.${BLOCK_EVENTS[0].method}`)).toBeVisible()
+        await cardsFit(context)
     },
 }
 
@@ -35,5 +37,7 @@ export const RowExpandedNested: Story = {
         const canvas = within(context.canvasElement)
         await expect(canvas.getByText('dispatchInfo')).toBeVisible()
         await expect(canvas.getByText('refTime')).toBeVisible()
+        await cardsFit(context)
+        expectFits(...context.canvasElement.querySelectorAll('.sticky > div'))
     },
 }

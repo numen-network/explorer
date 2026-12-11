@@ -164,7 +164,7 @@ const SHORT_ADDRESS = `${ADDRESS.slice(0, 6)}…${ADDRESS.slice(-4)}`
 // falls back to that on a phone
 export const EvmAddressShortFullAndInCell: Story = {
     render: () => (
-        <>
+        <div>
             <Case label="short">
                 <EvmAddrLink addr={ADDRESS} />
             </Case>
@@ -182,7 +182,7 @@ export const EvmAddressShortFullAndInCell: Story = {
                     </tbody>
                 </table>
             </Case>
-        </>
+        </div>
     ),
     play: async ({canvas, canvasElement}) => {
         const [short, full, cell] = canvas.getAllByRole('link')
@@ -192,6 +192,7 @@ export const EvmAddressShortFullAndInCell: Story = {
         const shown = [...cell.querySelectorAll('span')].filter(s => s.offsetParent != null && s.childElementCount <= 1).map(s => s.textContent)
         await expect(shown).toContain(phone ? SHORT_ADDRESS : ADDRESS)
         expect(canvasElement.textContent).not.toContain(`${ADDRESS.slice(0, 7)}…`)
+        expectFits(canvasElement.firstElementChild!)
     },
 }
 
@@ -341,6 +342,12 @@ export const EvmAddressLabels: Story = {
                         <div>
                             <EvmAddrLink addr={WTMR.id} />
                         </div>
+                        <div>
+                            <EvmAddrLink addr={LONG_TOKEN.id} />
+                        </div>
+                        <div>
+                            <EvmAddrLink addr={LONG_TOKEN.id} full />
+                        </div>
                     </div>
                 </div>
             </EvmLabelsProvider>
@@ -425,6 +432,16 @@ export const EvmAddressLabels: Story = {
         await userEvent.unhover(fullSym21Badge)
 
         expectFits(canvas.getByTestId('muted-surface'))
+
+        const compactLongLink = within(canvas.getByTestId('compact-long token symbol')).getByRole('link')
+        const compactLongText = compactLongLink.querySelector<HTMLElement>('span.truncate')!
+        expectFits(compactLongLink)
+        expect(compactLongText.scrollWidth).toBeGreaterThan(compactLongText.clientWidth)
+
+        const fullLongText = within(canvas.getByTestId('full-long token symbol')).getByText(LONG_TOKEN.symbol!)
+        const fullLongBadge = fullLongText.parentElement!
+        expectFits(fullLongBadge)
+        expect(fullLongText.scrollWidth).toBeGreaterThan(fullLongText.clientWidth)
 
         const ctx = {
             evmChainId: chainInfo.evmChainId,
@@ -637,7 +654,7 @@ const SHORT_TX = `${TX.slice(0, 6)}…${TX.slice(-4)}`
 // a table cell falls back to that on a phone
 export const EvmTxShortFullAndInCell: Story = {
     render: () => (
-        <>
+        <div>
             <Case label="short">
                 <EvmTxLink hash={TX} />
             </Case>
@@ -655,9 +672,9 @@ export const EvmTxShortFullAndInCell: Story = {
                     </tbody>
                 </table>
             </Case>
-        </>
+        </div>
     ),
-    play: async ({canvas, userEvent}) => {
+    play: async ({canvas, canvasElement, userEvent}) => {
         const [short, full, cell] = canvas.getAllByRole('link')
         for (const link of [short, full, cell]) await expect(link).toHaveAttribute('href', `/tx/${TX}`)
         await expect(short).toHaveTextContent(SHORT_TX)
@@ -674,6 +691,8 @@ export const EvmTxShortFullAndInCell: Story = {
         await userEvent.hover(full)
         expect(screen.queryByRole('tooltip')).toBeNull()
         await userEvent.unhover(full)
+
+        expectFits(canvasElement.firstElementChild!)
     },
 }
 

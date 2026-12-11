@@ -5,6 +5,7 @@ import {shortHash} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
 import {CHAIN, FULL_FIELDS, subject, subUnder} from '../../../../mock/fixtures/accounts.js'
 import {hashOf, identity, PEOPLE} from '../../../../mock/fixtures.js'
+import {all, cardsFit} from '../../../.storybook/fit'
 import Identity from './Identity'
 
 const meta = {title: 'Pages/Account/Identity | Direct'} satisfies Meta
@@ -25,7 +26,21 @@ const rowValue = (root: HTMLElement, label: string) => within(root).getByText(la
 
 const sectionOf = (root: HTMLElement, key: string) => root.querySelector<HTMLElement>(`[data-case="${key}"]`)!
 
-export const Full: Story = {render: () => card(identity('Aurora Labs', FULL_FIELDS))}
+export const Full: Story = {
+    render: () => card(identity('Aurora Labs', FULL_FIELDS)),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(canvasElement.querySelectorAll('[data-slot=card]')).toHaveLength(1)
+        expect(rowValue(canvasElement, 'Display')).toBe('Aurora Labs')
+        expect(rowValue(canvasElement, 'Web')).toBe(FULL_FIELDS.web)
+        expect(rowValue(canvasElement, 'Email')).toBe(FULL_FIELDS.email)
+        expect(rowValue(canvasElement, 'GitHub')).toBe(FULL_FIELDS.github)
+        expect(rowValue(canvasElement, 'Matrix')).toBe(FULL_FIELDS.matrix)
+        expect(rowValue(canvasElement, 'X')).toBe(FULL_FIELDS.x)
+        expect(rowValue(canvasElement, 'Telegram')).toBe(FULL_FIELDS.telegram)
+        expect(rowValue(canvasElement, 'Discord')).toBe(FULL_FIELDS.discord)
+        expect(rowValue(canvasElement, 'Bio')).toBe(FULL_FIELDS.bio)
+    }),
+}
 
 export const BioVariants: Story = {
     render: () => (
@@ -48,7 +63,7 @@ export const BioVariants: Story = {
             </section>
         </div>
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const oneLine = sectionOf(canvasElement, 'one-line')
         expect(rowValue(oneLine, 'Bio')).toBe('Validator operator since genesis.')
         expect(within(oneLine).queryByRole('button', {name: 'Bio'})).toBeNull()
@@ -75,10 +90,31 @@ export const BioVariants: Story = {
         expect(secondDialog.querySelector<HTMLElement>('.prose')!.innerText).toBe('Votes within a day')
         await userEvent.click(within(secondDialog).getByRole('button', {name: 'Close'}))
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    },
+    }),
 }
 
-export const DisplayOnly: Story = {render: () => card(identity('Aurora Labs'))}
+export const DisplayOnly: Story = {
+    render: () => card(identity('Aurora Labs')),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(canvasElement.querySelectorAll('[data-slot=card]')).toHaveLength(1)
+        expect(rowValue(canvasElement, 'Display')).toBe('Aurora Labs')
+        for (const label of ['Web', 'Email', 'GitHub', 'Matrix', 'X', 'Telegram', 'Discord', 'Bio']) {
+            expect(rowValue(canvasElement, label)).toBe('—')
+        }
+    }),
+}
+
+export const DirectAndSub: Story = {
+    render: () => card({...identity('Aurora Labs', FULL_FIELDS), ...polarisSub}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        expect(cards).toHaveLength(2)
+        expect(rowValue(cards[0], 'Display')).toBe('Aurora Labs')
+        expect(rowValue(cards[0], 'Email')).toBe(FULL_FIELDS.email)
+        expect(rowValue(cards[1], 'Display')).toBe('Polaris Guild/payouts')
+        expect(within(cards[1]).getByRole('link', {name: /Polaris Guild/})).toHaveAttribute('href', `/account/${ss58Encode(PEOPLE[0].id, CHAIN.ss58)}`)
+    }),
+}
 
 export const SubDisplayVariants: Story = {
     render: () => (
@@ -101,7 +137,7 @@ export const SubDisplayVariants: Story = {
             </section>
         </div>
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const named = sectionOf(canvasElement, 'named')
         expect(within(named).getByText('No direct identity')).toBeVisible()
         expect(rowValue(named, 'Display')).toBe('Polaris Guild/payouts')
@@ -120,5 +156,5 @@ export const SubDisplayVariants: Story = {
         expect(within(namelessSuper).getByText('No direct identity')).toBeVisible()
         expect(rowValue(namelessSuper, 'Display')).toBe('—')
         expect(within(namelessSuper).getByRole('link', {name: shortAddr(superAddr)})).toHaveAttribute('href', `/account/${superAddr}`)
-    },
+    }),
 }

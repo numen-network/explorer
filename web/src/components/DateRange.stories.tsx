@@ -1,7 +1,15 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import {Card} from '@/components/ui/card'
+import {cardsFit, expectFits} from '../../.storybook/fit'
 import DateRange from './DateRange'
+
+function expectPopoverInView(popover: HTMLElement) {
+    const rect = popover.getBoundingClientRect()
+    expect(rect.left).toBeGreaterThanOrEqual(0)
+    expect(rect.right).toBeLessThanOrEqual(document.documentElement.clientWidth)
+    expectFits(popover)
+}
 
 const LAST_DAY = '2026-10-15'
 
@@ -44,9 +52,10 @@ export const TriggerStates: Story = {
             ))}
         </div>
     ),
-    play: async ({canvasElement}) => {
+    play: async ctx => {
+        await cardsFit(ctx)
         for (const {label, after, before, active = false, text} of TRIGGER_CASES) {
-            const row = canvasElement.querySelector<HTMLElement>(`[data-case="${label}"]`)!
+            const row = ctx.canvasElement.querySelector<HTMLElement>(`[data-case="${label}"]`)!
             const trigger = within(row).getByRole('button')
             expect(trigger).toHaveTextContent(text)
             expect(trigger).toHaveAttribute('data-active', String(active))
@@ -59,12 +68,15 @@ export const TriggerStates: Story = {
 // opens on the month of range.from (September) rather than lastDay's month (October)
 export const CalendarOpen: Story = {
     args: {after: '2026-09-10', before: '2026-09-20'},
-    play: async ({canvas, userEvent}) => {
+    play: async ctx => {
+        const {canvas, userEvent} = ctx
+        await cardsFit(ctx)
         const trigger = canvas.getByRole('button')
         await userEvent.click(trigger)
         expect(trigger).toHaveAttribute('data-active', 'false')
         expect(trigger).toHaveAttribute('aria-expanded', 'true')
-        const popover = (await screen.findByRole('grid')).closest('[data-slot=calendar]')! as HTMLElement
+        const popover = (await screen.findByRole('grid')).closest<HTMLElement>('[data-slot=calendar]')!
+        expectPopoverInView(popover.closest<HTMLElement>('[data-slot=popover-content]')!)
         expect(within(popover).getByLabelText('Choose the Month')).toHaveValue('8')
         expect(within(popover).getByLabelText('Choose the Year')).toHaveValue('2026')
     },
@@ -72,22 +84,28 @@ export const CalendarOpen: Story = {
 
 export const ActiveCalendarOpen: Story = {
     args: {after: '2026-09-10', before: '2026-09-20', active: true},
-    play: async ({canvas, userEvent}) => {
+    play: async ctx => {
+        const {canvas, userEvent} = ctx
+        await cardsFit(ctx)
         const trigger = canvas.getByRole('button')
         await userEvent.click(trigger)
         expect(trigger).toHaveAttribute('data-active', 'true')
         expect(trigger).toHaveAttribute('aria-expanded', 'true')
-        const popover = (await screen.findByRole('grid')).closest('[data-slot=calendar]')! as HTMLElement
+        const popover = (await screen.findByRole('grid')).closest<HTMLElement>('[data-slot=calendar]')!
+        expectPopoverInView(popover.closest<HTMLElement>('[data-slot=popover-content]')!)
         expect(within(popover).getByLabelText('Choose the Month')).toHaveValue('8')
     },
 }
 
 // empty range opens on lastDay's month (October), with lastDay selectable and lastDay + 1 disabled
 export const AnyDateCalendarOpen: Story = {
-    play: async ({canvas, userEvent}) => {
+    play: async ctx => {
+        const {canvas, userEvent} = ctx
+        await cardsFit(ctx)
         await userEvent.click(canvas.getByRole('button'))
         const grid = await screen.findByRole('grid')
-        const calendar = grid.closest('[data-slot=calendar]')! as HTMLElement
+        const calendar = grid.closest<HTMLElement>('[data-slot=calendar]')!
+        expectPopoverInView(calendar.closest<HTMLElement>('[data-slot=popover-content]')!)
         expect(within(calendar).getByLabelText('Choose the Month')).toHaveValue('9')
         expect(within(calendar).getByLabelText('Choose the Year')).toHaveValue('2026')
         expect(within(grid).getByRole('button', {name: /October 15th, 2026/})).toBeEnabled()
@@ -95,14 +113,18 @@ export const AnyDateCalendarOpen: Story = {
     },
 }
 
-// picking two dates updates both the trigger label and hidden after/before inputs
+// picking two dates updates both the trigger label and hidden after/before inputs, and clicking the start twice clears the range
 export const SelectRange: Story = {
-    play: async ({canvas, canvasElement, userEvent}) => {
+    play: async ctx => {
+        const {canvas, canvasElement, userEvent} = ctx
+        await cardsFit(ctx)
         const trigger = canvas.getByRole('button')
         await userEvent.click(trigger)
-        await screen.findByRole('grid')
+        const grid = await screen.findByRole('grid')
+        expectPopoverInView(grid.closest<HTMLElement>('[data-slot=popover-content]')!)
 
-        await userEvent.click(within(screen.getByRole('grid')).getByRole('button', {name: /October 5th, 2026/}))
+        const oct5 = () => within(screen.getByRole('grid')).getByRole('button', {name: /October 5th, 2026/})
+        await userEvent.click(oct5())
         expect(trigger).toHaveTextContent('2026-10-05 to 2026-10-05')
         expect(canvasElement.querySelector<HTMLInputElement>('input[name=after]')!.value).toBe('2026-10-05')
         expect(canvasElement.querySelector<HTMLInputElement>('input[name=before]')!.value).toBe('2026-10-05')
@@ -111,6 +133,13 @@ export const SelectRange: Story = {
         expect(trigger).toHaveTextContent('2026-10-05 to 2026-10-12')
         expect(canvasElement.querySelector<HTMLInputElement>('input[name=after]')!.value).toBe('2026-10-05')
         expect(canvasElement.querySelector<HTMLInputElement>('input[name=before]')!.value).toBe('2026-10-12')
+
+        await userEvent.click(oct5())
+        expect(trigger).toHaveTextContent('2026-10-05 to 2026-10-05')
+        await userEvent.click(oct5())
+        expect(trigger).toHaveTextContent('Any date')
+        expect(canvasElement.querySelector<HTMLInputElement>('input[name=after]')!.value).toBe('')
+        expect(canvasElement.querySelector<HTMLInputElement>('input[name=before]')!.value).toBe('')
     },
 }
 
