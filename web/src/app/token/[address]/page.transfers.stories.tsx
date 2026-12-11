@@ -183,7 +183,7 @@ export const HideRiskyEmpty: StoryObj = {
         const chip = canvas.getByRole('link', {name: 'Hide risky txns'})
         expect(params(chip)).toEqual({tab: 'transfers'})
         expect(chip).toHaveAttribute('data-variant', 'solid')
-        await expect(canvas.getByText('No transfers yet.')).toBeVisible()
+        await expect(canvas.getByText('No matching transfers.')).toBeVisible()
         const pager = pagerIn(canvasElement)
         expect(pager.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', 'true')
         expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')

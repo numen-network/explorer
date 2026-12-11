@@ -249,7 +249,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
                 <FilterChip label="Hide risky txns" href={`/token/${address}?tab=transfers${hide ? '' : '&hide=risky'}`} active={!!hide} />
             </div>
             <Card size="flush">
-                <TokenTransfersTable rows={data.tokenTransfers} view="token" symbol={symbol} />
+                <TokenTransfersTable rows={data.tokenTransfers} view="token" symbol={symbol} filtered={!!hide} />
             </Card>
             <Pager paging={pg} total={data.tokenTransferCount?.totalCount ?? token.transferCount} href={transfersHref} />
         </>
