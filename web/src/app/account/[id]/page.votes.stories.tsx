@@ -504,12 +504,13 @@ export const DelegatedDelegateInvalidFallback: StoryObj = {
     },
 }
 
-// combining Nay with a delegate who only voted Aye cross-narrows counts and renders the empty table row
+// combining Nay with a delegate who only voted Aye cross-narrows counts, keeps the 0-count delegate selected, and renders the empty table row
 export const DelegatedFilteredEmpty: StoryObj = {
     ...delegatedPage(byDelegate(), {type: 'nay', delegate: ss58Encode(person(2).id, chainInfo.ss58)}),
     play: async ({canvasElement}) => {
         expect(await filterOptions(canvasElement, 'Type')).toEqual(['All 1', 'Aye 1', '[Nay 0]'])
-        expect(await filterOptions(canvasElement, 'Delegate')).toEqual(['All 1', 'Orbit Labs 1'])
+        expect(await filterOptions(canvasElement, 'Delegate')).toEqual(['All 1', 'Orbit Labs 1', `[${PLAIN_NAME} 0]`])
+        expect(within(canvasElement).getByRole('combobox', {name: 'Delegate'})).toHaveTextContent(PLAIN_NAME)
         expect(within(canvasElement).getByRole('table').querySelector('tbody td')!.textContent).toBe('None')
     },
 }

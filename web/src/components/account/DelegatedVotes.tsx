@@ -19,6 +19,7 @@ export default async function DelegatedVotes({hex, addr, chain, sp, voting, show
     const page = await delegatedVotesFor(hex, type, delegateHex, pg.size, pg.offset)
     const delegates = new Map(page.delegates.map(d => [ss58Encode(d.voter.id, chain.ss58), d]))
     const picked = delegateHex ? ss58Encode(delegateHex, chain.ss58) : ''
+    if (picked && !delegates.has(picked)) delegates.set(picked, {voter: {id: delegateHex!, identityDisplay: null}, count: 0})
     const href = (f: {type?: string; delegate?: string}) =>
         viewHref ? viewHref({type, delegate: picked, ...f}) : tabHref(addr, 'votes', {view: 'delegated', type, delegate: picked, ...f})
     return (

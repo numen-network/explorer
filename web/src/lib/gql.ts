@@ -1791,15 +1791,19 @@ export async function delegatedVotesFor(idHex: string, list: DelegatedVoteList |
             }`,
             {...vars, limit, offset}
         ),
-        gql<{delegatedVotes: {voter: AccountRef}[]}>(
+        gql<{delegatedVotes: {aye: boolean; voter: AccountRef}[]}>(
             `query ($id: String!) {
-                delegatedVotes(where: {delegator: {id_eq: $id}${side}}, orderBy: [voter_id_ASC, id_ASC]) { voter { ${ACCOUNT_REF} } }
+                delegatedVotes(where: {delegator: {id_eq: $id}}, orderBy: [voter_id_ASC, id_ASC]) { aye voter { ${ACCOUNT_REF} } }
             }`,
             {id: idHex}
         ).then(r => r.delegatedVotes),
     ])
     const delegates = new Map<string, {voter: AccountRef; count: number}>()
-    for (const {voter: v} of voters) delegates.set(v.id, {voter: v, count: (delegates.get(v.id)?.count ?? 0) + 1})
+    for (const {aye, voter: v} of voters) {
+        const cur = delegates.get(v.id) ?? {voter: v, count: 0}
+        if (!list || aye === (list === 'aye')) cur.count += 1
+        delegates.set(v.id, cur)
+    }
     return {rows: raw.rows, total: raw.conn.totalCount, all: raw.all.totalCount, counts: {aye: raw.aye.totalCount, nay: raw.nay.totalCount}, delegates: [...delegates.values()]}
 }
 
