@@ -3,7 +3,7 @@ import {expect, screen, waitFor, within} from 'storybook/test'
 import {referenda} from '../../../mock/data.js'
 import {HEAD} from '../../../mock/fixtures.js'
 import {step} from '../../../mock/fixtures/governance.js'
-import {expectTimesFit} from '../../.storybook/fit'
+import {expectFits, expectTimesFit} from '../../.storybook/fit'
 import {pageMeta, pageStory} from '../../.storybook/page'
 import Home from './page'
 import {NEAREST, UPCOMING, UPCOMING_SPENDS, expectLevel, expectReferendaFit, far, firstBlock, genesisOnly, home, listCard, listRows, many, strips, viewAll} from './page.stories.helpers'
@@ -145,8 +145,10 @@ export const DeadlinesThree: StoryObj = {
 export const DeadlinesMany: StoryObj = {
     ...deadlineScene(UPCOMING),
     play: async ({canvasElement}) => {
+        const card = listCard(canvasElement, 'Governance')
         expect(strips(canvasElement)).toEqual(NEAREST.slice(0, 3))
-        expect(within(listCard(canvasElement, 'Governance')).getByRole('button', {name: 'Show 4 more'})).toBeVisible()
+        expect(within(card).getByRole('button', {name: 'Show 4 more'})).toBeVisible()
+        expectFits(card, ...card.querySelectorAll('.bg-muted'))
         expectLevel(canvasElement, 2)
     },
 }
@@ -154,17 +156,21 @@ export const DeadlinesMany: StoryObj = {
 export const DeadlinesExpanded: StoryObj = {
     ...deadlineScene(UPCOMING),
     play: async ({canvasElement, userEvent}) => {
-        const card = within(listCard(canvasElement, 'Governance'))
+        const cardEl = listCard(canvasElement, 'Governance')
+        const card = within(cardEl)
         await userEvent.click(card.getByRole('button', {name: 'Show 4 more'}))
         await waitFor(() => expect(strips(canvasElement)).toEqual(NEAREST))
         expect(card.getByRole('button', {name: 'Show less'})).toBeVisible()
+        expectFits(cardEl, ...cardEl.querySelectorAll('.bg-muted'))
         expectLevel(canvasElement, 1)
         await userEvent.click(card.getByRole('button', {name: 'Show less'}))
         await waitFor(() => expect(strips(canvasElement)).toEqual(NEAREST.slice(0, 3)))
         expect(card.getByRole('button', {name: 'Show 4 more'})).toBeVisible()
+        expectFits(cardEl, ...cardEl.querySelectorAll('.bg-muted'))
         expectLevel(canvasElement, 2)
         await userEvent.click(card.getByRole('button', {name: 'Show 4 more'}))
         await waitFor(() => expect(strips(canvasElement)).toEqual(NEAREST))
+        expectFits(cardEl, ...cardEl.querySelectorAll('.bg-muted'))
     },
 }
 

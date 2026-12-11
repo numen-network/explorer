@@ -1,10 +1,14 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, userEvent, within} from 'storybook/test'
+import {Card} from '@/components/ui/card'
+import type {ChainProps} from '@/lib/chain'
+import {shortHash} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
-import {chainInfo, squidId} from '../../../../mock/fixtures.js'
+import {chainInfo, GENESIS_HASH, squidId} from '../../../../mock/fixtures.js'
 import {all, cardsFit, columnTexts, expectNamedNavs, filterOptions, tileText} from '../../../.storybook/fit'
 import {pageMeta} from '../../../.storybook/page'
 import RuntimePage from './page'
+import {ConstantsTable} from './runtime'
 import {ALL_FIXTURES, runtimeStory, SPEC_BLOCKS} from './page.stories.helpers'
 
 export default {title: 'Pages/Runtime/Constants', ...pageMeta(RuntimePage)}
@@ -202,5 +206,70 @@ export const Empty: StoryObj = {
         expect(canvas.queryByRole('combobox', {name: 'Pallet'})).toBeNull()
         expect(canvas.queryByPlaceholderText('Search parameter or description')).toBeNull()
         await expect(canvas.getByText('No parameters yet.')).toBeVisible()
+    }),
+}
+
+export const InvalidPalletFallback: StoryObj = {
+    ...runtimeStory({searchParams: {pallet: 'Bogus'}}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const page = within(canvasElement)
+        await expect(page.getByText('ExistentialDeposit', {exact: true})).toBeVisible()
+        await expect(page.getByText('SpendPeriod', {exact: true})).toBeVisible()
+        const options = await filterOptions(canvasElement, 'Pallet')
+        expect(options?.[0]).toBe('[All 96]')
+    }),
+}
+
+const CHAIN: ChainProps = {...chainInfo, chain: chainInfo.name, genesis: GENESIS_HASH}
+const RAW_HEX = '0xdeadbeefcafebabe00112233445566778899aabbccddeeff'
+
+export const NoneAndHexValues: StoryObj = {
+    ...runtimeStory({versions: []}),
+    render: () => (
+        <Card size="flush">
+            <ConstantsTable
+                chain={CHAIN}
+                filtered={false}
+                groups={[
+                    {
+                        pallet: 'Custom',
+                        items: [
+                            {
+                                id: 'Custom.OptionalCap',
+                                pallet: 'Custom',
+                                name: 'OptionalCap',
+                                doc: 'Optional cap unset at genesis.',
+                                value: {kind: 'none'},
+                                sinceSpec: 10200,
+                                sinceBlock: 0,
+                                validAt: null,
+                                referendum: null,
+                                extrinsicId: null,
+                                history: [],
+                                changes: 0,
+                            },
+                            {
+                                id: 'Custom.MagicBytes',
+                                pallet: 'Custom',
+                                name: 'MagicBytes',
+                                doc: 'Opaque non-ASCII byte constant.',
+                                value: {kind: 'hex', hex: RAW_HEX},
+                                sinceSpec: 10200,
+                                sinceBlock: 0,
+                                validAt: null,
+                                referendum: null,
+                                extrinsicId: null,
+                                history: [],
+                                changes: 0,
+                            },
+                        ],
+                    },
+                ]}
+            />
+        </Card>
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        await expect(rowOf(canvasElement, 'OptionalCap').getByText('None')).toBeVisible()
+        await expect(rowOf(canvasElement, 'MagicBytes').getByText(shortHash(RAW_HEX))).toBeVisible()
     }),
 }

@@ -1,8 +1,8 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import {ss58Encode} from '@/lib/ss58'
 import {PEOPLE, acct, chainInfo, identity, paged, subOf} from '../../../../mock/fixtures.js'
-import {all, expectFits, expectPagersFit} from '../../../.storybook/fit'
+import {all, cardsFit, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import SearchPage from './page'
 import {results, NOVA, named, WTMRS, SCANNERS, SCAN_TOKENS, pagesTab, long} from './page.stories.helpers'
@@ -20,7 +20,15 @@ export const One: StoryObj = {
 
 export const Empty: StoryObj = {...results('wtmr', [], WTMRS, {tab: 'accounts'}), play: async ({canvas}) => expect(canvas.getByText('None')).toBeVisible()}
 
-export const Many = results('scan', SCANNERS, SCAN_TOKENS)
+export const Many: StoryObj = {
+    ...results('scan', SCANNERS, SCAN_TOKENS),
+    play: all(cardsFit, pagesTab('accounts', 3), async ({canvasElement}) => {
+        const rows = accountRows(canvasElement)
+        expect(rows.map(r => r.getAttribute('href'))).toEqual(hrefs(SCANNERS.slice(0, 20)))
+        expectPagersFit(canvasElement)
+        expectFits(...rows)
+    }),
+}
 
 export const PageTwo: StoryObj = {
     ...results('scan', SCANNERS, SCAN_TOKENS, {page: '2'}),
@@ -33,7 +41,22 @@ export const PageTwo: StoryObj = {
 
 export const LastPage: StoryObj = {
     ...results('scan', SCANNERS, SCAN_TOKENS, {page: lastPage(SCANNERS.length)}),
-    play: async ({canvasElement}) => expect(accountRows(canvasElement).map(r => r.getAttribute('href'))).toEqual(hrefs(SCANNERS.slice(40))),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const rows = accountRows(canvasElement)
+        expect(rows.map(r => r.getAttribute('href'))).toEqual(hrefs(SCANNERS.slice(40)))
+        expectPagersFit(canvasElement)
+        expectFits(...rows)
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...results('scan', SCANNERS, SCAN_TOKENS, {tab: 'accounts', page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('None')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 3'})).toBeVisible()
+        expect(within(canvas.getByRole('navigation', {name: 'pagination'})).queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
 }
 
 // display, sub-identity, username, judgement, and unnamed account rows

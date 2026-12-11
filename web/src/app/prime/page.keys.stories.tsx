@@ -1,9 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import {paging} from '@/lib/paging'
 import {ss58Encode} from '@/lib/ss58'
 import {acct, chainInfo, HEAD} from '../../../../mock/fixtures.js'
-import {all, cardsFit, expectPagersFit} from '../../../.storybook/fit'
+import {all, cardsFit, expectAddressForm, expectPagersFit, expectTimesFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import PrimePage from './page'
 import {keyChangeEvent, OLD_PRIME, PRIME_KEY, primeCall, primeStory, SINCE_BLOCK, SINCE_ISO, wellKnown} from './page.stories.helpers'
@@ -56,6 +56,8 @@ export const One: StoryObj = {
         expect(items[0]).toHaveTextContent(PRIME_ADDR.slice(0, 12))
         expect(items[0]).not.toHaveTextContent('🔑')
         expect(items[0].querySelector('svg[viewBox="0 0 56 56"]')).toBeNull()
+        expectAddressForm(canvasElement)
+        expectTimesFit(canvasElement)
     }),
 }
 
@@ -93,5 +95,19 @@ export const LastPage: StoryObj = {
         expectPagersFit(canvasElement)
         expect(itemsIn(canvasElement)).toHaveLength(MANY_CHANGES.length % paging({}).size)
         await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...primeStory({
+        prime: {since: MANY_CHANGES[0].block.height, account: PRIME_KEY},
+        keyChanges: MANY_CHANGES,
+        searchParams: {tab: 'keys', page: '99'},
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('None')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 2'})).toBeVisible()
+        expect(within(canvas.getByRole('navigation', {name: 'pagination'})).queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
     }),
 }

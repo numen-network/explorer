@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import {PEOPLE, numn, paged} from '../../../../mock/fixtures.js'
-import {all, expectFits, expectPagersFit} from '../../../.storybook/fit'
+import {all, cardsFit, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import SearchPage from './page'
 import {AUDIT_BOUNTY, NOVA, SCANNERS, SCAN_BOUNTIES, SCAN_REFERENDA, SCAN_TOKENS, bountyAt, childBountyAt, pagesTab, results} from './page.stories.helpers'
@@ -22,7 +22,15 @@ export const Empty: StoryObj = {
     play: async ({canvas}) => expect(canvas.getByText('None')).toBeVisible(),
 }
 
-export const Many = results('scan', SCANNERS, SCAN_TOKENS, {tab: 'bounties'}, [], SCAN_REFERENDA, SCAN_BOUNTIES)
+export const Many: StoryObj = {
+    ...results('scan', SCANNERS, SCAN_TOKENS, {tab: 'bounties'}, [], SCAN_REFERENDA, SCAN_BOUNTIES),
+    play: all(cardsFit, pagesTab('bounties', 3), async ({canvasElement}) => {
+        const rows = bountyRows(canvasElement)
+        expect(rows.map(r => r.getAttribute('href'))).toEqual(hrefs(SCAN_BOUNTIES.slice(0, 20)))
+        expectPagersFit(canvasElement)
+        expectFits(...rows)
+    }),
+}
 
 export const PageTwo: StoryObj = {
     ...results('scan', SCANNERS, SCAN_TOKENS, {tab: 'bounties', page: '2'}, [], SCAN_REFERENDA, SCAN_BOUNTIES),
@@ -35,7 +43,22 @@ export const PageTwo: StoryObj = {
 
 export const LastPage: StoryObj = {
     ...results('scan', SCANNERS, SCAN_TOKENS, {tab: 'bounties', page: lastPage(SCAN_BOUNTIES.length)}, [], SCAN_REFERENDA, SCAN_BOUNTIES),
-    play: async ({canvasElement}) => expect(bountyRows(canvasElement).map(r => r.getAttribute('href'))).toEqual(hrefs(SCAN_BOUNTIES.slice(40))),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const rows = bountyRows(canvasElement)
+        expect(rows.map(r => r.getAttribute('href'))).toEqual(hrefs(SCAN_BOUNTIES.slice(40)))
+        expectPagersFit(canvasElement)
+        expectFits(...rows)
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...results('scan', SCANNERS, SCAN_TOKENS, {tab: 'bounties', page: '99'}, [], SCAN_REFERENDA, SCAN_BOUNTIES),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('None')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 3'})).toBeVisible()
+        expect(within(canvas.getByRole('navigation', {name: 'pagination'})).queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
 }
 
 export const LongAndMissingDescriptions: StoryObj = {

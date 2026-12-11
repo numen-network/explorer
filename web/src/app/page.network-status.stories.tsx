@@ -77,3 +77,12 @@ export const Extremes: StoryObj = {
         await expect(within(card(canvasElement)).getByText('Block 1,522 / 14,400')).toBeVisible()
     },
 }
+
+// before any session row is indexed, Session falls back to a dash
+export const NoSession: StoryObj = {
+    ...pageStory({...home(many), sessions: []}),
+    play: async ({canvasElement}) => {
+        await expect(row(canvasElement, 'Session')).toHaveTextContent(/^—$/)
+        expectFits(card(canvasElement), ...card(canvasElement).querySelectorAll('dl > div'))
+    },
+}

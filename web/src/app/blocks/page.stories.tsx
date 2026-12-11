@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {chainInfo, HEAD} from '../../../../mock/fixtures.js'
+import {chainInfo, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {GENESIS, sealed} from '../../../../mock/fixtures/blocks.js'
 import {all, cardsFit, columnTexts, expectPagersFit, expectShortHashes} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
@@ -20,7 +20,46 @@ const list = (rows: object[], searchParams: Record<string, string> = {}) =>
         {searchParams}
     )
 
-export const Many = list(chain(20))
+export const Empty: StoryObj = {
+    ...pageStory({
+        blocks: ({where}: {where?: {height_eq?: number; height_lte?: number}} = {}) =>
+            where?.height_eq === 0 ? [GENESIS] : where?.height_lte != null ? [] : [sealed(HEAD)],
+        blocksConnection: {totalCount: 0},
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByRole('cell', {name: 'None'})).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const Many: StoryObj = {
+    ...list(chain(20)),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(canvas.getAllByRole('row')).toHaveLength(21)
+        expectShortHashes(...columnTexts(canvasElement, 'Hash'))
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const Extremes: StoryObj = {
+    ...list([
+        sealed(987_654_321, {
+            timestamp: '2026-11-20T12:00:00.000Z',
+            author: PEOPLE[7],
+            extrinsicCount: 12_345,
+            eventCount: 987_654,
+            reward: numn(987_654_321.123456),
+            minerFees: numn(123_456.789),
+        }),
+    ]),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByRole('link', {name: '#987,654,321'})).toBeVisible()
+        await expect(canvas.getByRole('cell', {name: '12,345'})).toBeVisible()
+        await expect(canvas.getByRole('cell', {name: '987,654'})).toBeVisible()
+        expectShortHashes(...columnTexts(canvasElement, 'Hash'))
+        expectPagersFit(canvasElement)
+    }),
+}
 
 // each hash shortens to 0x4…4 and large counts group their digits
 export const CellFormatting: StoryObj = {

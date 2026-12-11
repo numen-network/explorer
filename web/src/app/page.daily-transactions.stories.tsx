@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor} from 'storybook/test'
 import {DAILY, chainDays} from '../../../mock/fixtures/home.js'
 import {numn} from '../../../mock/fixtures.js'
-import {all, axesLegible, categoriesIn, expectLegibleAxes, lastTooltipLines, lonePointsPainted, tooltipsInView} from '../../.storybook/fit'
+import {all, axesLegible, categoriesIn, lastTooltipLines, lonePointsPainted, tooltipsInView} from '../../.storybook/fit'
 import {pageMeta, pageStory} from '../../.storybook/page'
 import Home from './page'
 import {genesisOnly, home, many, minedUpTo} from './page.stories.helpers'
@@ -47,8 +47,7 @@ const volumeDays = [...DAILY.slice(0, -1), {...DAILY.at(-1)!, transferVolume: '9
 
 export const VolumePastFloat: StoryObj = {
     ...pageStory(home({...many, days: volumeDays})),
-    play: async ({canvasElement}) => {
-        await waitFor(() => expectLegibleAxes(canvasElement))
+    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
         expect(lastTooltipLines(canvasElement)[0].join('')).toContain('Volume (NUMN)≈9.99B')
-    },
+    }),
 }

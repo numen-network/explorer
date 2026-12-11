@@ -50,3 +50,12 @@ export const LogsOnly: StoryObj = {
     play: async ({canvasElement}) =>
         expect(nav(canvasElement).getAllByRole('link').map(a => [new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab'), a.getAttribute('aria-current')])).toEqual([['logs', 'page']]),
 }
+
+// an unknown tab slug falls back to the first available tab
+export const UnknownTab: StoryObj = {
+    ...txPage(swap, {logs: swapLogs, transfers: [wrap.transfer, payout.transfer], nftTransfers: [nftTransfer(stones, '42', swap.block.height, 0)]}, {tab: 'bogus'}),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Native transfers/)
+        expect(['native', 'transfers', 'nfts', 'logs'].map(slug => tabCount(canvasElement, slug))).toEqual(['2', '2', '1', '5'])
+    },
+}

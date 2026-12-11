@@ -106,3 +106,13 @@ export const NoTransfersTab: StoryObj = {
         expect(canvas.queryByRole('navigation', {name: 'Transfers'})).toBeNull()
     },
 }
+
+// an unknown tab falls back to Extrinsics
+export const UnknownTab: StoryObj = {
+    ...detail(BUSY, {tab: 'bogus'}),
+    play: async ({canvas}) => {
+        const nav = canvas.getByRole('navigation', {name: 'Block contents'})
+        expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Extrinsics/)
+        expect(canvas.queryByRole('navigation', {name: 'Transfers'})).toBeNull()
+    },
+}

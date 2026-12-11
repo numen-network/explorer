@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {HEAD, PEOPLE} from '../../../mock/fixtures.js'
 import {spend} from '../../../mock/fixtures/governance.js'
-import {expectDotsBetweenFacts} from '../../.storybook/fit'
+import {expectDotsBetweenFacts, expectFits} from '../../.storybook/fit'
 import {pageMeta, pageStory} from '../../.storybook/page'
 import Home from './page'
 import {NEAREST, UPCOMING, UPCOMING_SPENDS, expectLevel, expectReferendaFit, home, listCard, listRows, many, strips, viewAll} from './page.stories.helpers'
@@ -62,6 +62,7 @@ export const EveryState: StoryObj = {
         expect(badges(canvasElement)).toEqual(['Approved', 'Paid', 'Voided', 'Pending', 'Claimable', 'Expired', 'Paid', 'Failed', 'Voided', 'Paid', 'Expired'])
         expect(within(rows[0]).getByText('Local')).toBeVisible()
         expect(within(rows[3]).getByText('Spend')).toBeVisible()
+        expectReferendaFit(canvasElement)
     },
 }
 
@@ -109,8 +110,10 @@ export const Extremes: StoryObj = {
 export const Deadlines: StoryObj = {
     ...pageStory(home({...many, spends: UPCOMING_SPENDS, upcoming: UPCOMING}), {searchParams: {tab: 'spends'}}),
     play: async ({canvasElement}) => {
+        const card = listCard(canvasElement, 'Governance')
         expect(strips(canvasElement)).toEqual(NEAREST.slice(0, 3))
-        expect(within(listCard(canvasElement, 'Governance')).getByRole('button', {name: 'Show 4 more'})).toBeVisible()
+        expect(within(card).getByRole('button', {name: 'Show 4 more'})).toBeVisible()
+        expectFits(card, ...card.querySelectorAll('.bg-muted'))
         expectLevel(canvasElement, 2, 2)
     },
 }

@@ -99,6 +99,8 @@ export interface PrimeStoryOpts {
     prime?: {since: number; account: object} | null
     calls?: ReturnType<typeof primeCall>[]
     keyChanges?: ReturnType<typeof keyChangeEvent>[]
+    callCount?: number
+    keyChangeCount?: number
     searchParams?: Record<string, string>
 }
 
@@ -106,6 +108,8 @@ export function primeStory({
     prime = {since: SINCE_BLOCK, account: PRIME_KEY},
     calls = [],
     keyChanges = [keyChangeEvent(SINCE_BLOCK, 4, OLD_PRIME, PRIME_KEY, 1, SINCE_ISO)],
+    callCount,
+    keyChangeCount,
     searchParams = {},
 }: PrimeStoryOpts = {}): StoryObj {
     const knownAccounts = new Map([...PEOPLE, PRIME_KEY, OLD_PRIME, EXTRA_PRIME].map(a => [a.id, a]))
@@ -120,9 +124,9 @@ export function primeStory({
             ...data,
             primeStates: prime ? [prime] : [],
             calls: listed(calls),
-            callsConnection: counted(calls),
+            callsConnection: callCount != null ? {totalCount: callCount} : counted(calls),
             events: eventsFn,
-            eventsConnection: counted(keyChanges),
+            eventsConnection: keyChangeCount != null ? {totalCount: keyChangeCount} : counted(keyChanges),
             accounts: ({where}: {where?: {id_in?: string[]}}) => (where?.id_in ?? []).map(id => knownAccounts.get(id) ?? {id, identityDisplay: null}),
             referendums: listed(referenda),
             bounties: listed(DEFAULT_BOUNTIES),
@@ -131,8 +135,8 @@ export function primeStory({
             blocks: ({where}: {where?: {height_eq?: number; timestamp_in?: string[]}} = {}) => {
                 if (where?.timestamp_in != null) return []
                 if (where?.height_eq === 0) return [{height: 0, hash: GENESIS_HASH, timestamp: null, specVersion: 100}]
-                if (where?.height_eq != null && where.height_eq < HEAD) {
-                    return [{height: where.height_eq, timestamp: where.height_eq === SINCE_BLOCK ? SINCE_ISO : at(where.height_eq), specVersion: 10200}]
+                if (where?.height_eq != null) {
+                    return [{height: where.height_eq, timestamp: where.height_eq === prime?.since ? SINCE_ISO : at(where.height_eq), specVersion: 10200}]
                 }
                 return [{height: HEAD, timestamp: new Date().toISOString(), specVersion: 10200}]
             },

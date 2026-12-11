@@ -86,3 +86,31 @@ export const Multiple: StoryObj = {
         await expect(within(listRows[2]).getByText('0.03 NUMN')).toBeVisible()
     }),
 }
+
+const U128_MAX = ((1n << 128n) - 1n).toString()
+const LONG_NAME = 'SuperLongUnbreakableSubstrateAccountDisplayNameWithoutSpaces'
+const extremeNative = {
+    ...multiBase,
+    extrinsic: {
+        ...multiBase.extrinsic,
+        transfers: [
+            transfer(multiBase.block.height, 2, {
+                from: {id: evmMappedAccount(bob, false), ...identity(LONG_NAME)},
+                to: {id: evmMappedAccount(router, false), ...identity('Longest display a chain can hold')},
+                amount: U128_MAX,
+                call: {pallet: 'Ethereum', method: 'transact'},
+                extrinsic: {id: multiBase.extrinsic.id},
+            }),
+        ],
+    },
+}
+
+export const ExtremeValues: StoryObj = {
+    ...txPage(extremeNative),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const listRows = rows(canvasElement)
+        expect(listRows).toHaveLength(1)
+        await expect(within(listRows[0]).getByText(LONG_NAME)).toBeVisible()
+        await expect(within(listRows[0]).getByText('340,282,366,920,938,463,463.374607431768211455 NUMN')).toBeVisible()
+    }),
+}

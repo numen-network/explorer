@@ -99,8 +99,9 @@ export const AirdropLastPage: StoryObj = {
 // in log order, 10,000 right after 9,999
 export const CrowdedBlock: StoryObj = {
     ...crowdedPage('transfers'),
-    play: async ({canvas}) =>
-        expect(canvas.getAllByText(/^[\d,]+ wWTMR$/).map(amount => amount.textContent)).toEqual(['9,997 wWTMR', '9,998 wWTMR', '9,999 wWTMR', '10,000 wWTMR', '10,001 wWTMR', '10,002 wWTMR']),
+    play: all(cardsFit, async ({canvas}) =>
+        expect(canvas.getAllByText(/^[\d,]+ wWTMR$/).map(amount => amount.textContent)).toEqual(['9,997 wWTMR', '9,998 wWTMR', '9,999 wWTMR', '10,000 wWTMR', '10,001 wWTMR', '10,002 wWTMR'])
+    ),
 }
 
 const mintRecipient = '0x0db8300836bd652c361c4158a8e69167cf33571f'

@@ -5,7 +5,7 @@ import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, HEAD, squidId, transfer as transferRow} from '../../../../../mock/fixtures.js'
 import {PRIME_KEY, transferCases} from '../../../../../mock/fixtures/accounts.js'
 import {mined, timestampSet, transfer} from '../../../../../mock/fixtures/blocks.js'
-import {all, cardsFit, columnTexts, expectPagersFit} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit, tabPanel} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import BlockPage from './page'
 import {AIRDROP, BUSY, detail} from './page.stories.helpers'
@@ -48,9 +48,39 @@ export const PayoutBatch: StoryObj = {
     },
 }
 
-export const PayoutBatchPage2 = detail(AIRDROP, {tab: 'transfers', page: 2})
+export const PayoutBatchPage2: StoryObj = {
+    ...detail(AIRDROP, {tab: 'transfers', page: 2}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const table = canvas.getByRole('columnheader', {name: 'Extrinsic'}).closest('table')!
+        expect(columnTexts(table, 'Call')).toEqual(Array(20).fill('vested_transfer'))
+        await expect(canvas.getByRole('link', {name: 'page 2', current: 'page'})).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
 
-export const PayoutBatchLastPage = detail(AIRDROP, {tab: 'transfers', page: Number(lastPage(AIRDROP.transfers.length))})
+const AIRDROP_LAST = Number(lastPage(AIRDROP.transfers.length))
+
+export const PayoutBatchLastPage: StoryObj = {
+    ...detail(AIRDROP, {tab: 'transfers', page: AIRDROP_LAST}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const table = canvas.getByRole('columnheader', {name: 'Extrinsic'}).closest('table')!
+        expect(columnTexts(table, 'Call')).toHaveLength(AIRDROP.transfers.length - (AIRDROP_LAST - 1) * 20)
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...detail(AIRDROP, {tab: 'transfers', page: 99}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transfers')
+        const scope = within(panel)
+        await expect(scope.getByText('No transfers yet.')).toBeVisible()
+        const pager = within(scope.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {name: `last page, page ${AIRDROP_LAST}`})).toBeVisible()
+        expect(pager.queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
+}
 
 export const EdgeCases: StoryObj = {
     ...detail(BUSY, {

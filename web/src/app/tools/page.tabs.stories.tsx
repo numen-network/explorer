@@ -33,3 +33,10 @@ export const VerifyActive: StoryObj = {
         expect(within(canvas.getByRole('navigation', {name: 'Tools'})).getByRole('link', {current: 'page'})).toHaveAccessibleName('Verify')
     },
 }
+
+export const UnknownTab: StoryObj = {
+    ...toolsStory({searchParams: {tab: 'bogus'}}),
+    play: async ({canvas}) => {
+        expect(within(canvas.getByRole('navigation', {name: 'Tools'})).getByRole('link', {current: 'page'})).toHaveAccessibleName('Address')
+    },
+}

@@ -27,3 +27,10 @@ export const UpgradesActive: StoryObj = {
         expect(within(canvas.getByRole('navigation', {name: 'Runtime'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Upgrades/)
     },
 }
+
+export const UnknownTab: StoryObj = {
+    ...runtimeStory({searchParams: {tab: 'bogus'}}),
+    play: async ({canvas}) => {
+        expect(within(canvas.getByRole('navigation', {name: 'Runtime'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Constants/)
+    },
+}

@@ -3,7 +3,7 @@ import {expect, screen, within} from 'storybook/test'
 import {fmtInt} from '@/lib/format'
 import {chainInfo, HEAD} from '../../../../../mock/fixtures.js'
 import {GENESIS, mined, signedCall, timestampSet, topology, transfer} from '../../../../../mock/fixtures/blocks.js'
-import {all, cardsFit, drawnCanvases, drawnFaces, expectDotsBetweenFacts, expectInContentBox, expectNoHangingDots, expectShortHashes, expectWholeWords} from '../../../../.storybook/fit'
+import {all, cardsFit, drawnCanvases, drawnFaces, expectDotsBetweenFacts, expectInContentBox, expectNoHangingDots, expectShortHashes, expectTimesFit, expectWholeWords} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import BlockPage from './page'
 import {AIRDROP, BUSY, QUIET, detail} from './page.stories.helpers'
@@ -16,7 +16,7 @@ const operationalRemark = (height: number) => signedCall(height, 'System.remark'
 const ALL_CLASSES = mined(HEAD - 40, [timestampSet, transfer, operationalRemark])
 
 const whale = (height: number) => transfer(height, {fee: 987_654_321_987_654_321_987_654n, tip: 1_234_567_891_234_567_891_234_567n})
-const EXTREME = mined(HEAD - 113, [timestampSet, whale], {traits: {difficulty: (2n ** 128n - 1n).toString()}})
+const EXTREME = mined(987_654_321, [timestampSet, whale], {traits: {difficulty: (2n ** 128n - 1n).toString(), timestamp: '2026-11-20T12:00:00.000Z'}})
 
 // genesis carries no timestamp inherent, so its timestamp row shows the
 // network's genesis time from the explorer's config
@@ -108,11 +108,14 @@ export const ByHash: StoryObj = {
 
 export const ExtremeValues: StoryObj = {
     ...detail(EXTREME),
-    play: all(cardsFit, async ({canvas}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
+        await expect(canvas.getByRole('heading', {name: 'Block #987,654,321'})).toBeVisible()
         await expect(value('Difficulty')).toHaveTextContent('340,282,366,920,938,463,463,374,607,431,768,211,455')
         await expect(value('Reward')).toHaveTextContent('16 NUMN + 1,432,098.755632098755632097 NUMN')
         await expect(value('Fees to treasury')).toHaveTextContent('790,123.457590123457590124 NUMN')
+        expectTimesFit(canvasElement)
+        expectNoHangingDots(canvasElement)
     }),
 }
 

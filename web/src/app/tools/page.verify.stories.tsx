@@ -65,6 +65,28 @@ export const EcdsaValid: StoryObj = {
     },
 }
 
+// 65-byte prefixed sr25519/ed25519 and 66-byte prefixed ecdsa MultiSignatures strip their type byte for format detection
+export const PrefixedMultiSignatures: StoryObj = {
+    ...toolsStory({searchParams: {tab: 'verify'}}),
+    play: async ctx => {
+        const {canvas} = ctx
+        const cases = [
+            [SR25519_VEC.ss58, `0x01${SR25519_VEC.wrappedSig.slice(2)}`, 'sr25519'],
+            [ED25519_VEC.ss58, `0x00${ED25519_VEC.wrappedSig.slice(2)}`, 'ed25519'],
+            [ECDSA_VEC.ss58, `0x02${ECDSA_VEC.wrappedSig.slice(2)}`, 'ecdsa'],
+        ] as const
+        for (const [addr, sig, scheme] of cases) {
+            await fillAndVerify(canvas, addr, VERIFY_MSG, sig)
+            await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument(), WASM_WAIT)
+            expect(canvas.getAllByText(scheme).length).toBeGreaterThanOrEqual(2)
+            expect(canvas.getByText('Wrapped (<Bytes>…</Bytes>)')).toBeInTheDocument()
+            await cardsFit(ctx)
+            await userEvent.click(canvas.getByRole('button', {name: 'Reset'}))
+            await waitFor(() => expect(canvas.queryByText('Message Signature Verified!')).not.toBeInTheDocument())
+        }
+    },
+}
+
 export const Eip191Valid: StoryObj = {
     ...toolsStory({searchParams: {tab: 'verify'}}),
     play: async ctx => {
@@ -87,7 +109,8 @@ export const TamperedMessageFails: StoryObj = {
     play: async ctx => {
         const {canvas} = ctx
         await fillAndVerify(canvas, SR25519_VEC.ss58, `${VERIFY_MSG}!`, SR25519_VEC.wrappedSig)
-        await waitFor(() => expect(canvas.getByText('Failed to verify message signature!')).toBeInTheDocument())
+        await waitFor(() => expect(canvas.getByText('Failed to verify message signature!')).toBeInTheDocument(), WASM_WAIT)
+        expect(canvas.getAllByText('Substrate')).toHaveLength(2)
         expect(canvas.queryByText('Message format')).not.toBeInTheDocument()
         await cardsFit(ctx)
     },
@@ -153,18 +176,18 @@ export const EditClearsResult: StoryObj = {
     ...toolsStory({searchParams: {tab: 'verify'}}),
     play: async ({canvas}) => {
         await fillAndVerify(canvas, SR25519_VEC.ss58, VERIFY_MSG, SR25519_VEC.wrappedSig)
-        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument())
+        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument(), WASM_WAIT)
 
         fireEvent.change(canvas.getByLabelText('Message'), {target: {value: `${VERIFY_MSG}!`}})
         await waitFor(() => expect(canvas.queryByText('Message Signature Verified!')).not.toBeInTheDocument())
 
         await fillAndVerify(canvas, SR25519_VEC.ss58, VERIFY_MSG, SR25519_VEC.wrappedSig)
-        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument())
+        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument(), WASM_WAIT)
         fireEvent.change(canvas.getByLabelText('Address'), {target: {value: ED25519_VEC.ss58}})
         await waitFor(() => expect(canvas.queryByText('Message Signature Verified!')).not.toBeInTheDocument())
 
         await fillAndVerify(canvas, SR25519_VEC.ss58, VERIFY_MSG, SR25519_VEC.wrappedSig)
-        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument())
+        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument(), WASM_WAIT)
         fireEvent.change(canvas.getByLabelText('Signature'), {target: {value: SR25519_VEC.rawSig}})
         await waitFor(() => expect(canvas.queryByText('Message Signature Verified!')).not.toBeInTheDocument())
     },
@@ -174,7 +197,7 @@ export const ResetClearsForm: StoryObj = {
     ...toolsStory({searchParams: {tab: 'verify'}}),
     play: async ({canvas}) => {
         await fillAndVerify(canvas, SR25519_VEC.ss58, VERIFY_MSG, SR25519_VEC.wrappedSig)
-        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument())
+        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument(), WASM_WAIT)
         await userEvent.click(canvas.getByRole('button', {name: 'Reset'}))
         expect(canvas.queryByText('Message Signature Verified!')).not.toBeInTheDocument()
         expect(canvas.getByLabelText('Address')).toHaveValue('')

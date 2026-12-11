@@ -5,11 +5,11 @@ import {shortAddr} from '@/components/AddressText'
 import {shortHash} from '@/lib/format'
 import {blake2_256} from '@/lib/hash'
 import {ss58Encode} from '@/lib/ss58'
-import {chainInfo, HEAD, PEOPLE} from '../../../../mock/fixtures.js'
-import {all, cardsFit, columnTexts, expectPagersFit, filterOptions} from '../../../.storybook/fit'
+import {acct, chainInfo, HEAD, identity, PEOPLE} from '../../../../mock/fixtures.js'
+import {all, cardsFit, columnTexts, expectAddressForm, expectPagersFit, expectTimesFit, filterOptions} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import PrimePage from './page'
-import {EXTRA_PRIME, keyChangeEvent, lookupId, OLD_PRIME, PRIME_KEY, primeCall, primeStory, SINCE_BLOCK, utf8Hex, wellKnown} from './page.stories.helpers'
+import {EXTRA_PRIME, keyChangeEvent, lookupId, OLD_PRIME, PRIME_KEY, primeCall, primeStory, SINCE_BLOCK, SINCE_ISO, utf8Hex, wellKnown} from './page.stories.helpers'
 
 export default {title: 'Pages/Prime/Calls', ...pageMeta(PrimePage), decorators: [wellKnown]}
 
@@ -406,5 +406,45 @@ export const LastPage: StoryObj = {
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         expectPagersFit(canvasElement)
         await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...primeStory({calls: MANY_CALLS, searchParams: {page: '99'}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No calls yet.')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 2'})).toBeVisible()
+        expect(within(canvas.getByRole('navigation', {name: 'pagination'})).queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const InvalidPalletFallback: StoryObj = {
+    ...primeStory({calls: EVERY_CALL, searchParams: {pallet: 'Bogus'}}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect((await filterOptions(canvasElement, 'Pallet'))?.[0]).toBe('[All 17]')
+        expect(columnTexts(canvasElement, 'Call')).toHaveLength(17)
+    }),
+}
+
+const EXTREME_PRIME = acct(95, identity('PrimeCouncilSuperLongUnbreakableDisplayNameWithoutSpaces'))
+
+export const Extremes: StoryObj = {
+    ...primeStory({
+        prime: {since: 987_654_321, account: EXTREME_PRIME},
+        calls: [primeCall({height: 987_654_322, pallet: 'Referenda', method: 'cancel', args: {index: 99}, origin: EXTREME_PRIME, timestamp: SINCE_ISO})],
+        keyChanges: [keyChangeEvent(987_654_321, 4, OLD_PRIME, EXTREME_PRIME, 1, SINCE_ISO)],
+        callCount: 1_234_567,
+        keyChangeCount: 99_999,
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const overview = canvasElement.querySelector<HTMLElement>('[data-slot=prime-overview]')!
+        expect(overview).toHaveTextContent('PrimeCouncilSuperLongUnbreakableDisplayNameWithoutSpaces')
+        expect(overview).toHaveTextContent('#987,654,321')
+        expect(overview).toHaveTextContent('Calls1,234,567')
+        expect(overview).toHaveTextContent('Key changes99,999')
+        expectAddressForm(overview)
+        expectTimesFit(overview)
+        expectPagersFit(canvasElement)
     }),
 }

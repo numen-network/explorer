@@ -181,3 +181,34 @@ export const Empty: StoryObj = {
         expect(canvas.queryByRole('navigation', {name: /pagination/i})).toBeNull()
     }),
 }
+
+export const EmptyPastLastPage: StoryObj = {
+    ...runtimeStory({versions: MANY_VERSIONS, searchParams: {tab: 'upgrades', page: '99'}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No runtime versions yet.')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 2'})).toBeVisible()
+        expect(within(canvas.getByRole('navigation', {name: 'pagination'})).queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+// a non-genesis version without an indexed predecessor has no metadata diff and renders — in Changes
+export const NonGenesisWithoutPrevious: StoryObj = {
+    ...runtimeStory({
+        versions: [
+            {
+                specVersion: 10200,
+                firstBlock: SPEC_BLOCKS[10200].firstBlock,
+                timestamp: SPEC_BLOCKS[10200].timestamp,
+                refIndex: 5,
+                refTitle: 'Runtime v10200',
+            },
+        ],
+        searchParams: {tab: 'upgrades'},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const table = canvasElement.querySelector('table')!
+        expect(columnTexts(table, 'Changes')).toEqual(['—'])
+        expect(specRow(canvasElement, '10200').queryByText('Genesis')).toBeNull()
+    }),
+}

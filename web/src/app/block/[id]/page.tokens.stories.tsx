@@ -3,7 +3,7 @@ import {expect, within} from 'storybook/test'
 import {shortHash} from '@/lib/format'
 import {tokenTransferCases, tokenTransferPoisoning, tokenTransferSources} from '../../../../../mock/fixtures/accounts.js'
 import {token, tokenTransfer, WTMR} from '../../../../../mock/fixtures/evm.js'
-import {all, cardsFit, columnTexts, expectPagersFit, poisonedRows} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit, poisonedRows, tabPanel} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import BlockPage from './page'
 import {BUSY, detail} from './page.stories.helpers'
@@ -28,17 +28,46 @@ export const One: StoryObj = {
     },
 }
 
-export const Many = detail(BUSY, {tab: 'tokens', tokenTransfers: CROWD})
+export const Many: StoryObj = {
+    ...detail(BUSY, {tab: 'tokens', tokenTransfers: CROWD}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const table = canvas.getByRole('columnheader', {name: 'Transaction'}).closest('table')!
+        expect(columnTexts(table, 'Token')).toHaveLength(20)
+        await expect(canvas.getByRole('link', {name: 'last page, page 3'})).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
 
-export const ManyPage2 = detail(BUSY, {tab: 'tokens', page: 2, tokenTransfers: CROWD})
+export const ManyPage2: StoryObj = {
+    ...detail(BUSY, {tab: 'tokens', page: 2, tokenTransfers: CROWD}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const table = canvas.getByRole('columnheader', {name: 'Transaction'}).closest('table')!
+        expect(columnTexts(table, 'Token')).toHaveLength(20)
+        await expect(canvas.getByRole('link', {name: 'page 2', current: 'page'})).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
 
 export const ManyLastPage: StoryObj = {
     ...detail(BUSY, {tab: 'tokens', page: Number(lastPage(CROWD.length)), tokenTransfers: CROWD}),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         const table = canvas.getByRole('columnheader', {name: 'Transaction'}).closest('table')!
         expect(columnTexts(table, 'Token')).toHaveLength(5)
         expectPagersFit(canvasElement)
-    },
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...detail(BUSY, {tab: 'tokens', page: 99, tokenTransfers: CROWD}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transfers')
+        const scope = within(panel)
+        await expect(scope.getByText('No transfers yet.')).toBeVisible()
+        const pager = within(scope.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {name: 'last page, page 3'})).toBeVisible()
+        expect(pager.queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
 }
 
 export const EdgeCases: StoryObj = {

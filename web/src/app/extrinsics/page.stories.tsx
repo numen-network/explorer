@@ -400,9 +400,9 @@ export const FilterSignerNotAnAddress: StoryObj = {
 // a valid-checksum non-32-byte ss58 string is rejected as a signer address
 export const FilterSignerNon32ByteSs58: StoryObj = {
     ...list(take(RECENT), {signer: encode({prefix: chainInfo.ss58, bytes: new Uint8Array(33).fill(0x22)})}),
-    play: async ({canvas}) => {
-        expect(canvas.getByText('not an address')).toBeVisible()
-    },
+    play: all(cardsFit, async ({canvas}) => {
+        await expect(canvas.getByText('not an address')).toBeVisible()
+    }),
 }
 
 export const FilterDateRange: StoryObj = {
@@ -416,6 +416,71 @@ export const FilterDateRange: StoryObj = {
         await expect(canvas.getByText('276,903 matching')).toBeVisible()
         await expect(canvas.getByRole('button', {name: '2026-09-01 to 2026-09-30'})).toBeVisible()
         await expect(canvas.getByRole('link', {name: 'clear'})).toHaveAttribute('href', '/extrinsics')
+    }),
+}
+
+const SEPTEMBER_KINDS: Kind[] = [
+    ['Balances.transfer_keep_alive', 41, 2],
+    ['ImOnline.heartbeat', 17_280, 0],
+    ['Timestamp.set', 259_200, 0],
+    ['Utility.batch_all', 380, 0],
+]
+
+export const FilterDateAfterOnly: StoryObj = {
+    ...(() => {
+        const rows = roots(take(SEPTEMBER))
+        const ok = (where?: Where) => where?.blockHeight_gte != null && where?.blockHeight_lte == null
+        return pageStory(
+            {
+                callKinds: callKindRows(SEPTEMBER_KINDS),
+                extrinsics: [],
+                calls: ({where}: {where?: Where}) => (ok(where) ? rows : []),
+                extrinsicsConnection: {totalCount: 0},
+                callsConnection: ({where}: {where?: Where}) => (ok(where) ? counting(SEPTEMBER_KINDS)({where}) : {totalCount: 0}),
+            },
+            {searchParams: {after: '2026-09-01'}}
+        )
+    })(),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('276,903 matching')).toBeVisible()
+        await expect(canvas.getByRole('button', {name: '2026-09-01 to …'})).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'clear'})).toHaveAttribute('href', '/extrinsics')
+        const pages = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
+        expect(pages.length).toBeGreaterThan(0)
+        for (const a of pages) {
+            expect(params(a)).toMatchObject({after: '2026-09-01'})
+            expect(params(a).before).toBeUndefined()
+        }
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const FilterDateBeforeOnly: StoryObj = {
+    ...(() => {
+        const rows = roots(take(SEPTEMBER))
+        const ok = (where?: Where) => where?.blockHeight_gte == null && where?.blockHeight_lte != null
+        return pageStory(
+            {
+                callKinds: callKindRows(SEPTEMBER_KINDS),
+                extrinsics: [],
+                calls: ({where}: {where?: Where}) => (ok(where) ? rows : []),
+                extrinsicsConnection: {totalCount: 0},
+                callsConnection: ({where}: {where?: Where}) => (ok(where) ? counting(SEPTEMBER_KINDS)({where}) : {totalCount: 0}),
+            },
+            {searchParams: {before: '2026-09-30'}}
+        )
+    })(),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('276,903 matching')).toBeVisible()
+        await expect(canvas.getByRole('button', {name: '… to 2026-09-30'})).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'clear'})).toHaveAttribute('href', '/extrinsics')
+        const pages = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
+        expect(pages.length).toBeGreaterThan(0)
+        for (const a of pages) {
+            expect(params(a)).toMatchObject({before: '2026-09-30'})
+            expect(params(a).after).toBeUndefined()
+        }
+        expectPagersFit(canvasElement)
     }),
 }
 
@@ -463,6 +528,53 @@ export const FilterInvalidDate: StoryObj = {
         await expect(canvas.getByRole('link', {name: `${HEAD}-0`})).toBeInTheDocument()
         await expect(canvas.getByRole('button', {name: 'Any date'})).toBeInTheDocument()
         await expect(canvas.queryByRole('link', {name: 'clear'})).toBeNull()
+    }),
+}
+
+// unknown pallet and result values stay out of the query and leave every filter on All
+export const FilterInvalidParams: StoryObj = {
+    ...(() => {
+        const rows = roots(take(RECENT))
+        const clean = (where?: Where) => !where?.pallet_eq && !where?.method_eq && where?.success_eq == null && where?.success_isNull == null
+        return pageStory(
+            {
+                callKinds,
+                calls: ({where}: {where?: Where}) => (clean(where) ? rows : []),
+                extrinsicsConnection: counting(KINDS),
+                callsConnection: counting(KINDS),
+            },
+            {searchParams: {pallet: 'NoSuchPallet', method: 'transfer_keep_alive', result: 'bogus'}}
+        )
+    })(),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByRole('link', {name: `${HEAD}-0`})).toBeInTheDocument()
+        expect(await filterOptions(canvasElement, 'Pallet')).toContain('[All]')
+        expect(canvas.queryByText('Method')).toBeNull()
+        expect(await filterOptions(canvasElement, 'Result')).toEqual(['[All]', 'Success', 'Failed', 'Not applied'])
+    }),
+}
+
+// a method belonging to another pallet and a bogus result are stripped while the valid pallet stays active
+export const FilterMismatchedMethod: StoryObj = {
+    ...(() => {
+        const rows = hits(TRANSFERS, isTransfer)
+        const ok = (where?: Where) => where?.pallet_eq === 'Balances' && !where?.method_eq && where?.success_eq == null && where?.success_isNull == null
+        return pageStory(
+            {
+                callKinds,
+                calls: ({where}: {where?: Where}) => (ok(where) ? rows : []),
+                extrinsicsConnection: counting(KINDS),
+                callsConnection: counting(KINDS),
+            },
+            {searchParams: {pallet: 'Balances', method: 'heartbeat', result: 'bogus'}}
+        )
+    })(),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('593 matching')).toBeVisible()
+        expect(await filterOptions(canvasElement, 'Pallet')).toContain('[Balances 593]')
+        expect(await filterOptions(canvasElement, 'Method')).toEqual(['[All]', 'transfer_all', 'transfer_allow_death', 'transfer_keep_alive'])
+        expect(await filterOptions(canvasElement, 'Result')).toEqual(['[All]', 'Success', 'Failed', 'Not applied'])
+        expect(columnTexts(canvasElement, 'Call').every(c => c.startsWith('Balances.'))).toBe(true)
     }),
 }
 

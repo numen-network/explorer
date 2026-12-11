@@ -20,41 +20,69 @@ export default {title: 'Pages/Extrinsic/Transfers', ...pageMeta(ExtrinsicPage), 
 
 export const One: StoryObj = {
     ...detail(of(transfer)),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         const table = canvas.getByRole('columnheader', {name: 'From'}).closest('table')!
         const headers = within(table).getAllByRole('columnheader').map(h => h.textContent)
         expect(headers).toEqual(['From', 'To', 'Amount', 'Call'])
         expect(columnTexts(table, 'Call')).toEqual(['transfer_keep_alive'])
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 export const BatchAll: StoryObj = {
     ...detail(of(batchAll)),
-    play: async ({canvasElement}) => expect(columnTexts(canvasElement, 'Call')).toHaveLength(7),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Call')).toHaveLength(7)
+        expectPagersFit(canvasElement)
+    }),
 }
 
 // a proxy runs a batch for the account it stands in for, so the transfers come from that account
 export const ProxyNested: StoryObj = {
     ...detail(of(proxied)),
-    play: async ({canvasElement}) => expect(columnTexts(canvasElement, 'From')).toEqual(['Polaris Guild/payouts', 'Polaris Guild/payouts']),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'From')).toEqual(['Polaris Guild/payouts', 'Polaris Guild/payouts'])
+        expectPagersFit(canvasElement)
+    }),
 }
 
 export const PayoutBatch: StoryObj = {
     ...detail(payout),
-    play: async ({canvasElement}) => expect(columnTexts(canvasElement, 'Call')).toEqual(Array(20).fill('vested_transfer')),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Call')).toEqual(Array(20).fill('vested_transfer'))
+        await expect(canvas.getByRole('link', {name: 'page 1', current: 'page'})).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
 }
 
-export const PayoutBatchPage2 = detail(payout, {tab: 'transfers', page: '2'})
+export const PayoutBatchPage2: StoryObj = {
+    ...detail(payout, {tab: 'transfers', page: '2'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Call')).toEqual(Array(20).fill('vested_transfer'))
+        await expect(canvas.getByRole('link', {name: 'page 2', current: 'page'})).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
 
 const PAYOUT_LAST = lastPage(payout.transfers.length)
 
 export const PayoutBatchLastPage: StoryObj = {
     ...detail(payout, {tab: 'transfers', page: PAYOUT_LAST}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         expect(columnTexts(canvasElement, 'Call')).toHaveLength(payout.transfers.length - (Number(PAYOUT_LAST) - 1) * 20)
+        await expect(canvas.getByRole('link', {name: `last page, page ${PAYOUT_LAST}`, current: 'page'})).toBeVisible()
         expectPagersFit(canvasElement)
-    },
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...detail(payout, {tab: 'transfers', page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No transfers yet.')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: `last page, page ${PAYOUT_LAST}`})).toBeVisible()
+        expect(within(canvas.getByRole('navigation', {name: 'pagination'})).queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
 }
 
 export const EdgeCases: StoryObj = {

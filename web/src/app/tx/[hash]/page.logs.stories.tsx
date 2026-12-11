@@ -4,7 +4,7 @@ import {encodeAbiParameters, keccak256, parseAbi, toEventSelector, toHex} from '
 import {HEAD} from '../../../../../mock/fixtures.js'
 import {calldata, evmAddress, evmLog, evmTx, exit, EXIT, nftCollection, NUMN, pair, SELECTOR, TOPIC, topicOf, units, word, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {NST} from '../../../../../mock/fixtures/sourcify.js'
-import {expectAddressForm, expectFits, expectPagersFit, tabPanel} from '../../../../.storybook/fit'
+import {all, cardsFit, expectAddressForm, expectFits, expectPagersFit, tabPanel} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import {sourcify} from '../../../../.storybook/sourcify'
@@ -18,7 +18,7 @@ const LOGS_TAB = {tab: 'logs'}
 
 export const One: StoryObj = {
     ...txPage(call, {logs: [callTransfer.log], transfers: [callTransfer.transfer]}, LOGS_TAB),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const cards = [...panel.querySelectorAll<HTMLElement>('[data-slot=card] > *')]
         expect(cards).toHaveLength(1)
@@ -30,24 +30,24 @@ export const One: StoryObj = {
         expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
         expectFits(cards[0])
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 export const Empty: StoryObj = {
     ...txPage(plain, {}, LOGS_TAB),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas}) => {
         await expect(canvas.getByText('No events emitted by this transaction.')).toBeVisible()
-    },
+    }),
 }
 
 // every log address keeps its full form and wraps inside its row
 export const Swap: StoryObj = {
     ...txPage(swap, {logs: swapLogs, transfers: [wrap.transfer, payout.transfer]}, LOGS_TAB),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const logs = tabPanel(canvasElement, 'Transaction')
         expectAddressForm(logs)
         expectFits(...[...logs.querySelectorAll('a[href^="/address/"]')].map(link => link.closest('[data-slot=card] > *')!))
-    },
+    }),
 }
 
 export const DecodedToggleDecHex: StoryObj = {
@@ -210,9 +210,8 @@ export const UndecodedLog: StoryObj = {
 
 const AIRDROP_LAST = Number(lastPage(drops.length))
 
-const checkAirdropLogsPage =
-    (page: number, firstIndex: number, lastIndex: number): StoryObj['play'] =>
-    async ({canvasElement}) => {
+const checkAirdropLogsPage = (page: number, firstIndex: number, lastIndex: number): StoryObj['play'] =>
+    all(cardsFit, async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const cards = [...panel.querySelectorAll<HTMLElement>('[data-slot=card] > *')]
         expect(cards).toHaveLength(20)
@@ -223,7 +222,7 @@ const checkAirdropLogsPage =
         expect(pager.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', String(page === 1))
         expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', String(page === AIRDROP_LAST))
         expectPagersFit(canvasElement)
-    }
+    })
 
 export const Airdrop: StoryObj = {
     ...airdropPage('logs'),
@@ -240,9 +239,24 @@ export const AirdropLastPage: StoryObj = {
     play: checkAirdropLogsPage(AIRDROP_LAST, 100, 119),
 }
 
+export const EmptyPastLastPage: StoryObj = {
+    ...airdropPage('logs', '99'),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const scope = within(panel)
+        await expect(scope.getByText('No events emitted by this transaction.')).toBeVisible()
+        const pager = within(scope.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {name: `last page, page ${AIRDROP_LAST}`})).toBeVisible()
+        expect(pager.queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
+}
+
 export const CrowdedBlock: StoryObj = {
     ...crowdedPage('logs'),
-    play: async ({canvas}) => expect(canvas.getAllByText(/^#\d+$/).map(n => n.textContent)).toEqual(['#9997', '#9998', '#9999', '#10000', '#10001', '#10002']),
+    play: all(cardsFit, async ({canvas}) =>
+        expect(canvas.getAllByText(/^#\d+$/).map(n => n.textContent)).toEqual(['#9997', '#9998', '#9999', '#10000', '#10001', '#10002'])
+    ),
 }
 
 const lpPool = pair(10, NUMN, {address: WTMR.id, symbol: WTMR.symbol, decimals: WTMR.decimals})
@@ -324,12 +338,12 @@ export const NftBuiltinEvents: StoryObj = {
 // an absent tab query falls back to Event Logs on a logs-only tx and still decodes its logs
 export const AbsentTabFallback: StoryObj = {
     ...txPage(call, {logs: [callTransfer.log]}, {tab: 'native'}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const cards = [...panel.querySelectorAll<HTMLElement>('[data-slot=card] > *')]
         expect(cards).toHaveLength(1)
         await expect(within(cards[0]).getByText('#0')).toBeVisible()
         await expect(cards[0]).toHaveTextContent('Transfer')
         expect(within(panel).queryByText('No events emitted by this transaction.')).toBeNull()
-    },
+    }),
 }

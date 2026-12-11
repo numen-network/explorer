@@ -36,3 +36,10 @@ export const KeyChangesActive: StoryObj = {
         expect(within(canvas.getByRole('navigation', {name: 'Prime'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Key changes/)
     },
 }
+
+export const UnknownTab: StoryObj = {
+    ...primeStory({calls: primeCalls, keyChanges: primeChanges, searchParams: {tab: 'bogus'}}),
+    play: async ({canvas}) => {
+        expect(within(canvas.getByRole('navigation', {name: 'Prime'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Calls/)
+    },
+}

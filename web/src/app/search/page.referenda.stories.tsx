@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import {PEOPLE} from '../../../../mock/fixtures.js'
-import {all, expectFits, expectPagersFit} from '../../../.storybook/fit'
+import {all, cardsFit, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import SearchPage from './page'
 import {GRANT_REF, NOVA, SCANNERS, SCAN_BOUNTIES, SCAN_REFERENDA, SCAN_TOKENS, pagesTab, referendumAt, results} from './page.stories.helpers'
@@ -22,7 +22,15 @@ export const Empty: StoryObj = {
     play: async ({canvas}) => expect(canvas.getByText('None')).toBeVisible(),
 }
 
-export const Many = results('scan', SCANNERS, SCAN_TOKENS, {tab: 'referenda'}, [], SCAN_REFERENDA, SCAN_BOUNTIES)
+export const Many: StoryObj = {
+    ...results('scan', SCANNERS, SCAN_TOKENS, {tab: 'referenda'}, [], SCAN_REFERENDA, SCAN_BOUNTIES),
+    play: all(cardsFit, pagesTab('referenda', 3), async ({canvasElement}) => {
+        const rows = refRows(canvasElement)
+        expect(rows.map(r => r.getAttribute('href'))).toEqual(hrefs(SCAN_REFERENDA.slice(0, 20)))
+        expectPagersFit(canvasElement)
+        expectFits(...rows)
+    }),
+}
 
 export const PageTwo: StoryObj = {
     ...results('scan', SCANNERS, SCAN_TOKENS, {tab: 'referenda', page: '2'}, [], SCAN_REFERENDA, SCAN_BOUNTIES),
@@ -35,7 +43,22 @@ export const PageTwo: StoryObj = {
 
 export const LastPage: StoryObj = {
     ...results('scan', SCANNERS, SCAN_TOKENS, {tab: 'referenda', page: lastPage(SCAN_REFERENDA.length)}, [], SCAN_REFERENDA, SCAN_BOUNTIES),
-    play: async ({canvasElement}) => expect(refRows(canvasElement).map(r => r.getAttribute('href'))).toEqual(hrefs(SCAN_REFERENDA.slice(40))),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const rows = refRows(canvasElement)
+        expect(rows.map(r => r.getAttribute('href'))).toEqual(hrefs(SCAN_REFERENDA.slice(40)))
+        expectPagersFit(canvasElement)
+        expectFits(...rows)
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...results('scan', SCANNERS, SCAN_TOKENS, {tab: 'referenda', page: '99'}, [], SCAN_REFERENDA, SCAN_BOUNTIES),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('None')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 3'})).toBeVisible()
+        expect(within(canvas.getByRole('navigation', {name: 'pagination'})).queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
 }
 
 // a query that only appears deep inside the description still surfaces a highlighted snippet
