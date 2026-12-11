@@ -58,7 +58,11 @@ export default function Pager({paging: {page, size}, total, href, maxRows = MAX_
             : undefined
     const capped = Number.isFinite(maxRows) && total > maxRows
     const shown = capped ? maxRows : total
-    const props = {count: Math.max(shown, 1), pageSize: size, page, type: 'link', getPageUrl: d => url(d.page, d.pageSize)} satisfies Partial<pagination.Props>
+    const totalPages = Math.max(1, Math.ceil(shown / size))
+    const clamped = Math.min(Math.max(page, 1), totalPages)
+    const prevPage = page > 1 ? Math.min(page - 1, totalPages) : null
+    const nextPage = page < totalPages ? page + 1 : null
+    const props = {count: Math.max(shown, 1), pageSize: size, page: clamped, type: 'link', getPageUrl: d => url(d.page, d.pageSize)} satisfies Partial<pagination.Props>
     const api = pagination.connect(useMachine(pagination.machine, {...props, id: useId(), siblingCount: 2}), normalizeProps)
     const narrow = pagination.connect(useMachine(pagination.machine, {...props, id: useId(), siblingCount: 0}), normalizeProps)
     const narrowest = pagination.connect(useMachine(pagination.machine, {...props, id: useId(), siblingCount: 0, boundaryCount: 0}), normalizeProps)
@@ -75,18 +79,31 @@ export default function Pager({paging: {page, size}, total, href, maxRows = MAX_
         `@container (width < ${px / 16}rem) { @media ${media} { [data-fit="${fit}"] [data-slots="${hide}"] { display: none } [data-fit="${fit}"] [data-slots="${show}"] { display: list-item } } }`
     // slots keep their nodes, so a sliding window changes the numbers under the accent instead of fading it through a neighbour
     const slots = ({pages, totalPages, getItemProps}: pagination.Api, n: number, hide: string) => {
-        const current = pages.findIndex(p => p.type === 'page' && p.value === page)
+        const current = pages.findIndex(p => p.type === 'page' && p.value === clamped)
         return pages.map((p, i) => {
-            if (p.type === 'page')
+            if (p.type === 'page') {
+                const active = p.value === page
                 return (
                     <PaginationItem key={i} className={hide} data-slots={n}>
-                        <PaginationLink {...getItemProps(p)} href={url(p.value, size)} rel="nofollow" scroll={false} onClick={navClick(p.value)} isActive={p.value === page} size="default" className={cn('min-w-8 px-1.5 transition-none', p.value === page && ACTIVE)}>
+                        <PaginationLink
+                            {...getItemProps(p)}
+                            aria-current={active ? 'page' : undefined}
+                            data-selected={active ? '' : undefined}
+                            href={url(p.value, size)}
+                            rel="nofollow"
+                            scroll={false}
+                            onClick={navClick(p.value)}
+                            isActive={active}
+                            size="default"
+                            className={cn('min-w-8 px-1.5 transition-none', active && ACTIVE)}
+                        >
                             {p.value}
                         </PaginationLink>
                     </PaginationItem>
                 )
+            }
             const back = i < current
-            const target = back ? Math.max(1, page - JUMP) : Math.min(totalPages, page + JUMP)
+            const target = back ? Math.max(1, clamped - JUMP) : Math.min(totalPages, clamped + JUMP)
             const label = `${back ? 'Previous' : 'Next'} ${fmtCount(JUMP, 'page')}`
             const Arrows = back ? ChevronsLeft : ChevronsRight
             return (
@@ -108,13 +125,13 @@ export default function Pager({paging: {page, size}, total, href, maxRows = MAX_
                     {swap(widths[0], '(width >= 48rem)', 9, 5) + swap(widths[1], '(width >= 40rem)', 5, 3) + swap(widths[2], '(width < 40rem)', 5, 3)}
                 </style>
                 <PaginationItem>
-                    <PaginationPrevious {...api.getPrevTriggerProps()} href={url(api.previousPage ?? 1, size)} rel="nofollow" scroll={false} onClick={navClick(api.previousPage ?? 1, api.previousPage === null)} aria-disabled={api.previousPage === null} className={cn(api.previousPage === null && off)} />
+                    <PaginationPrevious {...api.getPrevTriggerProps()} data-disabled={prevPage === null ? '' : undefined} href={url(prevPage ?? 1, size)} rel="nofollow" scroll={false} onClick={navClick(prevPage ?? 1, prevPage === null)} aria-disabled={prevPage === null} className={cn(prevPage === null && off)} />
                 </PaginationItem>
                 {slots(narrowest, 3, 'hidden')}
                 {slots(narrow, 5, 'md:hidden')}
                 {slots(api, 9, 'max-md:hidden')}
                 <PaginationItem>
-                    <PaginationNext {...api.getNextTriggerProps()} href={url(api.nextPage ?? page, size)} rel="nofollow" scroll={false} onClick={navClick(api.nextPage ?? page, api.nextPage === null)} aria-disabled={api.nextPage === null} className={cn(api.nextPage === null && off)} />
+                    <PaginationNext {...api.getNextTriggerProps()} data-disabled={nextPage === null ? '' : undefined} href={url(nextPage ?? totalPages, size)} rel="nofollow" scroll={false} onClick={navClick(nextPage ?? totalPages, nextPage === null)} aria-disabled={nextPage === null} className={cn(nextPage === null && off)} />
                 </PaginationItem>
             </PaginationContent>
             {capped && <span className="text-xs text-muted-foreground">Latest {fmtInt(maxRows)}</span>}

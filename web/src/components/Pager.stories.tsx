@@ -392,3 +392,34 @@ export const PreservesQueryParams: Story = {
         await expect(router.push).toHaveBeenLastCalledWith('/extrinsics?pallet=Balances&page=7&size=20', {scroll: false})
     },
 }
+
+export const PastLastPage: Story = {
+    parameters: {sheet: true},
+    render: args => (
+        <div className="space-y-4">
+            <div data-case="past-single">
+                <div className="text-xs font-medium text-muted-foreground">Past single page (page 5 of 1)</div>
+                <Pager {...args} total={15} paging={at(5, 20)} />
+            </div>
+            <div data-case="past-multi">
+                <div className="text-xs font-medium text-muted-foreground">Past multi-page (page 99 of 15)</div>
+                <Pager {...args} total={300} paging={at(99, 20)} />
+            </div>
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        const single = pagerIn(canvasElement.querySelector<HTMLElement>('[data-case="past-single"]')!)
+        await expect(single.queryByRole('link', {current: 'page'})).toBeNull()
+        await expect(single.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', 'false')
+        await expect(single.getByRole('link', {name: 'previous page'})).toHaveAttribute('href', '/blocks?page=1&size=20')
+        await expect(single.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
+
+        const multi = pagerIn(canvasElement.querySelector<HTMLElement>('[data-case="past-multi"]')!)
+        await expect(multi.queryByRole('link', {current: 'page'})).toBeNull()
+        await expect(multi.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', 'false')
+        await expect(multi.getByRole('link', {name: 'previous page'})).toHaveAttribute('href', '/blocks?page=15&size=20')
+        await expect(multi.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
+        await expect(multi.getByRole('link', {name: 'Previous 5 pages'})).toHaveAttribute('href', '/blocks?page=10&size=20')
+        expectPagersFit(canvasElement)
+    },
+}
