@@ -1,5 +1,6 @@
 import type {TipExtraRow} from '@/components/charts'
 import {shiftDay} from './charts'
+import {isDay} from './day'
 import {fmtInt, planckToNum} from './format'
 import type {TokenDayStatRow} from './gql'
 
@@ -68,17 +69,25 @@ const NOTE_CLOSING = 'at the last block of each UTC day'
 
 // every day from the window start to until. a token younger than the window
 // opens on its first indexed day, an older one opens on the close before since
-export function tokenDaysFilled(rows: TokenDayStatRow[], prior: TokenDayStatRow | undefined, since: string, until: string): FilledTokenDay[] {
-    if (!until) return []
-    const first = prior != null && since ? since : rows[0]?.day
-    if (!first || first > until) return []
+export function tokenDaysFilled(
+    rows: TokenDayStatRow[],
+    prior: TokenDayStatRow | undefined,
+    since: string,
+    until: string,
+    maxDay?: string
+): FilledTokenDay[] {
+    const end = maxDay === undefined ? until : maxDay && until && until < maxDay ? until : maxDay
+    if (!end || !isDay(end)) return []
+    const first = prior != null && isDay(since) ? since : rows[0]?.day
+    if (!first || !isDay(first) || first > end) return []
     const byDay = new Map(rows.map(r => [r.day, r]))
     const out: FilledTokenDay[] = []
     let close = prior
-    for (let day = first; day <= until; day = shiftDay(day, 1)) {
+    for (let day = first; ; day = shiftDay(day, 1)) {
         const own = byDay.get(day) ?? null
         close = own ?? close
         if (close != null) out.push({day, close, own})
+        if (day >= end) break
     }
     return out
 }

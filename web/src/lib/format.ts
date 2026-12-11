@@ -123,6 +123,11 @@ export function fmtCompact(n: number | bigint): string {
 // ticks are whole multiples of the axis step, so every digit a tick has is one
 // that sets it apart from its neighbours
 export function fmtTick(v: number): string {
+    if (!Number.isFinite(v)) return ''
+    if (Math.abs(v) >= 1e28) {
+        const [m, e] = Number(v.toPrecision(6)).toExponential().split('e')
+        return `${m}e${Number(e)}`
+    }
     const [planck, scale] = planckOf(v, 0)
     const [, shift, suffix] = unitFor(planckParts(planck, scale).whole)
     return trimZeros(truncFixed(planck, scale + shift, scale + shift)) + suffix

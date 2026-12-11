@@ -173,13 +173,18 @@ export const HalvingProgressEras: StoryObj = {
 }
 
 // a custom range outside history empties the chart without changing cumulative mined progress
+const rangeDays = [
+    makeDay(shiftDay(HEAD_DAY, -2), numn(100_000)),
+    makeDay(shiftDay(HEAD_DAY, -1), numn(100_000)),
+    makeDay(HEAD_DAY, numn(100_000)),
+]
+
 export const RangeIndependent = halvingStory(
     HEAD,
-    DAILY,
+    rangeDays,
     async ({canvas, canvasElement}) => {
-        const mined = DAILY.reduce((sum, d) => sum + BigInt(d.rewards), 0n)
         await expect(canvas.getByText('No data in this range.')).toBeInTheDocument()
-        expect(halvingCells(canvasElement)[2][0]).toBe(fmtApprox(mined, 18, 'NUMN'))
+        expect(halvingCells(canvasElement)[2][0]).toBe('300K NUMN')
         expectHalvingFits(canvasElement)
     },
     {after: '2025-01-01', before: '2025-01-05'}

@@ -84,8 +84,8 @@ interface AddressData {
     contracts?: string[]
     // fixed timestamps keyed by block height, overrides the relative at(height) fallback
     blockTimes?: Record<number, string | null>
-    // fixed head timestamp for deterministic UTC date windows in Analysis stories
-    headTimestamp?: string
+    // fixed head timestamp for deterministic UTC date windows in Analysis stories (null models a genesis-only head)
+    headTimestamp?: string | null
     // daily contract analytics fixtures
     contractDays?: ContractDayMock[]
     priorContractDay?: ContractDayMock | null
@@ -301,8 +301,8 @@ export const addressPage = (
                 if (args?.where?.height_in != null) {
                     return args.where.height_in.map(h => ({height: h, timestamp: blockTimes && h in blockTimes ? blockTimes[h] : h === 0 ? null : at(h)}))
                 }
-                if (headTimestamp != null && args?.where?.height_eq !== 0 && args?.where?.timestamp_in == null) {
-                    return [{height: HEAD, timestamp: headTimestamp, specVersion: specVersion ?? block(HEAD).specVersion}]
+                if (headTimestamp !== undefined && args?.where?.height_eq !== 0 && args?.where?.timestamp_in == null) {
+                    return [{height: headTimestamp === null ? 0 : HEAD, timestamp: headTimestamp, specVersion: specVersion ?? block(HEAD).specVersion}]
                 }
                 return headBlocks(args)
             },

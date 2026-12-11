@@ -14,9 +14,10 @@ export default async function Charts({hex, addr, chain, sp}: TabCtx) {
     const win = chartWindow(sp, head)
     const chart = accountChartOf(sp.chart)
     const title = ACCOUNT_CHARTS.find(([k]) => k === chart)![1]
-    const until = win.before || (head.timestamp?.slice(0, 10) ?? '')
-    const {days, prior} = await accountDays(hex, win.since, until)
-    const filled = accountDaysFilled(days, prior[0], win.since, until)
+    const headDay = head.timestamp?.slice(0, 10) ?? ''
+    const until = headDay ? (win.before && win.before < headDay ? win.before : headDay) : ''
+    const {days, prior} = until ? await accountDays(hex, win.since, until) : {days: [], prior: []}
+    const filled = accountDaysFilled(days, prior[0], win.since, until, headDay)
     const view = accountChartView(chart, filled, chain.decimals, chain.symbol)
     // the default chart and range stay out of the url
     const keep: Record<string, string> = chart === 'balance' ? {} : {chart}
@@ -24,7 +25,7 @@ export default async function Charts({hex, addr, chain, sp}: TabCtx) {
 
     return (
         <ChartFrame title={title} filename={`account-${chart}`} enabled={filled.length > 0}>
-            <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]">
+            <Card className="min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)] max-sm:[--card-spacing:--spacing(4)]">
                 <CardHeader className="flex flex-wrap items-center justify-between gap-3">
                     <SegmentedControl aria-label="Chart" options={ACCOUNT_CHARTS.map(([k, label]) => ({label, href: tabHref(addr, 'charts', {...range, chart: k === 'balance' ? '' : k}), active: k === chart}))} />
                     <ChartRange

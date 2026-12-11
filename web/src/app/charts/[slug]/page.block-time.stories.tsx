@@ -3,10 +3,10 @@ import {expect, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, chartKpis, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {columnTexts, expectLegibleAxes, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, cardsFit, columnTexts, expectLegibleAxes, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, dailyMock, expectKpisFit, FIRST, hoverCategory, kpiRows, NONE, seriesDataOf, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Average Block Time', ...pageMeta(ChartPage)}
 
@@ -95,12 +95,18 @@ export const SingleBlockYesterday = blockTimeStory(singleBlockYesterdayDays, asy
     const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expectKpisFit(canvasElement)
+    await cardsFit(context)
     expect(kpiRows(canvasElement)).toEqual([
         ['Yesterday', '—', '—'],
         ['30d avg', '10.00s', '—'],
         ['90d avg', '10.00s', '—'],
         ['365d avg', '10.00s', '—'],
     ])
+    expect(seriesDataOf(canvasElement)).toEqual([9.5, 10.5, null, 10])
+    const yTicks = axisTexts(canvasElement)[0].find(labels => labels.length > 0 && labels.every(t => /^\d/.test(t) && !t.includes('-')))
+    expect(yTicks).toBeDefined()
+    expect(yTicks!.every(t => Number(t) >= 9)).toBe(true)
+    expect(hoverCategory(canvasElement, 2)).toEqual([`${shiftDay(HEAD_DAY, -1)} (UTC)`, 'Seconds —'])
     await tooltipsInView(context)
 
     const table = canvasElement.querySelector('table')!

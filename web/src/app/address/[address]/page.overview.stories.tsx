@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import {parseAbi, toFunctionSelector} from 'viem'
-import {account, at, chainInfo, HEAD, rows} from '../../../../../mock/fixtures.js'
+import {account, chainInfo, rows} from '../../../../../mock/fixtures.js'
 import {bytecode, calldata, contractCallerDayRows, contractDayRows, evmAddress, evmTx, exit, EXIT, holding, nftCollection, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectDotsBetweenFacts, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
@@ -489,8 +489,17 @@ export const PaddedUnderRevive: StoryObj = {
     }),
 }
 
-const HEAD_ISO = at(HEAD)
-const OVERVIEW_DAYS = contractDayRows(contract, 30)
+// pin head and day rows to a fixed UTC calendar window so stories never drift across UTC midnight
+const HEAD_ISO = '2026-10-20T12:00:00.000Z'
+const HEAD_MS = Date.parse(HEAD_ISO)
+const fixedDay = (back: number) => new Date(HEAD_MS - back * 86_400_000).toISOString().slice(0, 10)
+const RAW_OVERVIEW_DAYS = contractDayRows(contract, 30)
+const LAST_OVERVIEW_MS = Date.parse(`${RAW_OVERVIEW_DAYS.at(-1)!.day}T00:00:00Z`)
+const OVERVIEW_DAYS = RAW_OVERVIEW_DAYS.map(r => {
+    const back = Math.round((LAST_OVERVIEW_MS - Date.parse(`${r.day}T00:00:00Z`)) / 86_400_000)
+    const day = fixedDay(back)
+    return {...r, id: `${day}-${contract}`, day}
+})
 const customAbi = parseAbi([
     'function claimReward(uint256 epoch)',
     'function claimReward(uint256 epoch, address to)',

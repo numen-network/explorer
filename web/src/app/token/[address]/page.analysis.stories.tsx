@@ -4,7 +4,7 @@ import {expect, screen, waitFor, within} from 'storybook/test'
 import {fmtBalance} from '@/lib/format'
 import {at, HEAD} from '../../../../../mock/fixtures.js'
 import {tokenDayRows} from '../../../../../mock/fixtures/evm.js'
-import {all, axesLegible, categoriesIn, lastTooltipLines, lonePointsPainted, plotLefts, tooltipsInView} from '../../../../.storybook/fit'
+import {all, axesLegible, cardsFit, categoriesIn, lastTooltipLines, lonePointsPainted, plotLefts, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import TokenPage from './page'
 import {bare, orbit, tokenPage} from './page.stories.helpers'
@@ -379,4 +379,24 @@ export const BareToken: StoryObj = {
         expect(summary.textContent).not.toContain('undefined')
         expect(chartOption(canvasElement).series.map(s => s.name)).toEqual(['Minted', 'Burned'])
     }),
+}
+
+// a future before date clamps to the indexed head day instead of forging future days
+export const FutureBeforeClamped: StoryObj = {
+    ...analyzed({}, {chart: 'supply', after: DAYS[5].day, before: '9999-12-31'}),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const [days] = categoriesIn(canvasElement)
+        expect(days[0]).toBe(DAYS[5].day)
+        expect(days.at(-1)).toBe(HEAD_ISO.slice(0, 10))
+    }),
+}
+
+// a future before date on a genesis-only head with no timestamp yields an empty view without looping
+export const NullHeadWithFutureBefore: StoryObj = {
+    ...analyzed({headTimestamp: null}, {before: '9999-12-31'}),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvasElement.querySelector('[data-slot="token-analysis-summary"]')).toBeNull()
+        expect(canvas.queryByRole('button', {name: 'Chart menu'})).toBeNull()
+        await within(canvasElement).findByText('No data available')
+    },
 }

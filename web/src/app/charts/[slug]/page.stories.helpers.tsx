@@ -1,7 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
+import * as echarts from 'echarts'
 import {expect, waitFor} from 'storybook/test'
 import {chartBySlug} from '@/lib/charts'
 import type {ActiveAccountPeriodRow, LockDayRow, PalletDayRow} from '@/lib/gql'
+import {GENESIS_HASH, GENESIS_ISSUANCE, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY, activeAccountPeriodsFor, lockDaysFor, palletDaysFor} from '../../../../../mock/fixtures/home.js'
 import {axesLegible, expectFits, expectLegibleAxes, lonePointsPainted} from '../../../../.storybook/fit'
 import {pageStory} from '../../../../.storybook/page'
@@ -81,21 +83,95 @@ export function lockMock(rows: LockDayRow[]) {
     }
 }
 
-export const chart = (slug: string, days: Day[], searchParams = {}): StoryObj => ({
-    ...pageStory(
-        {
-            ...dailyMock(days),
-            ...(slug === 'calls-by-pallet' ? palletMock(palletDaysFor(days)) : {}),
-            ...(slug === 'active-accounts' ? activeAccountPeriodsMock(activeAccountPeriodsFor(days)) : {}),
-            ...(slug === 'supply-composition' ? lockMock(lockDaysFor(days)) : {}),
-        },
-        {params: {slug}, searchParams}
-    ),
-    play: days.length ? (days.length === 1 && chartBySlug(slug)!.kind === 'line' ? oneDayLine : axesLegible) : undefined,
-})
+const PINNED_HEAD_AT = '2026-12-03T12:00:00.000Z'
+
+function pinnedBlocks(headAt: string) {
+    return ({where}: {where?: {height_eq?: number; timestamp_in?: string[]}} = {}) => {
+        if (where?.timestamp_in != null) return []
+        return where?.height_eq === 0
+            ? [{height: 0, hash: GENESIS_HASH, issuanceTotal: GENESIS_ISSUANCE, cumExtrinsicsSigned: '0', cumTransfers: '0', cumEvmTxs: '0'}]
+            : [{height: HEAD, timestamp: headAt, specVersion: 10000, cumExtrinsicsSigned: '0', cumTransfers: '0', cumEvmTxs: '0'}]
+    }
+}
+
+export const chart = (slug: string, days: Day[], searchParams = {}): StoryObj => {
+    const headAt = days.length ? `${days[days.length - 1].id}T12:00:00.000Z` : PINNED_HEAD_AT
+    return {
+        ...pageStory(
+            {
+                blocks: pinnedBlocks(headAt),
+                ...dailyMock(days),
+                ...(slug === 'calls-by-pallet' ? palletMock(palletDaysFor(days)) : {}),
+                ...(slug === 'active-accounts' ? activeAccountPeriodsMock(activeAccountPeriodsFor(days)) : {}),
+                ...(slug === 'supply-composition' ? lockMock(lockDaysFor(days)) : {}),
+            },
+            {params: {slug}, searchParams}
+        ),
+        play: days.length ? (days.length === 1 && chartBySlug(slug)!.kind === 'line' ? oneDayLine : axesLegible) : undefined,
+    }
+}
 
 export const NONE: Day[] = []
-export const FIRST = DAILY.slice(0, 1)
+
+const FIRST_DAY = '2026-08-10'
+const FIRST_BLOCKS = 4_200
+const FIRST_REWARDS = numn(16 * FIRST_BLOCKS)
+const FIRST_ISSUANCE = String(BigInt(GENESIS_ISSUANCE) + BigInt(FIRST_REWARDS))
+const FIRST_SUBSTRATE_FEES = numn(2.625)
+const FIRST_EVM_FEES = numn(0.168)
+const FIRST_TOTAL_FEES = String(BigInt(FIRST_SUBSTRATE_FEES) + BigInt(FIRST_EVM_FEES))
+const FIRST_TIP = numn(0.05)
+const FIRST_BASE_FEE = BigInt(FIRST_TOTAL_FEES) - BigInt(FIRST_TIP)
+const FIRST_FEE_MINER = FIRST_BASE_FEE / 5n
+const FIRST_FEE_TREASURY = FIRST_BASE_FEE - FIRST_FEE_MINER
+export const FIRST: Day[] = [
+    {
+        ...DAILY[0],
+        id: FIRST_DAY,
+        date: `${FIRST_DAY}T00:00:00.000Z`,
+        blocks: FIRST_BLOCKS,
+        tsFirst: `${FIRST_DAY}T00:00:00.000Z`,
+        tsLast: new Date(Date.parse(`${FIRST_DAY}T00:00:00.000Z`) + (FIRST_BLOCKS - 1) * 10_000).toISOString(),
+        extrinsicsSigned: 250,
+        transfers: 90,
+        transferVolume: numn(81_000),
+        evmTxs: 8,
+        fees: FIRST_TOTAL_FEES,
+        minerFees: String(FIRST_FEE_MINER + BigInt(FIRST_TIP)),
+        feeTreasury: String(FIRST_FEE_TREASURY),
+        feeMiner: String(FIRST_FEE_MINER),
+        tip: FIRST_TIP,
+        evmFees: FIRST_EVM_FEES,
+        substrateFees: FIRST_SUBSTRATE_FEES,
+        rewards: FIRST_REWARDS,
+        issuanceTotal: FIRST_ISSUANCE,
+        issuanceTransferable: String(BigInt(FIRST_ISSUANCE) - BigInt(numn(9_000_000))),
+        cumExtrinsicsSigned: '250',
+        cumTransfers: '90',
+        cumTransferVolume: numn(81_000),
+        cumFees: FIRST_TOTAL_FEES,
+        difficultySum: String(BigInt(DAILY[0].difficultyClose) * BigInt(FIRST_BLOCKS)),
+        weightMaxRefTime: String(BigInt(FIRST_BLOCKS) * 2_000_000_000_000n),
+        weightMandatoryRefTime: String(BigInt(FIRST_BLOCKS) * 4_728_115_504n),
+        weightNormalRefTime: String(BigInt(FIRST_BLOCKS) * 28_000_000_000n),
+        weightOperationalRefTime: String(BigInt(FIRST_BLOCKS) * 2_200_000_000n),
+        blockSizeMax: String(BigInt(FIRST_BLOCKS) * 5_242_880n),
+        blockSize: String(BigInt(FIRST_BLOCKS) * 4_200n),
+        evmGasUsed: '416000',
+        contractCalls: 8,
+        cumContractCalls: '8',
+        contractsDeployed: 1,
+        contractsTotal: 1,
+        contractCallGas: '384000',
+        cumContractCallGas: '384000',
+        contractCallFees: numn(0.144),
+        cumContractCallFees: numn(0.144),
+        cumContractCallers: 2,
+        accountsTotal: 26,
+        accountsActive: 26,
+        minersActive: 22,
+    },
+]
 
 export const checked = (story: StoryObj, check: Play): StoryObj => ({
     ...story,
@@ -133,4 +209,30 @@ export function expectKpisFit(root: HTMLElement) {
     expectFits(...visible)
     const folded = box.querySelector('[data-slot=stat-row]')!.checkVisibility()
     expect(folded).toBe(box.clientWidth < 480)
+}
+
+export function seriesDataOf(root: Element, seriesIndex = 0): (number | null)[] {
+    const host = root.querySelector<HTMLElement>('[_echarts_instance_]')!
+    const series = echarts.getInstanceByDom(host)!.getOption().series as {data: (number | null)[]}[]
+    return series[seriesIndex].data
+}
+
+// triggers an axis tooltip at a category index by pixel coordinates, which also works on null gap points
+export function hoverCategory(root: Element, dataIndex: number): string[] {
+    const host = root.querySelector<HTMLElement>('[_echarts_instance_]')!
+    const chart = echarts.getInstanceByDom(host)!
+    chart.setOption({tooltip: {transitionDuration: 0}})
+    host.scrollIntoView({block: 'center'})
+    const x = chart.convertToPixel({xAxisIndex: 0}, dataIndex)
+    const y = chart.getHeight() / 2
+    chart.dispatchAction({type: 'showTip', x, y})
+    const tip = host.querySelector<HTMLElement>('[data-chart-tip]')!
+    const box = (tip.parentElement ?? tip).getBoundingClientRect()
+    expect(box.width).toBeGreaterThan(0)
+    expect(box.height).toBeGreaterThan(0)
+    expect(box.left).toBeGreaterThanOrEqual(0)
+    expect(box.top).toBeGreaterThanOrEqual(0)
+    expect(box.right).toBeLessThanOrEqual(document.documentElement.clientWidth)
+    expect(box.bottom).toBeLessThanOrEqual(document.documentElement.clientHeight)
+    return [...tip.children].map(line => line.textContent ?? '')
 }

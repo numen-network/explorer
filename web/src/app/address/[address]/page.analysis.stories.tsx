@@ -1,10 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import * as echarts from 'echarts'
 import {expect, screen, waitFor, within} from 'storybook/test'
-import {at, chainInfo, HEAD} from '../../../../../mock/fixtures.js'
+import {chainInfo} from '../../../../../mock/fixtures.js'
 import {contractCallerDayRows, contractDayRows, contractMethodDayRows, evmAddress} from '../../../../../mock/fixtures/evm.js'
 import {fmtBalance} from '@/lib/format'
-import {all, axesLegible, categoriesIn, expectPagersFit, lastTooltipLines, lonePointsPainted, plotLefts, tabPanel, tooltipsInView} from '../../../../.storybook/fit'
+import {all, axesLegible, cardsFit, categoriesIn, expectPagersFit, lastTooltipLines, lonePointsPainted, plotLefts, tabPanel, tooltipsInView} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
 import {pageMeta} from '../../../../.storybook/page'
 import {sourcifyUnverified} from '../../../../.storybook/sourcify'
@@ -14,8 +14,17 @@ import {addressPage, contract, deploy} from './page.stories.helpers'
 
 export default {title: 'Pages/EVM Address/Analysis', ...pageMeta(EvmAddressPage)}
 
-const HEAD_ISO = at(HEAD)
-const DAYS = contractDayRows(contract, 30)
+// pin head and day rows to a fixed UTC calendar window so stories never drift across UTC midnight
+const HEAD_ISO = '2026-10-20T12:00:00.000Z'
+const HEAD_MS = Date.parse(HEAD_ISO)
+const fixedDay = (back: number) => new Date(HEAD_MS - back * 86_400_000).toISOString().slice(0, 10)
+const RAW_DAYS = contractDayRows(contract, 30)
+const LAST_RAW_MS = Date.parse(`${RAW_DAYS.at(-1)!.day}T00:00:00Z`)
+const DAYS = RAW_DAYS.map(r => {
+    const back = Math.round((LAST_RAW_MS - Date.parse(`${r.day}T00:00:00Z`)) / 86_400_000)
+    const day = fixedDay(back)
+    return {...r, id: `${day}-${contract}`, day}
+})
 const METHODS = contractMethodDayRows(contract, DAYS)
 const CALLERS = contractCallerDayRows(contract, DAYS, 8)
 const QUIET_DAY = (() => {
@@ -343,5 +352,28 @@ export const MalformedDayFallback: StoryObj = {
         const details = canvasElement.querySelector<HTMLElement>('[data-slot="contract-calling-details"]')!
         expect(within(details).getByRole('button', {name: 'Select UTC day'})).toHaveTextContent('2026-01-15')
         expect(details.querySelectorAll('tbody tr')).toHaveLength(1)
+    },
+}
+
+// a future ?before= clamps to the newest indexed UTC day instead of forging future days or overflowing past year 9999
+export const FutureBeforeClamped: StoryObj = {
+    ...analyzed({}, {after: DAYS[0].day, before: '9999-12-31'}),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const panel = analysisPanel(canvasElement)
+        const [days] = categoriesIn(panel)
+        expect(days).toHaveLength(30)
+        expect(days[0]).toBe(DAYS[0].day)
+        expect(days.at(-1)).toBe('2026-10-20')
+    }),
+}
+
+// a genesis-only head with no timestamp hides the summary and shows No Data even when ?before= is set
+export const GenesisHead: StoryObj = {
+    ...analyzed({headTimestamp: null}, {after: '2026-01-01', before: '9999-12-31'}),
+    play: async ({canvasElement}) => {
+        const panel = analysisPanel(canvasElement)
+        expect(canvasElement.querySelector('[data-slot="contract-analysis-summary"]')).toBeNull()
+        expect(within(panel).getAllByText('No Data').length).toBeGreaterThanOrEqual(2)
+        expect(within(panel).queryByRole('button', {name: 'Chart menu'})).toBeNull()
     },
 }

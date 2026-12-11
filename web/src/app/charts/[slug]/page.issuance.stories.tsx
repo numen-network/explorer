@@ -5,7 +5,7 @@ import {annualizedInflationRate, shiftDay} from '@/lib/charts'
 import {fmtPctMove} from '@/lib/format'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {axisTexts, expectFits, expectLegibleAxes, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, cardsFit, expectFits, expectLegibleAxes, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -109,11 +109,14 @@ const justUnderTenBillion = [
     {...tenBillions.at(-1)!, issuanceTotal: '9999999999999999999999999999'},
 ]
 
-export const PastFloat = checked(chart('issuance', justUnderTenBillion), async ({canvasElement}) => {
+export const PastFloat = checked(chart('issuance', justUnderTenBillion), async context => {
+    const {canvasElement} = context
     expect(kpiRows(canvasElement)[0].slice(0, 2)).toEqual(['Yesterday', '≈9.99B NUMN'])
     const tips = lastTooltipLines(canvasElement)
     expect(tips[0]).toContain('Actual supply ≈9.99B NUMN')
     expect(tips[1]).toContain('Issuance ≈9.99B NUMN')
+    await cardsFit(context)
+    await tooltipsInView(context)
 })
 
 const pinnedFirstEra = [
@@ -122,8 +125,10 @@ const pinnedFirstEra = [
     makeDay('2026-12-03', {blocks: 4_029, tsLast: HEAD_AT, issuanceTotal: numn(611_144_560)}),
 ]
 
-export const FirstEraSchedule = supplyStory(696_535, pinnedFirstEra, async ({canvasElement}) => {
+export const FirstEraSchedule = supplyStory(696_535, pinnedFirstEra, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
+    await cardsFit(context)
     expect(supplySummaryValues(canvasElement)).toEqual(['≈25.24M NUMN / year', '2030-08-30 - 2034-08-16', '50%'])
     expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply', 'Planned issuance', 'Projected supply'])
     expectSupplyFits(canvasElement)
@@ -132,6 +137,7 @@ export const FirstEraSchedule = supplyStory(696_535, pinnedFirstEra, async ({can
         'Planned issuance ≈1.57M NUMN / year',
         'Projected supply ≈993.01M NUMN',
     ])
+    await tooltipsInView(context)
 
     const supplyChart = supplyChartOf(canvasElement)
     expect(supplyXTicks(canvasElement, /^\d{4}$/)).toBeDefined()

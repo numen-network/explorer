@@ -117,27 +117,33 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
               ? new Map(activePeriodRows.map(r => [r.period, r.accountsActive]))
               : undefined
     const palletCalls = isPallets ? groupPalletDays(palletRows) : undefined
-    const lockDays = isLocks ? groupLockDays(lockRows) : undefined
+    const seriesLockDays = isLocks
+        ? groupLockDays(lockRows.filter(r => (!tableAuxAfter || r.day >= tableAuxAfter) && (!bounds.before || r.day <= bounds.before)))
+        : undefined
+    const kpiLockDays = isLocks
+        ? groupLockDays(lockRows.filter(r => (!kpiSince || r.day >= kpiSince) && (!kpiUntil || r.day <= kpiUntil)))
+        : undefined
 
     const earliestDay = data.earliest[0]?.id ?? null
     const history = [...(data.priorClose ?? []), ...(data.prior ?? []), ...data.series]
     const chartCtx: ChartContext | undefined =
-        baseDef.diff || palletCalls || lockDays
+        baseDef.diff || palletCalls || seriesLockDays
             ? {
                   ...(baseDef.diff ? {history, genesisIssuance: genesis, earliestDay} : {}),
                   ...(palletCalls ? {palletCalls} : {}),
-                  ...(lockDays ? {lockDays} : {}),
+                  ...(seriesLockDays ? {lockDays: seriesLockDays} : {}),
               }
             : undefined
     const kpiCtx: ChartContext | undefined =
-        baseDef.diff || palletCalls || lockDays
+        baseDef.diff || palletCalls || kpiLockDays
             ? {
                   ...(baseDef.diff ? {history: data.kpiPrior, genesisIssuance: genesis, earliestDay} : {}),
                   ...(palletCalls ? {palletCalls} : {}),
-                  ...(lockDays ? {lockDays} : {}),
+                  ...(kpiLockDays ? {lockDays: kpiLockDays} : {}),
               }
             : undefined
     const def = isLocks ? chartView(rawDef, sp.by, chartCtx).def : baseDef
+    const kpiDef = isLocks ? chartView(rawDef, sp.by, kpiCtx).def : def
     const unit = chartUnit(def, chain.decimals, chain.symbol)
     const feePriceDay = slug === 'fee-split' ? ((headDay ? data.recent.filter(d => d.id < headDay) : data.recent).at(-1) ?? null) : null
     const feePriceLinks = feePriceDay
@@ -162,17 +168,17 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const buckets = bucketDays(data.series, granularity)
     const values: Ratio[] = isDaily
         ? def.values(input)
-        : buckets.map(b => bucketReading(def, b, chain.decimals, chain.symbol, granularity, distinct, chartCtx) ?? [0n, 1n])
+        : buckets.map(b => bucketReading(def, b, chain.decimals, chain.symbol, granularity, distinct, chartCtx) ?? [0n, 0n])
     const labels = isDaily ? input.days.map(d => d.id) : buckets.map(b => b.label)
     const sublabels = granularity === 'week' ? buckets.map(b => b.sublabel!) : undefined
     const partMeta = def.parts?.map(p => ({key: p.key, label: p.label, ...(p.tip ? {tip: p.tip} : {})}))
-    const hasIndicators = Boolean(def.keyIndicators && def.parts)
-    const isStockIndicators = hasIndicators && def.kpiMode === 'stock'
-    const stockIndicatorData = isStockIndicators ? stockIndicators(def, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx) : null
-    const indicators = hasIndicators && !isStockIndicators ? chartIndicators(def, data.recent, headDay, earliestDay) : []
+    const hasIndicators = Boolean(kpiDef.keyIndicators && kpiDef.parts)
+    const isStockIndicators = hasIndicators && kpiDef.kpiMode === 'stock'
+    const stockIndicatorData = isStockIndicators ? stockIndicators(kpiDef, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx) : null
+    const indicators = hasIndicators && !isStockIndicators ? chartIndicators(kpiDef, data.recent, headDay, earliestDay) : []
     const kpis: StatItem[] = hasIndicators
         ? []
-        : chartKpis(def, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx).map(k => ({
+        : chartKpis(kpiDef, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx).map(k => ({
               label: k.label,
               tip: k.tip,
               value: <KpiValueView value={k.value} decimals={unit.decimals} symbol={unit.symbol} />,
@@ -211,12 +217,12 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         : null
     const rangeSeries: RangeSeries | null = def.range
         ? (() => {
-              const rows = buckets.map(b => bucketRange(def, b) ?? [0n, 0n])
+              const rows = buckets.map(b => bucketRange(def, b))
               return {
-                  lows: rows.map(([lo]) => Number(lo)),
-                  highs: rows.map(([, hi]) => Number(hi)),
-                  lowTips: rows.map(([lo]) => fmtInt(lo)),
-                  highTips: rows.map(([, hi]) => fmtInt(hi)),
+                  lows: rows.map(r => (r ? Number(r[0]) : null)),
+                  highs: rows.map(r => (r ? Number(r[1]) : null)),
+                  lowTips: rows.map(r => (r ? fmtInt(r[0]) : '—')),
+                  highTips: rows.map(r => (r ? fmtInt(r[1]) : '—')),
               }
           })()
         : null
@@ -255,7 +261,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                 the chart with it */}
             <div className="min-w-0">
                 <ChartMobileNav active={slug} className="mb-4 lg:hidden" />
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
                     <h1 className="text-lg font-semibold">{def.title}</h1>
                     {rawDef.views && view && (
                         <SegmentedControl
@@ -331,8 +337,8 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                     />
                 )}
                 <ChartFrame title={frameTitle} filename={baseName} enabled={buckets.length > 0}>
-                    <Card className={`${hasTop ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)]`}>
-                        <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+                    <Card className={`${hasTop ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)] max-sm:[--card-spacing:--spacing(4)]`}>
+                        <CardHeader className="flex min-w-0 flex-wrap items-center justify-between gap-3">
                             <SegmentedControl
                                 aria-label="Granularity"
                                 options={GRANULARITIES.map(([k, label]) => ({
@@ -364,7 +370,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             sublabels={sublabels}
                                             totalName={totalLabel}
                                             totalPlanck={isAmountParts ? values.map(v => String(v[0])) : undefined}
-                                            totalValues={def.partsKind === 'lines' ? values.map(v => def.plot(v, input)) : isAmountParts || isPercentParts ? undefined : values.map(v => Number(v[0]))}
+                                            totalValues={def.partsKind === 'lines' ? values.map(v => def.plot(v, input) ?? 0) : isAmountParts || isPercentParts ? undefined : values.map(v => Number(v[0]))}
                                             totalTips={isPercentParts ? values.map(v => def.format(v, input)) : undefined}
                                             parts={stackedParts}
                                             decimals={isAmountParts ? chain.decimals : undefined}
@@ -379,7 +385,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                             labels={labels}
                                             sublabels={sublabels}
                                             name={def.unit}
-                                            values={values.map(v => def.plot(v, input))}
+                                            values={values.map(v => def.plot(v, input) ?? 0)}
                                             tips={def.kpiUnit === 'amount' ? undefined : values.map(v => def.format(v, input))}
                                             planck={def.kpiUnit === 'amount' ? values.map(v => String(v[0])) : undefined}
                                             overlay={overlaySeries}

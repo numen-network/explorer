@@ -41,8 +41,10 @@ export interface ChartWindow {
 
 export function chartWindow(sp: Record<string, string | string[] | undefined>, head: {timestamp: string | null}): ChartWindow {
     const str = (v: string | string[] | undefined) => (typeof v === 'string' ? v : '')
+    const headDay = head.timestamp?.slice(0, 10) ?? null
     const after = isDay(str(sp.after)) ? str(sp.after) : ''
-    const before = isDay(str(sp.before)) ? str(sp.before) : ''
+    const rawBefore = isDay(str(sp.before)) ? str(sp.before) : ''
+    const before = rawBefore && headDay ? (rawBefore > headDay ? headDay : rawBefore) : ''
     const custom = Boolean(after || before)
     const range = custom ? '' : (RANGES.find(([k]) => k === str(sp.r))?.[0] ?? DEFAULT_RANGE)
     const days = RANGES.find(([k]) => k === range)?.[2] ?? 0
@@ -470,7 +472,7 @@ export interface ChartDef {
     unitDecimals?: number
     unitSymbol?: string
     values: (input: ChartInput) => Ratio[]
-    plot: (v: Ratio, input: ChartInput) => number
+    plot: (v: Ratio, input: ChartInput) => number | null
     format: (v: Ratio, input: ChartInput) => string
     // components that break down the chart total
     parts?: ChartPart[]
@@ -526,7 +528,7 @@ export function chartView(def: ChartDef, raw?: string | string[], ctx?: ChartCon
 
 type Reading = Pick<ChartDef, 'kpiUnit' | 'values' | 'plot' | 'format'>
 
-const ratioToNum = ([num, den]: Ratio) => Number(num) / Number(den)
+const ratioToNum = ([num, den]: Ratio) => (den > 0n ? Number(num) / Number(den) : null)
 
 function prevStockBefore(
     dayId: string,
@@ -558,10 +560,10 @@ const weightedAvg = (
     values: ({days}) =>
         days.map(d => {
             const w = BigInt(pickWeight(d))
-            return w > 0n ? [BigInt(pickSum(d)), w] : [0n, 1n]
+            return w > 0n ? [BigInt(pickSum(d)), w] : [0n, 0n]
         }),
     plot: ratioToNum,
-    format: ([num, den]) => fmtInt(den > 0n ? num / den : 0n),
+    format: ([num, den]) => (den > 0n ? fmtInt(num / den) : '—'),
 })
 
 // an amount is its planck over the planck in one coin
@@ -593,7 +595,7 @@ export function chartUnit(def: ChartDef, decimals: number, symbol: string): {dec
 const share = (num: (d: DailyRow) => bigint, den: (d: DailyRow) => bigint): Reading => ({
     kpiUnit: 'percent',
     values: ({days}) => days.map(d => [num(d), den(d)]),
-    plot: ([n, d]) => pctToNum(n, d),
+    plot: ([n, d]) => (d > 0n ? pctToNum(n, d) : null),
     format: ([n, d]) => fmtPct(n, d),
 })
 
@@ -663,9 +665,9 @@ const amountDiff = (pick: (d: DailyRow) => bigint): Reading & Pick<ChartDef, 'di
 
 const blockTime: Reading = {
     kpiUnit: 'seconds',
-    values: ({days}) => days.map(d => (d.blocks > 1 ? [BigInt(Date.parse(d.tsLast) - Date.parse(d.tsFirst)), BigInt((d.blocks - 1) * 1000)] : [0n, 1n])),
+    values: ({days}) => days.map(d => (d.blocks > 1 ? [BigInt(Date.parse(d.tsLast) - Date.parse(d.tsFirst)), BigInt((d.blocks - 1) * 1000)] : [0n, 0n])),
     plot: ratioToNum,
-    format: ([num, den]) => truncFixed((num * 100n) / den, 2, 2),
+    format: ([num, den]) => (den > 0n ? truncFixed((num * 100n) / den, 2, 2) : '—'),
 }
 
 export const CHARTS: ChartDef[] = [
@@ -1767,6 +1769,7 @@ function formatTableValue(def: ChartDef, ratio: Ratio | null, decimals: number):
             return {value: fmtBalance(n, decimals), csvValue: fmtDecimal(n, decimals)}
         }
         case 'seconds': {
+            if (ratio[1] <= 0n) return {value: '—', csvValue: ''}
             const s = truncFixed((ratio[0] * 100n) / ratio[1], 2, 2)
             return {value: s, csvValue: s}
         }
@@ -1775,7 +1778,8 @@ function formatTableValue(def: ChartDef, ratio: Ratio | null, decimals: number):
             return {value: p, csvValue: p === '—' ? '' : p}
         }
         default: {
-            const v = ratio[1] > 0n ? ratio[0] / ratio[1] : 0n
+            if (ratio[1] <= 0n) return {value: '—', csvValue: ''}
+            const v = ratio[0] / ratio[1]
             return {value: fmtInt(v), csvValue: String(v)}
         }
     }

@@ -4,7 +4,7 @@ import {chartBySlug, chartCsv, chartView, groupLockDays, shiftDay} from '@/lib/c
 import type {LockDayRow} from '@/lib/gql'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, checked, dailyMock, FIRST, lockMock, NONE, type Day, type Play} from './page.stories.helpers'
@@ -131,6 +131,8 @@ export const ManyDays = checked(chart('supply-composition', DAILY), async contex
     expect(stockIndicatorRows(canvasElement).map(r => r[0])).toEqual(['Total Issuance', 'Transferable', 'Locked & Reserved', 'Inactive'])
     expect(legendsIn(canvasElement)[0]).toEqual(['Transferable', 'Locked & Reserved', 'Inactive'])
     expect(canvas.getByRole('link', {name: 'Download CSV File'}).getAttribute('href')).toBe('/api/charts/supply-composition/csv')
+    expectFits(canvasElement)
+    await cardsFit(context)
     expectPagersFit(canvasElement)
     await tooltipsInView(context)
 })
@@ -468,4 +470,32 @@ export const RangeIndependent = supplyStory(
         ])
     },
     {after: '2025-01-01', before: '2025-01-05'}
+)
+
+// custom range before validatr existed keeps chart and table columns scoped to the window while StockKeyIndicators still shows yesterday's locks
+const SCOPED_AFTER = shiftDay(HEAD_DAY, -120)
+const SCOPED_BEFORE = shiftDay(HEAD_DAY, -90)
+
+export const ByLockTypeCustomRangeScoped = supplyStory(
+    fullLocksDays,
+    fullLocksRows,
+    async context => {
+        const {canvasElement} = context
+        expect(legendsIn(canvasElement)[0]).toEqual(['Total Locked', 'Vesting', 'Reserved'])
+        const dataTable = canvasElement.querySelectorAll('table')[1]!
+        expect([...dataTable.querySelectorAll('thead th')].map(th => th.textContent)).toEqual([
+            'Date (UTC)',
+            'Total Locked (NUMN)',
+            'Vesting (NUMN)',
+            'Reserved (NUMN)',
+            'Change',
+        ])
+        expect(stockIndicatorRows(canvasElement).map(r => r[0])).toEqual(['Total Locked', 'Vesting', 'Validator stake', 'Reserved'])
+        expect(stockIndicatorRows(canvasElement)[2].slice(0, 2)).toEqual(['Validator stake', '100M NUMN'])
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expectFits(canvasElement)
+        await cardsFit(context)
+        await tooltipsInView(context)
+    },
+    {by: 'locks', after: SCOPED_AFTER, before: SCOPED_BEFORE}
 )

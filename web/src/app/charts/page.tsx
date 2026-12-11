@@ -90,18 +90,18 @@ async function ChartsPage(props: PageProps<'/charts'>) {
             }
         }
         if (def.range) {
-            const lowRaw = windowDays.map(d => def.range!.low(d))
-            const highRaw = windowDays.map(d => def.range!.high(d))
+            const lowRaw = windowDays.map(d => (d.blocks > 0 ? def.range!.low(d) : null))
+            const highRaw = windowDays.map(d => (d.blocks > 0 ? def.range!.high(d) : null))
             return {
                 dates,
                 labels,
                 values,
                 tips: ratios.map(r => def.format(r, input)),
                 range: {
-                    lows: lowRaw.map(Number),
-                    highs: highRaw.map(Number),
-                    lowTips: lowRaw.map(v => fmtInt(v)),
-                    highTips: highRaw.map(v => fmtInt(v)),
+                    lows: lowRaw.map(v => (v != null ? Number(v) : null)),
+                    highs: highRaw.map(v => (v != null ? Number(v) : null)),
+                    lowTips: lowRaw.map(v => (v != null ? fmtInt(v) : '—')),
+                    highTips: highRaw.map(v => (v != null ? fmtInt(v) : '—')),
                 },
             }
         }
@@ -112,7 +112,7 @@ async function ChartsPage(props: PageProps<'/charts'>) {
             dates,
             labels,
             values,
-            tips: ratios.map(r => (def.kpiUnit === 'seconds' ? `${def.format(r, input)}s` : def.format(r, input))),
+            tips: ratios.map(r => (def.kpiUnit === 'seconds' && r[1] > 0n ? `${def.format(r, input)}s` : def.format(r, input))),
         }
     }
 

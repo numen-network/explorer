@@ -70,9 +70,10 @@ export default async function TokenAnalysis({
     const win = chartWindow(sp, head)
     const chart = tokenChartOf(sp.chart)
     const chartLabel = TOKEN_CHARTS.find(([k]) => k === chart)![1]
-    const until = win.before || (head.timestamp?.slice(0, 10) ?? '')
+    const headDay = head.timestamp?.slice(0, 10) ?? ''
+    const until = headDay ? (win.before && win.before < headDay ? win.before : headDay) : ''
     const {days, prior} = until ? await tokenDayStats(address, win.since, until) : {days: [], prior: []}
-    const filled = tokenDaysFilled(days, prior[0], win.since, until)
+    const filled = tokenDaysFilled(days, prior[0], win.since, until, headDay)
     const summary = tokenAnalysisSummary(filled)
     const view = tokenAnalysisView(chart, filled, prior[0], decimals)
 

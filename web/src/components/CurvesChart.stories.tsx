@@ -9,7 +9,7 @@ import {ss58Encode} from '@/lib/ss58'
 import {HEAD} from '../../../mock/fixtures.js'
 import {anon, CHAIN, linear, reciprocal, stepped} from '../../../mock/fixtures/governance.js'
 import {GREEN, RED, tint} from '@/lib/chartColors'
-import {axesLegible, expectLegibleAxes, filledSpans, lastTooltipLines, legendsIn, unselectLegend, yPixel} from '../../.storybook/fit'
+import {axesLegible, cardsFit, expectLegibleAxes, filledSpans, lastTooltipLines, legendsIn, tooltipsInView, unselectLegend, yPixel} from '../../.storybook/fit'
 import {CurvesChart, type TallyStep, type VoteStep} from './charts'
 import {Card} from './ui/card'
 
@@ -113,6 +113,17 @@ const tooltipLinesAt = (root: Element, seriesIndex: number, dataIndex: number) =
     return {lines: [...tip.children].map(line => line.textContent ?? ''), el: tip}
 }
 
+function expectTipInView(root: Element) {
+    const tip = root.querySelector<HTMLElement>('[data-chart-tip]')!
+    const box = (tip.parentElement ?? tip).getBoundingClientRect()
+    expect(box.width).toBeGreaterThan(0)
+    expect(box.height).toBeGreaterThan(0)
+    expect(box.left).toBeGreaterThanOrEqual(0)
+    expect(box.top).toBeGreaterThanOrEqual(0)
+    expect(box.right).toBeLessThanOrEqual(document.documentElement.clientWidth)
+    expect(box.bottom).toBeLessThanOrEqual(document.documentElement.clientHeight)
+}
+
 export const ChartNoConfirmationBelowCurves: Story = {
     ...DECIDING_BELOW_CURVES,
     play: async context => {
@@ -179,9 +190,11 @@ export const ChartAyeNayValue: Story = {
     play: async context => {
         await userEvent.click(within(context.canvasElement).getByRole('switch', {name: 'Aye/Nay Value'}))
         await axesLegible(context)
+        await cardsFit(context)
         await waitFor(() => expect(legendsIn(context.canvasElement)[0]).toEqual(['Approval', 'Current approval', 'Support', 'Current support', 'Aye', 'Nay']))
         const [, ...readings] = lastTooltipLines(context.canvasElement, 'Aye')[0]
         expect(readings.slice(4)).toEqual(['Aye≈15.91M NUMN', 'Nay≈10.78M NUMN'])
+        await tooltipsInView(context)
     },
 }
 
@@ -423,10 +436,14 @@ export const ChartShowVoters: Story = {
 
 export const ChartTogglesRemembered: Story = {
     ...ChartShowVoters,
-    play: async ({canvasElement}) => {
+    play: async context => {
+        const {canvasElement} = context
         await showVoters(canvasElement)
         await showVotes(canvasElement)
         expect(JSON.parse(localStorage.getItem('curveToggles')!).state).toEqual({showVoters: true, showVotes: true})
+        await axesLegible(context)
+        await cardsFit(context)
+        await tooltipsInView(context)
     },
 }
 
@@ -434,11 +451,15 @@ export const ChartTogglesRemembered: Story = {
 export const ChartOpensOnStoredToggles: Story = {
     ...ChartShowVoters,
     beforeEach: () => localStorage.setItem('curveToggles', JSON.stringify({state: {showVoters: true, showVotes: true}, version: 0})),
-    play: async ({canvasElement}) => {
+    play: async context => {
+        const {canvasElement} = context
         const canvas = within(canvasElement)
         await waitFor(() => expect(canvas.getByRole('switch', {name: 'Show Voters'})).toBeChecked())
         expect(canvas.getByRole('switch', {name: 'Aye/Nay Value'})).toBeChecked()
         await waitFor(() => expect(dataOf(canvasElement)).toHaveLength(3))
+        await axesLegible(context)
+        await cardsFit(context)
+        await tooltipsInView(context)
     },
 }
 
@@ -529,9 +550,11 @@ export const ChartVotersInOneBlock: Story = {
     play: async ({canvasElement}) => {
         await showVoters(canvasElement)
         await waitFor(() => expect(dataOf(canvasElement).length).toBeGreaterThan(0))
+        chartOf(canvasElement).getDom().scrollIntoView({block: 'center'})
         const lines = lastTooltipLines(canvasElement, 'Voters')[0].join(' ')
         expect(lines).toContain('Voter a')
         expect(lines).toContain('Voter b')
+        expectTipInView(canvasElement)
     },
 }
 
@@ -585,9 +608,11 @@ export const ChartVoterAmountAndBadge: Story = {
     play: async ({canvasElement}) => {
         await showVoters(canvasElement)
         await waitFor(() => expect(dataOf(canvasElement)).toHaveLength(1))
+        chartOf(canvasElement).getDom().scrollIntoView({block: 'center'})
         const lines = lastTooltipLines(canvasElement, 'Voters')[0].join(' ')
         expect(lines).toContain('Amount2,000 NUMN')
         expect(lines).toContain('1,500 + 500 received')
         expect(canvasElement.querySelector('[data-chart-tip] svg.lucide')).not.toBeNull()
+        expectTipInView(canvasElement)
     },
 }

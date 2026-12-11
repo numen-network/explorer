@@ -60,9 +60,9 @@ export default async function ContractAnalysis({
     const chart = contractChartOf(sp.chart)
     const chartLabel = CONTRACT_CHARTS.find(([k]) => k === chart)![1]
     const headDay = head.timestamp?.slice(0, 10) ?? ''
-    const until = win.before || headDay
+    const until = headDay ? (win.before && win.before < headDay ? win.before : headDay) : ''
     const {days, latest, prior} = until ? await contractDayStats(address, win.since, until) : {days: [], latest: [], prior: []}
-    const filled = contractDaysFilled(days, prior[0], win.since, until)
+    const filled = contractDaysFilled(days, prior[0], win.since, until, headDay)
     const summary = contractAnalysisSummary(filled)
     const view = contractAnalysisView(chart, filled, chain.decimals)
 

@@ -11,7 +11,7 @@ import {KPI_TONE, chartUnit, type ChartDef, type ChartKpi} from '@/lib/charts'
 export interface ChartCardSeries {
     dates: string[]
     labels: string[]
-    values: number[]
+    values: (number | null)[]
     tips?: string[]
     planck?: string[]
     parts?: StackedPart[]
@@ -59,7 +59,7 @@ export default function ChartCard({
                     )}
                 </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="mt-auto">
                 {series.dates.length === 0 ? (
                     <Empty className="h-[156px] p-0 text-wrap">
                         <EmptyDescription className="text-sm text-dim">No Data</EmptyDescription>

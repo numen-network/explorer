@@ -96,8 +96,8 @@ function valAxis(scale = false): object {
     }
 }
 
-function percentAxis(values: number[], splitNumber?: number): object {
-    const finite = values.filter(Number.isFinite)
+function percentAxis(values: (number | null)[], splitNumber?: number): object {
+    const finite = values.filter((v): v is number => v != null && Number.isFinite(v))
     const lo = finite.length ? Math.min(...finite) : 0
     const hi = finite.length ? Math.max(...finite) : 100
     const span = hi - lo
@@ -195,9 +195,27 @@ function placeWatermark(chart: echarts.ECharts) {
     })
 }
 
-// a line needs two values for a segment, so a lone value shows as a dot
-function lineSymbol(values: number[]) {
-    return {symbol: values.length === 1 ? 'circle' : 'none', symbolSize: 8}
+// a line needs two values for a segment, so a lone value or a point flanked by gaps shows as a dot
+function lineSymbol(values: (number | null)[]) {
+    if (values.length === 1) return {symbol: 'circle', symbolSize: 8}
+    if (values.includes(null)) {
+        return {
+            symbol: (_: unknown, p: {dataIndex: number}) =>
+                values[p.dataIndex] != null && values[p.dataIndex - 1] == null && values[p.dataIndex + 1] == null ? 'circle' : 'none',
+            symbolSize: 6,
+        }
+    }
+    return {symbol: 'none', symbolSize: 8}
+}
+
+// a near-flat series on a large base forces sub-unit ticks under scale:true that widen or collide
+function isFlatSeries(values: (number | null)[]): boolean {
+    const finite = values.filter((v): v is number => v != null && Number.isFinite(v))
+    if (finite.length === 0) return true
+    const lo = Math.min(...finite)
+    const hi = Math.max(...finite)
+    const mag = Math.max(Math.abs(lo), Math.abs(hi))
+    return hi === lo || hi - lo < mag * 1e-4
 }
 
 export function BarsChart({labels, values, height = 210}: {labels: string[]; values: number[]; height?: number}) {
@@ -230,15 +248,27 @@ export function ThresholdChart({approval, support, seconds, height = 180}: {appr
     // a track running for weeks reads in days while a short one stays in hours
     const unit = seconds >= 48 * 3600 ? 'd' : 'h'
     const span = seconds / (unit === 'd' ? 86400 : 3600)
+    const chartTip = useChartTip()
     const ref = useChart({
         tooltip: {
             ...TOOLTIP,
             formatter: (params: unknown) => {
-                const list = params as {seriesName?: string; marker?: string; value: [number, number]; dataIndex: number}[]
-                const rows = list
-                    .map(p => `<div>${p.marker ?? ''}${p.seriesName ?? ''}<span style="float:right;margin-left:20px;font-weight:600">${fmtPct(p.value[1], 100)}</span></div>`)
-                    .join('')
-                return `<div style="margin-bottom:4px">${fmtSpan((seconds * list[0].dataIndex) / (SAMPLES - 1))}</div>${rows}`
+                const list = params as {seriesName?: string; color?: string; value: [number, number]; dataIndex: number}[]
+                if (list.length === 0) return ''
+                return chartTip(
+                    <>
+                        <div className="mb-1">{fmtSpan((seconds * list[0].dataIndex) / (SAMPLES - 1))}</div>
+                        {list.map(p => (
+                            <div key={p.seriesName} className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-5 whitespace-normal">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={p.color ?? ACCENT} />
+                                    {p.seriesName}
+                                </span>
+                                <span className="ml-auto font-semibold whitespace-nowrap">{fmtPct(p.value[1], 100)}</span>
+                            </div>
+                        ))}
+                    </>
+                )
             },
         },
         legend: {top: 0, right: 0, itemWidth: 18, itemGap: 14, textStyle: {color: SUB, fontSize: 11}},
@@ -846,7 +876,7 @@ export function SeriesChart({
 }: {
     labels: string[]
     sublabels?: string[]
-    values: number[]
+    values: (number | null)[]
     tips: string[]
     planck?: string[]
     decimals?: number
@@ -863,7 +893,7 @@ export function SeriesChart({
     const room = catRoom(labels)
     const chartTip = useChartTip()
     const isAmount = planck != null && decimals != null
-    const flat = values.length > 0 && Math.min(...values) === Math.max(...values)
+    const flat = isFlatSeries(values)
     const swatchColor = kind === 'bar' ? ACCENT_SOFT : ACCENT
     const ref = useChart({
         tooltip: {
@@ -877,27 +907,27 @@ export function SeriesChart({
                     <>
                         <div className={sub ? '' : 'mb-1'}>{sub ? labels[i] : `${labels[i]} (UTC)`}</div>
                         {sub && <div className="mb-1 text-muted-foreground">{sub}</div>}
-                        <div className="flex items-center justify-between gap-4">
+                        <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                             <span className="inline-flex items-center gap-1.5">
                                 <Swatch color={swatchColor} />
                                 {name}
                             </span>{' '}
-                            <span className="font-semibold">
-                                {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} /> : (tips[i] ?? values[i])}
+                            <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} breakable /> : (tips[i] ?? values[i])}
                             </span>
                         </div>
                         {ratioDetail && (
                             <>
                                 <div className="mt-1 flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                     <span className="text-muted-foreground">{ratioDetail.numLabel}</span>
-                                    <span className="ml-auto font-semibold whitespace-nowrap">
-                                        <Approx planck={ratioDetail.numPlanck[i]} decimals={ratioDetail.decimals} symbol={ratioDetail.symbol} />
+                                    <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                        <Approx planck={ratioDetail.numPlanck[i]} decimals={ratioDetail.decimals} symbol={ratioDetail.symbol} breakable />
                                     </span>
                                 </div>
                                 <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                     <span className="text-muted-foreground">{ratioDetail.denLabel}</span>
-                                    <span className="ml-auto font-semibold whitespace-nowrap">
-                                        <Approx planck={ratioDetail.denPlanck[i]} decimals={ratioDetail.decimals} symbol={ratioDetail.symbol} />
+                                    <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                        <Approx planck={ratioDetail.denPlanck[i]} decimals={ratioDetail.decimals} symbol={ratioDetail.symbol} breakable />
                                     </span>
                                 </div>
                             </>
@@ -907,9 +937,9 @@ export function SeriesChart({
                                 {extras.map(row => (
                                     <div key={row.label} className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                         <span className="text-muted-foreground">{row.label}</span>
-                                        <span className={cn('ml-auto font-semibold whitespace-nowrap', row.tone && EXTRA_TONE[row.tone])}>
+                                        <span className={cn('ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere', row.tone && EXTRA_TONE[row.tone])}>
                                             {row.planck != null && decimals != null ? (
-                                                <Approx planck={row.planck} decimals={decimals} symbol={symbol} move={row.move} />
+                                                <Approx planck={row.planck} decimals={decimals} symbol={symbol} move={row.move} breakable />
                                             ) : (
                                                 row.value
                                             )}
@@ -954,8 +984,8 @@ export function SeriesChart({
 }
 
 export interface RangeSeries {
-    lows: number[]
-    highs: number[]
+    lows: (number | null)[]
+    highs: (number | null)[]
     lowTips: string[]
     highTips: string[]
 }
@@ -971,8 +1001,12 @@ const RANGE_FILL_DENSE = 'rgba(8,145,178,0.34)'
 function renderRangeBar(compact: boolean): echarts.CustomSeriesRenderItem {
     return (_params, api) => {
         const idx = Number(api.value(0))
-        const lo = Number(api.value(1))
-        const hi = Number(api.value(2))
+        const rawLo = api.value(1)
+        const rawHi = api.value(2)
+        if (rawLo == null || rawHi == null) return
+        const lo = Number(rawLo)
+        const hi = Number(rawHi)
+        if (!Number.isFinite(lo) || !Number.isFinite(hi)) return
         const pHi = api.coord([idx, hi])
         const pLo = api.coord([idx, lo])
         const band = (api.size!([1, 0]) as number[])[0]
@@ -1029,7 +1063,7 @@ export function RangeSeriesChart({
 }: {
     labels: string[]
     sublabels?: string[]
-    values: number[]
+    values: (number | null)[]
     tips: string[]
     range: RangeSeries
     name: string
@@ -1056,15 +1090,15 @@ export function RangeSeriesChart({
                                     <Swatch color={ACCENT} />
                                     {name}
                                 </span>{' '}
-                                <span className="ml-auto font-semibold whitespace-nowrap">{tips[i] ?? values[i]}</span>
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">{tips[i] ?? values[i]}</span>
                             </div>
                             <div className="mt-0.5 flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="text-muted-foreground">High</span>
-                                <span className="ml-auto font-semibold whitespace-nowrap">{range.highTips[i]}</span>
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">{range.highTips[i]}</span>
                             </div>
                             <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="text-muted-foreground">Low</span>
-                                <span className="ml-auto font-semibold whitespace-nowrap">{range.lowTips[i]}</span>
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">{range.lowTips[i]}</span>
                             </div>
                         </>
                     )
@@ -1222,8 +1256,8 @@ export function StackedSeriesChart({
                                 {isLines && <span aria-hidden="true" className="inline-block w-3 border-t-2 border-dashed border-foreground" />}
                                 {totalName}
                             </span>
-                            <span className="font-semibold">
-                                {isAmount ? <Approx planck={totalPlanck[i]} decimals={decimals} symbol={symbol} /> : totalTips ? totalTips[i] : fmtInt(totalValues?.[i] ?? 0)}
+                            <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                {isAmount ? <Approx planck={totalPlanck[i]} decimals={decimals} symbol={symbol} breakable /> : totalTips ? totalTips[i] : fmtInt(totalValues?.[i] ?? 0)}
                             </span>
                         </div>
                         {parts.map(p => (
@@ -1232,8 +1266,8 @@ export function StackedSeriesChart({
                                     <Swatch color={p.color} />
                                     {p.name}
                                 </span>
-                                <span className="ml-auto font-semibold whitespace-nowrap">
-                                    {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> : p.tips ? p.tips[i] : fmtInt(p.values[i])}
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                    {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} breakable /> : p.tips ? p.tips[i] : fmtInt(p.values[i])}
                                     {showShares && (
                                         <>
                                             {' '}
@@ -1399,8 +1433,8 @@ export function OverlaySeriesChart({
                                     <Swatch color={barColor} />
                                     {name}
                                 </span>{' '}
-                                <span className={cn('ml-auto font-semibold whitespace-nowrap', valTone)}>
-                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} move={signed} /> : (tips?.[i] ?? fmtInt(values[i]))}
+                                <span className={cn('ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere', valTone)}>
+                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} move={signed} breakable /> : (tips?.[i] ?? fmtInt(values[i]))}
                                 </span>
                             </div>
                             <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
@@ -1408,8 +1442,8 @@ export function OverlaySeriesChart({
                                     <Swatch color={overlay.color} />
                                     {overlay.name}
                                 </span>{' '}
-                                <span className="ml-auto font-semibold whitespace-nowrap">
-                                    {overlayIsAmount ? <Approx planck={overlay.planck![i]} decimals={decimals} symbol={symbol} /> : (overlay.tips?.[i] ?? fmtInt(overlay.values[i]))}
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                    {overlayIsAmount ? <Approx planck={overlay.planck![i]} decimals={decimals} symbol={symbol} breakable /> : (overlay.tips?.[i] ?? fmtInt(overlay.values[i]))}
                                 </span>
                             </div>
                             {extras && extras.length > 0 && (
@@ -1417,9 +1451,9 @@ export function OverlaySeriesChart({
                                     {extras.map(row => (
                                         <div key={row.label} className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                             <span className="text-muted-foreground">{row.label}</span>
-                                            <span className={cn('ml-auto font-semibold whitespace-nowrap', row.tone && EXTRA_TONE[row.tone])}>
+                                            <span className={cn('ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere', row.tone && EXTRA_TONE[row.tone])}>
                                                 {row.planck != null && decimals != null ? (
-                                                    <Approx planck={row.planck} decimals={decimals} symbol={symbol} move={row.move} />
+                                                    <Approx planck={row.planck} decimals={decimals} symbol={symbol} move={row.move} breakable />
                                                 ) : (
                                                     row.value
                                                 )}
@@ -1539,8 +1573,8 @@ export function DivergingBarChart({
                                     <Swatch color={BAR_POS} />
                                     {positiveName}
                                 </span>
-                                <span className={cn('ml-auto font-semibold whitespace-nowrap', pos > 0n && 'text-good')}>
-                                    {pos > 0n ? <Approx planck={pos} decimals={decimals} symbol={symbol} move /> : <Approx planck="0" decimals={decimals} symbol={symbol} />}
+                                <span className={cn('ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere', pos > 0n && 'text-good')}>
+                                    {pos > 0n ? <Approx planck={pos} decimals={decimals} symbol={symbol} move breakable /> : <Approx planck="0" decimals={decimals} symbol={symbol} breakable />}
                                     {posCount > 0 && <span className="ml-1 font-normal text-muted-foreground">({fmtInt(posCount)})</span>}
                                 </span>
                             </div>
@@ -1549,15 +1583,15 @@ export function DivergingBarChart({
                                     <Swatch color={BAR_NEG} />
                                     {negativeName}
                                 </span>
-                                <span className={cn('ml-auto font-semibold whitespace-nowrap', neg > 0n && 'text-destructive')}>
-                                    {neg > 0n ? <Approx planck={-neg} decimals={decimals} symbol={symbol} move /> : <Approx planck="0" decimals={decimals} symbol={symbol} />}
+                                <span className={cn('ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere', neg > 0n && 'text-destructive')}>
+                                    {neg > 0n ? <Approx planck={-neg} decimals={decimals} symbol={symbol} move breakable /> : <Approx planck="0" decimals={decimals} symbol={symbol} breakable />}
                                     {negCount > 0 && <span className="ml-1 font-normal text-muted-foreground">({fmtInt(negCount)})</span>}
                                 </span>
                             </div>
                             <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 border-t pt-1">
                                 <span className="text-muted-foreground">{netLabel}</span>
-                                <span className={cn('ml-auto font-semibold whitespace-nowrap', net > 0n ? 'text-good' : net < 0n ? 'text-destructive' : '')}>
-                                    {net !== 0n ? <Approx planck={net} decimals={decimals} symbol={symbol} move /> : <Approx planck="0" decimals={decimals} symbol={symbol} />}
+                                <span className={cn('ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere', net > 0n ? 'text-good' : net < 0n ? 'text-destructive' : '')}>
+                                    {net !== 0n ? <Approx planck={net} decimals={decimals} symbol={symbol} move breakable /> : <Approx planck="0" decimals={decimals} symbol={symbol} breakable />}
                                 </span>
                             </div>
                         </div>
@@ -1683,23 +1717,23 @@ export function SupplyProjectionChart({
                 return chartTip(
                     <>
                         <div className="mb-1">{fmtUtcDay(ts)} (UTC)</div>
-                        <div className="flex flex-wrap items-center justify-between gap-x-4">
+                        <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                             <span className="inline-flex items-center gap-1.5">
                                 <Swatch color={SUPPORT} />
                                 {isHistorical ? 'Actual issuance' : 'Planned issuance'}
                             </span>{' '}
-                            <span className="ml-auto font-semibold whitespace-nowrap">
-                                <Approx planck={ratePlanck} decimals={decimals} symbol={`${symbol} / year`} />
+                            <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                <Approx planck={ratePlanck} decimals={decimals} symbol={`${symbol} / year`} breakable />
                             </span>
                         </div>
                         {supplyPlanck != null && (
-                            <div className="flex flex-wrap items-center justify-between gap-x-4">
+                            <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="inline-flex items-center gap-1.5">
                                     <Swatch color={GREEN} />
                                     {isHistorical ? 'Actual supply' : 'Projected supply'}
                                 </span>{' '}
-                                <span className="ml-auto font-semibold whitespace-nowrap">
-                                    <Approx planck={supplyPlanck} decimals={decimals} symbol={symbol} />
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                    <Approx planck={supplyPlanck} decimals={decimals} symbol={symbol} breakable />
                                 </span>
                             </div>
                         )}
@@ -1900,7 +1934,7 @@ export function ThumbChart({
 }: {
     dates: string[]
     labels: string[]
-    values: number[]
+    values: (number | null)[]
     tips?: string[]
     planck?: string[]
     parts?: StackedPart[]
@@ -1920,7 +1954,7 @@ export function ThumbChart({
     const room = catRoom(labels)
     const chartTip = useChartTip()
     const isAmount = planck != null && decimals != null && symbol != null
-    const flat = values.length > 0 && Math.min(...values) === Math.max(...values)
+    const flat = isFlatSeries(values)
     const swatchColor = kind === 'bar' ? ACCENT_SOFT : ACCENT
     const shadowPointer = Boolean((parts && partsKind === 'bar') || overlay || range || (!parts && kind === 'bar'))
     const ref = useChart({
@@ -1936,8 +1970,8 @@ export function ThumbChart({
                             <div className="mb-1">{dates[i]} (UTC)</div>
                             <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
                                 <span className="text-muted-foreground">{name}</span>
-                                <span className="font-semibold">
-                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} /> : tips ? tips[i] : fmtInt(values[i])}
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} breakable /> : tips ? tips[i] : fmtInt(values[i] ?? 0)}
                                 </span>
                             </div>
                             {parts.map(p => (
@@ -1946,8 +1980,8 @@ export function ThumbChart({
                                         <Swatch color={p.color} />
                                         {p.name}
                                     </span>
-                                    <span className="ml-auto font-semibold whitespace-nowrap">
-                                        {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} /> : p.tips ? p.tips[i] : fmtInt(p.values[i])}
+                                    <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                        {isAmount && p.planck ? <Approx planck={p.planck[i]} decimals={decimals} symbol={symbol} breakable /> : p.tips ? p.tips[i] : fmtInt(p.values[i])}
                                         {showShares && (
                                             <>
                                                 {' '}
@@ -1973,8 +2007,8 @@ export function ThumbChart({
                                     <Swatch color={barColor} />
                                     {name}
                                 </span>{' '}
-                                <span className={cn('ml-auto font-semibold whitespace-nowrap', valTone)}>
-                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} move={signed} /> : (tips?.[i] ?? fmtInt(values[i]))}
+                                <span className={cn('ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere', valTone)}>
+                                    {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} move={signed} breakable /> : (tips?.[i] ?? fmtInt(values[i] ?? 0))}
                                 </span>
                             </div>
                             <div className="flex max-w-[min(320px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
@@ -1982,8 +2016,8 @@ export function ThumbChart({
                                     <Swatch color={overlay.color} />
                                     {overlay.name}
                                 </span>{' '}
-                                <span className="ml-auto font-semibold whitespace-nowrap">
-                                    {overlayIsAmount ? <Approx planck={overlay.planck![i]} decimals={decimals} symbol={symbol} /> : (overlay.tips?.[i] ?? fmtInt(overlay.values[i]))}
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                    {overlayIsAmount ? <Approx planck={overlay.planck![i]} decimals={decimals} symbol={symbol} breakable /> : (overlay.tips?.[i] ?? fmtInt(overlay.values[i]))}
                                 </span>
                             </div>
                         </>
@@ -1998,15 +2032,15 @@ export function ThumbChart({
                                     <Swatch color={ACCENT} />
                                     {name}
                                 </span>
-                                <span className="ml-auto font-semibold whitespace-nowrap">{tips?.[i] ?? values[i]}</span>
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">{tips?.[i] ?? values[i]}</span>
                             </div>
                             <div className="mt-0.5 flex max-w-[min(320px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="text-muted-foreground">High</span>
-                                <span className="ml-auto font-semibold whitespace-nowrap">{range.highTips[i]}</span>
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">{range.highTips[i]}</span>
                             </div>
                             <div className="flex max-w-[min(320px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="text-muted-foreground">Low</span>
-                                <span className="ml-auto font-semibold whitespace-nowrap">{range.lowTips[i]}</span>
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">{range.lowTips[i]}</span>
                             </div>
                         </>
                     )
@@ -2014,13 +2048,13 @@ export function ThumbChart({
                 return chartTip(
                     <>
                         <div className="mb-1">{dates[i]} (UTC)</div>
-                        <div className="flex items-center justify-between gap-4">
+                        <div className="flex max-w-[min(320px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                             <span className="inline-flex items-center gap-1.5">
                                 <Swatch color={swatchColor} />
                                 {name}
                             </span>
-                            <span className="font-semibold">
-                                {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} /> : (tips?.[i] ?? values[i])}
+                            <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">
+                                {isAmount ? <Approx planck={planck[i]} decimals={decimals} symbol={symbol} breakable /> : (tips?.[i] ?? values[i])}
                             </span>
                         </div>
                     </>
@@ -2079,7 +2113,7 @@ export function ThumbChart({
                         cursor: 'pointer',
                         barMaxWidth: 14,
                         itemStyle: {color: signed ? BAR_POS : ACCENT_SOFT, borderRadius: [2, 2, 0, 0]},
-                        data: signed && planck != null ? signedBarData(values, planck, 2) : values,
+                        data: signed && planck != null ? signedBarData(values.map(v => v ?? 0), planck, 2) : values,
                     },
                     {
                         name: overlay.name,
@@ -2380,16 +2414,34 @@ export function RingChart({
         tooltip: {
             ...TOOLTIP,
             trigger: 'item',
+            confine: false,
+            position: (point, _params, el, _rect, size) => {
+                const host = el instanceof HTMLElement ? el.parentElement : null
+                if (!host) return point
+                const box = host.getBoundingClientRect()
+                const card = host.closest('.group\\/card, [data-slot=card]')?.getBoundingClientRect()
+                const [w, h] = size.contentSize
+                const pad = 6
+                const leftBound = Math.max(pad, (card?.left ?? 0) + pad)
+                const rightBound = Math.min(document.documentElement.clientWidth - pad, (card?.right ?? Infinity) - pad)
+                const topBound = Math.max(pad, (card?.top ?? 0) + pad)
+                const bottomBound = Math.min(document.documentElement.clientHeight - pad, (card?.bottom ?? Infinity) - pad)
+                const minX = leftBound - box.left
+                const maxX = Math.max(minX, rightBound - box.left - w)
+                const minY = topBound - box.top
+                const maxY = Math.max(minY, bottomBound - box.top - h)
+                return [Math.max(minX, Math.min(point[0] + 12, maxX)), Math.max(minY, Math.min(point[1] - h / 2, maxY))]
+            },
             formatter: (params: unknown) => {
                 const s = slices[(params as {dataIndex: number}).dataIndex]
                 if (!s || s.silent) return ''
                 return chartTip(
-                    <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 gap-y-0.5 whitespace-normal">
-                        <span className="inline-flex items-center gap-1.5">
+                    <div className="flex max-w-[min(216px,calc(100vw-100px))] flex-wrap items-center justify-between gap-x-4 gap-y-0.5 whitespace-normal">
+                        <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
                             <Swatch color={s.color} />
-                            {s.label}
+                            <span className="min-w-0 wrap-anywhere">{s.label}</span>
                         </span>
-                        <span className="font-semibold">{s.tip}</span>
+                        <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">{s.tip}</span>
                     </div>
                 )
             },

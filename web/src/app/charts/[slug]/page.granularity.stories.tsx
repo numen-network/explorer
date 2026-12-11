@@ -4,10 +4,10 @@ import {chartBySlug, chartCsv, countBucketMiners, shiftDay} from '@/lib/charts'
 import type {MinerBucketRow} from '@/lib/gql'
 import {GENESIS_HASH, HEAD, account, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {dailyMock, kpiRows, type Day, type Play} from './page.stories.helpers'
+import {dailyMock, hoverCategory, kpiRows, seriesDataOf, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Granularity', ...pageMeta(ChartPage)}
 
@@ -205,6 +205,16 @@ const weekBlockTimeDays = [
 ]
 
 export const ByWeekBlockTime = granularityStory('block-time', weekBlockTimeDays, {g: 'week'}, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    const plotted = seriesDataOf(canvasElement)
+    expect(plotted[2]).toBeNull()
+    expect(plotted[0]).toBe(10)
+    expect(plotted[1]).toBeCloseTo(10.1818, 3)
+    expect(plotted[3]).toBe(10)
+    const yTicks = axisTexts(canvasElement)[0].find(labels => labels.length > 0 && labels.every(t => /^\d/.test(t) && !t.includes('-')))
+    expect(yTicks).toBeDefined()
+    expect(yTicks!.every(t => Number(t) >= 9)).toBe(true)
+    expect(hoverCategory(canvasElement, 2)).toEqual(['2026-Week48', '(2026-11-23~2026-11-29 UTC)', 'Seconds —'])
     expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual([
         '2026-11-30~2026-12-06',
         '2026-11-23~2026-11-29',

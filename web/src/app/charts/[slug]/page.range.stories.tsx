@@ -5,7 +5,7 @@ import {Card} from '@/components/ui/card'
 import {shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, expectFits, expectLegibleAxes} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, expectFits, expectLegibleAxes} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {dailyMock, type Day, type Play} from './page.stories.helpers'
@@ -128,6 +128,8 @@ const CUSTOM_CASES: {
     {label: 'invalid from ignored', sp: {after: 'yesterday', before: FROM}, button: `… to ${FROM}`, active: true, after: '', before: FROM, preset: null},
     {label: 'invalid to ignored', sp: {after: TO, before: '2026-02-30'}, button: `${TO} to …`, active: true, after: TO, before: '', preset: null},
     {label: 'both invalid falls back', sp: {after: '2026-13-45', before: 'today'}, button: 'Any date', active: false, after: '', before: '', preset: '365D'},
+    {label: 'future to clamped', sp: {after: FROM, before: '9999-12-31'}, button: `${FROM} to ${HEAD_DAY}`, active: true, after: FROM, before: HEAD_DAY, preset: null},
+    {label: 'future to only clamped', sp: {before: '9999-12-31'}, button: `… to ${HEAD_DAY}`, active: true, after: '', before: HEAD_DAY, preset: null},
 ]
 
 export const CustomAndInvalidBounds: Story = {
@@ -232,8 +234,9 @@ const GENESIS_ONLY_HEAD = {height: 0, timestamp: null, specVersion: 10000}
 export const GenesisOnlyHead = rangePageStory(
     'transfers',
     [],
-    {},
+    {before: '9999-12-31'},
     async ({canvas, canvasElement}) => {
+        expect(chartWindow({before: '9999-12-31'}, GENESIS_ONLY_HEAD)).toEqual({after: '', before: '', custom: false, range: '365', since: ''})
         expect(canvas.queryByRole('button', {name: 'Any date'})).toBeNull()
         expect(canvasElement.querySelector('input[name=after]')).toBeNull()
         expect(canvasElement.querySelector('input[name=before]')).toBeNull()
@@ -245,3 +248,17 @@ export const GenesisOnlyHead = rangePageStory(
     },
     GENESIS_ONLY_HEAD
 )
+
+export const FutureBeforeClampedOnPage = rangePageStory('treasury', FOUR_HUNDRED_DAYS, {after: FROM, before: '9999-12-31'}, async context => {
+    const {canvas, canvasElement} = context
+    expect(within(canvas.getByRole('navigation', {name: 'Range'})).queryByRole('link', {current: 'page'})).toBeNull()
+    expect(canvas.getByRole('button', {name: `${FROM} to ${HEAD_DAY}`})).toHaveAttribute('data-active', 'true')
+    expect(canvasElement.querySelector<HTMLInputElement>('input[name=after]')!.value).toBe(FROM)
+    expect(canvasElement.querySelector<HTMLInputElement>('input[name=before]')!.value).toBe(HEAD_DAY)
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    await cardsFit(context)
+    const cats = categoriesIn(canvasElement)[0]
+    expect(cats[0]).toBe(FROM)
+    expect(cats.at(-1)).toBe(HEAD_DAY)
+    expect(canvas.getByRole('link', {name: 'Download CSV File'}).getAttribute('href')).toBe(`/api/charts/treasury/csv?after=${FROM}&before=${HEAD_DAY}`)
+})

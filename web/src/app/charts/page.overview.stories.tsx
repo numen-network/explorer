@@ -4,9 +4,10 @@ import {GREEN, RED, tint} from '@/lib/chartColors'
 import {CHARTS, GROUPS} from '@/lib/charts'
 import type {PalletDayRow} from '@/lib/gql'
 import {numn} from '../../../../mock/fixtures.js'
-import {categoriesIn, expectFits, expectLegibleAxes, expectTooltipsInView, filledSpans, lastTooltipLines, lonePointsPainted} from '../../../.storybook/fit'
+import {axisTexts, categoriesIn, expectFits, expectLegibleAxes, expectTooltipsInView, filledSpans, lastTooltipLines, lonePointsPainted} from '../../../.storybook/fit'
 import {pageMeta} from '../../../.storybook/page'
 import ChartsPage from './page'
+import {hoverCategory, seriesDataOf} from './[slug]/page.stories.helpers'
 import {buildDays, overviewStory} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Overview', ...pageMeta(ChartsPage)}
@@ -256,6 +257,14 @@ export const SingleBlockYesterday: StoryObj = overviewStory(SINGLE_BLOCK_YESTERD
     expect(within(blockTimeCard).getByText('Yesterday')).toBeVisible()
     expect(cardReading(canvasElement, 'Blocks Produced')).toEqual(['1', '−99.98%'])
     await waitFor(() => expectLegibleAxes(canvasElement))
+    const plotted = seriesDataOf(blockTimeCard)
+    expect(plotted[2]).toBeNull()
+    expect(plotted[0]).toBeGreaterThan(9)
+    expect(plotted[1]).toBeGreaterThan(9)
+    const yTicks = axisTexts(blockTimeCard)[0].find(labels => labels.length > 0 && labels.every(t => /^\d/.test(t) && !t.includes('-')))
+    expect(yTicks).toBeDefined()
+    expect(yTicks!.every(t => Number(t) >= 9)).toBe(true)
+    expect(hoverCategory(blockTimeCard, 2)).toEqual(['2026-12-02 (UTC)', 'Seconds—'])
     expectFits(...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]'))
 })
 
@@ -305,4 +314,45 @@ export const Empty: StoryObj = overviewStory([], {}, async ({canvas, canvasEleme
         expect(card.querySelector('[data-slot=chart-card-value]')!.textContent).toBe('—')
     }
     expectFits(...cards)
+})
+
+// pairs a wrapping multi-line KPI header (Total Issuance) with a 1-line header (Net Issuance),
+// exercises scientific fmtTick + wrapped ThumbChart tooltips past 1e28, and verifies near-flat Treasury ticks
+const HUGE_ISSUANCE = 10n ** 58n
+const EXTREME_SUPPLY = buildDays(5, back => {
+    const treasury = numn(550_000_000 + (4 - back))
+    return {
+        issuanceTotal: String(HUGE_ISSUANCE),
+        issuanceInactive: treasury,
+        issuanceTransferable: String(HUGE_ISSUANCE - 10n ** 57n),
+        treasuryPot: treasury,
+        rewards: numn(100_000),
+    }
+})
+
+export const CardAlignmentAndExtremes: StoryObj = overviewStory(EXTREME_SUPPLY, {tab: 'supply'}, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+    expectFits(...cards)
+
+    const issuanceCard = cardByTitle(canvasElement, 'Total Issuance')
+    const netCard = cardByTitle(canvasElement, 'Net Issuance')
+    const supplyCompCard = cardByTitle(canvasElement, 'Supply Composition')
+    const treasuryCard = cardByTitle(canvasElement, 'Treasury Pot')
+
+    if (Math.abs(issuanceCard.getBoundingClientRect().top - netCard.getBoundingClientRect().top) <= 1) {
+        const issuanceChart = issuanceCard.querySelector<HTMLElement>('[_echarts_instance_]')!.getBoundingClientRect()
+        const netChart = netCard.querySelector<HTMLElement>('[_echarts_instance_]')!.getBoundingClientRect()
+        expect(Math.abs(issuanceChart.top - netChart.top)).toBeLessThanOrEqual(1)
+        expect(Math.abs(issuanceChart.bottom - netChart.bottom)).toBeLessThanOrEqual(1)
+    }
+
+    const treasuryTicks = axisTexts(treasuryCard)[0].find(labels => labels.length > 0 && labels.every(t => !t.includes('-')))
+    expect(treasuryTicks).toBeDefined()
+    expect(treasuryTicks).toContain('0')
+    expect(treasuryTicks!.every(t => t.length <= 6)).toBe(true)
+
+    for (const card of [issuanceCard, netCard, supplyCompCard, treasuryCard]) {
+        expectTooltipsInView(card)
+    }
 })

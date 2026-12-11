@@ -3,7 +3,7 @@ import * as echarts from 'echarts'
 import {expect} from 'storybook/test'
 import type {Curve} from '@/lib/curves'
 import {linear, reciprocal, stepped} from '../../../mock/fixtures/governance.js'
-import {all, axesLegible, axisTexts, lastTooltipLines, tooltipsInView} from '../../.storybook/fit'
+import {all, axesLegible, axisTexts, cardsFit, lastTooltipLines, tooltipsInView} from '../../.storybook/fit'
 import {ThresholdChart} from './charts'
 import {Card, CardContent, CardHeader, CardTitle} from './ui/card'
 
@@ -59,9 +59,10 @@ export const ChartCurveShapes: Story = {
         {name: 'Never relaxes', approval: linear(1e9, 1e9, 1e9), support: linear(1e9, 0, 0), hours: 672},
         {name: 'Drops to its floor at once', approval: linear(0, 5e8, 1e9), support: reciprocal('1', '1', '0'), hours: 672},
     ]),
-    play: all(axesLegible, async ({canvasElement}) => {
+    play: all(axesLegible, cardsFit, tooltipsInView, async ({canvasElement}) => {
         const charts = [...canvasElement.querySelectorAll<HTMLElement>('[_echarts_instance_]')]
         expect(charts).toHaveLength(5)
+        expect(canvasElement.querySelectorAll('[data-chart-tip]')).toHaveLength(5)
 
         const [linA, linS] = seriesYs(charts[0])
         expect(pick(linA, [0, 30, 60, 120])).toEqual([100, 75, 50, 50])

@@ -26,8 +26,9 @@ export function callingOverviewWindow(head: {timestamp: string | null}): {since:
 }
 
 export function contractDetailsDay(raw: unknown, fallbackDay: string, lastDay: string): string {
+    if (!lastDay) return ''
     if (typeof raw === 'string' && isDay(raw)) {
-        return lastDay && raw > lastDay ? lastDay : raw
+        return raw > lastDay ? lastDay : raw
     }
     return fallbackDay || lastDay
 }
@@ -223,15 +224,18 @@ export function contractDaysFilled(
     rows: readonly ContractDayStatRow[],
     prior: ContractDayStatRow | undefined,
     since: string,
-    until: string
+    until: string,
+    maxDay?: string
 ): FilledContractDay[] {
-    if (!until) return []
-    const first = prior != null && since ? since : rows[0]?.day
-    if (!first || first > until) return []
+    const end = maxDay === undefined ? until : maxDay && until && until < maxDay ? until : maxDay
+    if (!end || !isDay(end)) return []
+    const first = prior != null && isDay(since) ? since : rows[0]?.day
+    if (!first || !isDay(first) || first > end) return []
     const byDay = new Map(rows.map(r => [r.day, r]))
     const out: FilledContractDay[] = []
-    for (let day = first; day <= until; day = shiftDay(day, 1)) {
+    for (let day = first; ; day = shiftDay(day, 1)) {
         out.push({day, own: byDay.get(day) ?? null})
+        if (day >= end) break
     }
     return out
 }

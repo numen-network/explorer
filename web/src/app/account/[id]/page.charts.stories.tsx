@@ -4,7 +4,7 @@ import {expect, waitFor, within} from 'storybook/test'
 import {ss58Encode} from '@/lib/ss58'
 import {accountDayRows, SUBJECT} from '../../../../../mock/fixtures/accounts.js'
 import {block, chainInfo, HEAD, numn} from '../../../../../mock/fixtures.js'
-import {all, axesLegible, categoriesIn, lastTooltipLines, lonePointsPainted, pixelAt, tooltipsInView, plotLefts} from '../../../../.storybook/fit'
+import {all, axesLegible, cardsFit, categoriesIn, lastTooltipLines, lonePointsPainted, pixelAt, tooltipsInView, plotLefts} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {wellKnown, build, Spec} from './page.stories.helpers'
@@ -24,14 +24,16 @@ const DAYS = RAW_DAYS.map(r => {
     return {...r, day: fixedDay(back)}
 })
 
-const charted = (spec: Spec = {}, searchParams: Record<string, string> = {}) => {
+const charted = (spec: Spec = {}, searchParams: Record<string, string> = {}, headTimestamp: string | null = FIXED_HEAD_ISO) => {
     const data = build({accountDays: DAYS, ...spec})
     const origBlocks = data.blocks as (args?: {where?: Record<string, unknown>}) => unknown[]
     return pageStory(
         {
             ...data,
             blocks: (args: {where?: Record<string, unknown>} = {}) =>
-                args.where ? origBlocks(args) : [{height: HEAD, timestamp: FIXED_HEAD_ISO, specVersion: block(HEAD).specVersion, cumExtrinsicsSigned: '0', cumTransfers: '0', cumEvmTxs: '0'}],
+                args.where
+                    ? origBlocks(args)
+                    : [{height: headTimestamp === null ? 0 : HEAD, timestamp: headTimestamp, specVersion: block(HEAD).specVersion, cumExtrinsicsSigned: '0', cumTransfers: '0', cumEvmTxs: '0'}],
         },
         {params: {id: spec.account?.id ?? SUBJECT}, searchParams: {tab: 'charts', ...searchParams}}
     )
@@ -53,7 +55,7 @@ const rangeLinks = (root: HTMLElement) => within(within(root).getByRole('navigat
 
 export const Balance: StoryObj = {
     ...charted(),
-    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
         expect(within(canvasElement).getByRole('button', {name: 'Chart menu'})).toBeVisible()
         expect(chartViews(canvasElement).map(l => [l.textContent, l.dataset.active])).toEqual([
             ['Balance', 'true'],
@@ -209,5 +211,27 @@ export const EmptyRange: StoryObj = {
     play: async ({canvasElement}) => {
         await within(canvasElement).findByText('No data in this range.')
         expect(within(canvasElement).queryByRole('button', {name: 'Chart menu'})).toBeNull()
+    },
+}
+
+// a future ?before= clamps to the newest indexed UTC day instead of forging future days or overflowing past year 9999
+export const FutureBeforeClamped: StoryObj = {
+    ...charted({}, {after: DAYS[0].day, before: '9999-12-31'}),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const [days] = categoriesIn(canvasElement)
+        expect(days).toHaveLength(30)
+        expect(days[0]).toBe(DAYS[0].day)
+        expect(days.at(-1)).toBe('2026-10-20')
+    }),
+}
+
+// a genesis-only head with no timestamp renders the empty range even when a raw ?before= is supplied
+export const GenesisHead: StoryObj = {
+    ...charted({counts: {accountDays: 30}}, {after: '2026-01-01', before: '9999-12-31'}, null),
+    play: async ({canvasElement}) => {
+        await within(canvasElement).findByText('No data in this range.')
+        expect(within(canvasElement).queryByRole('button', {name: 'Chart menu'})).toBeNull()
+        expect(within(canvasElement).queryByRole('button', {name: 'Apply'})).toBeNull()
+        expect(within(canvasElement).queryByRole('button', {name: /Any date|\bto\b/})).toBeNull()
     },
 }

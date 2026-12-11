@@ -3,10 +3,10 @@ import {expect, waitFor, within} from 'storybook/test'
 import {chartBySlug, chartCsv, chartView, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {axisTexts, categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectKpisFit, FIRST, hoverCategory, kpiRows, NONE, seriesDataOf, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Locked Share', ...pageMeta(ChartPage)}
 
@@ -92,6 +92,8 @@ export const ManyDays = checked(chart('locked-share', DAILY), async context => {
     ])
     expect(kpiRows(canvasElement).map(r => r[0])).toEqual(['Yesterday', '30d', '90d', '365d'])
     expectKpisFit(canvasElement)
+    expectFits(canvasElement)
+    await cardsFit(context)
     expect(canvas.getByRole('link', {name: 'Download CSV File'}).getAttribute('href')).toBe('/api/charts/locked-share/csv')
     expectPagersFit(canvasElement)
     await tooltipsInView(context)
@@ -238,6 +240,19 @@ export const ZeroActiveAndShortHistory = lockedShareStory(zeroActiveDays, async 
         ].join('\r\n')
     )
     await waitFor(() => expectLegibleAxes(canvasElement))
+    const plotted = seriesDataOf(canvasElement)
+    expect(plotted[0]).toBeNull()
+    expect(plotted[30]).toBeNull()
+    expect(plotted[31]).toBe(25)
+    const pctTicks = axisTexts(canvasElement)[0].find(labels => labels.length > 0 && labels.every(t => t.endsWith('%')))
+    expect(pctTicks).toBeDefined()
+    expect(pctTicks!.every(t => parseFloat(t) >= 20)).toBe(true)
+    expect(hoverCategory(canvasElement, 30)).toEqual([
+        '2026-12-02 (UTC)',
+        'Locked Share —',
+        'Locked & Reserved0 NUMN',
+        'Active Issuance0 NUMN',
+    ])
 })
 
 // flat 100% locked share verifies percentAxis upper clamping at 100% and short-history (<30d) KPI fallbacks

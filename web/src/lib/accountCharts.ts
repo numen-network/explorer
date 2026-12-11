@@ -1,5 +1,6 @@
 import type {ComboSeries} from '@/components/charts'
 import {ACCENT, ACCENT_SOFT, GRAY, GREEN} from './chartColors'
+import {isDay} from './day'
 import {fmtApprox, fmtInt, planckToNum} from './format'
 import type {AccountDayRow} from './gql'
 
@@ -37,16 +38,26 @@ const held = (r: AccountDayRow) => BigInt(r.free) + BigInt(r.reserved)
 // every day from the window start to until. an account younger than the window
 // opens on its first day, an account that started before it opens on the close
 // of the last day before
-export function accountDaysFilled(rows: AccountDayRow[], prior: AccountDayRow | undefined, since: string, until: string): Day[] {
-    const first = prior != null ? since : rows[0]?.day
-    if (first == null) return []
+export function accountDaysFilled(
+    rows: AccountDayRow[],
+    prior: AccountDayRow | undefined,
+    since: string,
+    until: string,
+    maxDay?: string
+): Day[] {
+    if (maxDay !== undefined && !isDay(maxDay)) return []
+    const end = maxDay && (!until || until > maxDay) ? maxDay : until
+    if (!isDay(end)) return []
+    const first = prior != null && since ? since : rows[0]?.day
+    if (!first || !isDay(first) || first > end) return []
     const byDay = new Map(rows.map(r => [r.day, r]))
     const out: Day[] = []
     let close = prior
-    for (let day = first; day <= until; day = nextDay(day)) {
+    for (let day = first; day <= end; day = nextDay(day)) {
         const own = byDay.get(day) ?? null
         close = own ?? close
         out.push({day, close: close!, own})
+        if (day === end) break
     }
     return out
 }

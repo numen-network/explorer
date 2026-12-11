@@ -3,7 +3,7 @@ import {expect, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, cardsFit, categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -149,3 +149,22 @@ export const WeeklySum = gasStory(
     },
     {g: 'week'}
 )
+
+// values past 1e28 switch fmtTick to compact scientific notation and wrap long tooltips inside 320px
+const extremeBigIntDays = [
+    makeDay(shiftDay(HEAD_DAY, -3), '200000000000000000000000000000'),
+    makeDay(shiftDay(HEAD_DAY, -2), '500000000000000000000000000000'),
+    makeDay(shiftDay(HEAD_DAY, -1), '800000000000000000000000000000'),
+    makeDay(HEAD_DAY, '115792089237316195423570985008687907853269984665640564039457'),
+]
+
+export const ExtremeBigIntValues = gasStory(extremeBigIntDays, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectKpisFit(canvasElement)
+    await cardsFit(context)
+    const yTicks = axisTexts(canvasElement)[0].find(labels => labels.length > 0 && labels.some(t => t.includes('e')))
+    expect(yTicks).toBeDefined()
+    expect(yTicks!.every(t => t.length <= 10)).toBe(true)
+    await tooltipsInView(context)
+})
