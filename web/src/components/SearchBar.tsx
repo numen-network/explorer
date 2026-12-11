@@ -113,12 +113,14 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
             )
         case 'evmTx':
             return (
-                <div className="flex w-full min-w-0 items-center gap-2.5">
-                    <ArrowRightLeft className="size-4 shrink-0 text-dim" aria-hidden />
-                    <span className="shrink-0 font-mono font-medium text-foreground">
-                        <HashText hash={item.hash} />
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <ArrowRightLeft className="size-4 shrink-0 text-dim" aria-hidden />
+                        <span className="shrink-0 font-mono font-medium text-foreground">
+                            <HashText hash={item.hash} />
+                        </span>
+                        {item.method && <span className="hidden min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground sm:inline">{item.method}</span>}
                     </span>
-                    {item.method && <span className="hidden min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground sm:inline">{item.method}</span>}
                     <span className="ml-auto flex shrink-0 items-center gap-2">
                         <span className="font-mono text-xs text-muted-foreground">Block #{fmtInt(item.height)}</span>
                         {!item.success && <Badge variant="neg">Failed</Badge>}
