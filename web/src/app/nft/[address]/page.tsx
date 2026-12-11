@@ -242,7 +242,7 @@ async function NftCollectionPage(props: PageProps<'/nft/[address]'>) {
                     {profile?.logo && <TokenIcon addr={col.id} size="lg" />}
                     <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <h1 className="text-lg font-semibold">
+                            <h1 className="min-w-0 text-lg font-semibold wrap-anywhere">
                                 {col.name ?? 'NFT Collection'}{' '}
                                 {col.symbol && <span className="text-sm font-normal text-muted-foreground">{col.symbol}</span>}
                             </h1>

@@ -197,3 +197,16 @@ export const WithProfile: StoryObj = withNetworkConfig(
         },
     }
 )
+
+const unbrokenCollection: NftCollectionRow = {
+    ...deployedStones,
+    name: 'https://nft.numen-network.org/unbroken-collection-identifier-string',
+    symbol: 'VERYLONGUNBROKENNFTSYMBOLVALUE',
+}
+
+export const UnbrokenHeading: StoryObj = {
+    ...nftCollectionPage(unbrokenCollection, {yesterdayTransfers: 5, dayBeforeTransfers: 4}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expectFits(canvas.getByRole('heading', {level: 1}), card(canvasElement, 'Overview'), card(canvasElement, 'Basic Info'))
+    }),
+}

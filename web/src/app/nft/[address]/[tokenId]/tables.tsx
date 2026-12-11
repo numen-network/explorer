@@ -57,7 +57,7 @@ export function NftItemInventoryTable({
             ])
         }
         return col.columns([
-            col.display({id: 'rank', header: '#', meta: {cellClassName: 'font-mono text-muted-foreground'}, cell: ({row}) => offset + row.index + 1}),
+            col.display({id: 'rank', header: '#', meta: {cellClassName: 'font-mono text-muted-foreground'}, cell: ({row}) => fmtInt(offset + row.index + 1)}),
             col.display({id: 'holder', header: 'Holder', meta: {className: 'w-full'}, cell: ({row}) => <EvmAddrLink addr={row.original.owner} full />}),
             col.display({
                 id: 'amount',

@@ -61,3 +61,15 @@ export const ExtremeFields: StoryObj = {
         await cardsFit(context)
     },
 }
+
+const unbrokenUrl = 'https://github.com/numen-network/grants/blob/master/proposals/2026-archive-node-spec-with-very-long-unbroken-segment.md'
+
+export const UnbrokenDescription: StoryObj = {
+    ...detail(bounty(12, 'Active', {description: unbrokenUrl})),
+    play: async context => {
+        const description = context.canvas.getByText(unbrokenUrl)
+        await expect(description).toBeVisible()
+        expectFits(description)
+        await cardsFit(context)
+    },
+}

@@ -41,6 +41,7 @@ import {spendPeriodAt} from '@/lib/spendPeriod'
 import {accountRefs, bountiesByIndex, eventsByIds, indexTitles, referendumDetail, referendumMeta, specVersionAt, tallySnapshots, type ReferendumDepositRow, type TimelineEventRow} from '@/lib/gql'
 import {formatReferendumMeta, pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
+import {parseInt32} from '@/lib/route'
 import {markArgs} from '@/lib/argMarks'
 import {ss58Encode} from '@/lib/ss58'
 import {voteHref, WALLET_URL} from '@/lib/wallet'
@@ -53,11 +54,12 @@ import {withHeads} from '@/components/withHeads'
 export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(props: PageProps<'/referendum/[index]'>) {
-    const {index} = await props.params
-    const fallback = `Referendum #${index}`
-    if (!/^\d+$/.test(index)) return pageMeta(fallback)
+    const {index: rawIndex} = await props.params
+    const fallback = `Referendum #${rawIndex}`
+    const index = parseInt32(rawIndex)
+    if (index === null) return pageMeta(fallback)
     try {
-        const [chain, {referendums}] = await Promise.all([chainProps(), referendumMeta(Number(index))])
+        const [chain, {referendums}] = await Promise.all([chainProps(), referendumMeta(index)])
         if (referendums[0]) return formatReferendumMeta(referendums[0], chain)
     } catch {}
     return pageMeta(fallback)
@@ -148,17 +150,24 @@ function PhaseBar({label, span, at, time, mark}: {label: string; span: string; a
             {mark && <span className="absolute -top-[3px] h-3.5 w-px bg-foreground" style={{left: `${mark.at * 100}%`}} />}
         </div>
     )
+    const halfCh = [...span].reduce((w, c) => w + (c === ' ' ? 0.4 : 0.95), 0) / 2
     return (
         <div>
             {mark ? <Tip text={mark.tip}>{bar}</Tip> : bar}
-            <div className="relative mt-1.5 flex items-baseline justify-between text-sm">
-                <span className="text-muted-foreground">{label}</span>
+            <div className="mt-1.5 flex items-baseline text-sm">
+                <span className="shrink-0 pr-2 text-muted-foreground">{label}</span>
                 {mark ? (
-                    <span className="absolute -translate-x-1/2 font-mono" style={{left: `${mark.at * 100}%`}}>
-                        {span}
-                    </span>
+                    <>
+                        <span aria-hidden className="min-w-0 flex-1" />
+                        <span className="shrink-0 font-mono tabular-nums">{span}</span>
+                        <span
+                            aria-hidden
+                            className="min-w-0 shrink font-mono tabular-nums"
+                            style={{flexBasis: `max(0px, ${(1 - mark.at) * 100}% - ${halfCh}ch)`}}
+                        />
+                    </>
                 ) : (
-                    <span className="font-mono">{span}</span>
+                    <span className="ml-auto shrink-0 font-mono tabular-nums">{span}</span>
                 )}
             </div>
             {time && (
@@ -211,14 +220,15 @@ async function ReferendumPage(props: PageProps<'/referendum/[index]'>) {
     const {index: rawIndex} = await props.params
     const sp = await props.searchParams
     const tab = String(sp.tab ?? '')
-    if (!/^\d+$/.test(rawIndex)) notFound()
+    const index = parseInt32(rawIndex)
+    if (index === null) notFound()
     const pg = paging(sp)
     const head = await chainDbHead()
     const [chain, data, snapshots, thread] = await Promise.all([
         chainProps(),
-        referendumDetail(Number(rawIndex), {limit: pg.size, offset: pg.offset}),
-        tallySnapshots(Number(rawIndex), head.height),
-        discussionOf(Number(rawIndex)),
+        referendumDetail(index, {limit: pg.size, offset: pg.offset}),
+        tallySnapshots(index, head.height),
+        discussionOf(index),
     ])
     const r = data.referendums[0]
     if (!r) notFound()
@@ -333,7 +343,8 @@ async function ReferendumPage(props: PageProps<'/referendum/[index]'>) {
         if (due === null) return null
         return head.height < due ? {kind: 'left', block: due, secs: (due - head.height) * blockTime} : {kind: 'ended', block: due}
     }
-    const expected = (block: number | null): PhaseTime => (block === null ? {kind: 'fail'} : {kind: 'expected', block, secs: (block - head.height) * blockTime})
+    const expected = (block: number | null): PhaseTime =>
+        block === null ? {kind: 'fail'} : head.height < block ? {kind: 'expected', block, secs: (block - head.height) * blockTime} : {kind: 'ended', block}
     const approvedAt = r.status === 'Approved' ? r.endedAt : null
     const confirmDue = r.confirmingSince !== null ? r.confirmingSince + r.trackParams.confirmPeriod : null
     const decisionDue = r.decidingSince !== null ? r.decidingSince + r.trackParams.decisionPeriod : null
@@ -418,7 +429,8 @@ async function ReferendumPage(props: PageProps<'/referendum/[index]'>) {
                     <div className="flex items-baseline justify-between border-t pt-3 text-sm">
                         <span className="text-muted-foreground">Timeout</span>
                         <span className="font-mono">
-                            in {fmtSpan((timeoutAt - head.height) * blockTime)} <span className="text-dim">·</span> <BlockLink height={timeoutAt} />
+                            {head.height < timeoutAt ? `in ${fmtSpan((timeoutAt - head.height) * blockTime)}` : 'Ended'}{' '}
+                            <span className="text-dim">·</span> <BlockLink height={timeoutAt} />
                         </span>
                     </div>
                 )}
@@ -654,14 +666,11 @@ async function ReferendumPage(props: PageProps<'/referendum/[index]'>) {
                 }
                 if (s.name === 'Referenda.Cancelled' || s.name === 'Referenda.Killed') {
                     const origin = e.call?.origin?.id
-                    rows.unshift([
-                        'By',
-                        s.byReferendum != null ? (
-                            <ReferendumLink key="by" index={s.byReferendum} title={titleOf.get(s.byReferendum)} />
-                        ) : (
-                            <AccountLink key="by" addr={ss58Encode(origin!, chain.ss58)} acc={whoRefs.get(origin!)} />
-                        ),
-                    ])
+                    if (s.byReferendum != null) {
+                        rows.unshift(['By', <ReferendumLink key="by" index={s.byReferendum} title={titleOf.get(s.byReferendum)} />])
+                    } else if (origin) {
+                        rows.unshift(['By', <AccountLink key="by" addr={ss58Encode(origin, chain.ss58)} acc={whoRefs.get(origin)} />])
+                    }
                 }
                 if (failed) rows.push(['Error', <ErrorName key="error" name={error} />])
                 return (

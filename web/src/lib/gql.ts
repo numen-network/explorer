@@ -2880,13 +2880,15 @@ export async function executedTasksPage(status: SchedulerResult | '', pallet: st
     const statusTallies = SCHEDULER_RESULTS.map((s, i) => `s${i}: scheduledTasksConnection(where: ${whereOf(s, pallet)}, orderBy: id_ASC) { totalCount }`)
     const palletTallies = pallets.map((p, i) => `p${i}: scheduledTasksConnection(where: ${whereOf(status, p)}, orderBy: id_ASC) { totalCount }`)
     const allPalletTallies = status ? pallets.map((p, i) => `ap${i}: scheduledTasksConnection(where: ${whereOf('', p)}, orderBy: id_ASC) { totalCount }`) : []
+    const statusAll = pallet ? `statusAll: scheduledTasksConnection(where: ${whereOf('', pallet)}, orderBy: id_ASC) { totalCount }` : ''
+    const palletAll = status ? `palletAll: scheduledTasksConnection(where: ${whereOf(status, '')}, orderBy: id_ASC) { totalCount }` : ''
     const raw = await gql<Record<string, never>>(
         `query ($limit: Int!, $offset: Int!) {
             rows: scheduledTasks(where: ${whereOf(status, pallet)}, orderBy: [endedBlock_DESC, endedIndexInBlock_DESC, id_DESC], limit: $limit, offset: $offset) { ${SCHEDULED_TASK_FIELDS} }
             conn: scheduledTasksConnection(where: ${whereOf(status, pallet)}, orderBy: id_ASC) { totalCount }
             all: scheduledTasksConnection(where: {${EXECUTED_STATUS_WHERE}}, orderBy: id_ASC) { totalCount }
             scheduled: scheduledTasksConnection(where: {status_eq: "Scheduled"}, orderBy: id_ASC) { totalCount }
-            ${[...statusTallies, ...palletTallies, ...allPalletTallies].join('\n            ')}
+            ${[statusAll, palletAll, ...statusTallies, ...palletTallies, ...allPalletTallies].filter(Boolean).join('\n            ')}
         }`,
         {limit, offset}
     )
@@ -2897,6 +2899,10 @@ export async function executedTasksPage(status: SchedulerResult | '', pallet: st
         rows: box.rows,
         total: box.conn.totalCount,
         all: box.all.totalCount,
+        allFor: {
+            status: pallet ? (box.statusAll?.totalCount ?? 0) : box.all.totalCount,
+            pallet: status ? (box.palletAll?.totalCount ?? 0) : box.all.totalCount,
+        },
         scheduled: box.scheduled.totalCount,
         pallets: pallets.filter(p => seen[p] > 0 || p === pallet),
         counts: {

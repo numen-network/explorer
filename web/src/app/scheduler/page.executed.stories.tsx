@@ -154,7 +154,7 @@ export const FilteredByResult: StoryObj = {
         const resultSelect = within(canvasElement).getByRole('combobox', {name: 'Result'})
         expect(resultSelect).toHaveTextContent('Success')
         expect(columnTexts(canvasElement, 'Result')).toEqual(['Success'])
-        expect(await filterOptions(canvasElement, 'Pallet')).toEqual(['[All 26]', 'Prime 1', 'System 20', 'Treasury 0'])
+        expect(await filterOptions(canvasElement, 'Pallet')).toEqual(['[All 21]', 'Prime 1', 'System 20', 'Treasury 0'])
         const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
         expect(pager.getByRole('link', {name: /page 1$/})).toHaveAttribute('href', '/scheduler?tab=executed&status=Success&page=1&size=20')
 
@@ -173,7 +173,7 @@ export const FilteredByPallet: StoryObj = {
         expect(palletSelect).toHaveTextContent('Prime')
         expect(columnTexts(canvasElement, 'Result')).toEqual(['Success'])
         expect(await filterOptions(canvasElement, 'Result')).toEqual([
-            'All 26',
+            'All 21',
             '[Success 21]',
             'Failed 0',
             'Call unavailable 0',
@@ -206,6 +206,14 @@ export const NoMatch: StoryObj = {
         expect(canvas.getByText('No matching executed tasks.')).toBeInTheDocument()
         expect(within(canvasElement).getByRole('combobox', {name: 'Result'})).toHaveTextContent('Permanently overweight')
         expect(within(canvasElement).getByRole('combobox', {name: 'Pallet'})).toHaveTextContent('Prime')
+        expect(await filterOptions(canvasElement, 'Result')).toEqual([
+            'All 1',
+            'Success 1',
+            'Failed 0',
+            'Call unavailable 0',
+            '[Permanently overweight 0]',
+        ])
+        expect(await filterOptions(canvasElement, 'Pallet')).toEqual(['All 1', '[Prime 0]', 'System 1', 'Treasury 0'])
     },
 }
 

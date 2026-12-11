@@ -154,7 +154,7 @@ async function NftItemPage(props: PageProps<'/nft/[address]/[tokenId]'>) {
             <div>
                 <div className="mt-6">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <h1 className="text-lg font-semibold">
+                        <h1 className="min-w-0 text-lg font-semibold wrap-anywhere">
                             <Link href={`/nft/${col.id}`} className="text-primary hover:underline">
                                 <TokenIcon addr={col.id} />
                                 {col.name ?? 'NFT Collection'}

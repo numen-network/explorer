@@ -2,7 +2,7 @@ import {expect, within} from 'storybook/test'
 import {numn, PEOPLE, squidId} from '../../../../../mock/fixtures.js'
 import {castFromSnapshots, eventsById, proposal, snapshots, step, stepEvents} from '../../../../../mock/fixtures/governance.js'
 import type {RawStep} from '@/components/timeline'
-import {expectFits, expectTimesFit, expectWholeWords, tabPanel} from '../../../../.storybook/fit'
+import {cardsFit, expectFits, expectTimesFit, expectWholeWords, tabPanel} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ReferendumPage from './page'
 import {Play, curated, story, curatedCase, withPlay, treasurySpend, secondAttempt} from './page.stories.helpers'
@@ -142,6 +142,29 @@ export const KilledByReferendum = withPlay(
         const slashes = (await rail.findAllByText('Deposit slashed')).map(el => el.closest<HTMLElement>('li')!)
         await expect(slashes.map(step => within(step).getByText(/NUMN$/).textContent)).toEqual(['1,000 NUMN', '5 NUMN'])
         for (const step of slashes) await expect(step.querySelector('a[href^="/extrinsic/"]')).toBeNull()
+    }
+)
+
+// killed by a non-referendum scheduled task: neither byReferendum nor a signed call origin is present
+const killedWithoutOrigin = {
+    ...curated(4),
+    id: '31',
+    index: 31,
+    title: 'Killed by a scheduled task with no referendum or signed origin',
+}
+const killedWithoutOriginNoExt = new Set((curated(4).timeline as RawStep[]).filter(s => s.name === 'Referenda.Killed' || s.name === 'Referenda.DepositSlashed').map(s => s.event))
+const killedWithoutOriginEvents = stepEvents(killedWithoutOrigin).map((e: {id: string}) => (killedWithoutOriginNoExt.has(e.id) ? {...e, extrinsic: null, call: null} : e))
+
+export const KilledWithoutOrigin = withPlay(
+    story(killedWithoutOrigin, 'timeline', {...castFromSnapshots(killedWithoutOrigin), events: eventsById(killedWithoutOriginEvents)}),
+    async context => {
+        await cardsFit(context)
+        const rail = within(tabPanel(context.canvasElement, 'Referendum'))
+        const killStep = (await rail.findByText('Killed')).closest<HTMLElement>('li')!
+        await expect(within(killStep).queryByText('By')).toBeNull()
+        await expect(killStep.querySelector('a[href^="/extrinsic/"]')).toBeNull()
+        const slashes = (await rail.findAllByText('Deposit slashed')).map(el => el.closest<HTMLElement>('li')!)
+        await expect(slashes.map(step => within(step).getByText(/NUMN$/).textContent)).toEqual(['1,000 NUMN', '5 NUMN'])
     }
 )
 

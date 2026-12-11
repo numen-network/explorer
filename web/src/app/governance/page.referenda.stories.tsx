@@ -214,6 +214,20 @@ export const TruncationEdges: StoryObj = {
     }, referendumCardsFit),
 }
 
+// u128 max payout, multi-payout batch, and a long method name all wrap inside the card on a 320px phone
+const MAX_U128 = '340282366920938463463374607431768211455'
+export const ExtremeAmountsAndMethod: StoryObj = {
+    ...referendaTab([
+        {...referenda[6], id: '41', index: 41, proposalAmount: MAX_U128, proposalPayouts: 12},
+        {...referenda[5], id: '42', index: 42, proposalAmount: MAX_U128, proposalPayouts: 1},
+        {...referenda[2], id: '43', index: 43, proposalAmount: null, proposalPayouts: null, proposalMethod: 'RuntimeUpgrade.authorize_upgrade_without_checks'},
+    ]),
+    play: all(cardsFit, referendumCardsFit, async ({canvas}) => {
+        await expect(canvas.getByText(/12 payouts/)).toBeVisible()
+        await expect(canvas.getByText('RuntimeUpgrade.authorize_upgrade_without_checks')).toBeVisible()
+    }),
+}
+
 // the support bar divides by the issuance at the tally's block
 export const SupportAtTallyBlock: StoryObj = {
     ...referendaTab([{...referenda[6], support: numn(10_000_000), totalIssuance: numn(120_000_000), inactiveIssuance: numn(20_000_000)}]),

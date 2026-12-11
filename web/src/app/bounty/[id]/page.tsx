@@ -14,6 +14,7 @@ import {camelLabel, fmtBalance} from '@/lib/format'
 import {bountyDetail, bountyMeta, eventsByIds, type AccountRef} from '@/lib/gql'
 import {formatBountyMeta, pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
+import {parseInt32} from '@/lib/route'
 import {ss58Encode} from '@/lib/ss58'
 import {ChildBountiesTable} from './table'
 import {withHeads} from '@/components/withHeads'
@@ -44,9 +45,10 @@ const STEP_LABEL: Record<string, string> = {
 export async function generateMetadata(props: PageProps<'/bounty/[id]'>) {
     const {id} = await props.params
     const fallback = `Bounty #${id}`
-    if (!/^\d+$/.test(id)) return pageMeta(fallback)
+    const index = parseInt32(id)
+    if (index === null) return pageMeta(fallback)
     try {
-        const [chain, {bounties}] = await Promise.all([chainProps(), bountyMeta(Number(id))])
+        const [chain, {bounties}] = await Promise.all([chainProps(), bountyMeta(index)])
         if (bounties[0]) return formatBountyMeta(bounties[0], chain)
     } catch {}
     return pageMeta(fallback)
@@ -56,9 +58,10 @@ async function BountyPage(props: PageProps<'/bounty/[id]'>) {
     const {id} = await props.params
     const sp = await props.searchParams
     const tab = String(sp.tab ?? '')
-    if (!/^\d+$/.test(id)) notFound()
+    const index = parseInt32(id)
+    if (index === null) notFound()
     const pg = paging(sp)
-    const [chain, data] = await Promise.all([chainProps(), bountyDetail(Number(id), {limit: pg.size, offset: pg.offset})])
+    const [chain, data] = await Promise.all([chainProps(), bountyDetail(index, {limit: pg.size, offset: pg.offset})])
     const b = data.bounties[0]
     if (!b) notFound()
 
@@ -134,7 +137,7 @@ async function BountyPage(props: PageProps<'/bounty/[id]'>) {
                     feeds={[{href: '/treasury/atom.xml', title: 'Treasury & Bounties', description: 'Treasury spends, bounties, and child bounties'}]}
                 />
             </div>
-            {b.description && <p className="mt-1.5 max-w-3xl text-sm text-muted-foreground">{b.description}</p>}
+            {b.description && <p className="mt-1.5 max-w-3xl text-sm text-muted-foreground wrap-anywhere">{b.description}</p>}
 
             <div className="mt-4">{overview}</div>
 

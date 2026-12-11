@@ -5,7 +5,7 @@ import {snapshots, step} from '../../../../../mock/fixtures/governance.js'
 import type {RawStep} from '@/components/timeline'
 import {fmtInt} from '@/lib/format'
 import {blocksConstant} from '@/lib/runtime'
-import {progressIn} from '../../../../.storybook/fit'
+import {cardsFit, expectInContentBox, progressIn} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ReferendumPage from './page'
 import {card, curated, deciding, secondAttempt, story} from './page.stories.helpers'
@@ -114,11 +114,18 @@ export const PhaseTimesConfirming: StoryObj = {
 const pastDecision = {...curated(6), trackParams: {...(curated(6).trackParams as object), decisionPeriod: 30_000}}
 export const PhaseTimesConfirmingPastDecision: StoryObj = {
     ...story(pastDecision, 'call'),
-    play: async ({canvasElement, userEvent}) => {
+    play: async context => {
+        const {canvasElement, userEvent} = context
+        await cardsFit(context)
         await expect(phaseTimes(canvasElement)).toEqual(['Ended · #961,440', '1d 20h remaining · #1,015,920', '1d 20h remaining · #1,015,920', 'Est. start in 1d 20h · #1,015,920'])
         await expect(progressIn(canvasElement)[1]).toBeCloseTo(((HEAD - 961_440) / 54_480) * 100)
-        await expect(parseFloat(card(canvasElement, 'Status').getByText('3d 11h').style.left)).toBeCloseTo((30_000 / 54_480) * 100)
-        const decisionBar = statusCardEl(canvasElement).querySelector('.w-px.bg-foreground')!.parentElement!
+        const tick = statusCardEl(canvasElement).querySelector<HTMLElement>('.w-px.bg-foreground')!
+        await expect(parseFloat(tick.style.left)).toBeCloseTo((30_000 / 54_480) * 100)
+        const span = card(canvasElement, 'Status').getByText('3d 11h')
+        const spanRect = span.getBoundingClientRect()
+        const tickRect = tick.getBoundingClientRect()
+        await expect(Math.abs((spanRect.left + spanRect.right) / 2 - (tickRect.left + tickRect.right) / 2)).toBeLessThan(3)
+        const decisionBar = tick.parentElement!
         await userEvent.hover(decisionBar)
         const tip = await within(document.body).findByRole('tooltip')
         await expect(tip).toHaveTextContent('3d 11h decision period ended at #991,440, max decision time is 6d 7h')
@@ -130,15 +137,91 @@ export const PhaseTimesConfirmingPastDecision: StoryObj = {
 const willExceedDecision = {...curated(6), trackParams: {...(curated(6).trackParams as object), decisionPeriod: 43_200}}
 export const ConfirmingWillExceedDecision: StoryObj = {
     ...story(willExceedDecision, 'call'),
-    play: async ({canvasElement, userEvent}) => {
+    play: async context => {
+        const {canvasElement, userEvent} = context
+        await cardsFit(context)
         await expect(phaseTimes(canvasElement)).toEqual(['Ended · #961,440', '1d 20h remaining · #1,015,920', '1d 20h remaining · #1,015,920', 'Est. start in 1d 20h · #1,015,920'])
-        await expect(parseFloat(card(canvasElement, 'Status').getByText('5d').style.left)).toBeCloseTo((43_200 / 54_480) * 100)
-        const decisionBar = statusCardEl(canvasElement).querySelector('.w-px.bg-foreground')!.parentElement!
+        const tick = statusCardEl(canvasElement).querySelector<HTMLElement>('.w-px.bg-foreground')!
+        await expect(parseFloat(tick.style.left)).toBeCloseTo((43_200 / 54_480) * 100)
+        const span = card(canvasElement, 'Status').getByText('5d')
+        const spanRect = span.getBoundingClientRect()
+        const tickRect = tick.getBoundingClientRect()
+        await expect(Math.abs((spanRect.left + spanRect.right) / 2 - (tickRect.left + tickRect.right) / 2)).toBeLessThan(3)
+        const decisionBar = tick.parentElement!
         await userEvent.hover(decisionBar)
         const tip = await within(document.body).findByRole('tooltip')
         await expect(tip).toHaveTextContent('5d decision period ends at #1,004,640, max decision time is 6d 7h')
         await userEvent.unhover(decisionBar)
         await waitFor(() => expect(within(document.body).queryByRole('tooltip')).toBeNull())
+    },
+}
+
+// mark near 100% keeps its span inside the status card without clipping the right edge
+const markNearRight = {...curated(6), trackParams: {...(curated(6).trackParams as object), decisionPeriod: 54_000}}
+export const PhaseMarkNearRightEdge: StoryObj = {
+    ...story(markNearRight, 'call'),
+    play: async context => {
+        const {canvasElement} = context
+        await cardsFit(context)
+        const statusCard = statusCardEl(canvasElement)
+        const label = within(statusCard).getByText('Decision')
+        const span = within(statusCard).getByText('6d 6h')
+        const bar = statusCard.querySelector<HTMLElement>('.w-px.bg-foreground')!.parentElement!
+        expectInContentBox(statusCard, span)
+        await expect(span.getBoundingClientRect().right).toBeLessThanOrEqual(bar.getBoundingClientRect().right + 0.5)
+        await expect(span.getBoundingClientRect().left).toBeGreaterThanOrEqual(label.getBoundingClientRect().right)
+    },
+}
+
+// mark near 0% stays clear of the Decision label on the left even on a 320px phone
+const markNearLeft = {...curated(6), trackParams: {...(curated(6).trackParams as object), decisionPeriod: 6_000}}
+export const PhaseMarkNearLeftEdge: StoryObj = {
+    ...story(markNearLeft, 'call'),
+    play: async context => {
+        const {canvasElement} = context
+        await cardsFit(context)
+        const statusCard = statusCardEl(canvasElement)
+        const label = within(statusCard).getByText('Decision')
+        const span = within(statusCard).getByText('16h 40m')
+        const bar = statusCard.querySelector<HTMLElement>('.w-px.bg-foreground')!.parentElement!
+        expectInContentBox(statusCard, span)
+        await expect(span.getBoundingClientRect().left).toBeGreaterThanOrEqual(label.getBoundingClientRect().right)
+        await expect(span.getBoundingClientRect().right).toBeLessThanOrEqual(bar.getBoundingClientRect().right + 0.5)
+    },
+}
+
+// lazy timeout: head has reached or passed submittedAt + UndecidingTimeout before a nudge
+const undecidingTimeout = blocksConstant(block(HEAD).specVersion, 'Referenda.UndecidingTimeout')
+const staleDeposit = {
+    ...curated(8),
+    id: '31',
+    index: 31,
+    submittedAt: HEAD - undecidingTimeout - 100,
+    submittedTimestamp: at(HEAD - undecidingTimeout - 100),
+}
+export const TimeoutPastDue: StoryObj = {
+    ...story(staleDeposit, 'call'),
+    play: async context => {
+        await cardsFit(context)
+        const row = card(context.canvasElement, 'Status').getByText('Timeout').parentElement!
+        await expect(row.lastElementChild).toHaveTextContent(`Ended · #${fmtInt(HEAD - 100)}`)
+    },
+}
+
+// lazy confirmation close: head has passed confirmDue before the pallet finalizes approval
+const staleConfirming = {
+    ...curated(6),
+    id: '32',
+    index: 32,
+    confirmingSince: HEAD - (curated(6).trackParams as {confirmPeriod: number}).confirmPeriod - 10,
+}
+export const ConfirmingPastDue: StoryObj = {
+    ...story(staleConfirming, 'call'),
+    play: async context => {
+        await cardsFit(context)
+        const times = phaseTimes(context.canvasElement)
+        await expect(times[2]).toBe(`Ended · #${fmtInt(HEAD - 10)}`)
+        await expect(times[3]).toBe(`Ended · #${fmtInt(HEAD - 10)}`)
     },
 }
 

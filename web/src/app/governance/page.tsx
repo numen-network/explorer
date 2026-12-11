@@ -307,7 +307,7 @@ async function GovernancePage(props: PageProps<'/governance'>) {
                                     </Tip>
                                 )}
                             </div>
-                            <span className="ml-auto shrink-0 text-sm">
+                            <span className="ml-auto min-w-0 max-w-full text-right text-sm wrap-anywhere sm:shrink-0">
                                 {r.proposalAmount != null ? (
                                     <>
                                         <span className="font-semibold">{fmtInt(truncFixed(r.proposalAmount, 0, chain.decimals))}</span>{' '}

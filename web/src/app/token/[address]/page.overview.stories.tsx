@@ -406,6 +406,19 @@ export const ExtremeNumbers: StoryObj = {
     }),
 }
 
+const unbrokenToken: TokenRow = {
+    ...deployedOrbit,
+    name: 'https://token.numen-network.org/unbroken-erc20-identifier-string-value',
+    symbol: 'VERYLONGUNBROKENERC20TOKENSYMBOLVALUE',
+}
+
+export const UnbrokenHeading: StoryObj = {
+    ...tokenPage(unbrokenToken, {holders: holders(unbrokenToken, 3), yesterdayTransfers: 4, dayBeforeTransfers: 2}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(heading(canvasElement), ...summaryCards(canvasElement))
+    }),
+}
+
 const ORBIT_DESC = 'USD-pegged stablecoin backed by audited on-chain reserves.'
 
 export const WithProfile: StoryObj = withNetworkConfig(

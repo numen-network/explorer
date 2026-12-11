@@ -81,13 +81,13 @@ async function SchedulerPage(props: PageProps<'/scheduler'>) {
                                 labelClassName="w-12"
                                 values={[...SCHEDULER_RESULTS]}
                                 counts={executedData.counts.status}
-                                allCount={executedData.all}
+                                allCount={executedData.allFor.status}
                                 labelOf={v => SCHEDULER_RESULT_LABEL[v as SchedulerResult]}
                                 value={status}
                                 href={v => href({status: v})}
                             />
                             {executedData.pallets.length > 0 && (
-                                <FilterSelect label="Pallet" labelClassName="w-12" values={executedData.pallets} counts={executedData.counts.pallet} allCount={executedData.all} value={pallet} href={v => href({pallet: v})} />
+                                <FilterSelect label="Pallet" labelClassName="w-12" values={executedData.pallets} counts={executedData.counts.pallet} allCount={executedData.allFor.pallet} value={pallet} href={v => href({pallet: v})} />
                             )}
                         </div>
                     )}

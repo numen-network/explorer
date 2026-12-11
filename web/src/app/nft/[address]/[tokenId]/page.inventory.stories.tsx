@@ -1,5 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
+import {fmtInt} from '@/lib/format'
 import type {NftBalanceRow} from '@/lib/gql'
 import {evmAddress, NFT_LONG_ID, nftBalance} from '../../../../../../mock/fixtures/evm.js'
 import {columnTexts, expectAddressForm, expectPagersFit} from '../../../../../.storybook/fit'
@@ -92,6 +93,24 @@ export const Erc1155AtTenThousandCap: StoryObj = {
         await expect(canvasElement).toHaveTextContent('A total of 10,000 holders')
         expect(canvas.queryByText('Latest 10,000')).toBeNull()
         await expect(canvas.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
+        expectPagersFit(canvasElement)
+    },
+}
+
+const thousandHolders1155 = Array.from({length: 1_000}, (_, i) =>
+    nftBalance(badges, NFT_LONG_ID, evmAddress(i + 1), String(2_000 - i), i)
+) as NftBalanceRow[]
+
+export const Erc1155RankFormatted: StoryObj = {
+    ...nftItemPage(
+        badges,
+        {...badgeLong, holderCount: 1_000},
+        {balances: thousandHolders1155, balanceCount: 1_000},
+        {tab: 'inventory', page: '50'}
+    ),
+    play: async ({canvasElement}) => {
+        const table = canvasElement.querySelector('table')!
+        expect(columnTexts(table, '#')).toEqual(Array.from({length: 20}, (_, i) => fmtInt(981 + i)))
         expectPagersFit(canvasElement)
     },
 }

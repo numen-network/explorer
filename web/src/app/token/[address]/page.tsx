@@ -283,7 +283,7 @@ async function TokenPage(props: PageProps<'/token/[address]'>) {
             <div className="mt-6 flex items-start gap-3.5">
                 {profile?.logo && <TokenIcon addr={token.id} size="lg" />}
                 <div className="min-w-0 flex-1">
-                    <h1 className="text-lg font-semibold">
+                    <h1 className="text-lg font-semibold wrap-anywhere">
                         {token.name ?? 'Token'} {token.symbol && <span className="text-sm font-normal text-muted-foreground">{token.symbol}</span>}
                         <PairBadge token={token} className="ml-2" />
                         {kind && (
