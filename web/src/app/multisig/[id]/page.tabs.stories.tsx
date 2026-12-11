@@ -28,3 +28,30 @@ export const EveryTab: StoryObj = {
         expect(tabCount(canvasElement, 'timeline')).toBe('3')
     },
 }
+
+export const TimelineOpen: StoryObj = {
+    ...detail(executedOp, {calls: batch.calls, tab: 'timeline'}),
+    play: async ({canvas, canvasElement}) => {
+        const nav = canvas.getByRole('navigation', {name: 'Multisig'})
+        expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Timeline/)
+        expect(tabCount(canvasElement, 'timeline')).toBe('3')
+    },
+}
+
+export const EmptyTimeline: StoryObj = {
+    ...detail(makeOp({status: 'NewMultisig', timeline: []}), {tab: 'timeline'}),
+    play: async ({canvas, canvasElement}) => {
+        const nav = canvas.getByRole('navigation', {name: 'Multisig'})
+        expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Timeline/)
+        expect(tabCount(canvasElement, 'timeline')).toBe('0')
+    },
+}
+
+// an unrecognised tab falls back to Call
+export const UnknownTabFallsBack: StoryObj = {
+    ...detail(executedOp, {calls: batch.calls, tab: 'bogus'}),
+    play: async ({canvas}) => {
+        const nav = canvas.getByRole('navigation', {name: 'Multisig'})
+        expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Call$/)
+    },
+}

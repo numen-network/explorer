@@ -134,3 +134,12 @@ export const VerifiedContractTab: StoryObj = {
         expect(contractTab.querySelector('[data-slot=verified]')).toBeVisible()
     },
 }
+
+// an unknown tab falls back to Transactions and still fetches and renders the transaction table
+export const UnknownTabFallsBack: StoryObj = {
+    ...addressPage(contract, {txs: [deploy], created: [deploy]}, {tab: 'bogus'}),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
+        expect(within(canvasElement).getByRole('table').querySelectorAll('tbody tr')).toHaveLength(1)
+    },
+}

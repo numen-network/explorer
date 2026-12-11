@@ -19,7 +19,7 @@ import {
 import {approvalAmountTip, UNLIMITED_THRESHOLD} from '@/lib/approvals'
 import {fmtBalance, shortHash} from '@/lib/format'
 import {shortTokenId} from '@/lib/nft'
-import {columnTexts, expectPagersFit} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import EvmAddressPage from './page'
 import {addressPage, alice, everyTx} from './page.stories.helpers'
@@ -251,7 +251,7 @@ export const CurrentApprovals: StoryObj = {
         },
         {tab: 'approvals'}
     ),
-    play: async ({canvasElement, userEvent}) => {
+    play: all(cardsFit, async ({canvasElement, userEvent}) => {
         const ui = within(canvasElement)
         const switcher = within(ui.getByRole('navigation', {name: 'Approvals view'}))
         expect(switcher.getByRole('link', {name: 'Active'})).toHaveAttribute('aria-current', 'page')
@@ -298,7 +298,7 @@ export const CurrentApprovals: StoryObj = {
         expect(url.searchParams.get('spender')).toBe(HYPERLANE_BRIDGE)
         expect(ui.getAllByRole('link', {name: '1 record'}).length).toBeGreaterThan(0)
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 // all approvals were revoked so the current view is empty while the history switch remains available
@@ -562,7 +562,7 @@ export const ManyApprovalHistory: StoryObj = {
         },
         {tab: 'approvals', view: 'history', token: WTMR.id, page: '2', size: '20'}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const ui = within(canvasElement)
         expect(ui.getAllByRole('row')).toHaveLength(11)
         const pager = within(ui.getByRole('navigation', {name: 'pagination'}))
@@ -577,5 +577,43 @@ export const ManyApprovalHistory: StoryObj = {
             expect(sp.get('token')).toBe(WTMR.id.toLowerCase())
         }
         expectPagersFit(canvasElement)
-    },
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...addressPage(
+        alice,
+        {
+            txs: TXS,
+            approvals: ACTIVE_APPROVALS,
+            approvalEvents: HISTORY_EVENTS,
+            tokens: ALL_TOKENS,
+            nfts: ALL_NFTS,
+            contracts: ALL_CONTRACTS,
+        },
+        {tab: 'approvals', page: '99'}
+    ),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No approval information found.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const HistoryEmptyPastLastPage: StoryObj = {
+    ...addressPage(
+        alice,
+        {
+            txs: TXS,
+            approvals: ACTIVE_APPROVALS,
+            approvalEvents: HISTORY_EVENTS,
+            tokens: ALL_TOKENS,
+            nfts: ALL_NFTS,
+            contracts: ALL_CONTRACTS,
+        },
+        {tab: 'approvals', view: 'history', page: '99'}
+    ),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No approval information found.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
 }

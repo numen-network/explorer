@@ -6,7 +6,7 @@ import {evmAddress, tokenApproval, tokenApprovalEvent, units, WTMR} from '../../
 import {tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
-import {wellKnown, story, voting, named, mapped, staked, subTabs, strip, asAddress, lock, PARTIAL} from './page.stories.helpers'
+import {wellKnown, story, voting, named, mapped, staked, subTabs, strip, viewOptions, asAddress, lock, PARTIAL} from './page.stories.helpers'
 
 export default {title: 'Pages/Account/Tabs', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
@@ -329,3 +329,53 @@ export const NoChartsTab: StoryObj = {
     ...story({transfers: accountTransfers(3)}),
     play: async ({canvasElement}) => expect(accountTabs(canvasElement).queryByRole('link', {name: /^Charts/})).toBeNull(),
 }
+
+// an unrecognised tab falls back to Transfers / Native
+export const UnknownTabFallsBack: StoryObj = {
+    ...story({account: mapped(), transfers: accountTransfers(3), tokenTransfers: tokenTransferRows(2)}, {tab: 'bogus'}),
+    play: async ({canvasElement}) => {
+        expect(openTab(canvasElement, 'Account')).toHaveAccessibleName(/^Transfers/)
+        expect(openTab(canvasElement, 'Transfers')).toHaveAccessibleName(/^Native/)
+    },
+}
+
+// legacy mtab=signatories is ignored when the account is only a signatory, not a multisig itself
+export const MultisigSignatoryIgnoresSignatoriesMtab: StoryObj = {
+    ...story({multisigOps: [multisigOp(0)], memberships: [membership(0)]}, {tab: 'multisig', mtab: 'signatories'}),
+    play: async ({canvasElement}) =>
+        expect(strip(canvasElement, 'Multisig', 'tab')).toEqual([
+            ['multisig-signatory', '1', 'page'],
+            ['multisig-memberships', '1', null],
+        ]),
+}
+
+const ALL_GOVERNANCE = {
+    account: voting(numn(3_000.5)),
+    votes: [vote(0)],
+    voteActions: voteActionRows(),
+    delegatedVotesOut: [delegatedVoteOut(0, 'Approved'), delegatedVoteOut(1, 'Ongoing')],
+    delegatedVoteActions: delegatedVoteActionRows(),
+    delegationsIn: delegatedFrom(2),
+    delegationActions: delegationActionRows(),
+    proposed: EVERY_REFUND,
+    payouts: EVERY_PAYOUT,
+}
+
+const legacyGovAlias = (rawTab: string, govSlug: string, viewNav: string, activeView: string): StoryObj => ({
+    ...story(ALL_GOVERNANCE, {tab: rawTab}),
+    play: async ({canvasElement}) => {
+        expect(openTab(canvasElement, 'Account')).toHaveAccessibleName(/^Governance/)
+        const openGov = strip(canvasElement, 'Governance', 'tab').find(([, , current]) => current === 'page')
+        expect(openGov?.[0]).toBe(govSlug)
+        const activeOpt = viewOptions(canvasElement, viewNav).find(([, , current]) => current === 'page')
+        expect(activeOpt?.[0]).toBe(activeView)
+    },
+})
+
+export const LegacyDirectVotesTab = legacyGovAlias('direct-votes', 'votes', 'Votes view', 'Direct')
+export const LegacyDirectVoteHistoryTab = legacyGovAlias('direct-vote-history', 'votes', 'Votes view', 'Direct history')
+export const LegacyDelegatedVotesTab = legacyGovAlias('delegated-votes', 'votes', 'Votes view', 'Delegated')
+export const LegacyDelegatedVoteHistoryTab = legacyGovAlias('delegated-vote-history', 'votes', 'Votes view', 'Delegated history')
+export const LegacyDelegatorTracksTab = legacyGovAlias('delegator-tracks', 'delegators', 'Delegators view', 'Tracks')
+export const LegacyDelegatorHistoryTab = legacyGovAlias('delegator-history', 'delegators', 'Delegators view', 'History')
+export const LegacyDelegationHistoryTab = legacyGovAlias('delegation-history', 'delegations', 'Delegations view', 'History')

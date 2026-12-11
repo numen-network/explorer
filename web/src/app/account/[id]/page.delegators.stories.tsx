@@ -2,9 +2,9 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import type {DelegationRow} from '@/lib/gql'
 import {ss58Encode} from '@/lib/ss58'
-import {CONVICTIONS, delegatedAt, delegatedFrom, delegatedOnTracks, delegationAction, delegationActionRows, delegationActionsOf, ME, SUBJECT, TRACKS} from '../../../../../mock/fixtures/accounts.js'
-import {chainInfo, HEAD, numn, PEOPLE, person, weigh} from '../../../../../mock/fixtures.js'
-import {columnTexts, filterOptions} from '../../../../.storybook/fit'
+import {CONVICTIONS, delegatedAt, delegatedFrom, delegatedOnTracks, delegationAction, delegationActionRows, delegationActionsOf, MAX_U128, ME, SUBJECT, TRACKS} from '../../../../../mock/fixtures/accounts.js'
+import {chainInfo, HEAD, numn, paged, PEOPLE, person, weigh} from '../../../../../mock/fixtures.js'
+import {all, cardsFit, columnTexts, expectPagersFit, filterOptions} from '../../../../.storybook/fit'
 import {lastPage, pageMeta, pageStory} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {wellKnown, build, story, voting, summaries, viewOptions, activePage, pagerHrefs} from './page.stories.helpers'
@@ -70,16 +70,65 @@ const SPENDERS = TRACKS.filter(t => t.name.endsWith('_spender'))
 const manyDelegators = delegatedFrom(20, SPENDERS)
 const manyCounts = {tracks: {30: 18, 31: 15, 32: 12}}
 
-export const DelegatorsMany = story({delegationsIn: manyDelegators, counts: manyCounts}, {tab: 'delegators'})
+export const DelegatorsMany: StoryObj = {
+    ...story({delegationsIn: manyDelegators, counts: manyCounts}, {tab: 'delegators'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe('1')
+        expect(pagerHrefs(canvasElement).length).toBeGreaterThan(0)
+        expectPagersFit(canvasElement)
+    }),
+}
 
 export const Page2: StoryObj = {
     ...story({delegationsIn: manyDelegators, counts: manyCounts}, {tab: 'delegators', page: '2'}),
-    play: async ({canvasElement}) => expect(activePage(canvasElement)).toBe('2'),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe('2')
+        expectPagersFit(canvasElement)
+    }),
 }
 
 export const LastPage: StoryObj = {
     ...story({delegationsIn: manyDelegators, counts: manyCounts}, {tab: 'delegators', page: lastPage(45)}),
-    play: async ({canvasElement}) => expect(activePage(canvasElement)).toBe('3'),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe('3')
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...pageStory(
+        {
+            ...build({delegationsIn: manyDelegators, counts: manyCounts}),
+            delegations: paged(manyDelegators),
+        },
+        {params: {id: SUBJECT}, searchParams: {tab: 'delegators', page: '99'}}
+    ),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No delegations yet.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+// unrecognised sort and order query values fall back to default Capital descending
+export const InvalidSortFallback: StoryObj = {
+    ...story({delegationsIn: rootAndUpgrade}, {tab: 'delegators', sort: 'bogus', order: 'bogus'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(sortHeads(canvasElement)).toEqual({
+            Conviction: ['conviction', 'desc', null],
+            Capital: ['capital', 'asc', 'down'],
+            Votes: ['votes', 'desc', null],
+            Since: ['since', 'desc', null],
+        })
+    }),
+}
+
+// u128 max capital and votes stay inside DelegateTile across every viewport width
+export const ExtremeDelegateTile: StoryObj = {
+    ...story({delegationsIn: delegatedOnTracks(PEOPLE[7], TRACKS.slice(0, 2), MAX_U128)}, {tab: 'delegators'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(summaries(canvasElement)).toHaveLength(1)
+        expect(delegatorsShown(canvasElement)).toHaveLength(2)
+    }),
 }
 
 interface WhoClause {
@@ -357,7 +406,12 @@ export const TracksEveryTrack: StoryObj = {
 // thirty delegations into the account beside twelve out of it
 const bothSidesHistory = [...delegationActionsOf(12, 'out'), ...delegationActionsOf(30, 'in')]
 
-export const HistoryOne = story({account: voting(numn(1_000.5)), delegationActions: [delegationAction(0, {who: person(1), target: ME})]}, {tab: 'delegators', view: 'history'})
+export const HistoryOne: StoryObj = {
+    ...story({account: voting(numn(1_000.5)), delegationActions: [delegationAction(0, {who: person(1), target: ME})]}, {tab: 'delegators', view: 'history'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Action')).toHaveLength(1)
+    }),
+}
 
 // both methods into the account and a same-block undone delegation, with no standing
 // delegators so DelegateTile and the Delegators view switcher stay hidden
@@ -391,6 +445,20 @@ export const HistoryWithStandingDelegators: StoryObj = {
     },
 }
 
-export const HistoryMany = story({account: voting(numn(3_000.5)), delegationActions: bothSidesHistory}, {tab: 'delegators', view: 'history'})
+export const HistoryMany: StoryObj = {
+    ...story({account: voting(numn(3_000.5)), delegationActions: bothSidesHistory}, {tab: 'delegators', view: 'history'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe('1')
+        expect(columnTexts(canvasElement, 'Action')).toHaveLength(20)
+        expectPagersFit(canvasElement)
+    }),
+}
 
-export const HistoryPage2 = story({account: voting(numn(3_000.5)), delegationActions: bothSidesHistory}, {tab: 'delegators', view: 'history', page: '2'})
+export const HistoryPage2: StoryObj = {
+    ...story({account: voting(numn(3_000.5)), delegationActions: bothSidesHistory}, {tab: 'delegators', view: 'history', page: '2'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe('2')
+        expect(columnTexts(canvasElement, 'Action')).toHaveLength(10)
+        expectPagersFit(canvasElement)
+    }),
+}

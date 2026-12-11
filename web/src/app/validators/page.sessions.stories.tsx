@@ -1,14 +1,17 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
-import {columnTexts, expectPagersFit, progressIn} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit, progressIn} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import ValidatorsPage from './page'
 import {at, chainInfo, HEAD} from '../../../../mock/fixtures.js'
-import {running, session, sessions} from './page.stories.helpers'
+import {INT_MAX, running, session, sessions} from './page.stories.helpers'
 
 export default {title: 'Pages/Validators/Sessions', ...pageMeta(ValidatorsPage)}
 
-export const Empty = sessions([])
+export const Empty: StoryObj = {
+    ...sessions([]),
+    play: all(cardsFit, async ({canvas}) => expect(canvas.getByText('None')).toBeVisible()),
+}
 
 // the head sits on the 41st of its session's 60 blocks
 export const One: StoryObj = {
@@ -81,17 +84,57 @@ export const GenesisSessionUnconfigured: StoryObj = {
 
 const many = [running(), ...Array.from({length: 44}, (_, i) => session(16_665 - i, i % 9 === 4 ? {offline: 1} : {}))]
 
-export const Many = sessions(many)
+export const Many: StoryObj = {
+    ...sessions(many),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-current="page"]')?.textContent).toBe('1')
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(20)
+        expectPagersFit(canvasElement)
+    }),
+}
 
 export const Page2: StoryObj = {
     ...sessions(many, {page: '2'}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(canvasElement.querySelector('[data-slot=pagination] a[aria-current="page"]')?.textContent).toBe('2')
         expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(20)
-    },
+        expectPagersFit(canvasElement)
+    }),
 }
 
-export const LastPage = sessions(many, {page: lastPage(many.length)})
+export const LastPage: StoryObj = {
+    ...sessions(many, {page: lastPage(many.length)}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-current="page"]')?.textContent).toBe('3')
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(5)
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...sessions(many, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('None')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const ExtremeNumbers: StoryObj = {
+    ...sessions([
+        session(INT_MAX, {
+            startBlock: INT_MAX - 59,
+            endBlock: INT_MAX,
+            validatorCount: INT_MAX,
+            offline: INT_MAX,
+            equivocations: INT_MAX,
+            kicked: INT_MAX,
+        }),
+    ]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        await expect(columnTexts(canvasElement, 'ID')).toEqual(['#2,147,483,647'])
+        await expect(columnTexts(canvasElement, 'Validators')).toEqual(['2,147,483,647'])
+    }),
+}
 
 export const AtListCap: StoryObj = {
     ...sessions(many.slice(0, 20), {}, {sessionsConnection: {totalCount: 10_000}}),

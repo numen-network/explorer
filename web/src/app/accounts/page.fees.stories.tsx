@@ -5,7 +5,7 @@ import {acct, issuance, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {columnTexts, expectAddressForm, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import AccountsPage from './page'
-import {dayWindowStory, feeAllRow, feeDay, pinnedBlocks, wellKnown} from './page.stories.helpers'
+import {dayWindowStory, feeAllRow, feeDay, genesisBlocks, pinnedBlocks, wellKnown} from './page.stories.helpers'
 
 export default {title: 'Pages/Accounts/Fees', ...pageMeta(AccountsPage), decorators: [wellKnown]}
 
@@ -137,5 +137,49 @@ export const ExtremeNumbers: StoryObj = {
         expect(columnTexts(canvasElement, 'Percentage')).toEqual(['99.99%', '<0.01%'])
         const ringShares = [...ring.querySelectorAll('li > span:last-child')].map(el => el.textContent)
         expect(ringShares).toEqual(['99.99%', '<0.01%'])
+    },
+}
+
+// all-time fees without daily stats keeps the ranked table while hiding the ring and dashing Percentage
+export const AllTimeMissingDailyStats: StoryObj = {
+    ...pageStory(
+        {
+            blocks: pinnedBlocks,
+            accounts: ({limit = 20, offset = 0}: {limit?: number; offset?: number} = {}) => ALL_FEES.slice(offset, offset + limit),
+            accountsConnection: {totalCount: ALL_FEES.length},
+            dailyStats: [],
+        },
+        {searchParams: {tab: 'fees', w: 'all'}}
+    ),
+    play: async ({canvas, canvasElement}) => {
+        const [table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(table)
+        await expect(canvas.queryByText('Top Accounts by NUMN Fees')).not.toBeInTheDocument()
+        expect(columnTexts(canvasElement, 'Percentage').every(p => p === '—')).toBe(true)
+    },
+}
+
+// a genesis-only chain has no head timestamp, so bounded windows render empty cleanly
+export const GenesisHead: StoryObj = {
+    ...pageStory(
+        {
+            blocks: genesisBlocks,
+            accountDays: FEE_DAYS,
+        },
+        {searchParams: {tab: 'fees'}}
+    ),
+    play: async ({canvas}) => {
+        await expect(canvas.getByText('No fees in this window.')).toBeVisible()
+        await expect(canvas.queryByText('Top Accounts by NUMN Fees')).not.toBeInTheDocument()
+    },
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...dayWindowStory(FEE_DAYS, {tab: 'fees', page: '99'}),
+    play: async ({canvas, canvasElement}) => {
+        const [ring, table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(ring, table)
+        await expect(canvas.getByText('No fees in this window.')).toBeVisible()
+        expectPagersFit(canvasElement)
     },
 }

@@ -95,9 +95,15 @@ const isSearchWhere = (where?: Where) => where?.identityJson_isNull === false &&
 const matchIdentity = (row: Row, where?: Where): boolean => {
     if (!where) return true
     if (where.id_eq != null && row.id !== where.id_eq) return false
-    if (where.AND && !Array.isArray(where.AND)) {
-        const or = where.AND.OR ?? []
-        return or.some(c => c.identityDisplay_containsInsensitive != null && (row.identityDisplay ?? '').toLowerCase().includes(c.identityDisplay_containsInsensitive.toLowerCase()))
+    if (where.AND) {
+        const ands = (Array.isArray(where.AND) ? where.AND : [where.AND]) as {OR?: Record<string, string>[]}[]
+        for (const clause of ands) {
+            if (!clause.OR) continue
+            const ok = clause.OR.some(
+                c => c.identityDisplay_containsInsensitive != null && (row.identityDisplay ?? '').toLowerCase().includes(c.identityDisplay_containsInsensitive.toLowerCase())
+            )
+            if (!ok) return false
+        }
     }
     return true
 }
@@ -143,10 +149,21 @@ export const identities = (
     {
         counts = countsOf(rows),
         registrars = REGISTRARS as Registrar[],
+        registrarCounts,
         pending = [] as object[],
+        pendingCount = pending.length,
         tab = 'identities',
         page = '1',
         q = '',
+    }: {
+        counts?: Counts
+        registrars?: Registrar[]
+        registrarCounts?: {total: number; retired: number}
+        pending?: object[]
+        pendingCount?: number
+        tab?: string
+        page?: string
+        q?: string
     } = {}
 ) =>
     pageStory(
@@ -154,9 +171,14 @@ export const identities = (
             accounts: ({where, limit, offset}: {where?: Where; limit?: number; offset?: number}) => paged(isSearchWhere(where) ? rows.filter(r => matchIdentity(r, where)) : rows)({limit, offset}),
             accountsConnection: ({where}: {where: Where}) => (isSearchWhere(where) ? {totalCount: rows.filter(r => matchIdentity(r, where)).length} : tallies(counts)({where})),
             registrars: registrarRows(registrars),
-            registrarsConnection: ({where}: {where?: {retiredAt_isNull?: boolean}}) => ({totalCount: where?.retiredAt_isNull === false ? registrars.filter(r => r.retiredAt != null).length : registrars.length}),
+            registrarsConnection: ({where}: {where?: {retiredAt_isNull?: boolean}}) => ({
+                totalCount:
+                    where?.retiredAt_isNull === false
+                        ? (registrarCounts?.retired ?? registrars.filter(r => r.retiredAt != null).length)
+                        : (registrarCounts?.total ?? registrars.length),
+            }),
             identityJudgements: paged(pending),
-            identityJudgementsConnection: {totalCount: pending.length},
+            identityJudgementsConnection: {totalCount: pendingCount},
         },
         {searchParams: {tab, page, ...(q && {q})}, msw: [avatars]}
     )

@@ -28,15 +28,20 @@ const fixedMinerWindow = (subjectDays: MinedDay[], others: number[]) => [
 ]
 
 // pin head and day rows to a fixed UTC calendar window so stories never drift across UTC midnight
-const miningStory = (spec: Spec, searchParams: Record<string, string> = {}) => {
+const miningStory = (spec: Spec, searchParams: Record<string, string> = {}, headTimestamp: string | null = FIXED_HEAD_ISO) => {
     const data = build(spec)
     const origBlocks = data.blocks as (args?: {where?: Record<string, unknown>}) => unknown[]
+    const origMinerDayStats = data.minerDayStats as (args?: {where?: {account?: unknown; day_gte?: string | null}}) => unknown[]
     return pageStory(
         {
             ...data,
             blocks: (args: {where?: Record<string, unknown>} = {}) => {
                 if (args.where?.height_eq != null) return [{height: args.where.height_eq, timestamp: fixedAt(args.where.height_eq as number)}]
-                return args.where ? origBlocks(args) : [{height: HEAD, timestamp: FIXED_HEAD_ISO, specVersion: block(HEAD).specVersion, cumExtrinsicsSigned: '0', cumTransfers: '0', cumEvmTxs: '0'}]
+                return args.where ? origBlocks(args) : [{height: headTimestamp === null ? 0 : HEAD, timestamp: headTimestamp, specVersion: block(HEAD).specVersion, cumExtrinsicsSigned: '0', cumTransfers: '0', cumEvmTxs: '0'}]
+            },
+            minerDayStats: (args: {where?: {account?: unknown; day_gte?: string | null}} = {}) => {
+                if (!args.where?.account && 'day_gte' in (args.where ?? {}) && args.where?.day_gte == null) return []
+                return origMinerDayStats(args)
             },
         },
         {params: {id: spec.account?.id ?? SUBJECT}, searchParams: {tab: 'mining', ...searchParams}}
@@ -98,7 +103,7 @@ export const Many: StoryObj = {
 // sole miner in the 30-day window on page 2 with lifetime blocks past the 10,000 pager cap
 export const Capped: StoryObj = {
     ...miningStory({minerDays: fixedMinedDays(30), minerWindow: fixedMinerWindow(fixedMinedDays(30), []), mined: fixedMinedBlocks(20), counts: {mined: 10_001}}, {page: '2'}),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvas, canvasElement}) => {
         await expect(tileFigure(canvasElement, 'Blocks produced')).toBe('10,001')
         await expect(tileFigure(canvasElement, '30-day ranking/share')).toBe('#1 / 100.00%')
         expect(activePage(canvasElement)).toBe('2')
@@ -108,19 +113,31 @@ export const Capped: StoryObj = {
         expect(hrefs.some(h => h.includes('page=501'))).toBe(false)
         await expect(canvas.getByText('Latest 10,000')).toBeVisible()
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 // share below 0.01% truncates to <0.01% rather than 0%
 export const TinyShare: StoryObj = {
     ...miningStory({minerDays: ONE_BLOCK, minerWindow: fixedMinerWindow(ONE_BLOCK, [20_000]), mined: fixedMinedBlocks(1)}),
-    play: async ({canvasElement}) => expect(tileFigure(canvasElement, '30-day ranking/share')).toBe('#2 / <0.01%'),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        await expect(tileFigure(canvasElement, '30-day ranking/share')).toBe('#2 / <0.01%')
+    }),
 }
 
 // mined before the window opened, so the window has no rank for it
 export const OutsideWindow: StoryObj = {
     ...miningStory({minerDays: fixedMinedDays(60).slice(40), minerWindow: fixedMinerWindow([], [500]), mined: fixedMinedBlocks(20)}),
-    play: async ({canvasElement}) => expect(tileFigure(canvasElement, '30-day ranking/share')).toBe('—'),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        await expect(tileFigure(canvasElement, '30-day ranking/share')).toBe('—')
+    }),
+}
+
+// a genesis head with no timestamp passes a null day cutoff and leaves 30-day ranking unranked
+export const GenesisHead: StoryObj = {
+    ...miningStory({minerDays: ONE_BLOCK, minerWindow: fixedMinerWindow(ONE_BLOCK, [400]), mined: fixedMinedBlocks(1)}, {}, null),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        await expect(tileFigure(canvasElement, '30-day ranking/share')).toBe('—')
+    }),
 }
 
 // extreme lifetime counts and rewards stay inside the summary tile at every viewport width

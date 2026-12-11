@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import {shortHash} from '@/lib/format'
 import {evmAddress, FRONTIER_SPEC, NUMN, pair, REVIVE_SPEC, token, units, WTMR} from '../../../../../mock/fixtures/evm.js'
-import {columnTexts, expectPagersFit, tabCount} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit, tabCount} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import {sourcifyByAddress, sourcifyContracts, sourcifyContractsDown, sourcifyContractsEmpty, type SourcifyListItem} from '../../../../.storybook/sourcify'
 import EvmAddressPage from './page'
@@ -128,7 +128,7 @@ export const One: StoryObj = {
         CONTRACTS_TAB,
         [sourcifyContracts(ONE_VERIFIED), sourcifyByAddress({[FACTORY_ADDR]: {body: summaryBody('NumenFungibleFactory')}})]
     ),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         expect(tabCount(canvasElement, 'contracts')).toBe('1')
         const table = canvas.getByRole('columnheader', {name: 'Token Name'}).closest('table')!
         expect(within(table).getAllByRole('columnheader').map(h => h.textContent?.trim())).toEqual([
@@ -143,7 +143,7 @@ export const One: StoryObj = {
         expect(columnTexts(table, 'Name')).toEqual(['NumenFungibleFactory'])
         expect(columnTexts(table, 'Transactions')).toEqual(['1'])
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 // verified token, LP pair, well-known contract, unverified contract, partial match, tooltips, and synced timezone switch
@@ -154,7 +154,7 @@ export const EveryCase: StoryObj = {
         CONTRACTS_TAB,
         [sourcifyContracts(EVERY_VERIFIED), sourcifyByAddress(EVERY_SUMMARIES)]
     ),
-    play: async ({canvas, canvasElement, userEvent}) => {
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
         expect(tabCount(canvasElement, 'contracts')).toBe('6')
         const table = canvas.getByRole('columnheader', {name: 'Token Name'}).closest('table')!
         expect(columnTexts(table, 'Name')).toEqual([
@@ -225,7 +225,7 @@ export const EveryCase: StoryObj = {
         await expect(verifiedHead).toHaveTextContent('Result/Verified At (UTC)')
 
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 // ascending order lists oldest deployments first, points the sort link back to clean default, and keeps order=asc in pager links
@@ -353,8 +353,66 @@ export const Page2: StoryObj = {
 
 export const LastPage: StoryObj = {
     ...addressPage(DEPLOYER, {published: MANY_ROWS, specVersion: REVIVE_SPEC}, {...CONTRACTS_TAB, page: lastPage(MANY_ROWS.length)}, [sourcifyContractsEmpty]),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(5)
         expectPagersFit(canvasElement)
-    },
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...addressPage(DEPLOYER, {published: MANY_ROWS, specVersion: REVIVE_SPEC}, {...CONTRACTS_TAB, page: '99'}, [sourcifyContractsEmpty]),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No contracts published.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+// an unrecognised order falls back to descending (newest first)
+export const InvalidOrderFallback: StoryObj = {
+    ...addressPage(
+        DEPLOYER,
+        {published: EVERY_ROW, specVersion: REVIVE_SPEC},
+        {...CONTRACTS_TAB, order: 'bogus'},
+        [sourcifyContracts(EVERY_VERIFIED), sourcifyByAddress(EVERY_SUMMARIES)]
+    ),
+    play: all(cardsFit, async ({canvas}) => {
+        const table = canvas.getByRole('columnheader', {name: 'Token Name'}).closest('table')!
+        expect(columnTexts(table, 'Name')[0]).toBe('NumenFungibleFactory')
+        const sortLink = within(table).getByRole('link', {name: 'Created At'})
+        expect(sortLink).toHaveAttribute('href', `/address/${DEPLOYER}?tab=contracts&order=asc`)
+        expect(sortLink.querySelector('.lucide-arrow-down')).not.toBeNull()
+    }),
+}
+
+// u128 max balance, INT_MAX transaction count, and a token name past 26 characters stay inside the card with a full-name tooltip
+const LONG_TOKEN = token(4, {name: 'Very Long Interchain Governance Token Name', symbol: 'VLIGT'})
+
+export const ExtremeAndLongNames: StoryObj = {
+    ...addressPage(
+        DEPLOYER,
+        {
+            published: [
+                {
+                    id: LONG_TOKEN.id,
+                    deployBlock: 690_000,
+                    deployTimestamp: '2026-12-01T00:00:00.000Z',
+                    token: LONG_TOKEN,
+                    txCount: 2_147_483_647,
+                    balance: (2n ** 128n - 1n).toString(),
+                },
+            ],
+            specVersion: REVIVE_SPEC,
+        },
+        CONTRACTS_TAB,
+        [sourcifyContractsEmpty]
+    ),
+    play: all(cardsFit, async ({canvas, userEvent}) => {
+        const table = canvas.getByRole('columnheader', {name: 'Token Name'}).closest('table')!
+        expect(columnTexts(table, 'Transactions')).toEqual(['2,147,483,647'])
+        expect(columnTexts(table, 'NUMN Balance')).toEqual(['≈340.28E'])
+        const tokenLink = within(table).getByRole('link', {name: /Very Long Interchain/})
+        await userEvent.hover(tokenLink)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Very Long Interchain Governance Token Name (VLIGT)')
+        await userEvent.unhover(tokenLink)
+    }),
 }

@@ -176,10 +176,22 @@ export const SearchAddress: StoryObj = {
     },
 }
 
+// combining Pending with .pool narrows counts to zero while keeping both filters selected
 export const NoMatch: StoryObj = {
-    ...usernamesPageStory([], {q: 'polaris', suffix: 'numen', status: 'Active'}),
-    play: async ({canvas}) => {
+    ...usernamesPageStory(EVERY_USERNAME, {authorities: SUFFIX_AUTHORITIES, suffix: 'pool', status: 'Pending'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(within(canvasElement).getByRole('combobox', {name: 'Status'})).toHaveTextContent('Pending')
+        expect(within(canvasElement).getByRole('combobox', {name: 'Authority'})).toHaveTextContent('.pool')
+        expect(await filterOptions(canvasElement, 'Status')).toEqual(['All 1', 'Active 0', '[Pending 0]', 'Unbinding 1'])
+        expect(await filterOptions(canvasElement, 'Authority')).toEqual(['All 1', '.dot 0', '.genesis 0', '.numen 1', '[.pool 0]'])
         expect(canvas.getByText('No matching usernames.')).toBeInTheDocument()
-        expect(canvas.getByPlaceholderText('Search username or account')).toHaveValue('polaris')
-    },
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...usernamesPageStory(MANY_USERNAMES, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('No usernames yet.')).toBeInTheDocument()
+        expectPagersFit(canvasElement)
+    }),
 }

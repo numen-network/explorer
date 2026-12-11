@@ -1,17 +1,28 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {acct, HEAD, identity} from '../../../../mock/fixtures.js'
-import {columnTexts, expectAddressForm, expectFits, expectPagersFit, filterOptions} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectAddressForm, expectFits, expectPagersFit, filterOptions} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import {fmtInt} from '@/lib/format'
 import ValidatorsPage from './page'
-import {DAY, exempt, genesis, INT_MAX, kicked, inactive, many, offences, released, U128_MAX, validator, validators} from './page.stories.helpers'
+import {DAY, exempt, filteredValidators, genesis, INT_MAX, kicked, inactive, many, offences, released, U128_MAX, validator, validators} from './page.stories.helpers'
 
 export default {title: 'Pages/Validators/Validators', ...pageMeta(ValidatorsPage)}
 
-export const Empty = validators([])
+const activePage = (root: HTMLElement) => root.querySelector('[data-slot=pagination] a[aria-current="page"]')?.textContent
 
-export const One = validators([validator(1)])
+export const Empty: StoryObj = {
+    ...validators([]),
+    play: all(cardsFit, async ({canvas}) => expect(canvas.getByText('None')).toBeVisible()),
+}
+
+export const One: StoryObj = {
+    ...validators([validator(1)]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Status')).toEqual(['Active'])
+        expectPagersFit(canvasElement)
+    }),
+}
 
 // the pending one locked thirty blocks ago and has yet to sit in an active set,
 // the equivocator's cooldown is over though its lock still runs. the longest
@@ -61,6 +72,19 @@ export const OffenceCounts: StoryObj = {
     },
 }
 
+// exact rejoinCooldown === HEAD vs HEAD + 1 boundary and a Kicked validator with null reason
+export const RejoinCooldownBoundary: StoryObj = {
+    ...validators([
+        validator(5, {...kicked('Offline', 1, HEAD), ...offences(1)}),
+        validator(6, {...kicked('Equivocation', 2, HEAD + 1), ...offences(0, 1)}),
+        validator(7, {...inactive('Kicked', 3), kicked: null, rejoinCooldown: null}),
+    ]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        await expect(columnTexts(canvasElement, 'Status')).toEqual(['Kicked · Offline', 'Kicked · Equivocation', 'Kicked'])
+        await expect(columnTexts(canvasElement, 'Rejoin after')).toEqual(['—', `#${fmtInt(HEAD + 1)}`, '—'])
+    }),
+}
+
 // the second sat in the genesis set, so session 0 is a session it was active in
 export const ExtremeNumbers: StoryObj = {
     ...validators([
@@ -74,17 +98,42 @@ export const ExtremeNumbers: StoryObj = {
         }),
         validator(10, {...exempt, active: false, lastActiveSession: 0}),
     ]),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         await expect(columnTexts(canvasElement, 'Last session')).toEqual(['#2,147,483,647', '#0'])
         await expect(columnTexts(canvasElement, 'Offline (30d)')).toEqual(['4,000', '0'])
-    },
+    }),
 }
 
-export const Many = validators(many)
+const expectValidatorPage =
+    (pageNum: string, rowCount: number): StoryObj['play'] =>
+    all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe(pageNum)
+        expect(columnTexts(canvasElement, 'Status')).toHaveLength(rowCount)
+        expectPagersFit(canvasElement)
+    })
 
-export const Page2 = validators(many, {page: '2'})
+export const Many: StoryObj = {
+    ...validators(many),
+    play: expectValidatorPage('1', 20),
+}
 
-export const LastPage = validators(many, {page: lastPage(many.length)})
+export const Page2: StoryObj = {
+    ...validators(many, {page: '2'}),
+    play: expectValidatorPage('2', 20),
+}
+
+export const LastPage: StoryObj = {
+    ...validators(many, {page: lastPage(many.length)}),
+    play: expectValidatorPage('3', 6),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...validators(many, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('None')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
 
 const everyStatus = [
     validator(1),
@@ -114,9 +163,25 @@ export const Search: StoryObj = {
     play: async ({canvas}) => expect(canvas.getByPlaceholderText('Search identity, address')).toHaveValue('Orbit'),
 }
 
+// combining Released with a search matching only an Active validator narrows counts to zero while keeping Released selected
 export const NoMatch: StoryObj = {
-    ...validators([], {status: 'Released', q: 'Orbit'}),
-    play: async ({canvas}) => expect(canvas.getByText('No matching validators.')).toBeInTheDocument(),
+    ...filteredValidators(everyStatus, {status: 'Released', q: 'Orbit'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(within(canvasElement).getByRole('combobox', {name: 'Status'})).toHaveTextContent('Released')
+        await expect(await filterOptions(canvasElement, 'Status')).toEqual(['All 1', 'Active 1', 'Pending 0', 'Exit requested 0', 'Kicked 0', '[Released 0]'])
+        expect(canvas.getByPlaceholderText('Search identity, address')).toHaveValue('Orbit')
+        await expect(canvas.getByText('No matching validators.')).toBeInTheDocument()
+    }),
+}
+
+// unrecognised status, sort, and order query parameters fall back to the unfiltered default view
+export const InvalidFiltersFallback: StoryObj = {
+    ...filteredValidators(everyStatus, {status: 'Bogus', sort: 'bogus', order: 'bogus'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        await expect(within(canvasElement).getByRole('combobox', {name: 'Status'})).toHaveTextContent('All')
+        await expect(columnTexts(canvasElement, 'Status')).toHaveLength(everyStatus.length)
+        await expect(lockedHead(canvasElement)).toEqual([null, null, 'locked', 'desc', null])
+    }),
 }
 
 // where the Locked heading leads, keeping the status and search, and which way

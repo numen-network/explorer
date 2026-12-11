@@ -28,7 +28,7 @@ export const One: StoryObj = {
     }),
 }
 
-// longest wait first, nameless applicant, retired seat, u128 max fee, and zero-fee dispatch without an extrinsic
+// longest wait first, nameless applicant, retired seat, u128 max fee, zero-fee dispatch without an extrinsic, and null fee
 export const EveryCase: StoryObj = {
     ...pendingTab([
         request(registered(41, 'Liquidity'), seat(1), HEAD - 26_000, numn(10)),
@@ -36,12 +36,13 @@ export const EveryCase: StoryObj = {
         request(registered(43, 'Orbit Labs'), {index: 3, account: null}, HEAD - 9_000),
         request(registered(44, 'Polaris Guild'), seat(2), HEAD - 60, U128_MAX),
         request(registered(45, 'Scheduler Dispatch'), seat(0), HEAD - 30, '0', false),
+        request(registered(46, 'Unpriced Request'), seat(1), HEAD - 15, null),
     ]),
     play: all(cardsFit, async ({canvasElement}) => {
-        expect(cells(canvasElement, 0)).toEqual([`${HEAD - 26_000}-1`, `${HEAD - 14_000}-1`, `${HEAD - 9_000}-1`, `${HEAD - 60}-1`, '—'])
-        expect(cells(canvasElement, 2)).toEqual(['Liquidity', short(bare(42)), 'Orbit Labs', 'Polaris Guild', 'Scheduler Dispatch'])
-        expect(cells(canvasElement, 3)).toEqual(['#1Orbit Labs', '#0Polaris Guild', '#3Retired', `#2${short(person(2))}`, '#0Polaris Guild'])
-        expect(cells(canvasElement, 4)).toEqual(['10 NUMN', '1 NUMN', '25 NUMN', '≈340.28E NUMN', '0 NUMN'])
+        expect(cells(canvasElement, 0)).toEqual([`${HEAD - 26_000}-1`, `${HEAD - 14_000}-1`, `${HEAD - 9_000}-1`, `${HEAD - 60}-1`, '—', `${HEAD - 15}-1`])
+        expect(cells(canvasElement, 2)).toEqual(['Liquidity', short(bare(42)), 'Orbit Labs', 'Polaris Guild', 'Scheduler Dispatch', 'Unpriced Request'])
+        expect(cells(canvasElement, 3)).toEqual(['#1Orbit Labs', '#0Polaris Guild', '#3Retired', `#2${short(person(2))}`, '#0Polaris Guild', '#1Orbit Labs'])
+        expect(cells(canvasElement, 4)).toEqual(['10 NUMN', '1 NUMN', '25 NUMN', '≈340.28E NUMN', '0 NUMN', '—'])
     }),
 }
 
@@ -71,4 +72,12 @@ export const Page2: StoryObj = {
 export const LastPage: StoryObj = {
     ...pendingTab(many, lastPage(many.length)),
     play: expectPendingPage(3, 5),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...pendingTab(many, '99'),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No pending judgement requests yet.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
 }

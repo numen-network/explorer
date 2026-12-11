@@ -1,10 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
+import {MAX_U128, PLANCK} from '../../../../mock/fixtures/accounts.js'
 import {acct, issuance, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {columnTexts, expectAddressForm, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import AccountsPage from './page'
-import {dayWindowStory, pinnedBlocks, transferAllRow, transferDay, wellKnown} from './page.stories.helpers'
+import {dayWindowStory, genesisBlocks, pinnedBlocks, transferAllRow, transferDay, wellKnown} from './page.stories.helpers'
 
 export default {title: 'Pages/Accounts/Received', ...pageMeta(AccountsPage), decorators: [wellKnown]}
 
@@ -145,5 +146,45 @@ export const AllTimeByTransfers: StoryObj = {
         expect(columnTexts(canvasElement, 'Transfers')[0]).toBe('3,420')
         await expect(canvas.queryByText('window boundaries are UTC days')).not.toBeInTheDocument()
         await expect(canvas.getByText('All other accounts')).toBeVisible()
+    },
+}
+
+export const ExtremeNumbers: StoryObj = {
+    ...dayWindowStory(
+        [
+            transferDay(PEOPLE[7], '2026-11-20', {inVol: MAX_U128, inCnt: 999_999}),
+            transferDay(acct(99), '2026-11-20', {inVol: PLANCK, inCnt: 1}),
+        ],
+        {tab: 'received'}
+    ),
+    play: async ({canvasElement}) => {
+        const [ring, table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(ring, table)
+        expect(columnTexts(canvasElement, 'Percentage')).toEqual(['99.99%', '<0.01%'])
+    },
+}
+
+// a genesis-only chain has no head timestamp, so bounded windows render empty cleanly
+export const GenesisHead: StoryObj = {
+    ...pageStory(
+        {
+            blocks: genesisBlocks,
+            accountDays: RECV_DAYS,
+        },
+        {searchParams: {tab: 'received'}}
+    ),
+    play: async ({canvas}) => {
+        await expect(canvas.getByText('No transfers in this window.')).toBeVisible()
+        await expect(canvas.queryByText('Top Accounts by NUMN Transfer Volume')).not.toBeInTheDocument()
+    },
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...dayWindowStory(RECV_DAYS, {tab: 'received', page: '99'}),
+    play: async ({canvas, canvasElement}) => {
+        const [ring, table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(ring, table)
+        await expect(canvas.getByText('No transfers in this window.')).toBeVisible()
+        expectPagersFit(canvasElement)
     },
 }

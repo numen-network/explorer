@@ -79,7 +79,7 @@ const chartViews = (root: HTMLElement) => within(within(root).getByRole('navigat
 
 export const ContractCalling: StoryObj = {
     ...analyzed(),
-    play: all(axesLegible, tooltipsInView, async ({canvasElement, userEvent}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement, userEvent}) => {
         expectPagersFit(canvasElement)
         expect(chartViews(canvasElement).map(l => [l.textContent, l.dataset.active])).toEqual([
             ['Contract Calling', 'true'],
@@ -140,7 +140,7 @@ export const ContractCalling: StoryObj = {
 
 export const GasUsed: StoryObj = {
     ...analyzed({}, {chart: 'gas'}),
-    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
         const {series} = chartOption(canvasElement)
         expect(series.map(s => [s.name, s.type])).toEqual([['Gas Used', 'bar']])
         const panel = analysisPanel(canvasElement)
@@ -153,7 +153,7 @@ export const GasUsed: StoryObj = {
 
 export const Fees: StoryObj = {
     ...analyzed({}, {chart: 'fees'}),
-    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
         const {series} = chartOption(canvasElement)
         expect(series.map(s => [s.name, s.type])).toEqual([['Fees', 'bar']])
         await noteAligned(canvasElement, 'summed over each UTC day · fees paid by direct calls')
@@ -164,47 +164,70 @@ export const Fees: StoryObj = {
 // an unknown chart key falls back to Contract Calling
 export const UnknownView: StoryObj = {
     ...analyzed({}, {chart: 'unknown'}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         await waitFor(() => expect(chartViews(canvasElement).find(l => l.dataset.active === 'true')?.textContent).toBe('Contract Calling'))
-    },
+    }),
 }
 
 // a single active day with zero failures, exact fees, and a self-caller paints the lone line point and omits failed suffixes
+const ONE_DAY_ROW = {...DAYS.at(-1)!, calls: 120, failedCalls: 0, callers: 2, gasUsed: '2500000', fees: '2500000000000000000'}
+
 export const OneDay: StoryObj = {
     ...analyzed({
-        contractDays: [{...DAYS.at(-1)!, calls: 120, failedCalls: 0, callers: 2, gasUsed: '2500000', fees: '2500000000000000000'}],
+        contractDays: [ONE_DAY_ROW],
         contractCallerDays: [
             {day: DAYS.at(-1)!.day, caller: contract, calls: 80},
             {day: DAYS.at(-1)!.day, caller: evmAddress(201), calls: 40},
         ],
     }),
-    play: async ({canvasElement}) => {
-        const panel = analysisPanel(canvasElement)
-        await lonePointsPainted({canvasElement: panel})
+    play: all(
+        cardsFit,
+        axesLegible,
+        async ({canvasElement}) => {
+            const panel = analysisPanel(canvasElement)
+            await lonePointsPainted({canvasElement: panel})
 
-        const summary = canvasElement.querySelector<HTMLElement>('[data-slot="contract-analysis-summary"]')!
-        expect(within(summary).getByText('120')).toBeVisible()
-        expect(within(summary).queryByText(/failed/)).toBeNull()
-        const feesCell = within(summary).getByText('Fees').nextElementSibling as HTMLElement
-        expect(feesCell.textContent).toBe('2.5 NUMN')
-        expect(feesCell.textContent).not.toContain('≈')
+            const summary = canvasElement.querySelector<HTMLElement>('[data-slot="contract-analysis-summary"]')!
+            expect(within(summary).getByText('120')).toBeVisible()
+            expect(within(summary).queryByText(/failed/)).toBeNull()
+            const feesCell = within(summary).getByText('Fees').nextElementSibling as HTMLElement
+            expect(feesCell.textContent).toBe('2.5 NUMN')
+            expect(feesCell.textContent).not.toContain('≈')
 
-        const [tipLines] = lastTooltipLines(panel)
-        expect(tipLines.some(l => l.includes('Failed'))).toBe(false)
+            const [tipLines] = lastTooltipLines(panel)
+            expect(tipLines.some(l => l.includes('Failed'))).toBe(false)
 
-        const details = canvasElement.querySelector<HTMLElement>('[data-slot="contract-calling-details"]')!
-        const bodyRows = [...details.querySelectorAll('tbody tr')] as HTMLElement[]
-        expect(bodyRows).toHaveLength(2)
-        expect(within(bodyRows[0]).getByText('self')).toHaveClass('text-dim')
-        expect(within(bodyRows[0]).queryByRole('link')).toBeNull()
-        expect(within(bodyRows[1]).getByRole('link')).toHaveAttribute('href', `/address/${evmAddress(201)}`)
-    },
+            const details = canvasElement.querySelector<HTMLElement>('[data-slot="contract-calling-details"]')!
+            const bodyRows = [...details.querySelectorAll('tbody tr')] as HTMLElement[]
+            expect(bodyRows).toHaveLength(2)
+            expect(within(bodyRows[0]).getByText('self')).toHaveClass('text-dim')
+            expect(within(bodyRows[0]).queryByRole('link')).toBeNull()
+            expect(within(bodyRows[1]).getByRole('link')).toHaveAttribute('href', `/address/${evmAddress(201)}`)
+        },
+        tooltipsInView
+    ),
+}
+
+export const OneDayGasUsed: StoryObj = {
+    ...analyzed({contractDays: [ONE_DAY_ROW]}, {chart: 'gas'}),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const [days] = categoriesIn(analysisPanel(canvasElement))
+        expect(days).toEqual([ONE_DAY_ROW.day])
+    }),
+}
+
+export const OneDayFees: StoryObj = {
+    ...analyzed({contractDays: [ONE_DAY_ROW]}, {chart: 'fees'}),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const [days] = categoriesIn(analysisPanel(canvasElement))
+        expect(days).toEqual([ONE_DAY_ROW.day])
+    }),
 }
 
 // custom non-empty date range filters chart/summary and propagates range and day params across switchers
 export const CustomDateRange: StoryObj = {
     ...analyzed({}, {after: DAYS[5].day, before: DAYS[15].day, day: DAYS[10].day}),
-    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
         const panel = analysisPanel(canvasElement)
         const [days] = categoriesIn(panel)
         expect(days[0]).toBe(DAYS[5].day)
@@ -245,7 +268,7 @@ export const QuietWindow: StoryObj = {
         },
         {r: '30'}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
         const panel = analysisPanel(canvasElement)
         await waitFor(() => expect(categoriesIn(panel)).toHaveLength(1))
         const [days] = categoriesIn(panel)
@@ -254,7 +277,7 @@ export const QuietWindow: StoryObj = {
         expect(within(summary).getAllByText('0').length).toBeGreaterThanOrEqual(2)
         const details = canvasElement.querySelector<HTMLElement>('[data-slot="contract-calling-details"]')!
         expect(within(details).getByRole('button', {name: 'Select UTC day'})).toHaveTextContent('2026-01-15')
-    },
+    }),
 }
 
 // a date range entirely before the contract was ever called hides summary and shows No Data
@@ -268,14 +291,14 @@ export const EmptyRange: StoryObj = {
         },
         {after: '2020-01-01', before: '2020-01-31'}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(canvasElement.querySelector('[data-slot="contract-analysis-summary"]')).toBeNull()
         const details = canvasElement.querySelector<HTMLElement>('[data-slot="contract-calling-details"]')!
         expect(within(details).getByText('No Data')).toBeVisible()
         expect(within(details).queryByRole('navigation', {name: 'pagination'})).toBeNull()
         // chart empty state plus Calling Overview (2) plus Details (1) all render No Data
         expect(within(canvasElement).getAllByText('No Data').length).toBeGreaterThanOrEqual(4)
-    },
+    }),
 }
 
 const SAME_MONTH_PAIR = (() => {
@@ -370,10 +393,53 @@ export const FutureBeforeClamped: StoryObj = {
 // a genesis-only head with no timestamp hides the summary and shows No Data even when ?before= is set
 export const GenesisHead: StoryObj = {
     ...analyzed({headTimestamp: null}, {after: '2026-01-01', before: '9999-12-31'}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const panel = analysisPanel(canvasElement)
         expect(canvasElement.querySelector('[data-slot="contract-analysis-summary"]')).toBeNull()
         expect(within(panel).getAllByText('No Data').length).toBeGreaterThanOrEqual(2)
         expect(within(panel).queryByRole('button', {name: 'Chart menu'})).toBeNull()
-    },
+    }),
+}
+
+// inverted custom bounds leave an empty chart without crashing
+export const InvertedRange: StoryObj = {
+    ...analyzed({}, {after: DAYS.at(-1)!.day, before: DAYS[0].day}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const panel = analysisPanel(canvasElement)
+        expect(canvasElement.querySelector('[data-slot="contract-analysis-summary"]')).toBeNull()
+        expect(within(panel).queryByRole('button', {name: 'Chart menu'})).toBeNull()
+        expect(within(panel).getAllByText('No Data').length).toBeGreaterThanOrEqual(1)
+    }),
+}
+
+// malformed custom dates fall back to the default 365D preset
+export const MalformedRange: StoryObj = {
+    ...analyzed({}, {after: 'not-a-date', before: '2026-99-99'}),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const panel = analysisPanel(canvasElement)
+        const activeRange = within(within(panel).getByRole('navigation', {name: 'Range'})).getAllByRole('link').find(l => l.dataset.active === 'true')
+        expect(activeRange?.textContent).toBe('365D')
+        const [days] = categoriesIn(panel)
+        expect(days).toHaveLength(30)
+    }),
+}
+
+// extreme u128 fees, huge gas totals, and INT_MAX calls stay legible on axes, summary, and tooltips across all widths
+const EXTREME_CONTRACT_DAYS = DAYS.slice(-3).map((d, i) => ({
+    ...d,
+    calls: 2_147_483_647 - i * 100_000_000,
+    failedCalls: 1_000_000_000,
+    callers: 500_000_000,
+    gasUsed: '999999999999999999999',
+    fees: (2n ** 128n - 1n).toString(),
+}))
+
+export const ExtremeBigIntValues: StoryObj = {
+    ...analyzed({contractDays: EXTREME_CONTRACT_DAYS}),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const summary = canvasElement.querySelector<HTMLElement>('[data-slot="contract-analysis-summary"]')!
+        expect(within(summary).getByText('3,000,000,000 failed')).toBeVisible()
+        const [days] = categoriesIn(analysisPanel(canvasElement))
+        expect(days).toHaveLength(3)
+    }),
 }

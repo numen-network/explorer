@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {shortHash} from '@/lib/format'
 import {EVERY_HOLDING, evmTx, holding, holdings, NOT_HELD, token, units, WTMR} from '../../../../../mock/fixtures/evm.js'
-import {expectPagersFit, tabCount, tokenLabels} from '../../../../.storybook/fit'
+import {all, cardsFit, expectPagersFit, tabCount, tokenLabels} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import EvmAddressPage from './page'
 import {addressPage, alice, everyTx} from './page.stories.helpers'
@@ -23,7 +23,7 @@ const expectHoldingsPager = (root: Element, page: string) => {
 
 export const EoaEveryCase: StoryObj = {
     ...addressPage(alice, {txs: [evmTx(999_990, 0, everyTx[0])], holdings: EVERY_HOLDING}, HOLDINGS_TAB),
-    play: async ({canvasElement}) =>
+    play: all(cardsFit, async ({canvasElement}) =>
         expect(tokenLabels(canvasElement)).toEqual([
             'A token name long enough to crowd its balance off a phone screen',
             'Comet Points',
@@ -35,7 +35,8 @@ export const EoaEveryCase: StoryObj = {
             'Spectral Shard',
             'Wrapped WTMR',
             shortHash(token(2).id),
-        ]),
+        ])
+    ),
 }
 
 export const EoaOne: StoryObj = {
@@ -81,8 +82,16 @@ export const EoaPage2: StoryObj = {
 
 export const EoaLastPage: StoryObj = {
     ...addressPage(alice, {txs: [evmTx(999_990, 0, everyTx[0])], holdings: manyHoldings}, {...HOLDINGS_TAB, page: lastPage(manyHoldings.length)}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(10)
         expectHoldingsPager(canvasElement, '3')
-    },
+    }),
+}
+
+export const EoaEmptyPastLastPage: StoryObj = {
+    ...addressPage(alice, {txs: [evmTx(999_990, 0, everyTx[0])], holdings: manyHoldings}, {...HOLDINGS_TAB, page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('None')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
 }

@@ -656,3 +656,78 @@ export const CallingOverviewEmpty: StoryObj = {
         expect(within(card).getByText('Calling Accounts').parentElement!.textContent).toContain('0')
     }),
 }
+
+// a genesis-only head with null timestamp omits the 30-day calling overview window and shows No Data
+export const CallingOverviewGenesisHead: StoryObj = {
+    ...addressPage(contract, {
+        created: [deploy],
+        headTimestamp: null,
+        contractMethodDays: [{day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.transfer, calls: 100, failedCalls: 0}],
+        contractCallerDays: [{day: OVERVIEW_DAYS.at(-1)!.day, caller: alice, calls: 100}],
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const card = canvasElement.querySelector<HTMLElement>('[data-slot="calling-overview"]')!
+        expect(within(card).getAllByText('No Data')).toHaveLength(2)
+    }),
+}
+
+// long overloaded method names, INT_MAX call counts, and long labeled callers stay inside Calling Overview at 320px
+const extremeAbi = parseAbi([
+    'function executeCrossChainLiquidityRebalanceAndSettlement(uint256 epoch)',
+    'function executeCrossChainLiquidityRebalanceAndSettlement(uint256 epoch, address recipient)',
+])
+const extremeSel1 = toFunctionSelector(extremeAbi[0]).toLowerCase()
+const extremeSel2 = toFunctionSelector(extremeAbi[1]).toLowerCase()
+
+export const CallingOverviewExtremes: StoryObj = {
+    ...addressPage(
+        contract,
+        {
+            created: [deploy],
+            headTimestamp: HEAD_ISO,
+            contractMethodDays: [
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: extremeSel1, calls: 2_147_483_647, failedCalls: 123_456},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: extremeSel2, calls: 1_000_000_000, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.swapExactETHForTokens, calls: 500_000_000, failedCalls: 0},
+            ],
+            contractCallerDays: [
+                {day: OVERVIEW_DAYS.at(-1)!.day, caller: BRIDGE_EVM, calls: 2_147_483_647},
+                {day: OVERVIEW_DAYS.at(-1)!.day, caller: BRIDGE_DEPLOYER, calls: 1_000_000_000},
+                {day: OVERVIEW_DAYS.at(-1)!.day, caller: alice, calls: 500_000_000},
+            ],
+        },
+        {},
+        [sourcify({body: {match: 'exact_match', abi: extremeAbi}}), fourbyte()]
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const card = canvasElement.querySelector<HTMLElement>('[data-slot="calling-overview"]')!
+        const methodRows = within(within(card).getByRole('list', {name: 'Methods Distribution'})).getAllByRole('listitem')
+        expect(methodRows).toHaveLength(3)
+        expect(methodRows[0].textContent).toContain(`executeCrossChainLiquidityRebalanceAndSettlement (${extremeSel1})`)
+        const callerRows = within(within(card).getByRole('list', {name: 'TOP 5 Accounts'})).getAllByRole('listitem')
+        expect(callerRows).toHaveLength(3)
+        expect(callerRows[0].textContent).toContain('Hyperlane Bridge')
+    }),
+}
+
+// a contract with no deployment metadata and no activity blocks hides Deployment Information and dashes First Seen and Latest Activity
+export const ContractNoDeploymentMeta: StoryObj = {
+    ...addressPage(contract, {
+        contractInfo: {
+            id: contract,
+            deployer: null,
+            deployBlock: null,
+            deployTimestamp: null,
+            deployTx: null,
+            lastCallBlock: null,
+            lastCallTimestamp: null,
+        },
+        evmAddress: null,
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const card = overviewCard(canvasElement)
+        expect(within(card).queryByText('Deployment Information')).toBeNull()
+        expect(overviewValue(canvasElement, 'First Seen').textContent).toBe('—')
+        expect(overviewValue(canvasElement, 'Latest Activity').textContent).toBe('—')
+    }),
+}

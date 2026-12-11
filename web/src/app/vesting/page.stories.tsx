@@ -272,3 +272,76 @@ export const LastPage: StoryObj = {
         await expect(canvas.getByRole('link', {name: /page 3$/})).toHaveAttribute('aria-current', 'page')
     }),
 }
+
+export const EmptyPastLastPage: StoryObj = {
+    ...vestingStory(MANY_VESTING, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('No vesting accounts yet.')).toBeInTheDocument()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+// empty schedule list disables row expansion, zero perBlock avoids division by zero, and inLock below stillVesting clamps unlockable at zero
+const EDGE_SCHEDULES: MockVestingAccount[] = [
+    vestingAccount(bare(240), 1_000, [{locked: numn(1_000), perBlock: '0', startingBlock: HEAD - 500}]),
+    vestingAccount(bare(241), 500, []),
+    vestingAccount(bare(242), 100, [sched(1_000, 1, HEAD - 200)]),
+]
+
+export const EdgeScheduleStates: StoryObj = {
+    ...vestingStory(EDGE_SCHEDULES),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(columnTexts(canvasElement, 'In lock')).toEqual(['1,000 NUMN', '500 NUMN', '100 NUMN'])
+        expect(columnTexts(canvasElement, 'Total')).toEqual(['1,000 NUMN', '0 NUMN', '1,000 NUMN'])
+        expect(columnTexts(canvasElement, 'Schedules')).toEqual(['1', '0', '1'])
+        expect(columnTexts(canvasElement, 'Unlockable *')).toEqual(['0 NUMN', '500 NUMN', '0 NUMN'])
+        expect(columnTexts(canvasElement, 'Still vesting *')).toEqual(['1,000 NUMN', '0 NUMN', '800 NUMN'])
+        // only rows with schedules expose an expand button
+        const bodyRows = [...canvasElement.querySelectorAll('tbody tr')] as HTMLElement[]
+        expect(within(bodyRows[0]).getByRole('button', {name: 'expand'})).toBeVisible()
+        expect(within(bodyRows[1]).queryByRole('button', {name: 'expand'})).toBeNull()
+        expect(within(bodyRows[2]).getByRole('button', {name: 'expand'})).toBeVisible()
+        await userEvent.click(within(bodyRows[0]).getByRole('button', {name: 'expand'}))
+        const nested = canvasElement.querySelector('tbody table') as HTMLElement
+        expect(columnTexts(nested, 'Per block')).toEqual(['0 NUMN'])
+        expect(columnTexts(nested, 'Fully vested at')).toEqual([`#${(HEAD - 500).toLocaleString('en-US')}`])
+        expect(canvas.getByText('* computed from on-chain data, not raw on-chain data')).toBeInTheDocument()
+    }),
+}
+
+// an unrecognised order falls back to descending
+export const InvalidOrderFallback: StoryObj = {
+    ...vestingStory(MANY_VESTING, {order: 'bogus'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(columnTexts(canvasElement, 'In lock').slice(0, 2)).toEqual(['500K NUMN', '490K NUMN'])
+        expect(canvas.getByRole('link', {name: 'In lock'})).toHaveAttribute('href', '/vesting?order=asc')
+    }),
+}
+
+// search matches sub-identity names, usernames, and raw 0x hex account ids
+const NAMED_SEARCH_ROWS: MockVestingAccount[] = [
+    {...vestingAccount(bare(250), 900, [PARTIAL]), identitySubName: 'treasury-ops'},
+    {...vestingAccount(bare(251), 800, [PARTIAL]), username: 'vested.numen'},
+    vestingAccount(bare(252), 700, [PARTIAL]),
+]
+
+export const SearchBySubName: StoryObj = {
+    ...vestingStory(NAMED_SEARCH_ROWS, {q: 'treasury-ops'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'In lock')).toEqual(['900 NUMN'])
+    }),
+}
+
+export const SearchByUsername: StoryObj = {
+    ...vestingStory(NAMED_SEARCH_ROWS, {q: 'vested.numen'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'In lock')).toEqual(['800 NUMN'])
+    }),
+}
+
+export const SearchByHex: StoryObj = {
+    ...vestingStory(NAMED_SEARCH_ROWS, {q: NAMED_SEARCH_ROWS[2].id.toUpperCase().replace('0X', '0x')}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'In lock')).toEqual(['700 NUMN'])
+    }),
+}

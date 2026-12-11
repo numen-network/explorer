@@ -1,11 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {EVERY_PAYOUT, payout, payouts} from '../../../../../mock/fixtures/accounts.js'
+import {EVERY_PAYOUT, MAX_U128, payout, payouts} from '../../../../../mock/fixtures/accounts.js'
 import {numn} from '../../../../../mock/fixtures.js'
-import {columnTexts, filterChips} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit, filterChips} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
-import {wellKnown, story, voting, summaries} from './page.stories.helpers'
+import {wellKnown, story, voting, summaries, activePage, pagerHrefs} from './page.stories.helpers'
 
 export default {title: 'Pages/Account/Governance | Treasury', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
@@ -48,6 +48,49 @@ export const SourceFilteredEmpty: StoryObj = {
 
 const manyPayouts = payouts(25)
 
-export const Many = story({account: voting(numn(1_000)), payouts: manyPayouts}, {tab: 'treasury'})
+export const Many: StoryObj = {
+    ...story({account: voting(numn(1_000)), payouts: manyPayouts}, {tab: 'treasury'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe('1')
+        expect(columnTexts(canvasElement, 'Source')).toHaveLength(20)
+        expect(pagerHrefs(canvasElement).length).toBeGreaterThan(0)
+        expectPagersFit(canvasElement)
+    }),
+}
 
-export const LastPage = story({account: voting(numn(1_000)), payouts: manyPayouts}, {tab: 'treasury', page: lastPage(manyPayouts.length)})
+export const LastPage: StoryObj = {
+    ...story({account: voting(numn(1_000)), payouts: manyPayouts}, {tab: 'treasury', page: lastPage(manyPayouts.length)}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe('2')
+        expect(columnTexts(canvasElement, 'Source')).toHaveLength(5)
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...story({account: voting(numn(1_000)), payouts: manyPayouts}, {tab: 'treasury', page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No payments yet.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+// an unrecognised source query value falls back to All
+export const InvalidSourceFallback: StoryObj = {
+    ...story({account: voting(numn(1_000)), payouts: EVERY_PAYOUT}, {tab: 'treasury', source: 'bogus'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(filterChips(canvasElement, 'Source')).toEqual(['[All 7]', 'Spends 2', 'Bounties 3', 'Child bounties 2'])
+        expect(columnTexts(canvasElement, 'Source')).toHaveLength(7)
+    }),
+}
+
+// u128 max totals across every treasury bucket stay inside the summary tile across every viewport width
+const EXTREME_PAYOUTS = EVERY_PAYOUT.slice(0, 4).map(p => ({...p, amount: MAX_U128}))
+
+export const ExtremeTotals: StoryObj = {
+    ...story({account: voting(numn(1_000)), payouts: EXTREME_PAYOUTS}, {tab: 'treasury'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(summaries(canvasElement)).toHaveLength(1)
+        expect(columnTexts(canvasElement, 'Source')).toHaveLength(4)
+    }),
+}

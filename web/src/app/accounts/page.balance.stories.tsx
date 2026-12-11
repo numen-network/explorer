@@ -147,3 +147,13 @@ export const NeverActive: StoryObj = {
     ...balanceStory([{...balanceRow(acct(21), numn(5), 0), nonce: 0, lastActiveBlock: null}]),
     play: async ({canvasElement}) => expect(columnTexts(canvasElement, 'Last active')).toEqual(['']),
 }
+
+export const EmptyPastLastPage: StoryObj = {
+    ...balanceStory([], {total: 45, searchParams: {page: '99'}}),
+    play: async ({canvas, canvasElement}) => {
+        const [table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(table)
+        await expect(canvas.getByText('None')).toBeVisible()
+        expectPagersFit(canvasElement)
+    },
+}

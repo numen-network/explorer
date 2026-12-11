@@ -36,7 +36,11 @@ export const PopulatedOverview: StoryObj = {
 }
 
 export const IdentitiesExtremeCounts: StoryObj = {
-    ...identities(MANY, {counts: {direct: 2_147_483_647, good: 1_234_567_890, bad: 98_765_432, both: 1_234_567, subs: 1_000_000}}),
+    ...identities(MANY, {
+        counts: {direct: 2_147_483_647, good: 1_234_567_890, bad: 98_765_432, both: 1_234_567, subs: 1_000_000},
+        registrarCounts: {total: 12_345, retired: 1_234},
+        pendingCount: 987_654,
+    }),
     play: all(cardsFit, async ({canvasElement}) => {
         expect(tileText(canvasElement, 'Direct identities')).toEqual([
             'Direct identities',
@@ -44,6 +48,15 @@ export const IdentitiesExtremeCounts: StoryObj = {
             'Sub identities',
             '1,000,000',
             '1,233,333,323 · verified815,384,892 · unverified98,765,432 · flagged',
+        ])
+        const latest = HEAD - 3_000
+        const latestLabel = `#${latest.toLocaleString('en-US')}`
+        expect(tileText(canvasElement, 'Registrars').map(s => s!.trim())).toEqual([
+            'Registrars',
+            '11,111',
+            'Pending requests',
+            '987,654',
+            `1,234 · retired${latestLabel} · latest judgement`,
         ])
     }),
 }

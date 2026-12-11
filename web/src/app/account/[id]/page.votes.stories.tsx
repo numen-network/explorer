@@ -17,11 +17,11 @@ import {
     voteActionRows,
     voteRows,
 } from '../../../../../mock/fixtures/accounts.js'
-import {chainInfo, HEAD, numn, PEOPLE, person} from '../../../../../mock/fixtures.js'
-import {all, cardsFit, columnTexts, expectFits, filterChips, filterOptions} from '../../../../.storybook/fit'
+import {chainInfo, HEAD, numn, paged, PEOPLE, person} from '../../../../../mock/fixtures.js'
+import {all, cardsFit, columnTexts, expectFits, expectPagersFit, filterChips, filterOptions, tooltipsInView} from '../../../../.storybook/fit'
 import {lastPage, pageMeta, pageStory} from '../../../../.storybook/page'
 import AccountPage from './page'
-import {wellKnown, build, story, voting, votingTile, recordLegend, recordTip, RECORD_LEGEND, viewOptions, pagerHrefs, type Spec} from './page.stories.helpers'
+import {wellKnown, build, story, voting, votingTile, recordLegend, recordTip, RECORD_LEGEND, viewOptions, activePage, pagerHrefs, type Spec} from './page.stories.helpers'
 
 export default {title: 'Pages/Account/Governance | Votes', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
@@ -38,11 +38,36 @@ export const DirectOne: StoryObj = {
 
 const manyVotes = [...voteRows(), ...Array.from({length: 35}, (_, i) => vote(i + 10, {referendum: poll(47 - i, 'Ongoing', null)}))]
 
-export const DirectMany = story({account: voting(numn(250_000)), votes: manyVotes}, {tab: 'votes'})
+const expectPagedView = (page: string, expectedRows: number) =>
+    all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe(page)
+        expect(columnTexts(canvasElement, 'Referendum')).toHaveLength(expectedRows)
+        expect(pagerHrefs(canvasElement).length).toBeGreaterThan(0)
+        expectPagersFit(canvasElement)
+    })
 
-export const DirectPage2 = story({account: voting(numn(250_000)), votes: manyVotes}, {tab: 'votes', page: '2'})
+export const DirectMany: StoryObj = {
+    ...story({account: voting(numn(250_000)), votes: manyVotes}, {tab: 'votes'}),
+    play: expectPagedView('1', 20),
+}
 
-export const DirectLastPage = story({account: voting(numn(250_000)), votes: manyVotes}, {tab: 'votes', page: lastPage(manyVotes.length)})
+export const DirectPage2: StoryObj = {
+    ...story({account: voting(numn(250_000)), votes: manyVotes}, {tab: 'votes', page: '2'}),
+    play: expectPagedView('2', 20),
+}
+
+export const DirectLastPage: StoryObj = {
+    ...story({account: voting(numn(250_000)), votes: manyVotes}, {tab: 'votes', page: lastPage(manyVotes.length)}),
+    play: expectPagedView('3', 5),
+}
+
+export const DirectEmptyPastLastPage: StoryObj = {
+    ...story({account: voting(numn(250_000)), votes: manyVotes}, {tab: 'votes', page: '99'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(within(canvasElement).getByRole('table').querySelector('tbody td')!.textContent).toBe('None')
+        expectPagersFit(canvasElement)
+    }),
+}
 
 // votes cast in one block list the newest referendum first, #10 between #11 and #9
 export const DirectInOneBlock: StoryObj = {
@@ -53,7 +78,7 @@ export const DirectInOneBlock: StoryObj = {
 // nine standing votes over 14 referenda open in the window, the removed #8 left out
 export const Summary: StoryObj = {
     ...story({account: voting(numn(250_000)), votes: voteRows(), counts: {referenda: 14}}, {tab: 'votes'}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const tile = votingTile(canvasElement)
         expect(Object.keys(tile)).toEqual(['Referenda', 'Participation (180d)', 'Votes'])
         expect(tile).toEqual({
@@ -61,7 +86,7 @@ export const Summary: StoryObj = {
             'Participation (180d)': {total: '64.28%', Direct: ['64.28%'], Delegated: ['0.00%']},
             Votes: {total: '≈1.53M NUMN', Direct: ['≈1.53M NUMN', '100.00%'], Received: ['0 NUMN', '0.00%'], Delegated: ['0 NUMN', '0.00%']},
         })
-    },
+    }),
 }
 
 // the account votes itself, carries delegations and delegates on other tracks
@@ -166,7 +191,7 @@ export const Record: StoryObj = {
         },
         {tab: 'votes'}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, tooltipsInView, async ({canvasElement}) => {
         expect(recordLegend(canvasElement)).toEqual(RECORD_LEGEND)
         const tip = await recordTip(canvasElement)
         expect([6, 9, 11].map(tip)).toEqual([
@@ -213,7 +238,7 @@ export const Record: StoryObj = {
         expect([13, 14, 19].map(i => tip(i).Vote)).toEqual(['Aye', 'Aye', 'No vote'])
         expect(tip(13).Delegate).toBe('Orbit Labs')
         expect(tip(14).Delegate).toBe(shortAddr(ss58Encode(PEOPLE[2].id, chainInfo.ss58)))
-    },
+    }),
 }
 
 // the delegated votes a referendum counts reach the account's standard vote
@@ -258,10 +283,19 @@ export const DirectTypeFilteredEmpty: StoryObj = {
         },
         {params: {id: SUBJECT}, searchParams: {tab: 'votes', type: 'abstain'}}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(filterChips(canvasElement, 'Type')).toEqual(['All 2', 'Aye 1', 'Nay 1', '[Abstain 0]'])
         expect(within(canvasElement).getByRole('table').querySelector('tbody td')!.textContent).toBe('None')
-    },
+    }),
+}
+
+// an unrecognised type query parameter falls back to All on direct votes
+export const DirectInvalidTypeFallback: StoryObj = {
+    ...story({account: voting(numn(250_000)), votes: voteRows()}, {tab: 'votes', type: 'bogus'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(filterChips(canvasElement, 'Type')).toEqual(['[All 10]', 'Aye 4', 'Nay 4', 'Split 1', 'Abstain 1'])
+        expect(columnTexts(canvasElement, 'Referendum')).toHaveLength(10)
+    }),
 }
 
 // an unavailable view falls back to the first populated view, omits zero-count
@@ -283,7 +317,12 @@ export const ViewFallbackAndLinks: StoryObj = {
 
 // --- Direct vote history ---
 
-export const DirectHistoryOne = story({account: voting(numn(1_000)), votes: [vote(0)], voteActions: [voteAction(0)]}, {tab: 'votes', view: 'direct-history'})
+export const DirectHistoryOne: StoryObj = {
+    ...story({account: voting(numn(1_000)), votes: [vote(0)], voteActions: [voteAction(0)]}, {tab: 'votes', view: 'direct-history'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Action')).toEqual(['Voted Aye'])
+    }),
+}
 
 // each decision and conviction label, a removal, and a vote carrying 4,500 NUMN of delegated votes
 export const DirectHistoryEveryCase: StoryObj = {
@@ -365,9 +404,15 @@ export const DirectHistoryMany: StoryObj = {
     },
 }
 
-export const DirectHistoryPage2 = story({account: voting(numn(250_000)), votes: [vote(0)], voteActions: manyVoteActions}, {tab: 'votes', view: 'direct-history', page: '2'})
+export const DirectHistoryPage2: StoryObj = {
+    ...story({account: voting(numn(250_000)), votes: [vote(0)], voteActions: manyVoteActions}, {tab: 'votes', view: 'direct-history', page: '2'}),
+    play: expectPagedView('2', 20),
+}
 
-export const DirectHistoryLastPage = story({account: voting(numn(250_000)), votes: [vote(0)], voteActions: manyVoteActions}, {tab: 'votes', view: 'direct-history', page: lastPage(manyVoteActions.length)})
+export const DirectHistoryLastPage: StoryObj = {
+    ...story({account: voting(numn(250_000)), votes: [vote(0)], voteActions: manyVoteActions}, {tab: 'votes', view: 'direct-history', page: lastPage(manyVoteActions.length)}),
+    play: expectPagedView('3', 5),
+}
 
 // --- Delegated votes ---
 
@@ -396,29 +441,56 @@ const delegatedPage = (list: DelegatedVoteRow[], searchParams: Record<string, st
     pageStory(
         {
             ...build({account: voting(numn(5_000)), delegatedVotesOut: list, ...extra}),
-            delegatedVotes: ({where}: {where?: DelegatedWhere}) => (where?.delegator ? matchDelegated(list, where) : []),
+            delegatedVotes: (args: {where?: DelegatedWhere; limit: number; offset?: number}) => {
+                if (!args.where?.delegator) return []
+                const matched = matchDelegated(list, args.where)
+                return args.where.removed_eq === false ? matched : paged(matched)(args)
+            },
             delegatedVotesConnection: ({where}: {where?: DelegatedWhere}) => ({totalCount: matchDelegated(list, where).length}),
         },
         {params: {id: SUBJECT}, searchParams: {tab: 'votes', view: 'delegated', ...searchParams}}
     )
 
-export const DelegatedOne = story({account: voting(numn(5_000)), delegatedVotesOut: [delegatedVoteOut(0, 'Ongoing')]}, {tab: 'votes', view: 'delegated'})
+export const DelegatedOne: StoryObj = {
+    ...delegatedPage([delegatedVoteOut(0, 'Ongoing')]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Referendum')).toHaveLength(1)
+    }),
+}
 
-export const DelegatedMany = story({account: voting(numn(5_000)), delegatedVotesOut: manyDelegated}, {tab: 'votes', view: 'delegated'})
+export const DelegatedMany: StoryObj = {
+    ...delegatedPage(manyDelegated),
+    play: expectPagedView('1', 20),
+}
 
-export const DelegatedPage2 = story({account: voting(numn(5_000)), delegatedVotesOut: manyDelegated}, {tab: 'votes', view: 'delegated', page: '2'})
+export const DelegatedPage2: StoryObj = {
+    ...delegatedPage(manyDelegated, {page: '2'}),
+    play: expectPagedView('2', 20),
+}
 
-export const DelegatedLastPage = story({account: voting(numn(5_000)), delegatedVotesOut: manyDelegated}, {tab: 'votes', view: 'delegated', page: lastPage(manyDelegated.length)})
+export const DelegatedLastPage: StoryObj = {
+    ...delegatedPage(manyDelegated, {page: lastPage(manyDelegated.length)}),
+    play: expectPagedView('3', 5),
+}
+
+export const DelegatedEmptyPastLastPage: StoryObj = {
+    ...delegatedPage(manyDelegated, {page: '99'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(within(canvasElement).getByRole('table').querySelector('tbody td')!.textContent).toBe('None')
+        expectPagersFit(canvasElement)
+    }),
+}
 
 // delegated-only totals: every outcome counts, the row taken off the tally stays listed and leaves the figures
 export const SummaryDelegatedOnly: StoryObj = {
     ...story({account: voting(numn(5_000)), delegatedVotesOut: [...delegatedStatusRows(), delegatedVoteOut(6, 'Ongoing', {removed: true})], counts: {referenda: 10}}, {tab: 'votes', view: 'delegated'}),
-    play: async ({canvasElement}) =>
+    play: all(cardsFit, async ({canvasElement}) =>
         expect(votingTile(canvasElement)).toEqual({
             Votes: {total: '80K NUMN', Direct: ['0 NUMN', '0.00%'], Received: ['0 NUMN', '0.00%'], Delegated: ['80K NUMN', '100.00%']},
             Referenda: {total: '6', Direct: ['0', '0.00%'], Delegated: ['6', '100.00%']},
             'Participation (180d)': {total: '60.00%', Direct: ['0.00%'], Delegated: ['60.00%']},
-        }),
+        })
+    ),
 }
 
 // all 6 referendum statuses, both sides, named and address-only delegates, an untitled referendum, and a removed row
@@ -434,7 +506,7 @@ const everyDelegatedCaseRows = () => [
 
 export const DelegatedEveryCase: StoryObj = {
     ...delegatedPage(everyDelegatedCaseRows()),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(await filterOptions(canvasElement, 'Type')).toEqual(['[All 7]', 'Aye 4', 'Nay 3'])
         expect(await filterOptions(canvasElement, 'Delegate')).toEqual(['[All 7]', 'Orbit Labs 4', `${PLAIN_NAME} 3`])
         expect(columnTexts(canvasElement, 'Referendum')).toEqual([
@@ -451,7 +523,7 @@ export const DelegatedEveryCase: StoryObj = {
         expect(columnTexts(canvasElement, 'Vote')).toEqual(['Aye', 'Nay', 'Aye', 'Nay', 'Aye', 'Nay', 'Aye'])
         const removedCell = within(canvasElement).getByText('removed').parentElement!
         expect(removedCell).toHaveClass('opacity-50')
-    },
+    }),
 }
 
 // filtering by Nay keeps unfiltered Type counts, narrows Delegate counts, and shows only Nay rows
@@ -508,19 +580,46 @@ export const DelegatedDelegateInvalidFallback: StoryObj = {
 // combining Nay with a delegate who only voted Aye cross-narrows counts, keeps the 0-count delegate selected, and renders the empty table row
 export const DelegatedFilteredEmpty: StoryObj = {
     ...delegatedPage(byDelegate(), {type: 'nay', delegate: ss58Encode(person(2).id, chainInfo.ss58)}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(await filterOptions(canvasElement, 'Type')).toEqual(['All 1', 'Aye 1', '[Nay 0]'])
         expect(await filterOptions(canvasElement, 'Delegate')).toEqual(['All 1', 'Orbit Labs 1', `[${PLAIN_NAME} 0]`])
         expect(within(canvasElement).getByRole('combobox', {name: 'Delegate'})).toHaveTextContent(PLAIN_NAME)
         expect(within(canvasElement).getByRole('table').querySelector('tbody td')!.textContent).toBe('None')
-    },
+    }),
+}
+
+// a valid SS58 delegate address with zero votes stays selected at count 0 and renders the empty table row
+const UNSEEN_DELEGATE_ADDR = ss58Encode(person(5).id, chainInfo.ss58)
+const UNSEEN_DELEGATE_SHORT = shortAddr(UNSEEN_DELEGATE_ADDR)
+
+export const DelegatedUnseenValidDelegate: StoryObj = {
+    ...delegatedPage(byDelegate(), {delegate: UNSEEN_DELEGATE_ADDR}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(await filterOptions(canvasElement, 'Delegate')).toEqual(['All 3', 'Orbit Labs 2', `${PLAIN_NAME} 1`, `[${UNSEEN_DELEGATE_SHORT} 0]`])
+        expect(within(canvasElement).getByRole('combobox', {name: 'Delegate'})).toHaveTextContent(UNSEEN_DELEGATE_SHORT)
+        expect(within(canvasElement).getByRole('table').querySelector('tbody td')!.textContent).toBe('None')
+    }),
+}
+
+// an unrecognised type query parameter falls back to All on delegated votes
+export const DelegatedInvalidTypeFallback: StoryObj = {
+    ...delegatedPage(everyDelegatedCaseRows(), {type: 'bogus'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(await filterOptions(canvasElement, 'Type')).toEqual(['[All 7]', 'Aye 4', 'Nay 3'])
+        expect(columnTexts(canvasElement, 'Referendum')).toHaveLength(7)
+    }),
 }
 
 // --- Delegated vote history ---
 
 const manyDelegatedHistory = Array.from({length: 45}, (_, i) => delegatedVoteAction(i))
 
-export const DelegatedHistoryOne = story({account: voting(numn(5_000)), delegatedVoteActions: [delegatedVoteAction(0)]}, {tab: 'votes', view: 'delegated-history'})
+export const DelegatedHistoryOne: StoryObj = {
+    ...story({account: voting(numn(5_000)), delegatedVoteActions: [delegatedVoteAction(0)]}, {tab: 'votes', view: 'delegated-history'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Referendum')).toHaveLength(1)
+    }),
+}
 
 // each event that can change a delegated vote, named and address-only delegates,
 // an untitled referendum, and removed markers
@@ -547,11 +646,20 @@ export const DelegatedHistoryEveryAction: StoryObj = {
     },
 }
 
-export const DelegatedHistoryMany = story({account: voting(numn(5_000)), delegatedVoteActions: manyDelegatedHistory}, {tab: 'votes', view: 'delegated-history'})
+export const DelegatedHistoryMany: StoryObj = {
+    ...story({account: voting(numn(5_000)), delegatedVoteActions: manyDelegatedHistory}, {tab: 'votes', view: 'delegated-history'}),
+    play: expectPagedView('1', 20),
+}
 
-export const DelegatedHistoryPage2 = story({account: voting(numn(5_000)), delegatedVoteActions: manyDelegatedHistory}, {tab: 'votes', view: 'delegated-history', page: '2'})
+export const DelegatedHistoryPage2: StoryObj = {
+    ...story({account: voting(numn(5_000)), delegatedVoteActions: manyDelegatedHistory}, {tab: 'votes', view: 'delegated-history', page: '2'}),
+    play: expectPagedView('2', 20),
+}
 
-export const DelegatedHistoryLastPage = story({account: voting(numn(5_000)), delegatedVoteActions: manyDelegatedHistory}, {tab: 'votes', view: 'delegated-history', page: lastPage(manyDelegatedHistory.length)})
+export const DelegatedHistoryLastPage: StoryObj = {
+    ...story({account: voting(numn(5_000)), delegatedVoteActions: manyDelegatedHistory}, {tab: 'votes', view: 'delegated-history', page: lastPage(manyDelegatedHistory.length)}),
+    play: expectPagedView('3', 5),
+}
 
 // u128 max voting power across all three roles fits VotingTile columns at every width and keeps proportional bar segments past 32-bit float max
 const SIX_U128 = String(6n * BigInt(MAX_U128))

@@ -10,6 +10,9 @@ export const PINNED_HEAD_AT = '2026-11-20T12:00:00.000Z'
 export const pinnedBlocks = ({where}: {where?: {height_eq?: number}} = {}) =>
     where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height: HEAD, timestamp: PINNED_HEAD_AT, specVersion: 10200}]
 
+export const genesisBlocks = ({where}: {where?: {height_eq?: number}} = {}) =>
+    where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height: 0, timestamp: null, specVersion: 10200}]
+
 export const wellKnown: Decorator = Story => (
     <WellKnownProvider treasury={ss58Encode(chainInfo.treasuryAccount, chainInfo.ss58)} prime={ss58Encode(PRIME_KEY.id, chainInfo.ss58)} evmChainId={chainInfo.evmChainId}>
         <Story />

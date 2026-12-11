@@ -1,9 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
 import {expect, screen, waitFor, within} from 'storybook/test'
-import {account, chainInfo} from '../../../../mock/fixtures.js'
+import {account, acct, chainInfo, identity} from '../../../../mock/fixtures.js'
 import {validatorEveryStep} from '../../../../mock/fixtures/accounts.js'
-import {filterOptions} from '../../../.storybook/fit'
+import {all, cardsFit, expectPagersFit, expectTimesFit, filterOptions} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import ValidatorsPage from './page'
 import {GENESIS, history, withAccount} from './page.stories.helpers'
@@ -62,7 +62,8 @@ export const One: StoryObj = {
 // every Validator event, unknown-method fallback, both kick reasons, named and bare accounts, and both genesis shapes
 export const EveryStep: StoryObj = {
     ...history(everyStep),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectTimesFit(canvasElement)
         await expect(labels(canvasElement)).toEqual([
             'Validator slashed',
             'Kicked',
@@ -88,7 +89,7 @@ export const EveryStep: StoryObj = {
         await expect(within(items[12]).getByText('No')).toBeVisible()
         expect(within(items[12]).queryByText('Amount')).toBeNull()
         expect(within(items[12]).queryByText('Lock expiry')).toBeNull()
-    },
+    }),
 }
 
 // a network with no genesis time in the config omits the genesis step timestamp
@@ -155,6 +156,37 @@ export const NoMatch: StoryObj = {
     },
 }
 
-export const Many = history(many)
+export const Many: StoryObj = {
+    ...history(many),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-current="page"]')?.textContent).toBe('1')
+        expect(timelineItems(canvasElement)).toHaveLength(20)
+        expectPagersFit(canvasElement)
+    }),
+}
 
-export const LastPage = history(many, {page: lastPage(many.length)})
+export const LastPage: StoryObj = {
+    ...history(many, {page: lastPage(many.length)}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-current="page"]')?.textContent).toBe('3')
+        expect(timelineItems(canvasElement)).toHaveLength(5)
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...history(many, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('None')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+// widest 32-char display name on a timeline row stays inside the card across every viewport width
+export const LongName: StoryObj = {
+    ...history([{...MAINNET[4], account: acct(1, identity('W'.repeat(32), {judgements: ['KnownGood']}))}]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectTimesFit(canvasElement)
+        expect(timelineItems(canvasElement)).toHaveLength(1)
+    }),
+}

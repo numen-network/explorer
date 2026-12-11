@@ -5,7 +5,7 @@ import {acct, issuance, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {columnTexts, expectAddressForm, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import AccountsPage from './page'
-import {dayWindowStory, pinnedBlocks, transferAllRow, transferDay, wellKnown} from './page.stories.helpers'
+import {dayWindowStory, genesisBlocks, pinnedBlocks, transferAllRow, transferDay, wellKnown} from './page.stories.helpers'
 
 export default {title: 'Pages/Accounts/Sent', ...pageMeta(AccountsPage), decorators: [wellKnown]}
 
@@ -181,5 +181,66 @@ export const ExtremeNumbers: StoryObj = {
         const [ring, table] = canvasElement.querySelectorAll('[data-slot=card]')
         expectFits(ring, table)
         expect(columnTexts(canvasElement, 'Percentage')).toEqual(['99.99%', '<0.01%'])
+    },
+}
+
+// zero-volume transfers with count > 0 hide the volume ring and dash shares while still ranking in the table
+export const ZeroVolumeTransfers: StoryObj = {
+    ...dayWindowStory(
+        [
+            transferDay(PEOPLE[0], '2026-11-20', {outVol: '0', outCnt: 5}),
+            transferDay(PEOPLE[1], '2026-11-20', {outVol: '0', outCnt: 2}),
+        ],
+        {tab: 'sent'}
+    ),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.queryByText('Top Accounts by NUMN Transfer Volume')).not.toBeInTheDocument()
+        expect(columnTexts(canvasElement, 'Transfer Volume')).toEqual(['0 NUMN', '0 NUMN'])
+        expect(columnTexts(canvasElement, 'Percentage')).toEqual(['—', '—'])
+        expect(columnTexts(canvasElement, 'Transfers')).toEqual(['5', '2'])
+    },
+}
+
+// all-time view without daily stats keeps the ranked table while hiding the ring and dashing Percentage
+export const AllTimeMissingDailyStats: StoryObj = {
+    ...pageStory(
+        {
+            blocks: pinnedBlocks,
+            accounts: ({limit = 20, offset = 0}: {limit?: number; offset?: number} = {}) => ALL_SENT.slice(offset, offset + limit),
+            accountsConnection: {totalCount: ALL_SENT.length},
+            dailyStats: [],
+        },
+        {searchParams: {tab: 'sent', w: 'all'}}
+    ),
+    play: async ({canvas, canvasElement}) => {
+        const [table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(table)
+        await expect(canvas.queryByText('Top Accounts by NUMN Transfer Volume')).not.toBeInTheDocument()
+        expect(columnTexts(canvasElement, 'Percentage').every(p => p === '—')).toBe(true)
+    },
+}
+
+// a genesis-only chain has no head timestamp, so bounded windows render empty cleanly
+export const GenesisHead: StoryObj = {
+    ...pageStory(
+        {
+            blocks: genesisBlocks,
+            accountDays: SENT_DAYS,
+        },
+        {searchParams: {tab: 'sent'}}
+    ),
+    play: async ({canvas}) => {
+        await expect(canvas.getByText('No transfers in this window.')).toBeVisible()
+        await expect(canvas.queryByText('Top Accounts by NUMN Transfer Volume')).not.toBeInTheDocument()
+    },
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...dayWindowStory(SENT_DAYS, {tab: 'sent', page: '99'}),
+    play: async ({canvas, canvasElement}) => {
+        const [ring, table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(ring, table)
+        await expect(canvas.getByText('No transfers in this window.')).toBeVisible()
+        expectPagersFit(canvasElement)
     },
 }

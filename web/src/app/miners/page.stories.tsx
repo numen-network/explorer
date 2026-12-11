@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, waitFor} from 'storybook/test'
 import {account, acct, at, base, chainInfo, HEAD, HEAD_TIME, identity, numn, person} from '../../../../mock/fixtures.js'
-import {all, cardsFit, expectAddressForm} from '../../../.storybook/fit'
+import {all, cardsFit, expectAddressForm, expectFits} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import MinersPage from './page'
 
@@ -63,9 +63,24 @@ export const Empty: StoryObj = {
     },
 }
 
-export const One = minersIn('24h', [minerDay(miner(0), 0, 4_210)])
+export const One: StoryObj = {
+    ...minersIn('24h', [minerDay(miner(0), 0, 4_210)]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const rows = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')]
+        await expect(rows).toHaveLength(1)
+        await expect([rows[0].cells[0].textContent, rows[0].cells[3].textContent, rows[0].cells[4].textContent]).toEqual(['1', '4,210', '100.00%'])
+    }),
+}
 
-export const Many = minersIn('24h', Array.from({length: 40}, (_, i) => minerDay(miner(i), 0, 340 - i * 8)))
+export const Many: StoryObj = {
+    ...minersIn('24h', Array.from({length: 40}, (_, i) => minerDay(miner(i), 0, 340 - i * 8))),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const rows = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')]
+        await expect(rows).toHaveLength(40)
+        await expect(rows[0].cells[0].textContent).toBe('1')
+        await expect(rows.at(-1)?.cells[0].textContent).toBe('40')
+    }),
+}
 
 export const Week: StoryObj = {
     ...minersIn('7d', [...dailyRows(7, 12), minerDay(miner(12), 8, 5_000)]),
@@ -127,6 +142,7 @@ export const AddressForm: StoryObj = {
 export const ExtremeCounts: StoryObj = {
     ...minersIn('24h', [minerDay(WIDEST, 0, INT_MAX, U128_MAX, '0'), minerDay(WIDEST, 1, INT_MAX, numn(150), '0'), minerDay(miner(2), 0, 1, '0', '0')]),
     play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(canvasElement)
         const shares = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')].map(row => row.cells[4].textContent)
         await expect(shares).toEqual(['99.99%', '<0.01%'])
     }),
@@ -184,8 +200,28 @@ export const IndexBehind: StoryObj = {
         },
         {searchParams: {w: '24h'}}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const blocks = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')].map(row => row.cells[3]?.textContent)
         await expect(blocks).toEqual(['1,989', '1,143', '1,096', '912', '293', '82', '37', '11', '7', '6', '3', '3', '2', '2', '1', '1', '1'])
-    },
+    }),
+}
+
+// a genesis-only chain has no head timestamp, so bounded windows match no day rows
+export const GenesisHead: StoryObj = {
+    ...pageStory(
+        {
+            blocks: ({where}: {where?: {timestamp_in?: string[]; height_eq?: number}} = {}) =>
+                where?.timestamp_in != null
+                    ? []
+                    : where?.height_eq === 0
+                      ? base.blocks({where})
+                      : [{height: 0, timestamp: null, specVersion: 10000, cumExtrinsicsSigned: '0', cumTransfers: '0', cumEvmTxs: '0'}],
+            minerDayStats: filterByWindow([minerDay(miner(0), 0, 4_210)]),
+        },
+        {searchParams: {w: '24h'}}
+    ),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(activeWindow(canvasElement)).toBe('24h')
+        await expect(canvas.getByText('No blocks in this window.')).toBeVisible()
+    }),
 }

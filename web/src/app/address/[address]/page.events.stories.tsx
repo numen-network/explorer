@@ -4,7 +4,7 @@ import {encodeAbiParameters, keccak256, parseAbi, toEventSelector, toHex} from '
 import {HEAD, rows, squidId} from '../../../../../mock/fixtures.js'
 import {calldata, evmLog, evmTx, exit, EXIT, SELECTOR, TOPIC, topicOf, units, word} from '../../../../../mock/fixtures/evm.js'
 import {NST} from '../../../../../mock/fixtures/sourcify.js'
-import {expectPagersFit, filterOptions, tabCount, tabPanel} from '../../../../.storybook/fit'
+import {all, cardsFit, expectPagersFit, filterOptions, tabCount, tabPanel} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import {sourcify} from '../../../../.storybook/sourcify'
@@ -111,7 +111,7 @@ export const VerifiedEmpty: StoryObj = {
 
 export const One: StoryObj = {
     ...addressPage(contract, {created: [deploy], logs: [mintLog]}, EVENTS_TAB, [sourcify({body: {...NST, abi: [...mintAbi]}})]),
-    play: async ({canvasElement, userEvent}) => {
+    play: all(cardsFit, async ({canvasElement, userEvent}) => {
         const panel = tabPanel(canvasElement, 'Address')
         const scope = within(panel)
         const table = scope.getByRole('columnheader', {name: 'Method'}).closest('table')!
@@ -136,7 +136,7 @@ export const One: StoryObj = {
         await expect(panel).toHaveTextContent(mintLog.data)
         await userEvent.click(within(dataGroup).getByRole('button', {name: 'Dec'}))
         await expect(panel).toHaveTextContent('500000000000000000000')
-    },
+    }),
 }
 
 const stateTx = (offset: number, input = calldata('0x12345678')) => evmTx(HEAD - 10 - offset, 0, {from: alice, to: contract, input, ...exit(EXIT.returned)})
@@ -203,7 +203,7 @@ export const EveryDecodingState: StoryObj = {
             },
         }),
     ]),
-    play: async ({canvasElement, userEvent}) => {
+    play: all(cardsFit, async ({canvasElement, userEvent}) => {
         const panel = tabPanel(canvasElement, 'Address')
         const bodyRows = [...panel.querySelectorAll('tbody tr')] as HTMLElement[]
         expect(bodyRows).toHaveLength(9)
@@ -280,7 +280,7 @@ export const EveryDecodingState: StoryObj = {
         const options = await filterOptions(canvasElement, 'Event')
         expect(options).toContain('Anonymous 3')
         expect(options).toContain(`${shortHash(rawTopic0)} 1`)
-    },
+    }),
 }
 
 const overloadedLogs = [
@@ -409,12 +409,39 @@ export const FilterByFormattedBlock: StoryObj = {
 
 export const FilterCombined: StoryObj = {
     ...addressPage(contract, {created: [deploy], logs: blockLogs}, {...EVENTS_TAB, event: TOPIC.transfer, block: String(targetHeight)}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const bodyRows = [...tabPanel(canvasElement, 'Address').querySelectorAll('tbody tr')]
         expect(bodyRows).toHaveLength(1)
         await expect(bodyRows[0]).toHaveTextContent('Transfer')
         expect(await filterOptions(canvasElement, 'Event')).toEqual(['All 2', 'Sync 1', '[Transfer 1]', 'Deposit 0'])
-    },
+    }),
+}
+
+// combining a block filter with an event absent from that block narrows its count to zero while keeping it selected
+export const FilterCombinedEmpty: StoryObj = {
+    ...addressPage(contract, {created: [deploy], logs: blockLogs}, {...EVENTS_TAB, event: TOPIC.deposit, block: String(targetHeight)}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(within(canvasElement).getByRole('combobox', {name: 'Event'})).toHaveTextContent('Deposit')
+        expect(await filterOptions(canvasElement, 'Event')).toEqual(['All 2', 'Sync 1', 'Transfer 1', '[Deposit 0]'])
+        await expect(canvas.getByText('No matching events.')).toBeVisible()
+    }),
+}
+
+// block=0 is a valid block height boundary rather than a falsy omission
+const genesisLog = evmLog(evmTx(0, 0, {from: alice, to: contract, input: calldata(SELECTOR.transfer, bob, units(1, 18))}), 0, {
+    address: contract,
+    topics: [TOPIC.transfer, topicOf(alice), topicOf(bob)],
+    data: `0x${word(units(1, 18))}`,
+})
+
+export const FilterGenesisBlock: StoryObj = {
+    ...addressPage(contract, {created: [deploy], logs: [...blockLogs, genesisLog]}, {...EVENTS_TAB, block: '0'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByRole('textbox', {name: 'Search by Block No.'})).toHaveValue('0')
+        const bodyRows = [...tabPanel(canvasElement, 'Address').querySelectorAll('tbody tr')]
+        expect(bodyRows).toHaveLength(1)
+        await expect(bodyRows[0]).toHaveTextContent('#0')
+    }),
 }
 
 export const InvalidBlock: StoryObj = {
@@ -478,14 +505,22 @@ export const Page2: StoryObj = {
 
 export const LastPage: StoryObj = {
     ...addressPage(contract, {created: [deploy], logs: multiEventLogs}, {...EVENTS_TAB, page: lastPage(multiEventLogs.length)}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(tabPanel(canvasElement, 'Address').querySelectorAll('tbody tr')).toHaveLength(3)
         expect(activePage(canvasElement)).toBe('4')
         const pages = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
         expect(pages.length).toBeGreaterThan(0)
         for (const a of pages) expect(params(a)).toMatchObject({tab: 'events'})
         expectPagersFit(canvasElement)
-    },
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...addressPage(contract, {created: [deploy], logs: multiEventLogs}, {...EVENTS_TAB, page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No events emitted by this contract.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
 }
 
 // past CONTRACT_EVENT_SCAN_LIMIT (500), topic discovery switches to (address, topic0) skip-scan

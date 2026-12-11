@@ -43,6 +43,21 @@ export const released = (sessionsAgo: number) => ({...inactive('Released', sessi
 
 type Row = ReturnType<typeof validator>
 
+interface ValidatorWhere {
+    active_eq?: boolean
+    status_eq?: string
+    account?: {id_eq?: string; OR?: {identityDisplay_containsInsensitive?: string}[]}
+}
+
+const matchValidator = (v: Row, where: ValidatorWhere = {}) => {
+    if (where.active_eq != null && v.active !== where.active_eq) return false
+    if (where.status_eq != null && v.status !== where.status_eq) return false
+    if (where.account?.id_eq != null && v.account.id !== where.account.id_eq) return false
+    const text = where.account?.OR?.find(c => c.identityDisplay_containsInsensitive != null)?.identityDisplay_containsInsensitive
+    if (text != null && !(v.account.identityDisplay ?? '').toLowerCase().includes(text.toLowerCase())) return false
+    return true
+}
+
 // the tiles and the status select count the validators in counted, telling the
 // active ones and each status apart by the filter
 export const validators = (rows: Row[], searchParams: Record<string, string> = {}, counted = rows) =>
@@ -50,8 +65,21 @@ export const validators = (rows: Row[], searchParams: Record<string, string> = {
         {
             validators: paged(rows),
             validatorStepsConnection: {totalCount: 0},
-            validatorsConnection: ({where = {}}: {where?: {active_eq?: boolean; status_eq?: string}}) => ({
+            validatorsConnection: ({where = {}}: {where?: ValidatorWhere}) => ({
                 totalCount: counted.filter(v => (where.active_eq == null || v.active === where.active_eq) && (where.status_eq == null || v.status === where.status_eq)).length,
+            }),
+        },
+        {searchParams}
+    )
+
+// answers status and search clauses directly against rows so combined filters narrow both table and counts
+export const filteredValidators = (rows: Row[], searchParams: Record<string, string> = {}) =>
+    pageStory(
+        {
+            validators: (args: {where?: ValidatorWhere; limit: number; offset?: number}) => paged(rows.filter(v => matchValidator(v, args.where)))(args),
+            validatorStepsConnection: {totalCount: 0},
+            validatorsConnection: ({where = {}}: {where?: ValidatorWhere}) => ({
+                totalCount: rows.filter(v => matchValidator(v, where)).length,
             }),
         },
         {searchParams}

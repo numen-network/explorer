@@ -5,7 +5,7 @@ import {chainInfo, HEAD, rows} from '../../../../../mock/fixtures.js'
 import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, REVERT, reviveTx, SELECTOR, token, UINT256_MAX, units, word, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {VAULT} from '../../../../../mock/fixtures/sourcify.js'
 import {fmtBalance, shortHash} from '@/lib/format'
-import {columnTexts, expectPagersFit, expectShortHashes, tabCount} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit, expectShortHashes, tabCount} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import {sourcifyByAddress} from '../../../../.storybook/sourcify'
@@ -117,11 +117,19 @@ export const EoaPage2: StoryObj = {
 
 export const EoaLastPage: StoryObj = {
     ...addressPage(alice, {txs: manyTxs}, {page: lastPage(manyTxs.length)}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(3)
         expect(activePage(canvasElement)).toBe('4')
         expectPagersFit(canvasElement)
-    },
+    }),
+}
+
+export const EoaEmptyPastLastPage: StoryObj = {
+    ...addressPage(alice, {txs: manyTxs}, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No transactions.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
 }
 
 const vaultAddr = evmAddress(60)
@@ -181,9 +189,9 @@ export const ContractTxs: StoryObj = {
         {},
         [sourcifyByAddress({[contract]: {body: VAULT}}), fourbyte()]
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const table = canvasElement.querySelector('table')!
         expect(columnTexts(table, 'Method')).toEqual(['deposit', 'Create Contract'])
         expect(columnTexts(table, 'To')).toEqual(['self', 'create → self'])
-    },
+    }),
 }

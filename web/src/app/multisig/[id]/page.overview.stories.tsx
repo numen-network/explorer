@@ -2,7 +2,8 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import {fmtInt} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
-import {at, chainInfo, HEAD, squidId} from '../../../../../mock/fixtures.js'
+import {MAX_U128} from '../../../../../mock/fixtures/accounts.js'
+import {acct, at, chainInfo, HEAD, identity, PEOPLE, squidId} from '../../../../../mock/fixtures.js'
 import {cardsFit, expectDotsBetweenFacts, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import MultisigOpPage from './page'
 import {pageMeta} from '../../../../.storybook/page'
@@ -287,6 +288,72 @@ export const LargeThreshold: StoryObj = {
         await expect(ctx.canvas.getByText('18/25')).toBeVisible()
         expect(ctx.canvasElement.querySelector('[data-slot=approval-bar]')).not.toBeNull()
         expect(ctx.canvasElement.querySelectorAll('[data-slot=approval-segment]')).toHaveLength(0)
+        await cardsFit(ctx)
+    },
+}
+
+// 32-char display names on multisig, depositor, and signatories plus u128 max deposit stay inside both cards at 320px
+const WIDE_NAME = 'W'.repeat(32)
+const wideMultisig = acct(90, identity(WIDE_NAME, {judgements: ['KnownGood']}))
+const wideSigners = [acct(91, identity(WIDE_NAME, {judgements: ['KnownGood']})), acct(92, identity(WIDE_NAME, {judgements: ['Reasonable']})), acct(93, identity(WIDE_NAME))]
+const longAndExtremeOp = makeOp({
+    status: 'MultisigApproval',
+    threshold: 2,
+    multisig: wideMultisig,
+    depositor: wideSigners[0],
+    signatories: wideSigners.map(s => s.id),
+    approvals: [wideSigners[0].id],
+    deposit: MAX_U128,
+    call: batch.call,
+})
+
+export const LongNamesAndExtremeDeposit: StoryObj = {
+    ...detail(longAndExtremeOp, {calls: batch.calls, refs: [...PEOPLE, wideMultisig, ...wideSigners]}),
+    play: async ctx => {
+        const [overviewCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        expect(detailValue(overviewCard, 'Deposit').textContent).toContain('340,282,366,920,938,463,463.374607431768211455 NUMN')
+        await expect(ctx.canvas.getByText('1/2')).toBeVisible()
+        await cardsFit(ctx)
+    },
+}
+
+// an executed operation with null dispatch result still resolves as Executed rather than failed
+const executedNullResultOp = makeOp({
+    status: 'MultisigExecuted',
+    threshold: 3,
+    approvals: OP_SIGNATORIES.slice(0, 3),
+    result: null,
+    call: batch.call,
+})
+
+export const ExecutedNullResult: StoryObj = {
+    ...detail(executedNullResultOp, {calls: batch.calls}),
+    play: async ctx => {
+        const [overviewCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        expect(detailValue(overviewCard, 'Result').textContent).toBe('Executed')
+        expect(ctx.canvas.queryByText('Exec failed')).toBeNull()
+        await cardsFit(ctx)
+    },
+}
+
+// 1-of-1 operation with zero deposit renders 0 NUMN and Threshold reached
+const zeroDepositOneOfOneOp = makeOp({
+    status: 'NewMultisig',
+    threshold: 1,
+    signatories: [OP_SIGNATORIES[0]],
+    approvals: [OP_SIGNATORIES[0]],
+    deposit: '0',
+    call: null,
+})
+
+export const ZeroDepositOneOfOne: StoryObj = {
+    ...detail(zeroDepositOneOfOneOp),
+    play: async ctx => {
+        const [overviewCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        expect(detailValue(overviewCard, 'Deposit').textContent).toBe('0 NUMN')
+        expect(detailValue(overviewCard, 'Threshold').textContent).toBe('1 of 1')
+        await expect(ctx.canvas.getByText('1/1')).toBeVisible()
+        await expect(ctx.canvas.getByText('Threshold reached')).toBeVisible()
         await cardsFit(ctx)
     },
 }

@@ -6,7 +6,7 @@ import {ss58Encode} from '@/lib/ss58'
 import {accountTransfers, counterpartyPage, counterpartyRow, HOLDING, holdingRows, MAX_U128, ME, SUBJECT, SUBJECT_EVM, tokenTransferRows} from '../../../../../mock/fixtures/accounts.js'
 import {acct, chainInfo, HEAD, identity, numn, person} from '../../../../../mock/fixtures.js'
 import {evmAddress} from '../../../../../mock/fixtures/evm.js'
-import {all, cardsFit, columnTexts, expectFits, filterOptions, tooltipsInView} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectFits, expectPagersFit, filterOptions, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {wellKnown, Spec, story, mapped, pagerHrefs} from './page.stories.helpers'
@@ -263,5 +263,26 @@ export const ExtremesAndLongNames: StoryObj = {
         expectFits(insideList, outsideList)
         expect(shareSum(ring(canvasElement, 'NUMN Transfer-in Accounts'))).toBe(10_000)
         expect(shareSum(ring(canvasElement, 'NUMN Transfer-out Accounts'))).toBe(10_000)
+    }),
+}
+
+// an unrecognised sort query falls back to default Transfer-in Volume
+export const InvalidSortFallback: StoryObj = {
+    ...counterparties({counterparties: NATIVE_PAIRS, counts: {pairs: 46}}, {sort: 'bogus'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(counterpartySorts(canvasElement)).toEqual([
+            ['Transfer-in Volume', null, true],
+            ['Transfer-in Count', 'in-count', false],
+            ['Transfer-out Volume', 'out-volume', false],
+            ['Transfer-out Count', 'out-count', false],
+        ])
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...counterparties({counterparties: counterpartyPage([]), counts: {pairs: 46}}, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('No counterparties yet.')).toBeVisible()
+        expectPagersFit(canvasElement)
     }),
 }

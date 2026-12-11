@@ -3,7 +3,7 @@ import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
 import {expect, within} from 'storybook/test'
 import {HEAD, rows} from '../../../../../mock/fixtures.js'
 import {evmAddress, token, tokenTransfer, units, WTMR} from '../../../../../mock/fixtures/evm.js'
-import {columnTexts, expectPagersFit, filterChips, poisonedRows, tabCount} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit, filterChips, poisonedRows, tabCount} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import EvmAddressPage from './page'
 import {addressPage, alice, bob} from './page.stories.helpers'
@@ -183,9 +183,27 @@ export const Page2: StoryObj = {
 
 export const LastPage: StoryObj = {
     ...addressPage(alice, {transfers: manyTransfers}, {...TRANSFERS_TAB, page: lastPage(manyTransfers.length)}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(3)
         expect(activePage(canvasElement)).toBe('4')
         expectPagersFit(canvasElement)
-    },
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...addressPage(alice, {transfers: manyTransfers}, {...TRANSFERS_TAB, page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No transfers yet.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+// unrecognised dir and hide query values fall back to All with risky txns visible
+export const InvalidFiltersFallback: StoryObj = {
+    ...addressPage(alice, {transfers: poisoningTransfers()}, {...TRANSFERS_TAB, dir: 'bogus', hide: 'bogus'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(filterChips(canvasElement, 'Direction')).toEqual(['[All]', 'IN', 'OUT'])
+        expect(canvas.getByRole('switch', {name: 'Hide risky txns'})).toHaveAttribute('aria-checked', 'false')
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(5)
+    }),
 }

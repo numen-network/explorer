@@ -2,12 +2,12 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, userEvent, within} from 'storybook/test'
 import {shortAddr} from '@/components/AddressText'
 import {ss58Encode} from '@/lib/ss58'
-import {delegatedVoteOut, delegationAction, delegationActionRows, delegationActionsOf, delegationStep, poll, TRACKS} from '../../../../../mock/fixtures/accounts.js'
+import {delegatedVoteOut, delegationAction, delegationActionRows, delegationActionsOf, delegationStep, MAX_U128, poll, TRACKS} from '../../../../../mock/fixtures/accounts.js'
 import {chainInfo, HEAD, numn, person, squidId} from '../../../../../mock/fixtures.js'
-import {columnTexts} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
-import {wellKnown, story, voting, summaries, viewOptions, pagerHrefs} from './page.stories.helpers'
+import {wellKnown, story, voting, summaries, viewOptions, activePage, pagerHrefs} from './page.stories.helpers'
 
 export default {title: 'Pages/Account/Governance | Delegations', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
@@ -172,7 +172,12 @@ export const AllEnded: StoryObj = {
 // thirty delegations out of the account beside twelve into it
 const outSideHistory = [...delegationActionsOf(30, 'out'), ...delegationActionsOf(12, 'in')]
 
-export const HistoryOne = story({account: voting(numn(1_000.5)), delegationActions: [delegationAction(0)]}, {tab: 'delegations', view: 'history'})
+export const HistoryOne: StoryObj = {
+    ...story({account: voting(numn(1_000.5)), delegationActions: [delegationAction(0)]}, {tab: 'delegations', view: 'history'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Action')).toHaveLength(1)
+    }),
+}
 
 // both methods out of the account, a delegation its own block undid, and nothing that came in
 export const HistoryEveryCase: StoryObj = {
@@ -208,11 +213,44 @@ export const HistoryOnly: StoryObj = {
 
 export const HistoryMany: StoryObj = {
     ...story({account: voting(numn(3_000.5)), delegationActions: outSideHistory}, {tab: 'delegations', view: 'history'}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe('1')
         const urls = pagerHrefs(canvasElement).map(h => new URL(h, 'http://x').searchParams)
         expect(urls.length).toBeGreaterThan(0)
         expect(urls.every(q => q.get('tab') === 'delegations' && q.get('view') === 'history')).toBe(true)
-    },
+        expectPagersFit(canvasElement)
+    }),
 }
 
-export const HistoryPage2 = story({account: voting(numn(3_000.5)), delegationActions: outSideHistory}, {tab: 'delegations', view: 'history', page: '2'})
+export const HistoryPage2: StoryObj = {
+    ...story({account: voting(numn(3_000.5)), delegationActions: outSideHistory}, {tab: 'delegations', view: 'history', page: '2'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(activePage(canvasElement)).toBe('2')
+        expect(columnTexts(canvasElement, 'Action')).toHaveLength(10)
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const HistoryEmptyPastLastPage: StoryObj = {
+    ...story({account: voting(numn(3_000.5)), delegationActions: outSideHistory}, {tab: 'delegations', view: 'history', page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No delegation actions yet.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+// u128 max delegated balance stays inside DelegationsTile across every viewport width
+export const ExtremeDelegationsTile: StoryObj = {
+    ...story(
+        {
+            account: voting(MAX_U128),
+            delegationActions: [delegationStep(990_000, POLARIS, ROOT, {method: 'Delegated', conviction: 'Locked6x', balance: MAX_U128})],
+            delegatedVotesOut: [cast(0, POLARIS, ROOT, true)],
+            counts: {open: () => 1},
+        },
+        {tab: 'delegations'}
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(summaries(canvasElement)).toEqual([{Delegates: '1', Tracks: '1', Delegated: '≈340.28E NUMN', Participation: '100.00%'}])
+    }),
+}

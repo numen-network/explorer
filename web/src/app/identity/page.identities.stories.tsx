@@ -8,7 +8,7 @@ import {AVATAR_HOST} from '../../../.storybook/avatar'
 import {all, cardsFit, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import IdentityPage from './page'
-import {Fields, Row, U128_MAX, registered, withSubs, MANY, WITH_SUBS, identities, short} from './page.stories.helpers'
+import {EVERY_VERDICT, Fields, Row, U128_MAX, registered, withSubs, MANY, WITH_SUBS, identities, short} from './page.stories.helpers'
 
 export default {title: 'Pages/Identity/Identities', ...pageMeta(IdentityPage)}
 
@@ -91,7 +91,7 @@ function expectAlignedRows(cards: HTMLElement[]) {
 
 export const Empty: StoryObj = {
     ...identities([], {registrars: []}),
-    play: async ({canvas}) => expect(canvas.getByText('No identities yet.')).toBeVisible(),
+    play: all(cardsFit, async ({canvas}) => expect(canvas.getByText('No identities yet.')).toBeVisible()),
 }
 
 export const One: StoryObj = {
@@ -106,11 +106,37 @@ export const One: StoryObj = {
 // each card shows a mark for every channel its identity fills in and none for the rest
 export const ChannelSets: StoryObj = {
     ...identities(CHANNELS),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const cards = cardsOf(canvasElement, CHANNELS)
         expect(cards.map(card => card.querySelectorAll('[aria-label]:not(button):has(> svg)').length)).toEqual([7, 1, 0, 2, 2])
         expectAlignedRows(cards)
-    },
+    }),
+}
+
+// all seven judgement kinds plus mixed-precedence pairs map to the expected verdict badges and stay row-aligned
+export const EveryVerdict: StoryObj = {
+    ...identities(EVERY_VERDICT),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const cards = cardsOf(canvasElement, EVERY_VERDICT)
+        const marks = cards.map(card => {
+            const link = card.querySelector<HTMLElement>('a[href^="/account/"]')!
+            return [link.textContent, [...(link.querySelector('svg')?.classList ?? [])].find(c => c.startsWith('lucide-')) ?? null]
+        })
+        expect(marks).toEqual([
+            ['Erroneous', 'lucide-circle-x'],
+            ['Fee paid', 'lucide-circle-question-mark'],
+            ['Fee paid and out of date', 'lucide-circle-alert'],
+            ['Known good', 'lucide-circle-check'],
+            ['Known good and erroneous', 'lucide-circle-x'],
+            ['Low quality', 'lucide-circle-x'],
+            ['No judgement', 'lucide-circle-question-mark'],
+            ['Out of date', 'lucide-circle-alert'],
+            ['Out of date and reasonable', 'lucide-circle-check'],
+            ['Reasonable', 'lucide-circle-check'],
+            ['Unknown', 'lucide-circle-question-mark'],
+        ])
+        expectAlignedRows(cards)
+    }),
 }
 
 export const SubsOpen: StoryObj = {
@@ -139,19 +165,19 @@ export const SubsOpen: StoryObj = {
 // long names cut short inside their cards without throwing neighbours out of line, and the widest sub name sizes its popover
 export const LongNamesSubsOpen: StoryObj = {
     ...identities(LONG_NAMES),
-    play: async ctx => {
+    play: all(cardsFit, async ctx => {
         const cards = cardsOf(ctx.canvasElement, LONG_NAMES)
         for (const card of cards) expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth)
         expectAlignedRows(cards)
         await openSubs!(ctx)
         expectSubsFit(await screen.findByRole('dialog'), 1)
-    },
+    }),
 }
 
 // an identity without a display keeps its judgement beside its username or address, and every card exposes Delegate and copy actions
 export const WithoutDisplayAndActions: StoryObj = {
     ...identities(WITHOUT_DISPLAY),
-    play: async ctx => {
+    play: all(cardsFit, async ctx => {
         const marks = (root: HTMLElement) =>
             [...root.querySelectorAll<HTMLElement>('a[href^="/account/"]')].map(l => [l.textContent, [...(l.querySelector('svg')?.classList ?? [])].find(c => c.startsWith('lucide-')) ?? null])
         const [, anon, spam, unjudged] = WITHOUT_DISPLAY
@@ -166,11 +192,12 @@ export const WithoutDisplayAndActions: StoryObj = {
             WITHOUT_DISPLAY.map(r => `${WALLET_URL}/?delegate=${ss58Encode(r.id, chainInfo.ss58)}&genesis=${GENESIS_HASH}`)
         )
         const cards = cardsOf(ctx.canvasElement, WITHOUT_DISPLAY)
+        expectAlignedRows(cards)
         expect(cards.map(card => within(card).getAllByRole('button', {name: 'copy'}).length)).toEqual([1, 1, 1, 1, 1])
         expect(cards.map(card => within(card).getByRole('button', {name: 'copy'}).parentElement!.querySelector('a[href^="/account/"]') != null)).toEqual([false, true, true, true, false])
         await openSubs!(ctx)
         expect(marks(await screen.findByRole('dialog'))).toEqual([[short(anon.subs![0]), 'lucide-circle-check']])
-    },
+    }),
 }
 
 const pictured = (n: number, display: string, avatar: string) => registered(n, display, {avatar})
@@ -211,13 +238,14 @@ const cardOf = (canvasElement: HTMLElement, name: string) =>
 // a card shows the first line of its bio on one line and a button that opens its detail
 export const Bios: StoryObj = {
     ...identities(BIOS),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const names = BIOS.map(r => r.identityDisplay!)
         expect(names.filter(n => cardOf(canvasElement, n).querySelector('button[aria-label=Bio]'))).toEqual(names)
         const shorts = names.map(n => cardOf(canvasElement, n).querySelector('p')!)
         expect(shorts.map(p => p.textContent)).toEqual(['Validator operator since genesis.', LONG_BIO, 'Root and Treasurer tracks', '', 'Treasury-minded validator', 'x'.repeat(2048), ''])
         for (const p of shorts.filter(p => p.textContent)) expect(p.getBoundingClientRect().height).toBeLessThanOrEqual(parseFloat(getComputedStyle(p).lineHeight))
-    },
+        expectAlignedRows(cardsOf(canvasElement, BIOS))
+    }),
 }
 
 const openBio = async (canvasElement: HTMLElement, name: string) => {
@@ -286,7 +314,7 @@ const DELEGATES = [
 
 export const Delegations: StoryObj = {
     ...identities(DELEGATES),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const figures = (planck: string) => {
             const {exact, figure} = approxParts(planck, chainInfo.decimals, chainInfo.symbol)
             return `${exact ? '' : '≈'}${figure}`
@@ -297,7 +325,8 @@ export const Delegations: StoryObj = {
             ['0', figures('0')],
             ['1', figures(U128_MAX)],
         ])
-    },
+        expectAlignedRows(cardsOf(canvasElement, DELEGATES))
+    }),
 }
 
 const AURORA_SEARCH = [
@@ -333,8 +362,12 @@ export const SearchAddress: StoryObj = {
 }
 
 export const NoMatch: StoryObj = {
-    ...identities([], {q: 'Aurora', registrars: []}),
-    play: async ({canvas}) => expect(canvas.getByText('No matching identities.')).toBeInTheDocument(),
+    ...identities(AURORA_SEARCH, {q: 'nobody-matches'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(canvas.getByPlaceholderText('Search by identity name or address')).toHaveValue('nobody-matches')
+        expect(canvas.getByText('No matching identities.')).toBeInTheDocument()
+        expect([...canvasElement.querySelectorAll('[data-slot=card]')].slice(2)).toHaveLength(1)
+    }),
 }
 
 const expectIdentityPage =
@@ -358,4 +391,12 @@ export const Page2: StoryObj = {
 export const LastPage: StoryObj = {
     ...identities(MANY, {page: lastPage(MANY.length)}),
     play: expectIdentityPage(3, 5),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...identities(MANY, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No identities yet.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
 }

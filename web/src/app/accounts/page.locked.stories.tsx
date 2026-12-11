@@ -138,3 +138,13 @@ export const ExtremeNumbers: StoryObj = {
         expect(columnTexts(canvasElement, 'Percentage')).toEqual(['99.99%', '<0.01%'])
     },
 }
+
+export const EmptyPastLastPage: StoryObj = {
+    ...lockedStory(MANY_LOCKED, {total: 25, totalLocked: numn(52_530_589), searchParams: {tab: 'locked', page: '99'}}),
+    play: async ({canvas, canvasElement}) => {
+        const [ring, table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(ring, table)
+        await expect(canvas.getByText('No locked accounts.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    },
+}
