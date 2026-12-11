@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
 import {ss58Encode} from '@/lib/ss58'
-import {PEOPLE, acct, chainInfo, identity, subOf} from '../../../../mock/fixtures.js'
+import {PEOPLE, acct, chainInfo, identity, paged, subOf} from '../../../../mock/fixtures.js'
 import {all, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import SearchPage from './page'
@@ -130,10 +130,12 @@ export const SocialUsernamesAndAuthorities: StoryObj = {
                 {id: 'pending.polaris', status: 'Pending', primary: false, owner: PEOPLE[2]},
                 {id: 'unbinding.polaris', status: 'Unbinding', primary: false, owner: PEOPLE[9]},
             ],
+            usernamesConnection: {totalCount: 4},
             usernameAuthorities: [{id: 'polaris', usernameCount: 14}],
         }
     ),
     play: async ({canvas, canvasElement}) => {
+        expect(canvasElement.querySelector('nav[aria-label="Search"] a[href*="tab=accounts"] [data-slot=badge]')!.textContent).toBe('5')
         expect(canvas.getByText('Signal Node')).toBeVisible()
         expect(canvas.getByText('Email')).toBeVisible()
         expect(canvas.queryByText('dup.polaris')).toBeNull()
@@ -154,3 +156,103 @@ export const SocialUsernamesAndAuthorities: StoryObj = {
 }
 
 export const LongNames: StoryObj = {...long(), play: async ({canvasElement}) => expectFits(...accountRows(canvasElement))}
+
+const EXTRA_USERNAMES = Array.from({length: 25}, (_, i) => ({
+    id: `alt${String(i + 1).padStart(2, '0')}.scan`,
+    status: i % 5 === 0 ? 'Pending' : 'Active',
+    primary: false,
+    owner: acct(400 + i),
+}))
+
+export const ExtraUsernamesPaginated: StoryObj = {
+    ...results('scan', [], [], {tab: 'accounts', page: '2'}, [], [], [], {
+        usernames: paged(EXTRA_USERNAMES),
+        usernamesConnection: {totalCount: EXTRA_USERNAMES.length},
+    }),
+    play: all(pagesTab('accounts', 2), async ({canvasElement}) => {
+        expect(canvasElement.querySelector('nav[aria-label="Search"] a[href*="tab=accounts"] [data-slot=badge]')!.textContent).toBe('25')
+        const rows = accountRows(canvasElement)
+        expect(rows.map(r => r.getAttribute('href'))).toEqual(hrefs(EXTRA_USERNAMES.slice(20).map(u => u.owner)))
+        expectPagersFit(canvasElement)
+        expectFits(...rows)
+    }),
+}
+
+const MIXED_USERNAMES = EXTRA_USERNAMES.slice(0, 20)
+
+export const MixedAccountsAndUsernamesPageTwo: StoryObj = {
+    ...results('scan', SCANNERS.slice(0, 25), [], {tab: 'accounts', page: '2'}, [], [], [], {
+        usernames: paged(MIXED_USERNAMES),
+        usernamesConnection: {totalCount: MIXED_USERNAMES.length},
+    }),
+    play: all(pagesTab('accounts', 3), async ({canvasElement}) => {
+        expect(canvasElement.querySelector('nav[aria-label="Search"] a[href*="tab=accounts"] [data-slot=badge]')!.textContent).toBe('45')
+        const rows = accountRows(canvasElement)
+        expect(rows.map(r => r.getAttribute('href'))).toEqual([
+            ...hrefs(SCANNERS.slice(20, 25)),
+            ...hrefs(MIXED_USERNAMES.slice(0, 15).map(u => u.owner)),
+        ])
+        expectPagersFit(canvasElement)
+        expectFits(...rows)
+    }),
+}
+
+export const MixedAccountsAndUsernamesLastPage: StoryObj = {
+    ...results('scan', SCANNERS.slice(0, 25), [], {tab: 'accounts', page: '3'}, [], [], [], {
+        usernames: paged(MIXED_USERNAMES),
+        usernamesConnection: {totalCount: MIXED_USERNAMES.length},
+    }),
+    play: async ({canvasElement}) => {
+        expect(canvasElement.querySelector('nav[aria-label="Search"] a[href*="tab=accounts"] [data-slot=badge]')!.textContent).toBe('45')
+        const rows = accountRows(canvasElement)
+        expect(rows.map(r => r.getAttribute('href'))).toEqual(hrefs(MIXED_USERNAMES.slice(15).map(u => u.owner)))
+        expectPagersFit(canvasElement)
+        expectFits(...rows)
+    },
+}
+
+// social-matched headers, unbreakable usernames, and long authority suffixes stay inside 320px cards
+export const LongSocialAndUsernameOverflow: StoryObj = {
+    ...results(
+        'polaris',
+        [
+            acct(
+                310,
+                identity('PolarisOperationsSuperLongUnbreakableDisplay', {
+                    email: 'ops+verylongunbreakablehandle@sub.polaris-network.example',
+                }),
+                {username: 'superlongunbreakableprimaryusername.polaris'}
+            ),
+            acct(
+                311,
+                identity('Signal Node', {
+                    email: 'ops+verylongunbreakablehandle@sub.polaris-network.example',
+                }),
+                {username: 'unbreakablelongsocialhandlewithoutbreaks.numen'}
+            ),
+        ],
+        [],
+        {tab: 'accounts'},
+        [],
+        [],
+        [],
+        {
+            usernames: [
+                {
+                    id: 'unbreakablelongsecondaryusernamewithoutbreaks.polaris',
+                    status: 'Pending',
+                    primary: false,
+                    owner: acct(312, identity('OrbitRelayLongUnbreakableName')),
+                },
+            ],
+            usernamesConnection: {totalCount: 1},
+            usernameAuthorities: [{id: 'superlongunbreakablepolarisauthoritysuffix', usernameCount: 42}],
+        }
+    ),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('Email')).toBeVisible()
+        const rows = [...canvasElement.querySelectorAll<HTMLElement>('a[href^="/account/"], a[href^="/usernames"]')]
+        expect(rows).toHaveLength(4)
+        expectFits(...rows)
+    },
+}

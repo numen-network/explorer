@@ -3,7 +3,7 @@ import {expect, screen, within} from 'storybook/test'
 import {shortHash} from '@/lib/format'
 import {HEAD, squidId} from '../../../../../mock/fixtures.js'
 import {calldata, erc20Transfer, evmAddress, evmTx, exit, EXIT, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
-import {expectPagersFit, poisonedRows, tabPanel, tokenLabels} from '../../../../.storybook/fit'
+import {all, cardsFit, expectPagersFit, poisonedRows, tabPanel, tokenLabels} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import EvmTxPage from './page'
 import {txPage, alice, bob, wrapped, ore, swap, wrap, payout, swapLogs, drops, airdropPage, crowdedPage} from './page.stories.helpers'
@@ -20,14 +20,14 @@ const bareTransfer = erc20Transfer(bareCall, 0, bare, alice, bob, bareSent)
 
 export const TokenWithoutMetadata: StoryObj = {
     ...txPage(bareCall, {logs: [bareTransfer.log], transfers: [bareTransfer.transfer]}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const scope = within(panel)
         await expect(scope.getByText('77,000,000,000,000')).toBeVisible()
         await expect(scope.getByRole('link', {name: shortHash(bare.id)})).toHaveAttribute('href', `/token/${bare.id}`)
         expect(panel.querySelectorAll('img')).toHaveLength(0)
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 // isPoisoning = thirdParty && amount === 0: only the zero-value third-party row is flagged
@@ -49,27 +49,26 @@ const poisonTransfers = [
 
 export const PoisoningBoundary: StoryObj = {
     ...txPage(poisonTx, {logs: poisonTransfers.map(t => t.log), transfers: poisonTransfers.map(t => t.transfer)}, {tab: 'transfers'}),
-    play: async ({canvasElement, userEvent}) => {
+    play: all(cardsFit, async ({canvasElement, userEvent}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         expect(poisonedRows(rows(canvasElement))).toEqual([true, false, false])
         const icon = within(panel).getByRole('img', {name: 'Suspected address poisoning'})
         await userEvent.hover(icon)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent(/suspected to be a malicious attack/i)
         await userEvent.unhover(icon)
-    },
+    }),
 }
 
 // in log order, the wrap ahead of the payout
 export const Swap: StoryObj = {
     ...txPage(swap, {logs: swapLogs, transfers: [wrap.transfer, payout.transfer]}, {tab: 'transfers'}),
-    play: async ({canvasElement}) => expect(tokenLabels(canvasElement)).toEqual([shortHash(wrapped.id), shortHash(ore.id)]),
+    play: all(cardsFit, async ({canvasElement}) => expect(tokenLabels(canvasElement)).toEqual([shortHash(wrapped.id), shortHash(ore.id)])),
 }
 
 const AIRDROP_LAST = Number(lastPage(drops.length))
 
-const checkAirdropPage =
-    (page: number, firstAmount: string, lastAmount: string): StoryObj['play'] =>
-    async ({canvasElement}) => {
+const checkAirdropPage = (page: number, firstAmount: string, lastAmount: string): StoryObj['play'] =>
+    all(cardsFit, async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const listRows = rows(canvasElement)
         expect(listRows).toHaveLength(20)
@@ -80,7 +79,7 @@ const checkAirdropPage =
         expect(pager.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', String(page === 1))
         expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', String(page === AIRDROP_LAST))
         expectPagersFit(canvasElement)
-    }
+    })
 
 export const Airdrop: StoryObj = {
     ...airdropPage('transfers'),
@@ -122,11 +121,37 @@ const mintTransfer = erc20Transfer(mintTx, 0, WTMR, ZERO_ADDRESS, mintRecipient,
 
 export const Mint: StoryObj = {
     ...txPage(mintTx, {logs: [mintTransfer.log], transfers: [mintTransfer.transfer], tokens: [WTMR]}, {tab: 'transfers'}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const scope = within(panel)
         await expect(scope.getByRole('link', {name: 'Zero Address'})).toHaveAttribute('href', `/address/${ZERO_ADDRESS}`)
         await expect(scope.getByRole('link', {name: shortHash(mintRecipient)})).toHaveAttribute('href', `/address/${mintRecipient}`)
         await expect(scope.getByText('0.1 wWTMR')).toBeVisible()
-    },
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...airdropPage('transfers', '99'),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const scope = within(panel)
+        await expect(scope.getByText('None')).toBeVisible()
+        expect(panel.querySelector('[data-slot=card]')!.getBoundingClientRect().height).toBeGreaterThan(0)
+        const pager = within(scope.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {name: `last page, page ${AIRDROP_LAST}`})).toBeVisible()
+        expect(pager.queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+const extremeToken = token(9, {name: 'Extreme Token', symbol: 'SUPERLONGUNBREAKABLEERC20TOKENSYMBOL1234', decimals: 18})
+const extremeTransfer = erc20Transfer(bareCall, 0, extremeToken, alice, bob, ((1n << 256n) - 1n).toString())
+
+export const ExtremeValues: StoryObj = {
+    ...txPage(bareCall, {logs: [extremeTransfer.log], transfers: [extremeTransfer.transfer], tokens: [extremeToken]}, {tab: 'transfers'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        await expect(within(panel).getByText(/SUPERLONGUNBREAKABLEERC20TOKENSYMBOL1234/)).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
 }

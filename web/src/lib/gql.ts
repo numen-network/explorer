@@ -1187,15 +1187,17 @@ export async function extrinsicDetail(height: number, index: number, page: Slice
             events: [] as EventRow[],
             eventCount: {totalCount: 0},
             msigEvents: [] as ExtrinsicMsigEvent[],
+            multisigOps: [] as ExtrinsicMultisigOp[],
             evm: [] as {id: string}[],
         }
     }
     const of = '{extrinsicId_eq: $id}'
     const msigOf = '{extrinsicId_eq: $id, pallet_eq: "Multisig"}'
     const remarkOf = '{extrinsicId_eq: $id, pallet_eq: "System", method_in: ["remark", "remark_with_event"]}'
-    const wantTransfers = rawTab === '' || rawTab === 'transfers'
-    const wantCalls = rawTab === '' || rawTab === 'calls' || (rawTab !== 'transfers' && rawTab !== 'multisig' && rawTab !== 'events')
-    const wantEvents = rawTab === 'events'
+    const tab = rawTab === 'transfers' || rawTab === 'multisig' || rawTab === 'calls' || rawTab === 'events' ? rawTab : ''
+    const wantTransfers = tab === '' || tab === 'transfers'
+    const wantCalls = tab === '' || tab === 'calls'
+    const wantEvents = tab === 'events'
     const needsPaging = wantTransfers || wantCalls || wantEvents
     const sub = await gql<{
         transfers?: TransferRow[]
@@ -1221,11 +1223,12 @@ export async function extrinsicDetail(height: number, index: number, page: Slice
         }`,
         needsPaging ? {id: x.id, limit: page.limit, offset: page.offset} : {id: x.id}
     )
+    const multisigOps = await extrinsicMultisigOps(x, sub.msigEvents)
     let calls = sub.calls ?? []
     let transfers = sub.transfers ?? []
     const hiddenRequested =
-        (rawTab === 'transfers' && sub.transferCount.totalCount === 0) ||
-        (rawTab === 'multisig' && sub.msigEvents.length === 0)
+        (tab === 'transfers' && sub.transferCount.totalCount === 0) ||
+        (tab === 'multisig' && multisigOps.length === 0)
     if (hiddenRequested) {
         if (sub.transferCount.totalCount > 0 && !wantTransfers) {
             const fb = await gql<{transfers: TransferRow[]}>(
@@ -1235,7 +1238,7 @@ export async function extrinsicDetail(height: number, index: number, page: Slice
                 {id: x.id, limit: page.limit, offset: page.offset}
             )
             transfers = fb.transfers
-        } else if (sub.transferCount.totalCount === 0 && sub.msigEvents.length === 0 && !wantCalls) {
+        } else if (sub.transferCount.totalCount === 0 && multisigOps.length === 0 && !wantCalls) {
             const fb = await gql<{calls: CallRow[]}>(
                 `query ($id: String!, $limit: Int!, $offset: Int!) {
                     calls(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${CALL_FIELDS} }
@@ -1255,6 +1258,7 @@ export async function extrinsicDetail(height: number, index: number, page: Slice
         events: sub.events ?? [],
         eventCount: sub.eventCount,
         msigEvents: sub.msigEvents,
+        multisigOps,
         evm: sub.evm,
     }
 }
@@ -6284,11 +6288,10 @@ export function searchSelector(selector: string, page: Slice) {
     )
 }
 
-export function searchHexPrefix(prefix: string, next: string, page: Slice) {
-    return gql<{
+export async function searchHexPrefix(prefix: string, next: string, page: Slice) {
+    const base = await gql<{
         tokens: TokenHit[]
         tokenCount: {totalCount: number}
-        nftCollections: NftCollectionHit[]
         nftCollectionCount: {totalCount: number}
         evmAddresses: {id: string; isContract: boolean}[]
         evmAddressCount: {totalCount: number}
@@ -6304,7 +6307,6 @@ export function searchHexPrefix(prefix: string, next: string, page: Slice) {
         `query ($p: String!, $n: String!, $limit: Int!, $offset: Int!) {
             tokens(where: {id_gte: $p, id_lt: $n}, orderBy: ${TOKEN_ORDER}, limit: $limit, offset: $offset) { id name symbol ${PAIR_FIELDS} }
             tokenCount: tokensConnection(where: {id_gte: $p, id_lt: $n}, orderBy: id_ASC) { totalCount }
-            nftCollections(where: {id_gte: $p, id_lt: $n}, orderBy: ${NFT_COLLECTION_ORDER}, limit: $limit, offset: $offset) { id standard name symbol }
             nftCollectionCount: nftCollectionsConnection(where: {id_gte: $p, id_lt: $n}, orderBy: id_ASC) { totalCount }
             evmAddresses(where: {id_gte: $p, id_lt: $n}, orderBy: id_ASC, limit: $limit, offset: $offset) { id isContract }
             evmAddressCount: evmAddressesConnection(where: {id_gte: $p, id_lt: $n}, orderBy: id_ASC) { totalCount }
@@ -6319,6 +6321,20 @@ export function searchHexPrefix(prefix: string, next: string, page: Slice) {
         }`,
         {p: prefix, n: next, limit: page.limit, offset: page.offset}
     )
+    const nftLimit = page.limit - base.tokens.length
+    const nftOffset = Math.max(0, page.offset - base.tokenCount.totalCount)
+    const nftCollections =
+        base.nftCollectionCount.totalCount > 0 && nftLimit > 0 && nftOffset < base.nftCollectionCount.totalCount
+            ? (
+                  await gql<{nftCollections: NftCollectionHit[]}>(
+                      `query ($p: String!, $n: String!, $limit: Int!, $offset: Int!) {
+                          nftCollections(where: {id_gte: $p, id_lt: $n}, orderBy: ${NFT_COLLECTION_ORDER}, limit: $limit, offset: $offset) { id standard name symbol }
+                      }`,
+                      {p: prefix, n: next, limit: nftLimit, offset: nftOffset}
+                  )
+              ).nftCollections
+            : []
+    return {...base, nftCollections}
 }
 
 export function addressAssetKinds(address: string) {
@@ -6348,11 +6364,35 @@ export interface NftCollectionHit {
 // display and sub name, else their username
 const LABEL_ORDER = '[identityDisplay_ASC_NULLS_LAST, identitySuper_identityDisplay_ASC_NULLS_LAST, identitySubName_ASC_NULLS_LAST, username_ASC_NULLS_LAST, id_ASC]'
 
+const ACCOUNT_NAME_FIELDS = [
+    'identityDisplay',
+    'identitySubName',
+    'username',
+    'identityBio',
+    'identityWeb',
+    'identityEmail',
+    'identityGithub',
+    'identityMatrix',
+    'identityX',
+    'identityTelegram',
+    'identityDiscord',
+] as const
+
+const notContains = (field: string, v: string) => `{OR: [{${field}_isNull: true}, {${field}_not_containsInsensitive: ${v}}]}`
+const notSuperContains = (v: string) =>
+    `{OR: [{identitySuper_isNull: true}, {identitySuper: {identityDisplay_isNull: true}}, {identitySuper: {identityDisplay_not_containsInsensitive: ${v}}}]}`
+
 export async function searchNames(q: string, page: Slice) {
     const subSplit = splitSubIdentityQuery(q)
     const account = subSplit
         ? `{OR: [{identityDisplay_containsInsensitive: $q}, {identitySubName_containsInsensitive: $q}, {identitySuper: {identityDisplay_containsInsensitive: $q}}, {AND: [{identitySuper: {identityDisplay_containsInsensitive: $super}}, {identitySubName_containsInsensitive: $sub}]}, {username_containsInsensitive: $q}, {identityBio_containsInsensitive: $q}, {identityWeb_containsInsensitive: $q}, {identityEmail_containsInsensitive: $q}, {identityGithub_containsInsensitive: $q}, {identityMatrix_containsInsensitive: $q}, {identityX_containsInsensitive: $q}, {identityTelegram_containsInsensitive: $q}, {identityDiscord_containsInsensitive: $q}]}`
         : nameMatch('$q')
+    const accountNotMatched = [
+        ...ACCOUNT_NAME_FIELDS.map(f => notContains(f, '$q')),
+        notSuperContains('$q'),
+        ...(subSplit ? [`{OR: [${notSuperContains('$super')}, ${notContains('identitySubName', '$sub')}]}`] : []),
+    ]
+    const extraUsername = `{id_containsInsensitive: $q, primary_eq: false, owner: {AND: [${accountNotMatched.join(', ')}]}}`
     const token = '{OR: [{symbol_containsInsensitive: $q}, {name_containsInsensitive: $q}, {token0Symbol_containsInsensitive: $q}, {token1Symbol_containsInsensitive: $q}]}'
     const nft = '{OR: [{symbol_containsInsensitive: $q}, {name_containsInsensitive: $q}]}'
     const referendum = '{OR: [{title_containsInsensitive: $q}, {description_containsInsensitive: $q}, {proposalPallet_containsInsensitive: $q}, {proposalMethod_containsInsensitive: $q}]}'
@@ -6382,7 +6422,7 @@ export async function searchNames(q: string, page: Slice) {
     const base = await gql<{
         accounts: SearchAccountHit[]
         accountCount: {totalCount: number}
-        usernames: SearchUsernameHit[]
+        usernameCount: {totalCount: number}
         usernameAuthorities?: SearchUsernameAuthorityHit[]
         tokens: TokenHit[]
         tokenCount: {totalCount: number}
@@ -6405,7 +6445,7 @@ export async function searchNames(q: string, page: Slice) {
         `query ($q: String!, $limit: Int!, $offset: Int!${extraVars ? `, ${extraVars}` : ''}) {
             accounts(where: ${account}, orderBy: ${LABEL_ORDER}, limit: $limit, offset: $offset) { ${SEARCH_ACCOUNT_FIELDS} }
             accountCount: accountsConnection(where: ${account}, orderBy: id_ASC) { totalCount }
-            usernames(where: {id_containsInsensitive: $q, primary_eq: false}, orderBy: id_ASC, limit: $limit, offset: $offset) { id status primary owner { ${SEARCH_ACCOUNT_FIELDS} } }
+            usernameCount: usernamesConnection(where: ${extraUsername}, orderBy: id_ASC) { totalCount }
             ${suffixQ ? 'usernameAuthorities(where: {id_containsInsensitive: $suffixQ}, orderBy: id_ASC, limit: 10) { id usernameCount }' : ''}
             tokens(where: ${token}, orderBy: ${TOKEN_ORDER}, limit: $limit, offset: $offset) { id name symbol ${PAIR_FIELDS} }
             tokenCount: tokensConnection(where: ${token}, orderBy: id_ASC) { totalCount }
@@ -6427,11 +6467,21 @@ export async function searchNames(q: string, page: Slice) {
         }`,
         vars
     )
+    const usernameLimit = page.limit - base.accounts.length
+    const usernameOffset = Math.max(0, page.offset - base.accountCount.totalCount)
     const nftLimit = page.limit - base.tokens.length
     const nftOffset = Math.max(0, page.offset - base.tokenCount.totalCount)
     const childLimit = page.limit - base.bounties.length
     const childOffset = Math.max(0, page.offset - base.bountyCount.totalCount)
-    const [nftCollections, childBounties] = await Promise.all([
+    const [usernames, nftCollections, childBounties] = await Promise.all([
+        base.usernameCount.totalCount > 0 && usernameLimit > 0 && usernameOffset < base.usernameCount.totalCount
+            ? gql<{usernames: SearchUsernameHit[]}>(
+                  `query ($q: String!, $limit: Int!, $offset: Int!${subSplit ? ', $super: String!, $sub: String!' : ''}) {
+                      usernames(where: ${extraUsername}, orderBy: id_ASC, limit: $limit, offset: $offset) { id status primary owner { ${SEARCH_ACCOUNT_FIELDS} } }
+                  }`,
+                  {q, limit: usernameLimit, offset: usernameOffset, ...(subSplit && {super: subSplit.superPart, sub: subSplit.subPart})}
+              ).then(r => r.usernames)
+            : Promise.resolve<SearchUsernameHit[]>([]),
         base.nftCollectionCount.totalCount > 0 && nftLimit > 0 && nftOffset < base.nftCollectionCount.totalCount
             ? gql<{nftCollections: NftCollectionHit[]}>(
                   `query ($q: String!, $limit: Int!, $offset: Int!) {
@@ -6449,7 +6499,7 @@ export async function searchNames(q: string, page: Slice) {
               ).then(r => r.childBounties)
             : Promise.resolve<SearchChildBountyHit[]>([]),
     ])
-    return {...base, usernameAuthorities: base.usernameAuthorities ?? [], nftCollections, childBounties}
+    return {...base, usernames, usernameAuthorities: base.usernameAuthorities ?? [], nftCollections, childBounties}
 }
 
 export interface SupplyData {

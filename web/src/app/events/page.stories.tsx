@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
-import {GENESIS_HASH, HEAD} from '../../../../mock/fixtures.js'
+import {block, GENESIS_HASH, HEAD} from '../../../../mock/fixtures.js'
 import {batchAll, busy, heartbeat, mined, referendumSubmission, sessionStart, timestampSet, transfer} from '../../../../mock/fixtures/blocks.js'
 import {all, cardsFit, columnTexts, expectPagersFit, filterOptions} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
@@ -75,6 +75,16 @@ export const EmptyChain: StoryObj = {
         await expect(canvas.getByText('No events yet.')).toBeInTheDocument()
         expect(await filterOptions(canvasElement, 'Pallet')).toEqual(['[All]'])
         expect(await filterOptions(canvasElement, 'Phase')).toEqual(['[All]', 'Initialization', 'ApplyExtrinsic', 'Finalization'])
+    }),
+}
+
+// genesis carries no timestamp, so the Date filter form stays hidden instead of leaving an orphan Apply button
+export const GenesisNoTimestamp: StoryObj = {
+    ...pageStory({blocks: [block(0, {timestamp: null})], eventsConnection: {totalCount: 0}}),
+    play: all(cardsFit, async ({canvas}) => {
+        await expect(canvas.getByText('No events yet.')).toBeVisible()
+        expect(canvas.queryByText('Date')).toBeNull()
+        expect(canvas.queryByRole('button', {name: 'Apply'})).toBeNull()
     }),
 }
 

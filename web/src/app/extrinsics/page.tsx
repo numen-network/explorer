@@ -75,19 +75,21 @@ async function ExtrinsicsPage(props: PageProps<'/extrinsics'>) {
                     <FilterSelect label="Pallet" labelClassName={LABEL} values={pallets} counts={counts} value={pallet} href={p => href({pallet: p, method: '', page: ''})} />
                     {pallet && <FilterSelect label="Method" labelClassName={LABEL} values={methods} value={method} href={m => href({method: m, page: ''})} fit={kinds.map(k => k.method)} />}
                     <FilterSelect label="Result" labelClassName={LABEL} values={Object.keys(RESULT_LABEL)} labelOf={r => RESULT_LABEL[r]} value={result ?? ''} href={r => href({result: r, page: ''})} />
-                    <form action="/extrinsics" className="min-w-0">
-                        <Field orientation="horizontal" className="flex-wrap gap-2 text-xs">
-                            <Label className={LABEL}>Date</Label>
-                            <Carry keep={{pallet, method, signer: rawSigner, result: result ?? ''}} />
-                            <DateRange key={`${after}|${before}`} after={after} before={before} lastDay={head.timestamp?.slice(0, 10) ?? null} />
-                            <ApplyButton />
-                            {(after || before) && (
-                                <Link href={href({after: '', before: '', page: ''})} className="text-primary hover:underline">
-                                    clear
-                                </Link>
-                            )}
-                        </Field>
-                    </form>
+                    {head.timestamp && (
+                        <form action="/extrinsics" className="min-w-0">
+                            <Field orientation="horizontal" className="flex-wrap gap-2 text-xs">
+                                <Label className={LABEL}>Date</Label>
+                                <Carry keep={{pallet, method, signer: rawSigner, result: result ?? ''}} />
+                                <DateRange key={`${after}|${before}`} after={after} before={before} lastDay={head.timestamp.slice(0, 10)} />
+                                <ApplyButton />
+                                {(after || before) && (
+                                    <Link href={href({after: '', before: '', page: ''})} className="text-primary hover:underline">
+                                        clear
+                                    </Link>
+                                )}
+                            </Field>
+                        </form>
+                    )}
                     <form action="/extrinsics" className="min-w-0">
                         <Field orientation="horizontal" className="flex-wrap gap-2 text-xs">
                             <Label htmlFor="signer" className={LABEL}>

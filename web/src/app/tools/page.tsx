@@ -3,6 +3,7 @@ import {withHeads} from '@/components/withHeads'
 import {loadToolsFilters} from '@/lib/actionFilters'
 import {chainDbHead, chainProps} from '@/lib/chain'
 import {loadedSpecVersions, loadRuntimes, runsRevive} from '@/lib/runtime'
+import {validateDecodeHex} from '@/lib/toolsDecode'
 import {decodeHexPayload} from '@/lib/toolsDecodeServer'
 import AddressTool from './AddressTool'
 import DecodeTool from './DecodeTool'
@@ -19,7 +20,7 @@ async function ToolsPage(props: PageProps<'/tools'>) {
     const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
     const revive = runsRevive(head.specVersion)
     const specVersions = loadedSpecVersions()
-    const initialDecode = tab === 'decode' && raw.hex.trim() ? await decodeHexPayload(raw.hex) : null
+    const initialDecode = tab === 'decode' && validateDecodeHex(raw.hex).ok ? await decodeHexPayload(raw.hex) : null
 
     return (
         <div className="min-w-0">

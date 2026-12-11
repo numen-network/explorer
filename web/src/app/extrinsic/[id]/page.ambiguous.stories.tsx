@@ -50,3 +50,20 @@ export const UniqueHashRedirects = pageStory(
     {extrinsics: paged([hit(412_007, 3)]), extrinsicsConnection: {totalCount: 1}},
     {params: {id: shared}, redirect: '/extrinsic/412007-3'}
 )
+
+export const UniqueHashPastPageOneRedirects = pageStory(
+    {extrinsics: paged([hit(412_007, 3)]), extrinsicsConnection: {totalCount: 1}},
+    {params: {id: shared}, searchParams: {page: '2'}, redirect: '/extrinsic/412007-3'}
+)
+
+export const EmptyPastLastPage: StoryObj = {
+    ...ambiguous(replays, '5'),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('45 extrinsics share this hash, pick the block you meant.')).toBeVisible()
+        await expect(canvas.getByText('None')).toBeVisible()
+        expect(canvasElement.querySelectorAll('[data-slot=card] a[href^="/extrinsic/"]')).toHaveLength(0)
+        await expect(canvas.getByRole('link', {name: 'last page, page 3'})).toBeVisible()
+        await expect(canvas.queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
+}

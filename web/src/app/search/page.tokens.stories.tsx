@@ -3,9 +3,9 @@ import {expect} from 'storybook/test'
 import {PEOPLE, chainInfo} from '../../../../mock/fixtures.js'
 import {nftCollection} from '../../../../mock/fixtures/evm.js'
 import {all, expectFits, expectPagersFit} from '../../../.storybook/fit'
-import {lastPage, pageMeta} from '../../../.storybook/page'
+import {lastPage, pageMeta, pageStory} from '../../../.storybook/page'
 import SearchPage from './page'
-import {results, tokenAt, WTMR, NOVA, named, WTMRS, SCANNERS, SCAN_TOKENS, pagesTab, long} from './page.stories.helpers'
+import {results, tokenAt, WTMR, NOVA, named, WTMRS, SCANNERS, SCAN_TOKENS, hexPrefixHits, hits, pagesTab, long} from './page.stories.helpers'
 
 export default {title: 'Pages/Search/Tokens', ...pageMeta(SearchPage)}
 
@@ -102,5 +102,65 @@ export const MixedAssetsLastPage: StoryObj = {
         const nfts = [...canvasElement.querySelectorAll<HTMLElement>('a[href^="/nft/"]')]
         expect(nfts.map(r => r.getAttribute('href'))).toEqual(SCAN_NFTS.slice(15).map(c => `/nft/${c.id}`))
         expectFits(...nfts)
+    },
+}
+
+const HEX_PREFIX = '0x123456'
+
+export const HexPrefixMixedAssetsPageTwo: StoryObj = {
+    ...pageStory(hexPrefixHits(hits([], SCAN_TOKENS.slice(0, 25), SCAN_NFTS)), {searchParams: {q: HEX_PREFIX, tab: 'tokens', page: '2'}}),
+    play: async ({canvas, canvasElement}) => {
+        const erc20 = tokenRows(canvasElement)
+        const nfts = [...canvasElement.querySelectorAll<HTMLElement>('a[href^="/nft/"]')]
+        expect(erc20.map(r => r.getAttribute('href'))).toEqual(hrefs(SCAN_TOKENS.slice(20, 25)))
+        expect(nfts.map(r => r.getAttribute('href'))).toEqual(SCAN_NFTS.slice(0, 15).map(c => `/nft/${c.id}`))
+        expect(canvasElement.querySelector('nav[aria-label="Search"] a[href*="tab=tokens"] [data-slot=badge]')!.textContent).toBe('45')
+        await expect(canvas.getByRole('link', {name: 'last page, page 3'})).toBeVisible()
+        expectPagersFit(canvasElement)
+        expectFits(...erc20, ...nfts)
+    },
+}
+
+export const HexPrefixMixedAssetsLastPage: StoryObj = {
+    ...pageStory(hexPrefixHits(hits([], SCAN_TOKENS.slice(0, 25), SCAN_NFTS)), {searchParams: {q: HEX_PREFIX, tab: 'tokens', page: '3'}}),
+    play: async ({canvasElement}) => {
+        expect(tokenRows(canvasElement)).toHaveLength(0)
+        const nfts = [...canvasElement.querySelectorAll<HTMLElement>('a[href^="/nft/"]')]
+        expect(nfts.map(r => r.getAttribute('href'))).toEqual(SCAN_NFTS.slice(15).map(c => `/nft/${c.id}`))
+        expectPagersFit(canvasElement)
+        expectFits(...nfts)
+    },
+}
+
+const LONG_PAIR = {
+    ...tokenAt(0x5c4c, 'SuperLongUnbreakableLiquidityPoolTokenNameWithoutBreaks', 'UNBREAKABLELPSYMBOLNAME123456789'),
+    token0: chainInfo.nativeErc20,
+    token1: WTMR.id,
+    token0Symbol: 'VERYLONGUNBREAKABLEZERO',
+    token1Symbol: 'VERYLONGUNBREAKABLEONE',
+}
+
+export const UnbreakableLongTokensAndPairs: StoryObj = {
+    ...results(
+        'long',
+        [],
+        [
+            tokenAt(0x11, 'SuperLongUnbreakableTokenNameWithoutAnySpacesAtAll', 'UNBREAKABLELONGTOKENSYMBOL123456'),
+            LONG_PAIR,
+        ],
+        {tab: 'tokens'},
+        [
+            nftCollection(12, 'ERC721', {
+                name: 'SuperLongUnbreakableNftCollectionNameWithoutSpaces',
+                symbol: 'UNBREAKABLELONGNFTSYMBOL12345678',
+            }),
+        ]
+    ),
+    play: async ({canvasElement}) => {
+        const erc20 = tokenRows(canvasElement)
+        const nfts = [...canvasElement.querySelectorAll<HTMLElement>('a[href^="/nft/"]')]
+        expect(erc20).toHaveLength(2)
+        expect(nfts).toHaveLength(1)
+        expectFits(...erc20, ...nfts)
     },
 }

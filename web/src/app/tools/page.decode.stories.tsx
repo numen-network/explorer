@@ -3,7 +3,7 @@ import {http, HttpResponse} from 'msw'
 import {expect, fireEvent, screen, userEvent, waitFor, within} from 'storybook/test'
 import {DECODE_TOO_LARGE_ERROR, MAX_DECODE_HEX_BYTES, type DecodeRequest} from '@/lib/toolsDecode'
 import {decodeHexPayload} from '@/lib/toolsDecodeServer'
-import {expectFits} from '../../../.storybook/fit'
+import {all, cardsFit} from '../../../.storybook/fit'
 import {pageMeta} from '../../../.storybook/page'
 import ToolsPage from './page'
 import {
@@ -40,7 +40,8 @@ export const Empty: StoryObj = {
 
 export const SignedExtrinsic: StoryObj = {
     ...toolsStory({searchParams: {tab: 'decode'}}),
-    play: async ({canvas, canvasElement}) => {
+    play: async ctx => {
+        const {canvas} = ctx
         const input = canvas.getByPlaceholderText('Enter signed extrinsic or call data hex')
         fireEvent.change(input, {target: {value: SIGNED_HEX}})
         await userEvent.click(canvas.getByRole('button', {name: 'Decode'}))
@@ -52,13 +53,13 @@ export const SignedExtrinsic: StoryObj = {
         expect(canvas.getByText('Polaris Guild')).toBeInTheDocument()
         expect(canvas.getByText('Sr25519')).toBeInTheDocument()
         expect(canvas.getByText('hello')).toBeInTheDocument()
-        expectFits(canvasElement.querySelector('[data-slot=card]')!)
+        await cardsFit(ctx)
     },
 }
 
 export const EvmSignerImmortal: StoryObj = {
     ...toolsStory({searchParams: {tab: 'decode', hex: EVM_SIGNED_HEX}}),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas}) => {
         const txCard = canvas.getByText('Transaction').closest<HTMLElement>('[data-slot=card]')!
         expect(within(txCard).getByText('Signed extrinsic · v4')).toBeInTheDocument()
         expect(within(txCard).getByText('Immortal')).toBeInTheDocument()
@@ -66,8 +67,7 @@ export const EvmSignerImmortal: StoryObj = {
         const sigCard = canvas.getByText('Signer').closest<HTMLElement>('[data-slot=card]')!
         expect(within(sigCard).getByText('Ecdsa')).toBeInTheDocument()
         expect(sigCard.querySelector(`a[href="/address/${EVM_VEC.address.toLowerCase()}"]`)).not.toBeNull()
-        expectFits(txCard, sigCard)
-    },
+    }),
 }
 
 const extraExtensionsHandler = http.post('/api/tools/decode', async ({request}) => {
@@ -81,7 +81,8 @@ const extraExtensionsHandler = http.post('/api/tools/decode', async ({request}) 
 
 export const OtherSignerAndExtensions: StoryObj = {
     ...toolsStory({searchParams: {tab: 'decode'}, msw: [extraExtensionsHandler]}),
-    play: async ({canvas}) => {
+    play: async ctx => {
+        const {canvas} = ctx
         const input = canvas.getByPlaceholderText('Enter signed extrinsic or call data hex')
         fireEvent.change(input, {target: {value: RAW_SIGNER_HEX}})
         await userEvent.click(canvas.getByRole('button', {name: 'Decode'}))
@@ -95,41 +96,40 @@ export const OtherSignerAndExtensions: StoryObj = {
         expect(within(sigCard).getByText('Raw')).toBeInTheDocument()
         expect(within(sigCard).getByText('0xdeadbeef')).toBeInTheDocument()
         expect(within(sigCard).getByText('Ed25519')).toBeInTheDocument()
-        expectFits(txCard, sigCard)
+        await cardsFit(ctx)
     },
 }
 
 export const BareExtrinsic: StoryObj = {
     ...toolsStory({searchParams: {tab: 'decode', hex: BARE_HEX}}),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas}) => {
         expect(canvas.getByText('Bare extrinsic · v4')).toBeInTheDocument()
         expect(canvas.getAllByText('System.remark').length).toBeGreaterThanOrEqual(2)
         expect(canvas.queryByText('Scheme')).not.toBeInTheDocument()
         const txCard = canvas.getByText('Transaction').closest<HTMLElement>('[data-slot=card]')!
         expect(within(detailRow(txCard, 'Encoded call data')).getByRole('button', {name: 'copy'})).toBeInTheDocument()
-    },
+    }),
 }
 
 export const LargeEncodedCallTruncated: StoryObj = {
     ...toolsStory({searchParams: {tab: 'decode', hex: LARGE_BARE_HEX}}),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas}) => {
         const txCard = canvas.getByText('Transaction').closest<HTMLElement>('[data-slot=card]')!
         const encodedRow = detailRow(txCard, 'Encoded call data')
         expect(encodedRow).toHaveTextContent('…')
         expect(encodedRow).toHaveTextContent('(4,204 bytes)')
         expect(within(encodedRow).queryByRole('button', {name: 'copy'})).toBeNull()
-        expectFits(txCard)
-    },
+    }),
 }
 
 export const NestedBatchCallData: StoryObj = {
     ...toolsStory({searchParams: {tab: 'decode', hex: BATCH_CALL_HEX}}),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas}) => {
         expect(canvas.getByText('Transaction').parentElement).toHaveTextContent('Call data')
         expect(canvas.getAllByText('Utility.batch_all').length).toBeGreaterThanOrEqual(2)
         expect(canvas.getByText('System.remark')).toBeInTheDocument()
         expect(canvas.getByText('Balances.transfer_keep_alive')).toBeInTheDocument()
-    },
+    }),
 }
 
 export const ModeAndRuntimeSelection: StoryObj = {
@@ -172,6 +172,18 @@ export const InvalidHexFormat: StoryObj = {
         expect(canvas.getByRole('alert')).toHaveTextContent('The input characters can only be 0-9, a-f with an even length')
         expect(canvas.getByRole('button', {name: 'Decode'})).toBeDisabled()
     },
+}
+
+// invalid hex in the URL shows only the inline validation error and skips the server decode error banner
+export const UrlInvalidHex: StoryObj = {
+    ...toolsStory({searchParams: {tab: 'decode', hex: '0x123'}}),
+    play: all(cardsFit, async ({canvas}) => {
+        const alerts = canvas.getAllByRole('alert')
+        expect(alerts).toHaveLength(1)
+        expect(alerts[0]).toHaveTextContent('The input characters can only be 0-9, a-f with an even length')
+        expect(canvas.queryByText('Decode Error')).toBeNull()
+        expect(canvas.getByRole('button', {name: 'Decode'})).toBeDisabled()
+    }),
 }
 
 export const ExceedsMaxHexLimit: StoryObj = {

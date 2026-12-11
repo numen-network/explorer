@@ -111,7 +111,7 @@ function ActivityRow({lead, time, from, to, amount, mark}: {lead: React.ReactNod
                     {to}
                 </div>
             </div>
-            <div className="flex shrink-0 items-baseline justify-between gap-3 sm:block sm:text-right">
+            <div className="flex min-w-0 shrink-0 items-baseline justify-between gap-3 sm:block sm:text-right">
                 <div data-slot="activity-amount" className="flex min-w-0 items-baseline font-mono text-sm whitespace-nowrap sm:justify-end">{amount}</div>
                 <div className="flex min-w-0 justify-end sm:mt-1">{mark}</div>
             </div>
@@ -146,11 +146,11 @@ function EvmMoved({tx, chain}: {tx: HomeEvmTxRow; chain: {decimals: number; symb
         <>
             <Approx planck={first.amount} decimals={first.decimals} />{' '}
             <Tip text={first.symbol}>
-                <span className="ml-[0.25em] truncate">{first.symbol}</span>
+                <span className="ml-[0.25em] min-w-0 max-w-[12ch] truncate">{first.symbol}</span>
             </Tip>
             {rest.length > 0 && (
                 <Tip text={list}>
-                    <span className="ml-1.5 text-xs text-muted-foreground">+{rest.length}</span>
+                    <span className="ml-1.5 shrink-0 text-xs text-muted-foreground">+{rest.length}</span>
                 </Tip>
             )}
         </>
@@ -307,8 +307,9 @@ async function Home({searchParams}: PageProps<'/'>) {
                         tx.to ? (
                             <EvmAddrLink addr={tx.to} />
                         ) : tx.contractAddress ? (
-                            <span>
-                                create → <EvmAddrLink addr={tx.contractAddress} />
+                            <span className="flex min-w-0 flex-wrap items-center">
+                                <span className="shrink-0 whitespace-pre">create → </span>
+                                <EvmAddrLink addr={tx.contractAddress} />
                             </span>
                         ) : (
                             <span>create</span>

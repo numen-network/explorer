@@ -4,8 +4,8 @@ import {WellKnownProvider} from '@/components/wellKnown'
 import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, transfer as transferRow} from '../../../../../mock/fixtures.js'
 import {PRIME_KEY, transferCases} from '../../../../../mock/fixtures/accounts.js'
-import {batchAll, proxied, transfer} from '../../../../../mock/fixtures/blocks.js'
-import {all, cardsFit, columnTexts, expectPagersFit} from '../../../../.storybook/fit'
+import {batchAll, multisigBatch, proxied, transfer} from '../../../../../mock/fixtures/blocks.js'
+import {all, cardsFit, columnTexts, expectPagersFit, tabCount} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import ExtrinsicPage from './page'
 import {H, of, detail, payout} from './page.stories.helpers'
@@ -67,5 +67,23 @@ export const EdgeCases: StoryObj = {
         const amounts = columnTexts(table, 'Amount')
         expect(amounts[4]).toBe('0.000000000000000001 NUMN')
         expect(amounts[5]).toBe('340,282,366,920,938,463,463.374607431768211455 NUMN')
+    }),
+}
+
+export const UnknownTabShowsTransfers: StoryObj = {
+    ...detail(of(transfer), {tab: 'bogus'}),
+    play: all(cardsFit, async ({canvas}) => {
+        const table = canvas.getByRole('columnheader', {name: 'From'}).closest('table')!
+        expect(columnTexts(table, 'Call')).toEqual(['transfer_keep_alive'])
+    }),
+}
+
+// when Multisig events exist but no multisig op resolves, ?tab=multisig falls back to Transfers with its rows loaded
+export const UnstoredMultisigShowsTransfers: StoryObj = {
+    ...detail({...of(multisigBatch), multisigOps: []}, {tab: 'multisig'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(tabCount(canvasElement, 'multisig')).toBeNull()
+        const table = canvas.getByRole('columnheader', {name: 'From'}).closest('table')!
+        expect(columnTexts(table, 'Call')).toEqual(['transfer_keep_alive'])
     }),
 }

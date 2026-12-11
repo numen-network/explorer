@@ -3,7 +3,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, userEvent, waitFor, within} from 'storybook/test'
 import {fmtInt} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
-import {chainInfo, GENESIS_HASH, HEAD, hex, numn, person} from '../../../../mock/fixtures.js'
+import {block, chainInfo, GENESIS_HASH, HEAD, hex, numn, person} from '../../../../mock/fixtures.js'
 import {batchAll, busy, failedReferendumSubmission, failedTransfer, failedVoteRemoval, heartbeat, mined, referendumSubmission, signedCall, timestampSet, transfer} from '../../../../mock/fixtures/blocks.js'
 import {all, cardsFit, columnTexts, expectPagersFit, filterOptions} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
@@ -155,6 +155,17 @@ export const EmptyChain: StoryObj = {
         await expect(canvas.getByText('No extrinsics yet.')).toBeInTheDocument()
         expect(await filterOptions(canvasElement, 'Pallet')).toEqual(['[All]'])
         expect(await filterOptions(canvasElement, 'Result')).toEqual(['[All]', 'Success', 'Failed', 'Not applied'])
+    }),
+}
+
+// genesis carries no timestamp, so the Date filter hides while the Signer filter stays available
+export const GenesisNoTimestamp: StoryObj = {
+    ...pageStory({blocks: [block(0, {timestamp: null})], calls: [], extrinsicsConnection: {totalCount: 0}, callsConnection: {totalCount: 0}}),
+    play: all(cardsFit, async ({canvas}) => {
+        await expect(canvas.getByText('No extrinsics yet.')).toBeVisible()
+        expect(canvas.queryByText('Date')).toBeNull()
+        await expect(canvas.getByLabelText('Signer')).toBeVisible()
+        expect(canvas.getAllByRole('button', {name: 'Apply'})).toHaveLength(1)
     }),
 }
 

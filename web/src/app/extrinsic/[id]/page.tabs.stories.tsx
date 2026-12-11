@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {heartbeat, multisigBatch, multisigPending} from '../../../../../mock/fixtures/blocks.js'
-import {tabCount} from '../../../../.storybook/fit'
+import {columnTexts, tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ExtrinsicPage from './page'
 import {detail, of, payout} from './page.stories.helpers'
@@ -45,5 +45,37 @@ export const CallsAndEventsOnly: StoryObj = {
         expect(tabCount(canvasElement, 'transfers')).toBeNull()
         expect(tabCount(canvasElement, 'multisig')).toBeNull()
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Calls/)
+    },
+}
+
+// an unknown tab falls back to Transfers with populated rows rather than an empty panel
+export const UnknownTabFallsBackToTransfers: StoryObj = {
+    ...detail(payout, {tab: 'bogus'}),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transfers/)
+        expect(columnTexts(canvasElement, 'Call')).toHaveLength(20)
+    },
+}
+
+// Multisig events that resolve to no operations still hide Multisig and load fallback Calls
+export const EmptyMultisigFallsBackToCalls: StoryObj = {
+    ...(() => {
+        const base = of(heartbeat)
+        return detail(
+            {
+                ...base,
+                events: [
+                    ...base.events,
+                    {id: `${base.extrinsics[0].id}-msig`, indexInBlock: 99, phase: 'ApplyExtrinsic', pallet: 'Multisig', method: 'MultisigDeposit', args: null, call: null},
+                ],
+                multisigOps: [],
+            },
+            {tab: 'multisig'}
+        )
+    })(),
+    play: async ({canvas, canvasElement}) => {
+        expect(tabCount(canvasElement, 'multisig')).toBeNull()
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Calls/)
+        await expect(canvas.getAllByText('ImOnline.heartbeat').length).toBeGreaterThanOrEqual(2)
     },
 }

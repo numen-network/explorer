@@ -7,21 +7,20 @@ import {describeEvent} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
 import {eventDetail, eventMeta} from '@/lib/gql'
 import {formatEventMeta, pageMeta} from '@/lib/metadata'
+import {parseCanonicalId} from '@/lib/route'
 import {markArgs} from '@/lib/argMarks'
 import {loadRuntimes} from '@/lib/runtime'
 import {withHeads} from '@/components/withHeads'
 
 export const dynamic = 'force-dynamic'
 
-const CANONICAL = /^(\d+)-(\d+)$/
-
 export async function generateMetadata(props: PageProps<'/event/[id]'>) {
     const {id} = await props.params
     const fallback = `Event ${id}`
-    const canonical = CANONICAL.exec(id)
+    const canonical = parseCanonicalId(id)
     if (!canonical) return pageMeta(fallback)
     try {
-        const {events} = await eventMeta(Number(canonical[1]), Number(canonical[2]))
+        const {events} = await eventMeta(canonical[0], canonical[1])
         if (events[0]) return formatEventMeta(events[0])
     } catch {}
     return pageMeta(fallback)
@@ -30,9 +29,9 @@ export async function generateMetadata(props: PageProps<'/event/[id]'>) {
 async function EventPage(props: PageProps<'/event/[id]'>) {
     await loadRuntimes()
     const {id} = await props.params
-    const canonical = CANONICAL.exec(id)
+    const canonical = parseCanonicalId(id)
     if (!canonical) notFound()
-    const [chain, {events}] = await Promise.all([chainProps(), eventDetail(Number(canonical[1]), Number(canonical[2]))])
+    const [chain, {events}] = await Promise.all([chainProps(), eventDetail(canonical[0], canonical[1])])
     const ev = events[0]
     if (!ev) notFound()
     const view = describeEvent({...ev, specVersion: ev.block.specVersion})

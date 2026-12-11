@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, fireEvent, screen, spyOn, userEvent, waitFor, within} from 'storybook/test'
 import {shortAddr} from '@/components/AddressText'
-import {columnTexts, expectFits, expectPagersFit} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit} from '../../../.storybook/fit'
 import {pageMeta} from '../../../.storybook/page'
 import {account} from '../../../../mock/fixtures.js'
 import ToolsPage from './page'
@@ -32,16 +32,16 @@ export const Empty: StoryObj = {
 
 export const SingleAddress: StoryObj = {
     ...toolsStory({searchParams: {tab: 'address', q: SR25519_VEC.ss58}}),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         expect(canvas.getByText('1 converted')).toBeInTheDocument()
         expect(canvas.getByRole('navigation', {name: 'pagination'})).toBeInTheDocument()
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 export const EveryFormatRevive: StoryObj = {
     ...toolsStory({specVersion: 10200, searchParams: {tab: 'address', q: ALL_FORMATS_INPUT}}),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvas}) => {
         expect(canvas.getByText('7 converted')).toBeInTheDocument()
         expect(canvas.getByText('1 invalid')).toBeInTheDocument()
         expect(canvas.getByText('SS58 · 14240')).toBeInTheDocument()
@@ -54,8 +54,7 @@ export const EveryFormatRevive: StoryObj = {
         expect(canvas.getAllByText('One-way')).toHaveLength(2)
         expect(canvas.getAllByText('Numen only').length).toBeGreaterThanOrEqual(4)
         expect(canvas.getAllByText('Fallback').length).toBeGreaterThanOrEqual(2)
-        expectFits(canvasElement.querySelector('[data-slot=card]')!)
-    },
+    }),
 }
 
 export const EveryFormatFrontier: StoryObj = {
@@ -66,7 +65,7 @@ export const EveryFormatFrontier: StoryObj = {
             q: [SR25519_VEC.ss58, SR25519_VEC.accountId, EVM_VEC.address, ECDSA_VEC.publicKey, EVM_VEC.publicKey].join('\n'),
         },
     }),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas}) => {
         expect(canvas.getByText('5 converted')).toBeInTheDocument()
         expect(canvas.getByText('SS58 · 14240')).toBeInTheDocument()
         expect(canvas.getByText('Account ID')).toBeInTheDocument()
@@ -77,18 +76,18 @@ export const EveryFormatFrontier: StoryObj = {
         expect(canvas.getAllByText('One-way')).toHaveLength(4)
         expect(canvas.queryByText('Numen only')).not.toBeInTheDocument()
         expect(canvas.queryByText('Fallback')).not.toBeInTheDocument()
-    },
+    }),
 }
 
 export const FrontierSubstrateOnly: StoryObj = {
     ...toolsStory({specVersion: 10100, searchParams: {tab: 'address', q: `${SR25519_VEC.ss58}\n${SR25519_VEC.accountId}`}}),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         expect(canvas.getByText('2 converted')).toBeInTheDocument()
         expect(canvas.getByRole('button', {name: 'Copy Numen'})).toBeInTheDocument()
         expect(canvas.getByRole('button', {name: 'Copy Account ID'})).toBeInTheDocument()
         expect(canvas.queryByRole('button', {name: 'Copy EVM'})).not.toBeInTheDocument()
         expect(columnTexts(canvasElement, /^EVM Address/)).toEqual(['—', '—'])
-    },
+    }),
 }
 
 const INVALID_24 = 'invalid-address-24-chars'
@@ -96,7 +95,7 @@ const INVALID_25 = 'invalid-address-25-chars!'
 
 export const AllInvalid: StoryObj = {
     ...toolsStory({specVersion: 10200, searchParams: {tab: 'address', q: `${INVALID_24}\n${INVALID_25}`}}),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvas}) => {
         expect(canvas.getByText('2 invalid')).toBeInTheDocument()
         expect(canvas.queryByText(/^\d+ converted$/)).not.toBeInTheDocument()
         expect(canvas.queryByRole('button', {name: /^Copy /})).not.toBeInTheDocument()
@@ -107,8 +106,7 @@ export const AllInvalid: StoryObj = {
         await userEvent.hover(truncated)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent(INVALID_25)
         await userEvent.unhover(truncated)
-        expectFits(canvasElement.querySelector('[data-slot=card]')!)
-    },
+    }),
 }
 
 export const SwitchPrefix: StoryObj = {
@@ -160,7 +158,8 @@ export const OverBatchLimit: StoryObj = {
 
 export const PaginatedBatch: StoryObj = {
     ...toolsStory({specVersion: 10200}),
-    play: async ({canvas, canvasElement}) => {
+    play: async ctx => {
+        const {canvas, canvasElement} = ctx
         const input = canvas.getByPlaceholderText(/Enter one or more SS58 addresses/)
         const lines = Array.from({length: 25}, (_, i) => account(100 + i)).join('\n')
         fireEvent.change(input, {target: {value: lines}})
@@ -171,6 +170,7 @@ export const PaginatedBatch: StoryObj = {
         await userEvent.click(canvas.getByRole('link', {name: 'last page, page 2'}))
         const rowsPage2 = within(canvas.getByRole('table')).getAllByRole('row')
         expect(rowsPage2).toHaveLength(6)
+        await cardsFit(ctx)
         expectPagersFit(canvasElement)
     },
 }

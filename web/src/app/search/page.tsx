@@ -101,7 +101,7 @@ function AccountNames({a, usernameOverride}: {a: SearchAccountHit; usernameOverr
             <span className="flex min-w-0 items-center gap-1">
                 <IdentityName acc={acc} />
             </span>
-            {username && username !== primary && <span className="text-xs text-muted-foreground">{username}</span>}
+            {username && username !== primary && <span className="min-w-0 truncate text-xs text-muted-foreground">{username}</span>}
         </>
     )
 }
@@ -358,8 +358,10 @@ async function SearchPage(props: PageProps<'/search'>) {
         const seenAccIds = new Set([...wellKnownAccounts.map(w => w.hex), ...found.accounts.map(a => a.id.toLowerCase())])
         accounts = found.accounts
         extraUsernames = found.usernames.filter(u => !seenAccIds.has(u.owner.id.toLowerCase()))
+        const dropped = found.usernames.length - extraUsernames.length
+        const usernameTotal = Math.max(extraUsernames.length, found.usernameCount.totalCount - dropped)
         usernameAuthorities = pg.offset === 0 ? found.usernameAuthorities : []
-        accountTotal = found.accountCount.totalCount + wellKnownCount + extraUsernames.length + found.usernameAuthorities.length
+        accountTotal = found.accountCount.totalCount + wellKnownCount + usernameTotal + found.usernameAuthorities.length
 
         tokens = found.tokens
         nftCollections = found.nftCollections
@@ -459,14 +461,14 @@ async function SearchPage(props: PageProps<'/search'>) {
             const matched = highlightQuery ? matchedIdentityField(a, highlightQuery) : null
             if (matched) {
                 return (
-                    <Item key={a.id} className="flex-col items-stretch gap-1 rounded-none border-0 border-t border-border first:border-t-0 px-5 py-3 [a]:hover:bg-background/60" render={<Link href={accountHref(addr)} />}>
-                        <div className="flex items-center gap-3">
+                    <Item key={a.id} className="flex-col flex-nowrap items-stretch gap-1 rounded-none border-0 border-t border-border first:border-t-0 px-5 py-3 [a]:hover:bg-background/60" render={<Link href={accountHref(addr)} />}>
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                             <AccountNames a={a} />
-                            <span className="ml-auto font-mono text-xs text-muted-foreground">
+                            <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
                                 <AddressText addr={addr} />
                             </span>
                         </div>
-                        <p className="line-clamp-1 text-xs text-muted-foreground">
+                        <p className="line-clamp-1 min-w-0 wrap-anywhere text-xs text-muted-foreground">
                             <span className="text-dim">{matched.label}</span> · <Highlighted text={matched.value} query={highlightQuery} />
                         </p>
                     </Item>
@@ -499,9 +501,11 @@ async function SearchPage(props: PageProps<'/search'>) {
         }),
         ...usernameAuthorities.map(a => (
             <Item key={`uauth-${a.id}`} className={ROW} render={<Link href={`/usernames?${new URLSearchParams({suffix: a.id})}`} />}>
-                <AtSign className="size-4 shrink-0 text-dim" aria-hidden />
-                <span className="font-medium">
-                    .<Highlighted text={a.id} query={highlightQuery.replace(/^\./, '')} />
+                <span className="flex min-w-0 items-center gap-3 font-medium">
+                    <AtSign className="size-4 shrink-0 text-dim" aria-hidden />
+                    <span className="truncate">
+                        .<Highlighted text={a.id} query={highlightQuery.replace(/^\./, '')} />
+                    </span>
                 </span>
                 <Badge variant="idle" className="font-normal">
                     Authority
@@ -514,28 +518,28 @@ async function SearchPage(props: PageProps<'/search'>) {
     const tokenRows = [
         ...tokens.map(t => (
             <Item key={`erc20-${t.id}`} className={ROW} render={<Link href={`/token/${t.id}`} />}>
-                <span className="font-medium">
+                <span className="min-w-0 truncate font-medium">
                     <TokenIcon addr={t.id} />
                     {t.name ?? 'Unknown'}
                 </span>
-                {t.symbol && <span className="text-xs text-muted-foreground">{t.symbol}</span>}
-                <PairBadge token={t} />
-                <span className="ml-auto font-mono text-xs text-muted-foreground">
+                {t.symbol && <span className="min-w-0 truncate text-xs text-muted-foreground">{t.symbol}</span>}
+                <PairBadge token={t} className="min-w-0 shrink truncate" />
+                <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
                     <HashText hash={t.id} />
                 </span>
             </Item>
         )),
         ...nftCollections.map(c => (
             <Item key={`nft-${c.id}`} className={ROW} render={<Link href={`/nft/${c.id}`} />}>
-                <span className="font-medium">
+                <span className="min-w-0 truncate font-medium">
                     <TokenIcon addr={c.id} />
                     {c.name ?? 'Unknown'}
                 </span>
-                {c.symbol && <span className="text-xs text-muted-foreground">{c.symbol}</span>}
-                <Badge variant="idle" className="font-normal">
+                {c.symbol && <span className="min-w-0 truncate text-xs text-muted-foreground">{c.symbol}</span>}
+                <Badge variant="idle" className="shrink-0 font-normal">
                     {c.standard}
                 </Badge>
-                <span className="ml-auto font-mono text-xs text-muted-foreground">
+                <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
                     <HashText hash={c.id} />
                 </span>
             </Item>

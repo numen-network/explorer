@@ -157,7 +157,7 @@ export default function DecodeTool({
                     </Button>
                 </div>
 
-                {result && !result.ok && (
+                {validation.ok && result && !result.ok && (
                     <Alert variant="destructive" className="border-destructive/20 bg-destructive-soft">
                         <AlertCircle />
                         <AlertTitle>Decode Error</AlertTitle>

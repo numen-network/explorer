@@ -75,19 +75,21 @@ async function EventsPage(props: PageProps<'/events'>) {
                     <FilterSelect label="Pallet" labelClassName={LABEL} values={pallets} counts={counts} value={pallet} href={p => href({pallet: p, method: '', page: ''})} />
                     {pallet && <FilterSelect label="Method" labelClassName={LABEL} values={methods} value={method} href={m => href({method: m, page: ''})} fit={kinds.map(k => k.method)} />}
                     <FilterSelect label="Phase" labelClassName={LABEL} values={PHASES} value={phase} href={p => href({phase: p, page: ''})} />
-                    <form action="/events" className="min-w-0">
-                        <Field orientation="horizontal" className="flex-wrap gap-2 text-xs">
-                            <Label className={LABEL}>Date</Label>
-                            <Carry keep={{pallet, method, phase}} />
-                            <DateRange key={`${after}|${before}`} after={after} before={before} lastDay={head.timestamp?.slice(0, 10) ?? null} />
-                            <ApplyButton />
-                            {(after || before) && (
-                                <Link href={href({after: '', before: '', page: ''})} className="text-primary hover:underline">
-                                    clear
-                                </Link>
-                            )}
-                        </Field>
-                    </form>
+                    {head.timestamp && (
+                        <form action="/events" className="min-w-0">
+                            <Field orientation="horizontal" className="flex-wrap gap-2 text-xs">
+                                <Label className={LABEL}>Date</Label>
+                                <Carry keep={{pallet, method, phase}} />
+                                <DateRange key={`${after}|${before}`} after={after} before={before} lastDay={head.timestamp.slice(0, 10)} />
+                                <ApplyButton />
+                                {(after || before) && (
+                                    <Link href={href({after: '', before: '', page: ''})} className="text-primary hover:underline">
+                                        clear
+                                    </Link>
+                                )}
+                            </Field>
+                        </form>
+                    )}
                 </div>
             </Card>
 

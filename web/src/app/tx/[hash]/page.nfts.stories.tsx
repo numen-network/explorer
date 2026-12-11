@@ -4,7 +4,7 @@ import {shortHash} from '@/lib/format'
 import {shortTokenId} from '@/lib/nft'
 import {HEAD} from '../../../../../mock/fixtures.js'
 import {evmAddress, evmTx, exit, EXIT, NFT_LONG_ID, nftCollection, nftTransfer, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
-import {expectPagersFit, tabPanel} from '../../../../.storybook/fit'
+import {all, cardsFit, expectPagersFit, tabPanel} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import EvmTxPage from './page'
 import {alice, bob, txPage} from './page.stories.helpers'
@@ -19,7 +19,7 @@ const mintTx = evmTx(HEAD - 15, 0, {from: alice, to: stones.id, input: '0x40c10f
 
 export const OneErc721: StoryObj = {
     ...txPage(mintTx, {nftTransfers: [nftTransfer(stones, '42', mintTx.block.height, 0, {from: ZERO_ADDRESS, to: bob})], nftCollections: [stones]}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const scope = within(panel)
         await expect(scope.getByText('Zero Address')).toBeVisible()
@@ -32,7 +32,7 @@ export const OneErc721: StoryObj = {
         expect(pager.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', 'true')
         expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 export const MixedStandards: StoryObj = {
@@ -47,7 +47,7 @@ export const MixedStandards: StoryObj = {
         },
         {tab: 'nfts'}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const scope = within(panel)
         await expect(scope.getByText('ERC721')).toBeVisible()
@@ -55,7 +55,7 @@ export const MixedStandards: StoryObj = {
         await expect(scope.getByText('× 25')).toBeVisible()
         await expect(scope.getByText('ERC1155')).toBeVisible()
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 const namedOnly = nftCollection(1, 'ERC721', {symbol: null, name: 'PoScan Artifacts'})
@@ -73,13 +73,13 @@ export const CollectionNameFallbacks: StoryObj = {
         },
         {tab: 'nfts'}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const scope = within(panel)
         expect(scope.getByRole('link', {name: 'PoScan Artifacts'})).toHaveAttribute('href', `/nft/${namedOnly.id}`)
         expect(scope.getByRole('link', {name: shortHash(bareCollection.id)})).toHaveAttribute('href', `/nft/${bareCollection.id}`)
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 const batchTx = evmTx(HEAD - 18, 0, {from: alice, to: badges.id, input: '0x2eb2c2d6', gasLimit: '1500000', gasUsed: '980000', ...exit(EXIT.returned)})
@@ -88,9 +88,8 @@ const batchTransfers = Array.from({length: 25}, (_, i) =>
 )
 const BATCH_LAST = Number(lastPage(batchTransfers.length))
 
-const checkBatchPage =
-    (page: number, count: number, firstTokenId: number, lastTokenId: number): StoryObj['play'] =>
-    async ({canvasElement}) => {
+const checkBatchPage = (page: number, count: number, firstTokenId: number, lastTokenId: number): StoryObj['play'] =>
+    all(cardsFit, async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const listRows = rows(canvasElement)
         expect(listRows).toHaveLength(count)
@@ -101,7 +100,7 @@ const checkBatchPage =
         expect(pager.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', String(page === 1))
         expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', String(page === BATCH_LAST))
         expectPagersFit(canvasElement)
-    }
+    })
 
 export const Many: StoryObj = {
     ...txPage(batchTx, {nftTransfers: batchTransfers, nftCollections: [badges]}, {tab: 'nfts'}),
@@ -111,4 +110,36 @@ export const Many: StoryObj = {
 export const ManyPage2: StoryObj = {
     ...txPage(batchTx, {nftTransfers: batchTransfers, nftCollections: [badges]}, {tab: 'nfts', page: lastPage(batchTransfers.length)}),
     play: checkBatchPage(BATCH_LAST, 5, 120, 124),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...txPage(batchTx, {nftTransfers: batchTransfers, nftCollections: [badges]}, {tab: 'nfts', page: '99'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const scope = within(panel)
+        await expect(scope.getByText('None')).toBeVisible()
+        expect(panel.querySelector('[data-slot=card]')!.getBoundingClientRect().height).toBeGreaterThan(0)
+        const pager = within(scope.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {name: `last page, page ${BATCH_LAST}`})).toBeVisible()
+        expect(pager.queryByRole('link', {current: 'page'})).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+const extremeCollection = nftCollection(9, 'ERC1155', {symbol: null, name: 'SuperLongUnbreakableNftCollectionNameWithoutSpaces'})
+
+export const ExtremeValues: StoryObj = {
+    ...txPage(
+        mintTx,
+        {
+            nftTransfers: [nftTransfer(extremeCollection, NFT_LONG_ID, mintTx.block.height, 0, {from: alice, to: bob, amount: ((1n << 256n) - 1n).toString()})],
+            nftCollections: [extremeCollection],
+        },
+        {tab: 'nfts'}
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        await expect(within(panel).getByRole('link', {name: 'SuperLongUnbreakableNftCollectionNameWithoutSpaces'})).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
 }

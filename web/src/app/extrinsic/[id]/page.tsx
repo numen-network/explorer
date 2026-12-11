@@ -21,10 +21,11 @@ import {Item} from '@/components/ui/item'
 import {describeError, describeRemarks, withCallViews, withEventViews} from '@/lib/args'
 import {chainProps} from '@/lib/chain'
 import {extrinsicPath, fmtBalance, fmtCount, fmtInt, shortHash} from '@/lib/format'
-import {extrinsicDetail, extrinsicHashMeta, extrinsicMatches, extrinsicMeta, extrinsicMultisigOps, extrinsicNeighbors, type ExtrinsicHit} from '@/lib/gql'
+import {extrinsicDetail, extrinsicHashMeta, extrinsicMatches, extrinsicMeta, extrinsicNeighbors, type ExtrinsicHit} from '@/lib/gql'
 import {isH256} from '@/lib/evm'
 import {formatExtrinsicMeta, pageMeta} from '@/lib/metadata'
 import {paging, type Paging} from '@/lib/paging'
+import {parseCanonicalId} from '@/lib/route'
 import {markArgs} from '@/lib/argMarks'
 import {loadRuntimes} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
@@ -33,16 +34,14 @@ import {MultisigPanel} from './multisig'
 
 export const dynamic = 'force-dynamic'
 
-const CANONICAL = /^(\d+)-(\d+)$/
-
 export async function generateMetadata(props: PageProps<'/extrinsic/[id]'>) {
     const {id} = await props.params
     const raw = decodeURIComponent(id)
     const fallback = `Extrinsic ${raw.startsWith('0x') ? shortHash(raw) : raw}`
-    const canonical = CANONICAL.exec(raw)
+    const canonical = parseCanonicalId(raw)
     try {
         if (canonical) {
-            const [chain, {extrinsics}] = await Promise.all([chainProps(), extrinsicMeta(Number(canonical[1]), Number(canonical[2]))])
+            const [chain, {extrinsics}] = await Promise.all([chainProps(), extrinsicMeta(canonical[0], canonical[1])])
             if (extrinsics[0]) return formatExtrinsicMeta(extrinsics[0], chain)
         } else if (isH256(raw)) {
             const [chain, {extrinsics, conn}] = await Promise.all([chainProps(), extrinsicHashMeta(raw)])
@@ -60,6 +59,7 @@ function Ambiguous({hash, hits, total, pg}: {hash: string; hits: ExtrinsicHit[];
             <h1 className="mt-6 text-lg font-semibold">Extrinsic {shortHash(hash)}</h1>
             <p className="mt-1.5 text-sm text-muted-foreground">{fmtCount(total, 'extrinsic')} share this hash, pick the block you meant.</p>
             <Card size="flush" className="mt-3 divide-y">
+                {hits.length === 0 && <div className="px-5 py-5 text-sm text-muted-foreground">None</div>}
                 {hits.map(h => (
                     <Item key={h.id} className="justify-between gap-4 rounded-none border-0 px-5 py-3 [a]:hover:bg-background/60" render={<Link href={`/extrinsic/${h.block.height}-${h.indexInBlock}`} />}>
                         <span className="font-mono text-sm text-primary">
@@ -86,25 +86,29 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
     const pg = paging(sp)
     const chain = await chainProps()
 
-    const canonical = CANONICAL.exec(raw)
+    const canonical = parseCanonicalId(raw)
     if (!canonical) {
         if (!/^0x[0-9a-fA-F]{64}$/.test(raw)) notFound()
         const {extrinsics, conn} = await extrinsicMatches(raw, {limit: pg.size, offset: pg.offset})
-        if (extrinsics.length === 0) notFound()
-        if (conn.totalCount === 1) redirect(`/extrinsic/${extrinsicPath(extrinsics[0].id)}`)
+        if (conn.totalCount === 0) notFound()
+        if (conn.totalCount === 1) {
+            const hit = extrinsics[0] ?? (await extrinsicMatches(raw, {limit: 1, offset: 0})).extrinsics[0]
+            if (!hit) notFound()
+            redirect(`/extrinsic/${extrinsicPath(hit.id)}`)
+        }
         return <Ambiguous hash={raw} hits={extrinsics} total={conn.totalCount} pg={pg} />
     }
 
     const tab = typeof sp.tab === 'string' ? sp.tab : ''
-    const data = await extrinsicDetail(Number(canonical[1]), Number(canonical[2]), {limit: pg.size, offset: pg.offset}, tab)
+    const data = await extrinsicDetail(canonical[0], canonical[1], {limit: pg.size, offset: pg.offset}, tab)
     const x = data.extrinsics[0]
     if (!x) notFound()
     const path = `/extrinsic/${x.block.height}-${x.indexInBlock}`
     const callRows = withCallViews(data.calls)
     const eventRows = withEventViews(data.events)
     const notes = describeRemarks(data.remarks)
-    const [multisigOps, , neighbors] = await Promise.all([
-        extrinsicMultisigOps(x, data.msigEvents),
+    const multisigOps = data.multisigOps
+    const [, neighbors] = await Promise.all([
         markArgs([...callRows, ...eventRows].map(r => r.view)),
         x.signer ? extrinsicNeighbors(x.signer.id, x.id) : null,
     ])

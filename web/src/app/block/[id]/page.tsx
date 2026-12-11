@@ -31,6 +31,7 @@ import {fmtBalance, fmtCount, fmtInt, fmtPct, shortHash} from '@/lib/format'
 import {blockDetail, blockMeta, evmLabels} from '@/lib/gql'
 import {formatBlockMeta, pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
+import {parseInt32} from '@/lib/route'
 import {markArgs} from '@/lib/argMarks'
 import {blockMaxLength, blockMaxRefTime, loadRuntimes} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
@@ -41,8 +42,9 @@ export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(props: PageProps<'/block/[id]'>) {
     const {id} = await props.params
-    const fallback = /^\d+$/.test(id) ? `Block #${fmtInt(id)}` : `Block ${shortHash(id)}`
-    if (!/^\d+$/.test(id) && !isH256(id)) return pageMeta(fallback)
+    const height = parseInt32(id)
+    const fallback = height != null ? `Block #${fmtInt(height)}` : `Block ${shortHash(id)}`
+    if (height == null && !isH256(id)) return pageMeta(fallback)
     try {
         const [chain, {blocks}] = await Promise.all([chainProps(), blockMeta(id)])
         if (blocks[0]) return formatBlockMeta(blocks[0], chain)
@@ -53,7 +55,7 @@ export async function generateMetadata(props: PageProps<'/block/[id]'>) {
 async function BlockPage(props: PageProps<'/block/[id]'>) {
     await loadRuntimes()
     const {id} = await props.params
-    if (!/^\d+$/.test(id) && !isH256(id)) notFound()
+    if (parseInt32(id) == null && !isH256(id)) notFound()
     const sp = await props.searchParams
     const tab = String(sp.tab ?? '')
     const pg = paging(sp)

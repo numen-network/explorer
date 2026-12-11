@@ -115,5 +115,39 @@ export const UnderRevive: StoryObj = {
         expect(rows.map(row => row.querySelector('[data-variant]')!.textContent)).toEqual(['OK', 'Revert', 'Revert'])
         expect(within(rows[1]).getByText('create')).toBeVisible()
         expect(rows[1].textContent).not.toContain('→')
+        expectActivityFit(canvasElement)
+    },
+}
+
+const LONG_SYMBOL = 'SUPERLONGUNBREAKABLETOKENSYMBOLWITHOUTGAP'
+const LONG_CREATED = token(15, {name: 'SuperLongUnbreakableCreatedContractName', symbol: 'SUPERLONGCREATEDCONTRACT'})
+const longSymbolAndCreated = [
+    evmTx(HEAD - 1, 0, {
+        from: SENDER,
+        timestamp: timeAt(HEAD, HEAD - 1),
+        ...legs(HEAD - 1, 0, [coin({...NDEX, symbol: LONG_SYMBOL}, SENDER, 987_654_321.12)], [native(SENDER, PAIR, numn(4))]),
+    }),
+    evmTx(HEAD - 4, 0, {
+        from: SENDER,
+        to: null,
+        contractAddress: LONG_CREATED.id,
+        timestamp: timeAt(HEAD, HEAD - 4),
+        ...legs(HEAD - 4, 0, []),
+    }),
+]
+
+// a pathological token symbol truncates inside the amount track without crushing col 2,
+// and a long created-contract label truncates cleanly inside create → on narrow viewports
+export const LongSymbolAndCreatedLabel: StoryObj = {
+    ...pageStory(home({...many, evmTxs: longSymbolAndCreated, tokens: [LONG_CREATED], contracts: [LONG_CREATED.id]}), open),
+    play: async ({canvasElement, userEvent}) => {
+        const [symbolRow, deployRow] = listRows(canvasElement, 'Activity')
+        expectActivityFit(canvasElement)
+        const symbolEl = within(symbolRow).getByText(LONG_SYMBOL)
+        expect(symbolEl.scrollWidth).toBeGreaterThan(symbolEl.clientWidth)
+        expect(deployRow).toHaveTextContent(/To\s*create → SC /)
+        await userEvent.hover(symbolEl)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG_SYMBOL)
+        await userEvent.unhover(symbolEl)
     },
 }

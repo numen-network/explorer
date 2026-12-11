@@ -71,7 +71,10 @@ export const OneWellKnownAccountRedirects = pageStory(hits([], []), {
 export const OneAccountRedirects = pageStory(hits([PEOPLE[5]], []), {searchParams: {q: 'nova fund'}, redirect: `/account/${ss58Encode(PEOPLE[5].id, chainInfo.ss58)}`})
 
 export const OneExtraUsernameRedirects = pageStory(
-    hits([], [], [], [], [], {usernames: [{id: 'altname.numen', status: 'Active', primary: false, owner: PEOPLE[2]}]}),
+    hits([], [], [], [], [], {
+        usernames: [{id: 'altname.numen', status: 'Active', primary: false, owner: PEOPLE[2]}],
+        usernamesConnection: {totalCount: 1},
+    }),
     {searchParams: {q: 'altname'}, redirect: `/account/${ss58Encode(PEOPLE[2].id, chainInfo.ss58)}`}
 )
 

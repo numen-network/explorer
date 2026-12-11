@@ -4,17 +4,16 @@ import {evmFailure, evmRevertReason, exitDetail} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import type {ExtrinsicPreviewData, PreviewEvm} from '@/lib/extrinsicPreview'
 import {evmLabels, extrinsicPreview} from '@/lib/gql'
+import {parseCanonicalId} from '@/lib/route'
 import {loadRuntimes} from '@/lib/runtime'
-
-const CANONICAL = /^(\d+)-(\d+)$/
 
 export async function GET(_request: Request, context: {params: Promise<{id: string}>}) {
     const {id} = await context.params
-    const match = CANONICAL.exec(decodeURIComponent(id))
-    if (!match) return Response.json({error: 'invalid'}, {status: 400})
+    const canonical = parseCanonicalId(decodeURIComponent(id))
+    if (!canonical) return Response.json({error: 'invalid'}, {status: 400})
 
     await loadRuntimes()
-    const data = await extrinsicPreview(Number(match[1]), Number(match[2]))
+    const data = await extrinsicPreview(canonical[0], canonical[1])
     const x = data.extrinsics[0]
     if (!x) return Response.json({error: 'not_found'}, {status: 404})
 
