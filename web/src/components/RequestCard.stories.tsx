@@ -8,6 +8,7 @@ import {spendPeriodAt} from '@/lib/spendPeriod'
 import {ss58Encode} from '@/lib/ss58'
 import {HEAD, hex, numn, PEOPLE} from '../../../mock/fixtures.js'
 import {CHAIN, proposal} from '../../../mock/fixtures/governance.js'
+import {expectFits} from '../../.storybook/fit'
 import {RequestCard} from './RequestCard'
 
 const meta = {title: 'Pages/Referendum/Request'} satisfies Meta
@@ -271,11 +272,12 @@ export const PayeesWithoutIdentity: Story = {
 
 export const ExtremeAmount: Story = {
     ...card({root: call('Treasury', 'spend', {assetKind: null, amount: '340282366920938463463374607431768211455', beneficiary: PEOPLE[7].id, validFrom: null})}),
-    play: async ({canvas}) => {
+    play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('Treasury spend')).toBeVisible()
         await expect(canvas.getByText('340,282,366,920,938,463,463 NUMN')).toBeVisible()
         await expect(canvas.getByRole('link', {name: /Longest display a chain can hold/})).toHaveAttribute('href', `/account/${ss58(7)}`)
         await expect(canvas.getByText('Immediately')).toBeVisible()
+        expectFits(canvasElement.querySelector('[data-slot=card]')!)
     },
 }
 

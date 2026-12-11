@@ -140,9 +140,9 @@ function Payout({node, spend, enacted, ctx}: {node: ProposalNode; spend: Referen
     const note = state ? state.note : release(node, ctx.head, ctx.chain.blockTime)
     return (
         <div className="border-t py-2">
-            <div className="flex items-baseline justify-between gap-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                 <span className="min-w-0 truncate">{account(node.beneficiary!, ctx)}</span>
-                <span className="font-mono font-semibold whitespace-nowrap">{whole(node.amount!, ctx.chain)}</span>
+                <span className="ml-auto min-w-0 text-right font-mono font-semibold wrap-anywhere">{whole(node.amount!, ctx.chain)}</span>
             </div>
             <div className="mt-1 flex items-center gap-2 text-xs text-dim">
                 {state && (state.label === 'Not created' ? <Badge variant={state.tone}>{state.label}</Badge> : <SpendTag state={state.label} />)}
@@ -165,7 +165,7 @@ function Rows({rows}: {rows: Row[]}) {
     return rows.map(([label, value]) => (
         <div key={label} className="flex items-baseline justify-between gap-3 border-t py-2.5">
             <span className="shrink-0 text-muted-foreground">{label}</span>
-            <span className="min-w-0 text-right">{value}</span>
+            <span className="min-w-0 text-right wrap-anywhere">{value}</span>
         </div>
     ))
 }
