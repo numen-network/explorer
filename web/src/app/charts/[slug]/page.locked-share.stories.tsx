@@ -3,7 +3,7 @@ import {expect, waitFor, within} from 'storybook/test'
 import {chartBySlug, chartCsv, chartView, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {axisTexts, cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, checked, dailyMock, expectKpisFit, FIRST, hoverCategory, kpiRows, NONE, seriesDataOf, type Day, type Play} from './page.stories.helpers'
@@ -59,7 +59,11 @@ function lockedShareStory(days: Day[], play?: Play, searchParams: Record<string,
             },
             {params: {slug: 'locked-share'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -112,7 +116,9 @@ const full366 = buildDays(367, back => {
     return lockShareDay(numn(74_000_000), numn(100_000_000))
 })
 
-export const KpisAndPpMoves = lockedShareStory(full366, ({canvasElement}) => {
+export const KpisAndPpMoves = lockedShareStory(full366, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
     expect(kpiRows(canvasElement)).toEqual([
         ['Yesterday', '72.00%', '−3.00 pp'],
         ['30d', '−8.00 pp', '−10.00%'],
@@ -120,6 +126,7 @@ export const KpisAndPpMoves = lockedShareStory(full366, ({canvasElement}) => {
         ['365d', '+72.00 pp', '—'],
     ])
     expectKpisFit(canvasElement)
+    await tooltipsInView(context)
 })
 
 // verifies sub-0.01 pp sliver (<+0.01 pp), move off 0.00%, full planck numerator/denominator columns, and CSV precision
@@ -130,7 +137,8 @@ const precisionDays: Day[] = [
     makeDay('2026-12-03', lockShareDay(String(BigInt(numn(25_000)) + 1n), numn(100_000))),
 ]
 
-export const TableAndCsvPrecision = lockedShareStory(precisionDays, async ({canvasElement}) => {
+export const TableAndCsvPrecision = lockedShareStory(precisionDays, async context => {
+    const {canvasElement} = context
     expect(columnTexts(canvasElement, 'Locked Share (%)')).toEqual(['25.00%', '25.00%', '25.00%', '0.00%'])
     expect(columnTexts(canvasElement, 'Locked & Reserved (NUMN)')).toEqual([
         '25,000.000000000000000001',
@@ -158,6 +166,7 @@ export const TableAndCsvPrecision = lockedShareStory(precisionDays, async ({canv
         'Locked & Reserved≈25K NUMN',
         'Active Issuance100K NUMN',
     ])
+    await tooltipsInView(context)
 })
 
 // Of Total Issuance basis + weekly granularity: total = active (100K) + inactive (400K) = 500K,
@@ -171,7 +180,8 @@ const totalBasisWeeks: Day[] = [
 
 export const OfTotalIssuanceWeekly = lockedShareStory(
     totalBasisWeeks,
-    async ({canvas, canvasElement}) => {
+    async context => {
+        const {canvas, canvasElement} = context
         expect(basisLinks(canvasElement)).toEqual([
             ['Of Active Issuance', '/charts/locked-share?g=week', null],
             ['Of Total Issuance', '/charts/locked-share?g=week&by=total', 'page'],
@@ -199,6 +209,7 @@ export const OfTotalIssuanceWeekly = lockedShareStory(
             'Locked & Reserved75K NUMN',
             'Total Issuance500K NUMN',
         ])
+        await tooltipsInView(context)
     },
     {by: 'total', g: 'week'}
 )
@@ -258,7 +269,8 @@ export const ZeroActiveAndShortHistory = lockedShareStory(zeroActiveDays, async 
 // flat 100% locked share verifies percentAxis upper clamping at 100% and short-history (<30d) KPI fallbacks
 const flatFullDays = buildDays(4, () => lockShareDay(numn(100_000), numn(100_000)))
 
-export const FlatFullLocked = lockedShareStory(flatFullDays, async ({canvasElement}) => {
+export const FlatFullLocked = lockedShareStory(flatFullDays, async context => {
+    const {canvasElement} = context
     expect(kpiRows(canvasElement)).toEqual([
         ['Yesterday', '100.00%', '0.00 pp'],
         ['30d', '—', '—'],
@@ -271,4 +283,53 @@ export const FlatFullLocked = lockedShareStory(flatFullDays, async ({canvasEleme
     expect(pctTicks).toBeDefined()
     expect(pctTicks).toContain('100%')
     expect(pctTicks!.every(t => parseFloat(t) >= 0 && parseFloat(t) <= 100)).toBe(true)
+    await tooltipsInView(context)
 })
+
+// all-0% series clamps percentAxis to [0%, 0.5%]
+const allZeroLockedDays = buildDays(6, () => lockShareDay('0', numn(100_000)))
+
+export const AllZeroLocked = lockedShareStory(allZeroLockedDays, async context => {
+    const {canvasElement} = context
+    expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '0.00%', '0.00 pp'])
+    expectKpisFit(canvasElement)
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    const pctTicks = axisTexts(canvasElement)[0].find(labels => labels.length > 0 && labels.every(t => t.endsWith('%')))
+    expect(pctTicks).toBeDefined()
+    expect(pctTicks).toContain('0%')
+    expect(pctTicks).toContain('0.5%')
+    expect(pctTicks!.every(t => parseFloat(t) >= 0 && parseFloat(t) <= 0.5)).toBe(true)
+    await tooltipsInView(context)
+})
+
+const oneDayTotal = [makeDay(HEAD_DAY, lockShareDay(numn(50_000), numn(100_000), numn(400_000)))]
+
+export const OneDayOfTotal = lockedShareStory(
+    oneDayTotal,
+    async context => {
+        const {canvasElement} = context
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        await lonePointsPainted(context)
+        expect(basisLinks(canvasElement)).toEqual([
+            ['Of Active Issuance', '/charts/locked-share', null],
+            ['Of Total Issuance', '/charts/locked-share?by=total', 'page'],
+        ])
+        expect(lastTooltipLines(canvasElement)[0][1]).toBe('Locked Share 10.00%')
+        await tooltipsInView(context)
+    },
+    {by: 'total'}
+)
+
+export const UnknownBasisFallsBack = lockedShareStory(
+    precisionDays,
+    async context => {
+        const {canvasElement} = context
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(basisLinks(canvasElement)).toEqual([
+            ['Of Active Issuance', '/charts/locked-share', 'page'],
+            ['Of Total Issuance', '/charts/locked-share?by=total', null],
+        ])
+        await tooltipsInView(context)
+    },
+    {by: 'bogus'}
+)

@@ -3,10 +3,10 @@ import {expect, waitFor, within} from 'storybook/test'
 import {chartBySlug, chartCsv, chartView, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectKpisFit, expectLegendToggle, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Block Fullness', ...pageMeta(ChartPage)}
 
@@ -60,7 +60,11 @@ function fullnessStory(days: Day[], play?: Play, searchParams: Record<string, st
             },
             {params: {slug: 'block-fullness'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -111,7 +115,8 @@ const weighted366 = buildDays(367, back => {
     return weightDay(76, 0, 24, 10_000)
 })
 
-export const KpisAndCapacityWeighting = fullnessStory(weighted366, async ({canvasElement}) => {
+export const KpisAndCapacityWeighting = fullnessStory(weighted366, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expect(kpiRows(canvasElement)).toEqual([
         ['Yesterday', '2.46%', '+0.38 pp'],
@@ -120,6 +125,7 @@ export const KpisAndCapacityWeighting = fullnessStory(weighted366, async ({canva
         ['365d avg', '1.95%', '—'],
     ])
     expectKpisFit(canvasElement)
+    await tooltipsInView(context)
 })
 
 // covers zero usage, sub-0.01% sliver (<0.01%), sub-0.01 pp rise (<+0.01 pp) and drop (<−0.01 pp), and unclamped >100% mandatory migration spike
@@ -131,8 +137,11 @@ const precisionDays: Day[] = [
     makeDay('2026-12-03', weightDay(50_000, 10_000, 1_100_000, 1_000_000)),
 ]
 
-export const PrecisionAndOverflow = fullnessStory(precisionDays, async ({canvasElement}) => {
+export const PrecisionAndOverflow = fullnessStory(precisionDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
+    await expectLegendToggle(canvasElement, 'Normal')
+    await tooltipsInView(context)
     const table = canvasElement.querySelector('table')!
     expect(columnTexts(table, 'Block Fullness (%)')).toEqual(['116.00%', '0.24%', '0.24%', '0.24%', '0.00%'])
     expect(columnTexts(table, 'Normal (%)')).toEqual(['5.00%', '<0.01%', '<0.01%', '<0.01%', '0.00%'])
@@ -236,7 +245,8 @@ export const BlockSizeAndWeekly = fullnessStory(
 
 export const UnknownDimensionFallsBack = fullnessStory(
     precisionDays,
-    ({canvasElement}) => {
+    async ({canvasElement}) => {
+        await waitFor(() => expectLegibleAxes(canvasElement))
         expect(dimensionLinks(canvasElement)).toEqual([
             ['Weight', '/charts/block-fullness', 'page'],
             ['Block Size', '/charts/block-fullness?by=size', null],
@@ -245,4 +255,31 @@ export const UnknownDimensionFallsBack = fullnessStory(
         expect(headers).toEqual(['Date (UTC)', 'Block Fullness (%)', 'Normal (%)', 'Operational (%)', 'Mandatory (%)', 'Change'])
     },
     {by: 'invalid'}
+)
+
+const allZeroWeight = buildDays(6, () => weightDay(0, 0, 0, 1_000_000))
+
+export const AllZeroDays = fullnessStory(allZeroWeight, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectKpisFit(canvasElement)
+    expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '0.00%', '0.00 pp'])
+    await tooltipsInView(context)
+})
+
+const oneDaySize = [makeDay(HEAD_DAY, sizeDay(12_000, 100_000))]
+
+export const OneDayBlockSize = fullnessStory(
+    oneDaySize,
+    async context => {
+        const {canvasElement} = context
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(dimensionLinks(canvasElement)).toEqual([
+            ['Weight', '/charts/block-fullness', null],
+            ['Block Size', '/charts/block-fullness?by=size', 'page'],
+        ])
+        expect(lastTooltipLines(canvasElement)[0]).toEqual([`${HEAD_DAY} (UTC)`, 'Block Fullness 12.00%'])
+        await tooltipsInView(context)
+    },
+    {by: 'size'}
 )

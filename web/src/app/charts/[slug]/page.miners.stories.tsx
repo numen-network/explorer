@@ -3,7 +3,7 @@ import {expect, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {columnTexts, expectLegibleAxes, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, columnTexts, expectFits, expectLegibleAxes, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -35,7 +35,11 @@ function minersStory(days: Day[], play?: Play, searchParams: Record<string, stri
             },
             {params: {slug: 'miners'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 

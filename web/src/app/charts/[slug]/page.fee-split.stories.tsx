@@ -3,10 +3,10 @@ import {expect, screen, waitFor, within} from 'storybook/test'
 import {chartBySlug, chartCsv, chartView, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectDotsBetweenFacts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, FIRST, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectLegendToggle, FIRST, NONE, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Fee Split', ...pageMeta(ChartPage)}
 
@@ -51,7 +51,11 @@ function feeSplitStory(days: Day[], play?: Play, searchParams: Record<string, st
             },
             {params: {slug: 'fee-split'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -147,6 +151,7 @@ const precisionDays = buildDays(5, back => {
 export const RecipientTableAndCsvPrecision = feeSplitStory(precisionDays, async context => {
     const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
+    await expectLegendToggle(canvasElement, 'Tips')
     expect(lastTooltipLines(canvasElement)[0][0]).toBe(
         `${HEAD_DAY} (UTC)Total Fees1,000.01 NUMNTo Treasury800 NUMN (79.99%)To Miner200 NUMN (19.99%)Tips0.01 NUMN (<0.01%)`
     )
@@ -309,6 +314,8 @@ export const ClosingFeePrices = feeSplitStory(closingPriceDays, ({canvasElement}
         ['/charts/base-fee', 'EVM Base Fee≈875.5 gwei'],
         ['/charts/fee-multiplier', 'Fee Multiplier≈0.99'],
     ])
+    expectFits(strip)
+    expectDotsBetweenFacts(canvasElement)
 })
 
 export const RangeIndependent = feeSplitStory(
@@ -333,4 +340,27 @@ export const UnknownViewFallsBack = feeSplitStory(
         expect(canvas.getByRole('link', {name: 'Download CSV File'}).getAttribute('href')).toBe('/api/charts/fee-split/csv')
     },
     {by: 'bogus'}
+)
+
+const allZeroFeeDays = buildDays(6, () => feeDay('0', '0', '0', '0', '0'))
+
+export const AllZeroDays = feeSplitStory(allZeroFeeDays, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(indicatorRows(canvasElement)[0]).toEqual(['Yesterday', '0 NUMN', '—', '0 NUMN', '—', '—', '0 NUMN', '—', '—', '0 NUMN', '—', '—'])
+    await tooltipsInView(context)
+})
+
+const oneDaySource = [makeDay(HEAD_DAY, feeDay(numn(80), numn(20), '0', numn(60), numn(40)))]
+
+export const OneDayBySource = feeSplitStory(
+    oneDaySource,
+    async context => {
+        const {canvasElement} = context
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(legendsIn(canvasElement)[0]).toEqual(['Substrate', 'EVM'])
+        expect(lastTooltipLines(canvasElement)[0][0]).toBe(`${HEAD_DAY} (UTC)Total Fees100 NUMNSubstrate60 NUMN (60.00%)EVM40 NUMN (40.00%)`)
+        await tooltipsInView(context)
+    },
+    {by: 'source'}
 )

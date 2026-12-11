@@ -3,7 +3,7 @@ import {expect, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {axisTexts, cardsFit, categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -43,7 +43,11 @@ function gasStory(days: Day[], play?: Play, searchParams: Record<string, string>
             },
             {params: {slug: 'gas-used'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -77,7 +81,8 @@ const kpiAndZeroDays = buildDays(367, back => {
     return '1000000'
 })
 
-export const KpisAndZeroDays = gasStory(kpiAndZeroDays, async ({canvasElement}) => {
+export const KpisAndZeroDays = gasStory(kpiAndZeroDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expectKpisFit(canvasElement)
     expect(kpiRows(canvasElement)).toEqual([
@@ -87,6 +92,7 @@ export const KpisAndZeroDays = gasStory(kpiAndZeroDays, async ({canvasElement}) 
         ['365d', '365M', '—'],
     ])
     expect(lastTooltipLines(canvasElement)[0]).toContain('Gas Used 999,999,999')
+    await tooltipsInView(context)
 
     const table = canvasElement.querySelector('table')!
     expect(columnTexts(table, 'Gas Used').slice(0, 5)).toEqual(['999,999,999', '1,842,650', '1,504,780', '0', '1,000,000'])
@@ -109,8 +115,10 @@ export const KpisAndZeroDays = gasStory(kpiAndZeroDays, async ({canvasElement}) 
 // early chain or quiet periods can have zero EVM gas every day; compact axis must keep integer ticks
 const allZeroDays = buildDays(10, () => '0')
 
-export const AllZeroDays = gasStory(allZeroDays, async ({canvasElement}) => {
+export const AllZeroDays = gasStory(allZeroDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
+    await tooltipsInView(context)
     expect(kpiRows(canvasElement)).toEqual([
         ['Yesterday', '0', '—'],
         ['30d', '0', '—'],
@@ -131,8 +139,10 @@ const weekDays = [
 
 export const WeeklySum = gasStory(
     weekDays,
-    async ({canvasElement}) => {
+    async context => {
+        const {canvasElement} = context
         await waitFor(() => expectLegibleAxes(canvasElement))
+        await tooltipsInView(context)
         expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week48', '2026-Week49'])
         const table = canvasElement.querySelector('table')!
         expect(columnTexts(table, 'Date (UTC)')).toEqual(['2026-11-30~2026-12-06', '2026-11-23~2026-11-29'])

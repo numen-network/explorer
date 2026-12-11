@@ -5,16 +5,51 @@ import {chartBySlug} from '@/lib/charts'
 import type {ActiveAccountPeriodRow, LockDayRow, PalletDayRow} from '@/lib/gql'
 import {GENESIS_HASH, GENESIS_ISSUANCE, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY, activeAccountPeriodsFor, lockDaysFor, palletDaysFor} from '../../../../../mock/fixtures/home.js'
-import {axesLegible, expectFits, expectLegibleAxes, lonePointsPainted} from '../../../../.storybook/fit'
+import {cardsFit, expectFits, expectLegibleAxes, expectPagersFit, lonePointsPainted, tooltipsInView, unselectLegend} from '../../../../.storybook/fit'
 import {pageStory} from '../../../../.storybook/page'
 
 export type Day = (typeof DAILY)[number]
 export type Play = NonNullable<StoryObj['play']>
 
+const emptyChart: Play = async context => {
+    const {canvas, canvasElement} = context
+    expect(canvas.getByText('No data in this range.')).toBeVisible()
+    expect(canvas.getByRole('cell', {name: 'No Data'})).toBeVisible()
+    expect(canvas.queryByRole('link', {name: 'Download CSV File'})).toBeNull()
+    expectFits(canvasElement)
+    await cardsFit(context)
+}
+
+function clearHover(root: Element) {
+    for (const host of root.querySelectorAll<HTMLElement>('[_echarts_instance_]')) {
+        const instance = echarts.getInstanceByDom(host)
+        instance?.dispatchAction({type: 'updateAxisPointer', currTrigger: 'leave'})
+        instance?.dispatchAction({type: 'hideTip'})
+        instance?.dispatchAction({type: 'downplay'})
+    }
+}
+
 // a line through a single day has no segment to draw, so the day shows as a dot
-const oneDayLine: StoryObj['play'] = async context => {
-    await waitFor(() => expectLegibleAxes(context.canvasElement))
-    await lonePointsPainted(context)
+const oneDayChart = (hasLine: boolean): Play => async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    if (hasLine) await lonePointsPainted(context)
+    expectFits(canvasElement)
+    await cardsFit(context)
+    await tooltipsInView(context)
+    clearHover(canvasElement)
+}
+
+const manyDaysChart = (slug: string): Play => async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectFits(canvasElement)
+    await cardsFit(context)
+    await tooltipsInView(context)
+    clearHover(canvasElement)
+    if (canvasElement.querySelector('[data-slot=chart-kpis]')) expectKpisFit(canvasElement)
+    if (canvasElement.querySelector('[data-slot=pagination]')) expectPagersFit(canvasElement)
+    expect(canvasElement.querySelector(`a[href^="/api/charts/${slug}/csv"]`)).not.toBeNull()
 }
 
 type DailyArgs = {where?: {date_gte?: string; date_lte?: string; date_lt?: string}; orderBy?: string | string[]; limit?: number; offset?: number}
@@ -107,7 +142,12 @@ export const chart = (slug: string, days: Day[], searchParams = {}): StoryObj =>
             },
             {params: {slug}, searchParams}
         ),
-        play: days.length ? (days.length === 1 && chartBySlug(slug)!.kind === 'line' ? oneDayLine : axesLegible) : undefined,
+        play:
+            days.length === 0
+                ? emptyChart
+                : days.length === 1
+                  ? oneDayChart(chartBySlug(slug)!.kind === 'line' || Boolean(chartBySlug(slug)!.overlay))
+                  : manyDaysChart(slug),
     }
 }
 
@@ -235,4 +275,28 @@ export function hoverCategory(root: Element, dataIndex: number): string[] {
     expect(box.right).toBeLessThanOrEqual(document.documentElement.clientWidth)
     expect(box.bottom).toBeLessThanOrEqual(document.documentElement.clientHeight)
     return [...tip.children].map(line => line.textContent ?? '')
+}
+
+export async function expectLegendToggle(root: Element, name: string) {
+    const host = root.querySelector<HTMLElement>('[_echarts_instance_]')!
+    const chart = echarts.getInstanceByDom(host)!
+    unselectLegend(root, name)
+    await waitFor(() => {
+        const legend = (chart.getOption().legend as {selected?: Record<string, boolean>}[] | undefined)?.[0]
+        expect(legend?.selected?.[name]).toBe(false)
+    })
+    expectLegibleAxes(root)
+    chart.dispatchAction({type: 'legendSelect', name})
+    await waitFor(() => {
+        const legend = (chart.getOption().legend as {selected?: Record<string, boolean>}[] | undefined)?.[0]
+        expect(legend?.selected?.[name]).toBe(true)
+    })
+    expectLegibleAxes(root)
+}
+
+export function expectScrollLegendOnNarrow(root: Element) {
+    const host = root.querySelector<HTMLElement>('[_echarts_instance_]')!
+    const chart = echarts.getInstanceByDom(host)!
+    const legend = (chart.getOption().legend as {type?: string}[] | undefined)?.[0]
+    expect(legend?.type).toBe(chart.getWidth() <= 630 ? 'scroll' : 'plain')
 }

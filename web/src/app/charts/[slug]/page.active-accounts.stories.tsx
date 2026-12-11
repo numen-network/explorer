@@ -4,7 +4,7 @@ import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import type {ActiveAccountPeriodRow} from '@/lib/gql'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {activeAccountPeriodsMock, chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -49,7 +49,11 @@ function activeStory(days: Day[], periods: PeriodFixture[], play?: Play, searchP
             },
             {params: {slug: 'active-accounts'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 

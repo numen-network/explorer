@@ -4,10 +4,10 @@ import {PALLET_GROUPS, chartBySlug, chartCsv, groupPalletDays, shiftDay} from '@
 import type {PalletDayRow} from '@/lib/gql'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, palletMock, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectKpisFit, expectLegendToggle, expectScrollLegendOnNarrow, FIRST, kpiRows, NONE, palletMock, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Calls by Pallet', ...pageMeta(ChartPage)}
 
@@ -48,7 +48,11 @@ function palletStory(days: Day[], palletRows: PalletDayRow[], play?: Play, searc
             },
             {params: {slug: 'calls-by-pallet'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -134,6 +138,8 @@ const groupingPallets: PalletDayRow[] = [
 export const GroupingTableAndCsv = palletStory(groupingDays, groupingPallets, async context => {
     const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
+    expectScrollLegendOnNarrow(canvasElement)
+    await expectLegendToggle(canvasElement, 'Balances')
     const dataTable = [...canvasElement.querySelectorAll<HTMLElement>('table')].at(-1)!
     expect(columnTexts(dataTable, 'Date (UTC)')).toEqual([
         HEAD_DAY,
@@ -289,3 +295,14 @@ export const RangeIndependent = palletStory(
     },
     {after: '2025-01-01', before: '2025-01-05'}
 )
+
+const allZeroPalletDays = buildDays(6)
+const allZeroPallets = allZeroPalletDays.flatMap(d => palletRowsFor(d.id, {Timestamp: 8_640}))
+
+export const AllZeroDays = palletStory(allZeroPalletDays, allZeroPallets, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectKpisFit(canvasElement)
+    expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '0', '—'])
+    await tooltipsInView(context)
+})

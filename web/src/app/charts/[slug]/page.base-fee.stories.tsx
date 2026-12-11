@@ -3,7 +3,7 @@ import {expect, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -43,7 +43,11 @@ function baseFeeStory(days: Day[], play?: Play, searchParams: Record<string, str
             },
             {params: {slug: 'base-fee'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -67,7 +71,8 @@ export const ManyDays = checked(chart('base-fee', DAILY), async context => {
 // mainnet sits flat at 360 gwei while idle, so the y-axis must drop scale mode to keep legible ticks
 const flatFloorDays = buildDays(32, () => '360000000000')
 
-export const FlatFloor = baseFeeStory(flatFloorDays, async ({canvasElement}) => {
+export const FlatFloor = baseFeeStory(flatFloorDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expect(kpiRows(canvasElement)).toEqual([
         ['Yesterday', '360 gwei', '0.00%'],
@@ -76,6 +81,7 @@ export const FlatFloor = baseFeeStory(flatFloorDays, async ({canvasElement}) => 
         ['365d', '—', '—'],
     ])
     expect(lastTooltipLines(canvasElement)[0]).toContain('Base Fee 360 gwei')
+    await tooltipsInView(context)
 })
 
 // covers Frontier-to-Revive levels, partial head day exclusion from KPIs, and full 9-decimal precision in table and CSV
@@ -90,7 +96,8 @@ const kpiAndPrecisionDays = buildDays(367, back => {
     return '720000000000'
 })
 
-export const KpisAndPrecision = baseFeeStory(kpiAndPrecisionDays, async ({canvasElement}) => {
+export const KpisAndPrecision = baseFeeStory(kpiAndPrecisionDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expectKpisFit(canvasElement)
     expect(kpiRows(canvasElement)).toEqual([
@@ -100,6 +107,7 @@ export const KpisAndPrecision = baseFeeStory(kpiAndPrecisionDays, async ({canvas
         ['365d', '−360 gwei', '−50.00%'],
     ])
     expect(lastTooltipLines(canvasElement)[0]).toContain('Base Fee ≈875.5 gwei')
+    await tooltipsInView(context)
 
     const table = canvasElement.querySelector('table')!
     expect(columnTexts(table, 'Base Fee (gwei)').slice(0, 4)).toEqual(['875.506', '360', '400', '500.000000001'])
@@ -127,8 +135,10 @@ const weekDays = [
 
 export const WeeklyClose = baseFeeStory(
     weekDays,
-    async ({canvasElement}) => {
+    async context => {
+        const {canvasElement} = context
         await waitFor(() => expectLegibleAxes(canvasElement))
+        await tooltipsInView(context)
         expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week48', '2026-Week49'])
         const table = canvasElement.querySelector('table')!
         expect(columnTexts(table, 'Date (UTC)')).toEqual(['2026-11-30~2026-12-06', '2026-11-23~2026-11-29'])

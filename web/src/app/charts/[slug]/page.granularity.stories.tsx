@@ -4,7 +4,7 @@ import {chartBySlug, chartCsv, countBucketMiners, shiftDay} from '@/lib/charts'
 import type {MinerBucketRow} from '@/lib/gql'
 import {GENESIS_HASH, HEAD, account, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {axisTexts, categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {dailyMock, hoverCategory, kpiRows, seriesDataOf, type Day, type Play} from './page.stories.helpers'
@@ -59,7 +59,11 @@ function granularityStory(
             },
             {params: {slug}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -70,6 +74,7 @@ const rangeNav = (root: HTMLElement) => within(within(root).getByRole('navigatio
 const threeDays = [makeDay('2026-12-01', {blocks: 100}), makeDay('2026-12-02', {blocks: 120}), makeDay('2026-12-03', {blocks: 80})]
 
 export const ByDayDefault = granularityStory('blocks', threeDays, {r: '30'}, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
     const nav = granularityNav(canvasElement)
     expect(nav.getByRole('link', {current: 'page'})).toHaveTextContent('By Day')
     expect(nav.getByRole('link', {name: 'By Day'}).getAttribute('href')).toBe('/charts/blocks?r=30')
@@ -174,6 +179,7 @@ const weekStockDays = [
 ]
 
 export const ByWeekStockGap = granularityStory('treasury', weekStockDays, {after: '2026-11-03', before: '2026-11-10', g: 'week'}, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
     expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11-09~2026-11-15', '2026-11-02~2026-11-08'])
     expect(columnTexts(canvasElement, 'Treasury Pot (NUMN)')).toEqual(['300', '250'])
     expect(columnTexts(canvasElement, 'Change')).toEqual(['+20.00%', '+25.00%'])
@@ -190,6 +196,7 @@ const monthStockDays = [
 ]
 
 export const ByMonthStock = granularityStory('accounts', monthStockDays, {g: 'month'}, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
     expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11', '2026-10', '2026-08'])
     expect(columnTexts(canvasElement, 'Total Accounts')).toEqual(['250', '200', '100'])
     expect(columnTexts(canvasElement, 'Change')).toEqual(['+25.00%', '+100.00%', '—'])
@@ -273,6 +280,7 @@ export const ByWeekActiveMiners = granularityStory(
     minerDaysFixtures,
     {after: '2026-11-24', before: '2026-12-01', g: 'week'},
     async ({canvasElement}) => {
+        await waitFor(() => expectLegibleAxes(canvasElement))
         expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11-30~2026-12-06', '2026-11-23~2026-11-29'])
         expect(columnTexts(canvasElement, 'Active Miners')).toEqual(['4', '3'])
         expect(columnTexts(canvasElement, 'Change')).toEqual(['+33.33%', '+50.00%'])
@@ -295,6 +303,7 @@ export const ByMonthActiveMiners = granularityStory(
     minerDaysFixtures,
     {g: 'month'},
     async ({canvasElement}) => {
+        await waitFor(() => expectLegibleAxes(canvasElement))
         // 2026-11 has {ALICE, BOB, CAROL} = 3 across weeks 47..49; 2026-12 has {BOB, CAROL, DAVE} = 3
         expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-12', '2026-11'])
         expect(columnTexts(canvasElement, 'Active Miners')).toEqual(['3', '3'])
@@ -312,6 +321,7 @@ const stackedWeekDays = [
 
 export const ByWeekStackedParts = granularityStory('miner-income', stackedWeekDays, {g: 'week'}, async context => {
     const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
     const dataTable = [...canvasElement.querySelectorAll<HTMLElement>('table')].at(-1)!
     expect(columnTexts(dataTable, 'Date (UTC)')).toEqual(['2026-11-30~2026-12-06', '2026-11-23~2026-11-29'])
     expect(columnTexts(dataTable, 'Miner Income (NUMN)')).toEqual(['6,000', '3,000'])
@@ -368,6 +378,7 @@ export const CustomRangeBoundarySnap = granularityStory(
     snapDays,
     {after: '2026-11-18', before: '2026-11-25', g: 'week'},
     async ({canvas, canvasElement}) => {
+        await waitFor(() => expectLegibleAxes(canvasElement))
         expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11-23~2026-11-29', '2026-11-16~2026-11-22'])
         expect(columnTexts(canvasElement, 'Blocks Produced')).toEqual(['1,800', '1,200'])
         expect(columnTexts(canvasElement, 'Change')).toEqual(['+50.00%', '+20.00%'])
@@ -430,6 +441,7 @@ const twentyFiveWeeks = Array.from({length: 25}, (_, i) => {
 })
 
 export const ByWeekPaginated = granularityStory('blocks', twentyFiveWeeks, {g: 'week', page: '2', size: '10'}, async ({canvas, canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
     expect(canvas.getByText(/records in total/)).toHaveTextContent('25 records in total')
     const dates = columnTexts(canvasElement, 'Date (UTC)')
     expect(dates).toHaveLength(10)

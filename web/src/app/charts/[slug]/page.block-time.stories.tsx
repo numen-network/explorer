@@ -3,7 +3,7 @@ import {expect, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, chartKpis, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {axisTexts, cardsFit, columnTexts, expectLegibleAxes, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, cardsFit, columnTexts, expectFits, expectLegibleAxes, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, dailyMock, expectKpisFit, FIRST, hoverCategory, kpiRows, NONE, seriesDataOf, type Day, type Play} from './page.stories.helpers'
@@ -36,7 +36,11 @@ function blockTimeStory(days: Day[], play?: Play, searchParams: Record<string, s
             },
             {params: {slug: 'block-time'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 

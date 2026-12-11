@@ -203,7 +203,7 @@ export const AllGroups: StoryObj = overviewStory(
             expect(c[0]).toBe('11-03')
             expect(c[c.length - 1]).toBe('12-02')
         }
-        expectFits(...cards)
+        expectFits(canvasElement, ...cards)
 
         const blocksCard = cardByTitle(canvasElement, 'Blocks Produced')
         const minerIncomeCard = cardByTitle(canvasElement, 'Miner Income')
@@ -220,7 +220,7 @@ export const AllGroups: StoryObj = overviewStory(
         expect(netIssuanceCard.querySelector('[data-chart-tip] .text-good')).toHaveTextContent('+130K NUMN')
         expect(lastTooltipLines(contractsCard)[0]).toEqual(['2026-12-02 (UTC)', 'New Contracts 5', 'Total Contracts 85'])
 
-        for (const card of [blocksCard, minerIncomeCard, difficultyCard, netIssuanceCard, contractsCard]) {
+        for (const card of cards) {
             expectTooltipsInView(card)
         }
     },
@@ -246,7 +246,33 @@ export const OneCompletedDay: StoryObj = overviewStory(ONE_COMPLETED, {tab: 'net
     expect(cardReading(context.canvasElement, 'Average Block Time')).toEqual(['10.00s', '—'])
     await waitFor(() => expectLegibleAxes(context.canvasElement))
     await lonePointsPainted(context)
-    expectFits(...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]'))
+    const cards = [...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+    expectFits(context.canvasElement, ...cards)
+    for (const card of cards) expectTooltipsInView(card)
+})
+
+// covers lone-point area, signed overlay, percent line, and dual-axis ThumbCharts outside the Network tab
+const ONE_COMPLETED_SUPPLY = ONE_COMPLETED.map(d => ({
+    ...d,
+    issuanceTotal: numn(600_000_000),
+    issuanceTransferable: numn(400_000_000),
+    issuanceInactive: numn(200_000_000),
+}))
+
+export const OneCompletedDaySupply: StoryObj = overviewStory(ONE_COMPLETED_SUPPLY, {tab: 'supply'}, async context => {
+    await waitFor(() => expectLegibleAxes(context.canvasElement))
+    await lonePointsPainted(context)
+    const cards = [...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+    expectFits(context.canvasElement, ...cards)
+    for (const card of cards) expectTooltipsInView(card)
+})
+
+export const OneCompletedDayContracts: StoryObj = overviewStory(ONE_COMPLETED, {tab: 'contracts'}, async context => {
+    await waitFor(() => expectLegibleAxes(context.canvasElement))
+    await lonePointsPainted(context)
+    const cards = [...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+    expectFits(context.canvasElement, ...cards)
+    for (const card of cards) expectTooltipsInView(card)
 })
 
 const SINGLE_BLOCK_YESTERDAY = FULL_HISTORY.slice(-4).map((d, i) => (i === 2 ? {...d, ...pacedDay(d.id, 1, 0), difficultySum: d.difficultyClose} : d))

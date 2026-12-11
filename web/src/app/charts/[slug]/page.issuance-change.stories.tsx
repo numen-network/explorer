@@ -1,13 +1,14 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor} from 'storybook/test'
+import {GREEN, RED, tint} from '@/lib/chartColors'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import {approxParts, fmtBalance} from '@/lib/format'
 import {GENESIS_HASH, GENESIS_ISSUANCE, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, filledSpans, lastTooltipLines, legendsIn, lonePointsPainted, tooltipsInView, yPixel} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectKpisFit, expectLegendToggle, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Net Issuance', ...pageMeta(ChartPage)}
 
@@ -47,7 +48,11 @@ function netIssuanceStory(days: Day[], play?: Play, searchParams: Record<string,
             },
             {params: {slug: 'issuance-change'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -99,14 +104,28 @@ const precisionDays = [
     makeDay('2026-12-03', {issuanceTotal: String(BigInt(numn(600_220_000)) - 1n), rewards: numn(50_000)}),
 ]
 
-export const DeflationAndBurnPrecision = netIssuanceStory(precisionDays, async ({canvasElement}) => {
+const POS_BAR = tint(GREEN, 0.55)
+const NEG_BAR = tint(RED, 0.65)
+const barCount = (root: Element, fill: string, positive: boolean) => {
+    const zeroY = yPixel(root, 0, 0)
+    return filledSpans(root, fill)[0].filter(([top, bottom]) =>
+        positive ? top < zeroY - 0.5 && Math.abs(bottom - zeroY) <= 1 : bottom > zeroY + 0.5 && Math.abs(top - zeroY) <= 1
+    ).length
+}
+
+export const DeflationAndBurnPrecision = netIssuanceStory(precisionDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expect(legendsIn(canvasElement)[0]).toEqual(['Net Increase', 'Block Production Rewards'])
+    expect(barCount(canvasElement, POS_BAR, true)).toBe(3)
+    expect(barCount(canvasElement, NEG_BAR, false)).toBe(1)
+    await expectLegendToggle(canvasElement, 'Block Production Rewards')
     expect(lastTooltipLines(canvasElement)[0]).toEqual([
         '2026-12-03 (UTC)',
         'Net Increase ≈−0 NUMN',
         'Block Production Rewards 50K NUMN',
     ])
+    await tooltipsInView(context)
     expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '0 NUMN', '−100.00%'])
     expect(kpiRows(canvasElement)[1]).toEqual(['30d', '+220K NUMN', '—'])
     expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual([
@@ -284,3 +303,48 @@ export const RangeIndependent = netIssuanceStory(
     },
     {after: shiftDay(HEAD_DAY, -400), before: shiftDay(HEAD_DAY, -395)}
 )
+
+// all-negative deflation series paints every bar red with zero green bars
+const allNegativeDays = [
+    makeDay('2026-11-30', {issuanceTotal: numn(599_900_000), rewards: numn(20_000)}),
+    makeDay('2026-12-01', {issuanceTotal: numn(599_850_000), rewards: numn(20_000)}),
+    makeDay('2026-12-02', {issuanceTotal: numn(599_770_000), rewards: numn(20_000)}),
+    makeDay('2026-12-03', {issuanceTotal: numn(599_750_000), rewards: numn(20_000)}),
+]
+
+export const AllNegativeDeflation = netIssuanceStory(allNegativeDays, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(barCount(canvasElement, NEG_BAR, false)).toBe(4)
+    expect(barCount(canvasElement, POS_BAR, true)).toBe(0)
+    expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '−80K NUMN', '—'])
+    await tooltipsInView(context)
+})
+
+// extreme positive and negative asymmetry keeps both red and green bars legible and tooltips in view
+const asymmetricDays = [
+    makeDay('2026-11-30', {issuanceTotal: numn(700_000_000), rewards: numn(100_000)}),
+    makeDay('2026-12-01', {issuanceTotal: numn(699_999_990), rewards: numn(100_000)}),
+    makeDay('2026-12-02', {issuanceTotal: numn(599_999_990), rewards: numn(100_000)}),
+    makeDay('2026-12-03', {issuanceTotal: numn(600_000_090), rewards: numn(100_000)}),
+]
+
+export const ExtremeAsymmetry = netIssuanceStory(asymmetricDays, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(barCount(canvasElement, POS_BAR, true)).toBeGreaterThanOrEqual(1)
+    expect(barCount(canvasElement, NEG_BAR, false)).toBeGreaterThanOrEqual(1)
+    expectKpisFit(canvasElement)
+    await tooltipsInView(context)
+})
+
+// zero net change and zero rewards post-emission keeps flat zero axes legible
+const allZeroPostEmission = buildDays(5, () => ({issuanceTotal: GENESIS, rewards: '0'}))
+
+export const AllZeroPostEmission = netIssuanceStory(allZeroPostEmission, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '0 NUMN', '—'])
+    expect(lastTooltipLines(canvasElement)[0]).toEqual([`${HEAD_DAY} (UTC)`, 'Net Increase 0 NUMN', 'Block Production Rewards 0 NUMN'])
+    await tooltipsInView(context)
+})

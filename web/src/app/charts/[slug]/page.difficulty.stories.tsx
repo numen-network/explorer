@@ -3,10 +3,10 @@ import {expect, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, filledSpans, lastTooltipLines, legendsIn, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectKpisFit, expectLegendToggle, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Difficulty', ...pageMeta(ChartPage)}
 
@@ -39,7 +39,11 @@ function difficultyStory(days: Day[], play?: Play, searchParams: Record<string, 
             },
             {params: {slug: 'difficulty'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -210,7 +214,46 @@ const flatDays = Array.from({length: 14}, (_, i) =>
     makeDay(shiftDay(HEAD_DAY, -(13 - i)), {blocks: 100, avg: 500_000_000n, low: 500_000_000n, high: 500_000_000n})
 )
 
-export const FlatRange = difficultyStory(flatDays, async ({canvasElement}) => {
+const RANGE_FILLS = ['rgba(8,145,178,0.20)', 'rgba(8,145,178,0.28)', 'rgba(8,145,178,0.34)']
+const rangeBarSpans = (root: Element) => RANGE_FILLS.flatMap(fill => filledSpans(root, fill)[0])
+
+export const FlatRange = difficultyStory(flatDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
+    expectKpisFit(canvasElement)
     expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '500M', '0.00%'])
+    const bars = rangeBarSpans(canvasElement)
+    expect(bars).toHaveLength(14)
+    expect(bars.every(([top, bottom]) => bottom - top >= 2)).toBe(true)
+    await expectLegendToggle(canvasElement, 'Daily range')
+    await tooltipsInView(context)
+})
+
+// lone flat day where low === avg === high paints both the dot and minimum-height range bar
+const oneDayFlat = [makeDay(HEAD_DAY, {blocks: 100, avg: 500_000_000n, low: 500_000_000n, high: 500_000_000n})]
+
+export const OneDayFlatRange = difficultyStory(oneDayFlat, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    await lonePointsPainted(context)
+    const bars = rangeBarSpans(canvasElement)
+    expect(bars).toHaveLength(1)
+    expect(bars[0][1] - bars[0][0]).toBeGreaterThanOrEqual(2)
+    await tooltipsInView(context)
+})
+
+// asymmetric ranges where avg pins to low on some days and to high on others
+const asymmetricDays = [
+    makeDay(shiftDay(HEAD_DAY, -3), {blocks: 100, avg: 400_000_000n, low: 400_000_000n, high: 900_000_000n}),
+    makeDay(shiftDay(HEAD_DAY, -2), {blocks: 100, avg: 900_000_000n, low: 300_000_000n, high: 900_000_000n}),
+    makeDay(shiftDay(HEAD_DAY, -1), {blocks: 100, avg: 500_000_000n, low: 500_000_000n, high: 800_000_000n}),
+    makeDay(HEAD_DAY, {blocks: 100, avg: 750_000_000n, low: 450_000_000n, high: 750_000_000n}),
+]
+
+export const AsymmetricRange = difficultyStory(asymmetricDays, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectKpisFit(canvasElement)
+    expect(rangeBarSpans(canvasElement)).toHaveLength(4)
+    await tooltipsInView(context)
 })

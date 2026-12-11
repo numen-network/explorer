@@ -3,7 +3,7 @@ import {expect, within} from 'storybook/test'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import {HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {columnTexts, expectPagersFit} from '../../../../.storybook/fit'
+import {cardsFit, columnTexts, expectFits, expectPagersFit} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {dailyMock, type Day} from './page.stories.helpers'
@@ -44,7 +44,11 @@ function tableStory(slug: string, days: Day[], searchParams: Record<string, stri
             },
             {params: {slug}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 

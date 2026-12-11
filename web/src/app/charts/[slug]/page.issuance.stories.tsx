@@ -8,7 +8,7 @@ import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {axisTexts, cardsFit, expectFits, expectLegibleAxes, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectKpisFit, expectLegendToggle, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
 
 const HALVING = 12_500_000
 const HEAD_DAY = '2026-12-03'
@@ -78,7 +78,11 @@ function supplyStory(height: number, days: Day[], play: Play, searchParams: Reco
             },
             {params: {slug: 'issuance'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -88,7 +92,7 @@ export const Empty = checked(chart('issuance', NONE), ({canvas}) => {
     expect(canvas.queryByRole('button', {name: 'Chart menu'})).toBeNull()
 })
 
-export const OneDay = checked(chart('issuance', FIRST), tooltipsInView)
+export const OneDay = chart('issuance', FIRST)
 
 export const ManyDays = checked(chart('issuance', DAILY), async context => {
     const {canvasElement} = context
@@ -109,14 +113,11 @@ const justUnderTenBillion = [
     {...tenBillions.at(-1)!, issuanceTotal: '9999999999999999999999999999'},
 ]
 
-export const PastFloat = checked(chart('issuance', justUnderTenBillion), async context => {
-    const {canvasElement} = context
+export const PastFloat = checked(chart('issuance', justUnderTenBillion), async ({canvasElement}) => {
     expect(kpiRows(canvasElement)[0].slice(0, 2)).toEqual(['Yesterday', '≈9.99B NUMN'])
     const tips = lastTooltipLines(canvasElement)
     expect(tips[0]).toContain('Actual supply ≈9.99B NUMN')
     expect(tips[1]).toContain('Issuance ≈9.99B NUMN')
-    await cardsFit(context)
-    await tooltipsInView(context)
 })
 
 const pinnedFirstEra = [
@@ -138,6 +139,8 @@ export const FirstEraSchedule = supplyStory(696_535, pinnedFirstEra, async conte
         'Projected supply ≈993.01M NUMN',
     ])
     await tooltipsInView(context)
+    await expectLegendToggle(supplyCard(canvasElement), 'Planned issuance')
+    await expectLegendToggle(supplyCard(canvasElement), 'Projected supply')
 
     const supplyChart = supplyChartOf(canvasElement)
     expect(supplyXTicks(canvasElement, /^\d{4}$/)).toBeDefined()
@@ -162,7 +165,8 @@ const crossingFirstHalving = [
     makeDay('2026-12-03', {blocks: 8_640, tsLast: HEAD_AT, issuanceTotal: numn(800_069_104)}),
 ]
 
-export const SecondEra = supplyStory(HALVING + 8_640, crossingFirstHalving, async ({canvasElement}) => {
+export const SecondEra = supplyStory(HALVING + 8_640, crossingFirstHalving, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expect(supplySummaryValues(canvasElement)).toEqual(['≈12.62M NUMN / year', '2030-11-18 - 2034-11-03', '50%'])
     expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply', 'Planned issuance', 'Projected supply'])
@@ -188,6 +192,7 @@ export const SecondEra = supplyStory(HALVING + 8_640, crossingFirstHalving, asyn
     ])
     supplyChart.dispatchAction({type: 'dataZoom', start: 0, end: 100})
     await waitFor(() => expect(supplyXTicks(canvasElement, /^\d{4}$/)).toBeDefined())
+    await tooltipsInView(context)
 })
 
 // 63rd halving pays 1 planck per block, next halving drops issuance rate to zero permanently
@@ -196,10 +201,12 @@ const lastPayingDays = [
     makeDay('2026-12-03', {blocks: 8_640, tsLast: HEAD_AT, issuanceTotal: String(BigInt(FULL_SUPPLY) - BigInt(HALVING - 8_640))}),
 ]
 
-export const LastPayingEra = supplyStory(63 * HALVING, lastPayingDays, async ({canvasElement}) => {
+export const LastPayingEra = supplyStory(63 * HALVING, lastPayingDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expect(supplySummaryValues(canvasElement)).toEqual(['0 NUMN / year', 'From 2030-11-19', '100%'])
     expectSupplyFits(canvasElement)
+    await tooltipsInView(context)
 })
 
 // 64th halving ends emission completely, hiding NextPeriodSummary and future projected series
@@ -208,11 +215,13 @@ const runOutDays = [
     makeDay('2026-12-03', {blocks: 8_640, tsLast: HEAD_AT, issuanceTotal: FULL_SUPPLY}),
 ]
 
-export const RewardRunOut = supplyStory(64 * HALVING, runOutDays, async ({canvasElement}) => {
+export const RewardRunOut = supplyStory(64 * HALVING, runOutDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expect(supplySummaryValues(canvasElement)).toEqual([])
     expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply'])
     expectSupplyFits(canvasElement)
+    await tooltipsInView(context)
 })
 
 // a custom range outside history empties only the historical chart, keeping the Supply schedule intact
@@ -276,7 +285,9 @@ const stable31 = buildDays(32, back => ({
     issuanceTotal: back === 0 ? numn(999_000_000) : numn(600_000_000),
 }))
 
-export const AnnualizedStable = supplyStory(HEAD, stable31, ({canvas, canvasElement}) => {
+export const AnnualizedStable = supplyStory(HEAD, stable31, async context => {
+    const {canvas, canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
     const rows = kpiRows(canvasElement)
     expect(rows[0]).toEqual(['Yesterday', '600M NUMN', '0.00%'])
     expect(rows[1]).toEqual(['Annualized Inflation Rate', '0.00%', 'Stable · 30d'])
@@ -284,4 +295,5 @@ export const AnnualizedStable = supplyStory(HEAD, stable31, ({canvas, canvasElem
     const note = canvas.getAllByText('Stable · 30d').find(el => el.checkVisibility())!
     expect(note).toHaveClass('text-dim')
     expectKpisFit(canvasElement)
+    await tooltipsInView(context)
 })

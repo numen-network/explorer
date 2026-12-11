@@ -3,7 +3,7 @@ import {expect, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -43,7 +43,11 @@ function feeMultStory(days: Day[], play?: Play, searchParams: Record<string, str
             },
             {params: {slug: 'fee-multiplier'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -67,7 +71,8 @@ export const ManyDays = checked(chart('fee-multiplier', DAILY), async context =>
 // mainnet sits flat at 1,000 while idle, so the y-axis must drop scale mode to keep legible ticks
 const flatFloorDays = buildDays(32, () => '1000000000000000000000')
 
-export const FlatFloor = feeMultStory(flatFloorDays, async ({canvasElement}) => {
+export const FlatFloor = feeMultStory(flatFloorDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expect(kpiRows(canvasElement)).toEqual([
         ['Yesterday', '1,000', '0.00%'],
@@ -76,6 +81,7 @@ export const FlatFloor = feeMultStory(flatFloorDays, async ({canvasElement}) => 
         ['365d', '—', '—'],
     ])
     expect(lastTooltipLines(canvasElement)[0]).toContain('Fee Multiplier 1,000')
+    await tooltipsInView(context)
 })
 
 // covers the v10200 anchor scale shift (0.1 to 1,000), dimensionless column header, and full 18-decimal precision
@@ -89,7 +95,8 @@ const scaleShiftDays = buildDays(367, back => {
     return '500000000000000000000'
 })
 
-export const KpisAndScaleShift = feeMultStory(scaleShiftDays, async ({canvasElement}) => {
+export const KpisAndScaleShift = feeMultStory(scaleShiftDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expectKpisFit(canvasElement)
     expect(kpiRows(canvasElement)).toEqual([
@@ -99,6 +106,7 @@ export const KpisAndScaleShift = feeMultStory(scaleShiftDays, async ({canvasElem
         ['365d', '+500', '+100.00%'],
     ])
     expect(lastTooltipLines(canvasElement)[0]).toContain('Fee Multiplier ≈1,250.56')
+    await tooltipsInView(context)
 
     const table = canvasElement.querySelector('table')!
     expect(columnTexts(table, 'Fee Multiplier').slice(0, 4)).toEqual(['1,250.5678', '1,000', '800', '0.999968755192927531'])
@@ -126,8 +134,10 @@ const weekDays = [
 
 export const WeeklyClose = feeMultStory(
     weekDays,
-    async ({canvasElement}) => {
+    async context => {
+        const {canvasElement} = context
         await waitFor(() => expectLegibleAxes(canvasElement))
+        await tooltipsInView(context)
         expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week48', '2026-Week49'])
         const table = canvasElement.querySelector('table')!
         expect(columnTexts(table, 'Date (UTC)')).toEqual(['2026-11-30~2026-12-06', '2026-11-23~2026-11-29'])

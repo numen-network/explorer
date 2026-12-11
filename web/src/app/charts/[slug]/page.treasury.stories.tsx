@@ -2,10 +2,10 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor} from 'storybook/test'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {axisTexts, cardsFit, expectLegibleAxes, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, cardsFit, expectFits, expectLegibleAxes, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, dailyMock, FIRST, kpiRows, NONE, type Day} from './page.stories.helpers'
+import {chart, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Treasury Pot', ...pageMeta(ChartPage)}
 
@@ -46,10 +46,15 @@ export const ShortForm: StoryObj = {
         },
         {params: {slug: 'treasury'}}
     ),
-    play: async ({canvasElement}) => {
+    play: async context => {
+        const {canvasElement} = context
         await waitFor(() => expectLegibleAxes(canvasElement))
+        expectKpisFit(canvasElement)
+        expectFits(canvasElement)
+        await cardsFit(context)
         expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '≈52.51M NUMN', '+150.06%'])
         expect(lastTooltipLines(canvasElement)[0]).toContain('Treasury ≈52.51M NUMN')
+        await tooltipsInView(context)
     },
 }
 
@@ -74,6 +79,8 @@ export const NearFlatLargeBase: StoryObj = {
     play: async context => {
         const {canvasElement} = context
         await waitFor(() => expectLegibleAxes(canvasElement))
+        expectKpisFit(canvasElement)
+        expectFits(canvasElement)
         await cardsFit(context)
         await tooltipsInView(context)
         const yTicks = axisTexts(canvasElement)[0].find(labels => labels.length > 0 && labels.every(t => !t.includes('-')))

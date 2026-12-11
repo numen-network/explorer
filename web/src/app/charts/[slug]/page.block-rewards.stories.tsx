@@ -6,7 +6,7 @@ import {fmtApprox} from '@/lib/format'
 import {halvingAt} from '@/lib/halving'
 import {BLOCK_TIME, GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {columnTexts, expectFits, expectLegibleAxes} from '../../../../.storybook/fit'
+import {cardsFit, columnTexts, expectFits, expectLegibleAxes, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -59,7 +59,11 @@ function halvingStory(height: number, days: Day[], play: Play, searchParams: Rec
             },
             {params: {slug: 'block-rewards'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -92,9 +96,11 @@ const truncationDays = [
     makeDay(HEAD_DAY, numn(16)),
 ]
 
-export const TruncationEdge = halvingStory(HEAD, truncationDays, async ({canvasElement}) => {
+export const TruncationEdge = halvingStory(HEAD, truncationDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expectKpisFit(canvasElement)
+    await tooltipsInView(context)
     expect(kpiRows(canvasElement)).toEqual([
         ['Yesterday', '1.15 NUMN', '−73.56%'],
         ['30d', '5.5 NUMN', '—'],

@@ -3,10 +3,10 @@ import {expect, screen, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {columnTexts, expectPagersFit, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, FIRST, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectLegendToggle, FIRST, NONE, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Miner Income', ...pageMeta(ChartPage)}
 
@@ -45,7 +45,11 @@ function incomeStory(days: Day[], play?: Play, searchParams: Record<string, stri
             },
             {params: {slug: 'miner-income'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -88,13 +92,16 @@ const full730 = buildDays(731, back => {
     return {rewards: numn(1_000), minerFees: numn(100)}
 })
 
-export const KeyIndicatorsFullHistory = incomeStory(full730, ({canvasElement}) => {
+export const KeyIndicatorsFullHistory = incomeStory(full730, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
     expect(indicatorRows(canvasElement)).toEqual([
         ['Yesterday', '2,000 NUMN', '0.00%', '1,500 NUMN', '+50.00%', '75.00%', '500 NUMN', '−50.00%', '25.00%'],
         ['30d', '34.8K NUMN', '+5.45%', '30.5K NUMN', '+1.66%', '87.64%', '4,300 NUMN', '+43.33%', '12.35%'],
         ['90d', '100.8K NUMN', '−49.09%', '90.5K NUMN', '−49.72%', '89.78%', '10.3K NUMN', '−42.77%', '10.21%'],
         ['365d', '502.3K NUMN', '+25.10%', '455.5K NUMN', '+24.79%', '90.68%', '46.8K NUMN', '+28.21%', '9.31%'],
     ])
+    await tooltipsInView(context)
 })
 
 // short history (<60 completed days) with a zero-income yesterday and truncated multi-day sums
@@ -105,7 +112,9 @@ const shortZeroDays = buildDays(4, back => {
     return {rewards: numn(1_000), minerFees: numn(100)}
 })
 
-export const KeyIndicatorsShortAndZeroIncome = incomeStory(shortZeroDays, async ({canvasElement, userEvent}) => {
+export const KeyIndicatorsShortAndZeroIncome = incomeStory(shortZeroDays, async context => {
+    const {canvasElement, userEvent} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
     expect(indicatorRows(canvasElement)).toEqual([
         ['Yesterday', '0 NUMN', '−100.00%', '0 NUMN', '−100.00%', '—', '0 NUMN', '−100.00%', '—'],
         ['30d', '≈13.44K NUMN', '—', '≈13.34K NUMN', '—', '99.24%', '≈101.23 NUMN', '—', '0.75%'],
@@ -120,6 +129,7 @@ export const KeyIndicatorsShortAndZeroIncome = incomeStory(shortZeroDays, async 
     expect((await screen.findByRole('tooltip')).textContent).toBe('13,446.23456789 NUMN')
     await userEvent.unhover(approxTrigger)
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await tooltipsInView(context)
 })
 
 // covers full decimal precision, sub-0.01% fee sliver truncated without rounding up,
@@ -132,7 +142,11 @@ const precisionDays = buildDays(5, back => {
     return {rewards: numn(500), minerFees: numn(500)}
 })
 
-export const BreakdownAndCsvPrecision = incomeStory(precisionDays, ({canvasElement}) => {
+export const BreakdownAndCsvPrecision = incomeStory(precisionDays, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    await expectLegendToggle(canvasElement, 'Fees')
+    await tooltipsInView(context)
     const dataTable = [...canvasElement.querySelectorAll<HTMLElement>('table')].at(-1)!
     expect(columnTexts(dataTable, 'Date (UTC)')).toEqual([
         HEAD_DAY,
@@ -188,3 +202,12 @@ export const RangeIndependent = incomeStory(
     },
     {after: '2025-01-01', before: '2025-01-05'}
 )
+
+const allZeroIncome = buildDays(6, () => ({rewards: '0', minerFees: '0'}))
+
+export const AllZeroDays = incomeStory(allZeroIncome, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(indicatorRows(canvasElement)[0]).toEqual(['Yesterday', '0 NUMN', '—', '0 NUMN', '—', '—', '0 NUMN', '—', '—'])
+    await tooltipsInView(context)
+})

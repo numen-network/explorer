@@ -65,7 +65,11 @@ function rangePageStory(
             },
             {params: {slug}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -210,9 +214,17 @@ export const IndexBehind = rangePageStory(
 
         await userEvent.click(canvas.getByRole('button', {name: 'Any date'}))
         const grid = await screen.findByRole('grid')
+        const popover = grid.closest<HTMLElement>('[data-slot=popover-content]')!
+        await waitFor(() => {
+            const box = popover.getBoundingClientRect()
+            expect(box.left).toBeGreaterThanOrEqual(0)
+            expect(box.right).toBeLessThanOrEqual(document.documentElement.clientWidth)
+            expectFits(popover)
+        })
         const day = (d: number) => grid.querySelector(`[data-day="${new Date(2026, 7, d).toLocaleDateString()}"]`)
         await waitFor(() => expect(day(10)).toBeEnabled())
         expect(day(11)).toBeDisabled()
+        await userEvent.keyboard('{Escape}')
     },
     STALE_HEAD
 )

@@ -3,10 +3,10 @@ import {expect, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, chartKpis, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectKpisFit, expectLegendToggle, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Contracts Deployed', ...pageMeta(ChartPage)}
 
@@ -36,7 +36,11 @@ function deployedStory(days: Day[], play?: Play, searchParams: Record<string, st
             },
             {params: {slug: 'contracts-deployed'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -72,7 +76,8 @@ const precisionDays = [
     makeDay('2026-12-03', 99, 129),
 ]
 
-export const KpisAndDualAxis = deployedStory(precisionDays, async ({canvasElement}) => {
+export const KpisAndDualAxis = deployedStory(precisionDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expectKpisFit(canvasElement)
     expect(legendsIn(canvasElement)[0]).toEqual(['New Contracts', 'Total Contracts'])
@@ -81,6 +86,7 @@ export const KpisAndDualAxis = deployedStory(precisionDays, async ({canvasElemen
         'New Contracts 99',
         'Total Contracts 129',
     ])
+    await tooltipsInView(context)
     expect(kpiRows(canvasElement)).toEqual([
         ['Yesterday', '6', '+50.00%'],
         ['Total Contracts', '30', '+25.00%'],
@@ -218,3 +224,22 @@ export const RangeIndependent = deployedStory(
     },
     {after: shiftDay(HEAD_DAY, -400), before: shiftDay(HEAD_DAY, -395)}
 )
+
+// tiny daily counts (0..2) against 100K cumulative total test dual-axis alignTicks + minInterval:1 + legend toggling
+const disparateScaleDays = [
+    makeDay('2026-11-29', 0, 100_000),
+    makeDay('2026-11-30', 1, 100_001),
+    makeDay('2026-12-01', 2, 100_003),
+    makeDay('2026-12-02', 0, 100_003),
+    makeDay('2026-12-03', 1, 100_004),
+]
+
+export const DualAxisScaleDisparity = deployedStory(disparateScaleDays, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectKpisFit(canvasElement)
+    expect(kpiRows(canvasElement)[1]).toEqual(['Total Contracts', '100,003', '0.00%'])
+    await expectLegendToggle(canvasElement, 'Total Contracts')
+    await expectLegendToggle(canvasElement, 'New Contracts')
+    await tooltipsInView(context)
+})

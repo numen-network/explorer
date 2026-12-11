@@ -3,7 +3,7 @@ import {expect, waitFor} from 'storybook/test'
 import {shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {columnTexts, expectLegibleAxes, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, columnTexts, expectFits, expectLegibleAxes, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -35,7 +35,11 @@ function evmTxStory(days: Day[], play?: Play, searchParams: Record<string, strin
             },
             {params: {slug: 'evm-transactions'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -71,9 +75,11 @@ export const AfterQuietDay = evmTxStory(afterQuietDays, async context => {
 
 const allZeroDays = Array.from({length: 10}, (_, i) => makeDay(shiftDay(HEAD_DAY, -(9 - i)), 0))
 
-export const AllZero = evmTxStory(allZeroDays, async ({canvasElement}) => {
+export const AllZero = evmTxStory(allZeroDays, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expectKpisFit(canvasElement)
+    await tooltipsInView(context)
     expect(kpiRows(canvasElement)).toEqual([
         ['Yesterday', '0', '—'],
         ['30d', '0', '—'],

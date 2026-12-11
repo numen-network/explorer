@@ -4,10 +4,10 @@ import {chartBySlug, chartCsv, chartView, groupLockDays, shiftDay} from '@/lib/c
 import type {LockDayRow} from '@/lib/gql'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
+import {cardsFit, categoriesIn, columnTexts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, FIRST, lockMock, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectLegendToggle, expectScrollLegendOnNarrow, FIRST, lockMock, NONE, type Day, type Play} from './page.stories.helpers'
 
 export default {title: 'Pages/Charts/Supply Composition', ...pageMeta(ChartPage)}
 
@@ -81,7 +81,11 @@ function supplyStory(days: Day[], locks: LockDayRow[] = [], play?: Play, searchP
             },
             {params: {slug: 'supply-composition'}, searchParams}
         ),
-        play,
+        play: async context => {
+            await play?.(context)
+            expectFits(context.canvasElement)
+            await cardsFit(context)
+        },
     }
 }
 
@@ -149,19 +153,23 @@ const full366 = buildDays(367, back => {
     return supplyDay({transferable: numn(15_000_000), locked: numn(45_000_000), inactive: numn(540_000_000)})
 })
 
-export const KeyIndicatorsTotalSupply = supplyStory(full366, [], ({canvasElement}) => {
+export const KeyIndicatorsTotalSupply = supplyStory(full366, [], async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
     expect(stockIndicatorRows(canvasElement)).toEqual([
         ['Total Issuance', '600M NUMN', '+0.67%', '100.00%', '0 NUMN', '0.00%', '0 NUMN', '0.00%', '+100M NUMN', '+20.00%'],
         ['Transferable', '20M NUMN', '+25.00%', '3.33%', '+10M NUMN', '+100.00%', '−5M NUMN', '−20.00%', '+10M NUMN', '+100.00%'],
         ['Locked & Reserved', '50M NUMN', '0.00%', '8.33%', '+10M NUMN', '+25.00%', '+25M NUMN', '+100.00%', '+25M NUMN', '+100.00%'],
         ['Inactive', '530M NUMN', '0.00%', '88.33%', '−20M NUMN', '−3.63%', '−20M NUMN', '−3.63%', '+65M NUMN', '+13.97%'],
     ])
+    await tooltipsInView(context)
 })
 
 export const ActiveSupplyView = supplyStory(
     full366,
     [],
-    async ({canvas, canvasElement}) => {
+    async context => {
+        const {canvas, canvasElement} = context
         expect(breakdownLinks(canvasElement)).toEqual([
             ['Total Supply', '/charts/supply-composition', null],
             ['Active Supply', '/charts/supply-composition?by=active', 'page'],
@@ -178,6 +186,7 @@ export const ActiveSupplyView = supplyStory(
         expect(lastTooltipLines(canvasElement)[0][0]).toBe(
             '2026-12-03 (UTC)Active Issuance≈999M NUMNTransferable999M NUMN (99.99%)Locked & Reserved1 NUMN (<0.01%)'
         )
+        await tooltipsInView(context)
     },
     {by: 'active'}
 )
@@ -244,6 +253,8 @@ export const ByLockTypeOverlapAndAccounts = supplyStory(
             ].join('\r\n')
         )
         await waitFor(() => expectLegibleAxes(canvasElement))
+        expectScrollLegendOnNarrow(canvasElement)
+        await expectLegendToggle(canvasElement, 'Vesting')
         expect(lastTooltipLines(canvasElement)[0][0]).toBe(
             '2026-12-03 (UTC)Total Locked999M NUMNVesting0 NUMNConviction voting0 NUMNValidator stake0 NUMNcustomlk0 NUMNReserved999 NUMN'
         )
@@ -264,7 +275,8 @@ const zeroLockRows: LockDayRow[] = [{day: shiftDay(HEAD_DAY, -1), lockId: 'vesti
 export const ByLockTypeReservedOnly = supplyStory(
     reservedOnlyDays,
     zeroLockRows,
-    async ({canvasElement}) => {
+    async context => {
+        const {canvasElement} = context
         expect(legendsIn(canvasElement)[0]).toEqual(['Total Locked', 'Reserved'])
         expect(stockIndicatorRows(canvasElement)).toEqual([
             ['Total Locked', '12.5K NUMN', '+25.00%', '60', '—', '—', '—'],
@@ -293,6 +305,7 @@ export const ByLockTypeReservedOnly = supplyStory(
         )
         await waitFor(() => expectLegibleAxes(canvasElement))
         expect(lastTooltipLines(canvasElement)[0][0]).toBe('2026-12-03 (UTC)Total Locked15K NUMNReserved15K NUMN')
+        await tooltipsInView(context)
     },
     {by: 'locks'}
 )
@@ -322,7 +335,8 @@ for (let back = 366; back >= 1; back--) {
 export const ByLockTypeFullHistory = supplyStory(
     fullLocksDays,
     fullLocksRows,
-    async ({canvasElement}) => {
+    async context => {
+        const {canvasElement} = context
         expect(stockIndicatorRows(canvasElement)).toEqual([
             ['Total Locked', '150M NUMN', '+50.00%', '550', '+30M NUMN', '+25.00%', '+70M NUMN', '+87.50%', '+100M NUMN', '+200.00%'],
             ['Vesting', '48M NUMN', '+20.00%', '526', '−2M NUMN', '−4.00%', '+8M NUMN', '+20.00%', '+28M NUMN', '+140.00%'],
@@ -330,6 +344,7 @@ export const ByLockTypeFullHistory = supplyStory(
             ['Reserved', '10K NUMN', '0.00%', '60', '0 NUMN', '0.00%', '0 NUMN', '0.00%', '0 NUMN', '0.00%'],
         ])
         await waitFor(() => expectLegibleAxes(canvasElement))
+        await tooltipsInView(context)
     },
     {by: 'locks'}
 )
@@ -346,7 +361,8 @@ const weekDays: Day[] = [
 export const ByWeekStockClose = supplyStory(
     weekDays,
     [],
-    async ({canvasElement}) => {
+    async context => {
+        const {canvasElement} = context
         const dataTable = canvasElement.querySelectorAll('table')[1]!
         expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week48', '2026-Week49'])
         expect(columnTexts(dataTable, 'Total Issuance (NUMN)')).toEqual(['120,000', '100,000'])
@@ -367,6 +383,7 @@ export const ByWeekStockClose = supplyStory(
         expect(lastTooltipLines(canvasElement)[0][0]).toBe(
             '2026-Week49(2026-11-30~2026-12-06 UTC)Total Issuance120K NUMNTransferable30K NUMN (25.00%)Locked & Reserved30K NUMN (25.00%)Inactive60K NUMN (50.00%)'
         )
+        await tooltipsInView(context)
     },
     {g: 'week'}
 )
@@ -392,7 +409,8 @@ const weekLockRows: LockDayRow[] = [
 export const ByLockTypeWeekly = supplyStory(
     weekLockDays,
     weekLockRows,
-    async ({canvas, canvasElement}) => {
+    async context => {
+        const {canvas, canvasElement} = context
         const dataTable = canvasElement.querySelectorAll('table')[1]!
         expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week48', '2026-Week49'])
         expect(columnTexts(dataTable, 'Total Locked (NUMN)')).toEqual(['30,000', '25,000'])
@@ -417,6 +435,7 @@ export const ByLockTypeWeekly = supplyStory(
         expect(lastTooltipLines(canvasElement)[0][0]).toBe(
             '2026-Week49(2026-11-30~2026-12-06 UTC)Total Locked30K NUMNVesting24K NUMNConviction voting10K NUMNReserved3,000 NUMN'
         )
+        await tooltipsInView(context)
     },
     {by: 'locks', g: 'week'}
 )
@@ -431,13 +450,15 @@ const zeroActiveDays = buildDays(3, back => {
 export const ZeroActiveSupply = supplyStory(
     zeroActiveDays,
     [],
-    async ({canvasElement}) => {
+    async context => {
+        const {canvasElement} = context
         expect(stockIndicatorRows(canvasElement)).toEqual([
             ['Active Issuance', '0 NUMN', '−100.00%', '—', '—', '—', '—'],
             ['Transferable', '0 NUMN', '−100.00%', '—', '—', '—', '—'],
             ['Locked & Reserved', '0 NUMN', '−100.00%', '—', '—', '—', '—'],
         ])
         await waitFor(() => expectLegibleAxes(canvasElement))
+        await tooltipsInView(context)
     },
     {by: 'active'}
 )
@@ -493,9 +514,62 @@ export const ByLockTypeCustomRangeScoped = supplyStory(
         expect(stockIndicatorRows(canvasElement).map(r => r[0])).toEqual(['Total Locked', 'Vesting', 'Validator stake', 'Reserved'])
         expect(stockIndicatorRows(canvasElement)[2].slice(0, 2)).toEqual(['Validator stake', '100M NUMN'])
         await waitFor(() => expectLegibleAxes(canvasElement))
-        expectFits(canvasElement)
-        await cardsFit(context)
         await tooltipsInView(context)
     },
     {by: 'locks', after: SCOPED_AFTER, before: SCOPED_BEFORE}
+)
+
+const allZeroSupplyDays = buildDays(5, () => supplyDay({transferable: '0', locked: '0', inactive: '0'}))
+
+export const AllZeroSupply = supplyStory(allZeroSupplyDays, [], async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(stockIndicatorRows(canvasElement)[0]).toEqual(['Total Issuance', '0 NUMN', '—', '—', '—', '—', '—'])
+    await tooltipsInView(context)
+})
+
+const oneDaySupply = [makeDay(HEAD_DAY, supplyDay({transferable: numn(20_000_000), locked: numn(50_000_000), inactive: numn(530_000_000), reserved: numn(12_000)}))]
+const oneDayLocks: LockDayRow[] = [{day: HEAD_DAY, lockId: 'vesting', amount: numn(35_000_000), accounts: 500}]
+
+export const OneDayActiveSupply = supplyStory(
+    oneDaySupply,
+    [],
+    async context => {
+        const {canvasElement} = context
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        await lonePointsPainted(context)
+        expect(legendsIn(canvasElement)[0]).toEqual(['Transferable', 'Locked & Reserved'])
+        await tooltipsInView(context)
+    },
+    {by: 'active'}
+)
+
+export const OneDayByLockType = supplyStory(
+    oneDaySupply,
+    oneDayLocks,
+    async context => {
+        const {canvasElement} = context
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        await lonePointsPainted(context)
+        expect(legendsIn(canvasElement)[0]).toEqual(['Total Locked', 'Vesting', 'Reserved'])
+        await tooltipsInView(context)
+    },
+    {by: 'locks'}
+)
+
+export const UnknownBreakdownFallsBack = supplyStory(
+    weekDays,
+    [],
+    async context => {
+        const {canvasElement} = context
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(breakdownLinks(canvasElement)).toEqual([
+            ['Total Supply', '/charts/supply-composition', 'page'],
+            ['Active Supply', '/charts/supply-composition?by=active', null],
+            ['By Lock Type', '/charts/supply-composition?by=locks', null],
+        ])
+        expect(legendsIn(canvasElement)[0]).toEqual(['Transferable', 'Locked & Reserved', 'Inactive'])
+        await tooltipsInView(context)
+    },
+    {by: 'bogus'}
 )
