@@ -53,7 +53,7 @@ export default function AccountLink({addr, acc, className = '', full = false, pl
                             <span className="truncate font-medium">{label}</span>
                         </>
                     ) : (
-                        <IdentityName acc={plain ? undefined : acc} fallback={<span className="min-w-0 font-mono font-medium"><AddressText addr={addr} full={full} /></span>} />
+                        <IdentityName acc={plain ? undefined : acc} fallback={<span className={cn('min-w-0 font-mono font-medium', !full && 'whitespace-nowrap')}><AddressText addr={addr} full={full} /></span>} />
                     )}
                 </AddrMark>
             </Tip>

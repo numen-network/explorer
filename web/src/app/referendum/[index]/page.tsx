@@ -11,6 +11,7 @@ import Foldable from '@/components/Foldable'
 import Markdown from '@/components/Markdown'
 import {addressesIn, referendaIn} from '@/lib/chainRefs'
 import {DetailCard, DetailRow} from '@/components/Detail'
+import DotRow from '@/components/DotRow'
 import Pager from '@/components/Pager'
 import {TabNav, panelTabs} from '@/components/Tabs'
 import {Tip} from '@/components/Tip'
@@ -196,26 +197,12 @@ function Slot({value, label, className = ''}: {value: string; label: string; cla
 function Deposit({d, chain}: {d: ReferendumDepositRow | undefined; chain: ChainProps}) {
     if (d == null) return '—'
     return (
-        <>
-            {fmtBalance(d.amount, chain.decimals, chain.symbol)}
-            {d.who && (
-                <>
-                    {' '}
-                    <span className="text-dim">·</span> <AccountLink addr={ss58Encode(d.who.id, chain.ss58)} acc={d.who} />
-                </>
-            )}
-            {d.endedAt !== null && (
-                <>
-                    {' '}
-                    <span className="whitespace-nowrap">
-                        <span className="text-dim">·</span> <DepositState state={d.state} />
-                    </span>{' '}
-                    <span className="whitespace-nowrap">
-                        <span className="text-dim">·</span> <BlockLink height={d.endedAt} />
-                    </span>
-                </>
-            )}
-        </>
+        <DotRow className="gap-y-0.5">
+            <span>{fmtBalance(d.amount, chain.decimals, chain.symbol)}</span>
+            {d.who && <AccountLink addr={ss58Encode(d.who.id, chain.ss58)} acc={d.who} />}
+            {d.endedAt !== null && <DepositState state={d.state} />}
+            {d.endedAt !== null && <BlockLink height={d.endedAt} />}
+        </DotRow>
     )
 }
 

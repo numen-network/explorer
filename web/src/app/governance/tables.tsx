@@ -536,7 +536,7 @@ export function DelegateVotesMatrix({
                     <div className="flex flex-col gap-y-2.5 py-3">
                         {rows.map(d => (
                             <div key={d.id} className="flex h-5 min-w-0 items-center text-sm">
-                                <AccountLink addr={ss58Encode(d.id, ss58)} acc={d.account} />
+                                <AccountLink addr={ss58Encode(d.id, ss58)} acc={d.account} copy={false} />
                             </div>
                         ))}
                     </div>

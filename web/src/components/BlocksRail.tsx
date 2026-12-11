@@ -52,7 +52,7 @@ export default function BlocksRail({cards}: {cards: BlockCard[]}) {
                     </div>
                     <div className="mt-1 flex items-center gap-2 text-xs">
                         <span className="text-muted-foreground">Miner</span>
-                        {c.minerAddr ? <AccountLink addr={c.minerAddr} acc={c.minerAcc ?? undefined} className="min-w-0" /> : NONE}
+                        {c.minerAddr ? <AccountLink addr={c.minerAddr} acc={c.minerAcc ?? undefined} copy={false} className="min-w-0" /> : NONE}
                     </div>
                     <div className="mt-1 flex justify-center">
                         <Asteroid vertices={c.vertices} faces={c.faces} size={148} interactive />

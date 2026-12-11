@@ -1,6 +1,6 @@
 import {expect, within} from 'storybook/test'
 import {castFromSnapshots} from '../../../../../mock/fixtures/governance.js'
-import {expectNoHangingDots, tabPanel} from '../../../../.storybook/fit'
+import {expectDotsBetweenFacts, expectFits, expectNoHangingDots, tabPanel} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ReferendumPage from './page'
 import {Play, approvedHeld, approvedRefunded, curated, killedSlashed, story, withPlay} from './page.stories.helpers'
@@ -9,8 +9,9 @@ export default {title: 'Pages/Referendum/Metadata', ...pageMeta(ReferendumPage)}
 
 type Canvas = Parameters<NonNullable<Play>>[0]['canvas']
 
-// each depositor shares the first line of its row with the deposit
+// each depositor shares the first line of its row when the value fits side by side
 const depositorsInline: Play = async ({canvas}) => {
+    if (!matchMedia('(width >= 40rem)').matches) return
     for (const label of ['Submission deposit', 'Decision deposit']) {
         const value = (await canvas.findByText(label)).nextElementSibling as HTMLElement
         expect(within(value).getAllByRole('link')[0].getBoundingClientRect().top).toBeCloseTo(value.getBoundingClientRect().top, 0)
@@ -25,7 +26,9 @@ export const EveryField = withPlay(story(approvedHeld, 'metadata', castFromSnaps
     await depositorsInline!(context)
     const rows = tabPanel(context.canvasElement, 'Referendum').querySelector('[data-slot=card]')!
     expect([...rows.children].filter(row => row.lastElementChild!.textContent === '—').map(row => row.firstElementChild!.textContent)).toEqual([])
+    expectDotsBetweenFacts(rows)
     expectNoHangingDots(rows)
+    expectFits(rows)
 })
 
 export const EmptyFields = withPlay(
@@ -44,18 +47,21 @@ export const EndedDepositsRefunded = withPlay(story(approvedRefunded, 'metadata'
     await depositorsInline!(context)
     for (const label of ['Submission deposit', 'Decision deposit']) {
         const value = await depositValue(context.canvas, label)
-        await expect(value).toHaveTextContent(/NUMN .* · Refunded · #588,640$/)
+        await expect(value).toHaveTextContent(/NUMN·.*·Refunded·#588,640$/)
         await expect(within(value).getByRole('link', {name: '#588,640'})).toBeInTheDocument()
     }
     await expect(await rowValue(context.canvas, 'Enact')).toBe('After: 8,640 · #597,280')
-    expectNoHangingDots(tabPanel(context.canvasElement, 'Referendum').querySelector('[data-slot=card]')!)
+    const rows = tabPanel(context.canvasElement, 'Referendum').querySelector('[data-slot=card]')!
+    expectDotsBetweenFacts(rows)
+    expectNoHangingDots(rows)
+    expectFits(rows)
 })
 
 // a kill slashes both deposits, each row names the slash and its block
 export const EndedDepositsSlashed = withPlay(story(killedSlashed, 'metadata'), async ({canvas}) => {
     for (const label of ['Submission deposit', 'Decision deposit']) {
         const value = await depositValue(canvas, label)
-        await expect(value).toHaveTextContent(/NUMN .* · Slashed · #790,000$/)
+        await expect(value).toHaveTextContent(/NUMN·.*·Slashed·#790,000$/)
         expect(within(value).getByText('Slashed')).toHaveClass('text-destructive')
     }
 })
@@ -70,7 +76,9 @@ export const DepositWithoutWho = withPlay(
     story({...curated(5), deposits: [{...(curated(5).deposits[0] as object), who: null}, ...(curated(5).deposits as object[]).slice(1)]}, 'metadata'),
     async ({canvas}) => {
         const value = await depositValue(canvas, 'Submission deposit')
-        await expect(value).toHaveTextContent(/^5 NUMN$/)
+        expect(value.querySelector('[data-slot=dot-row]')!.children).toHaveLength(1)
+        await expect(within(value).getByText('5 NUMN')).toBeVisible()
+        expectDotsBetweenFacts(value)
         await expect(within(value).queryAllByRole('link')).toEqual([])
     }
 )
