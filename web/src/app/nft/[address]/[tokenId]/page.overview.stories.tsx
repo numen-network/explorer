@@ -232,6 +232,7 @@ export const ArweaveAndExternalAnimation: StoryObj = {
 }
 
 const BROKEN_ITEM_IMG = 'https://nft.test/broken-42.png'
+let brokenArtFetches = 0
 
 export const BrokenArtwork: StoryObj = {
     ...nftItemPage(deployedStones, stone42, {
@@ -241,13 +242,20 @@ export const BrokenArtwork: StoryObj = {
                 name: 'Broken Artwork #42',
                 image: BROKEN_ITEM_IMG,
             }),
-            http.get(BROKEN_ITEM_IMG, () => new HttpResponse(null, {status: 404})),
+            http.get(BROKEN_ITEM_IMG, () => {
+                brokenArtFetches += 1
+                return new HttpResponse(null, {status: 404})
+            }),
         ],
     }),
+    beforeEach: () => {
+        brokenArtFetches = 0
+    },
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         const metaCard = card(canvasElement, 'Off-chain Metadata')
         await waitFor(() => expect(within(metaCard).getByText('Broken Artwork #42')).toBeVisible())
         await waitFor(() => expect(canvas.getByText('Failed to load image')).toBeVisible())
+        expect(brokenArtFetches).toBe(1)
         expect(canvas.queryByRole('button', {name: 'Zoom'})).toBeNull()
         expect(canvas.queryByRole('button', {name: 'Click on Image to Zoom in'})).toBeNull()
     }),

@@ -175,7 +175,8 @@ export default function NftItemMediaSection({
     const animation = meta?.animation ?? null
     const showVideo = animation?.kind === 'video' && brokenVideoUrl !== animation.url
     const showAudio = animation?.kind === 'audio'
-    const imageDisplayable = image != null && brokenImageUrl !== image.url
+    const imageBroken = image != null && brokenImageUrl === image.url
+    const imageDisplayable = image != null && !imageBroken
     const mediaSource: MediaSourceKind | null = showVideo
         ? animation.source
         : image?.source ?? (showAudio ? animation.source : res?.status === 'ok' ? res.source : null)
@@ -236,11 +237,11 @@ export default function NftItemMediaSection({
                     ) : (
                         <NftMedia
                             variant="detail"
-                            src={image?.url ?? null}
+                            src={imageBroken ? null : (image?.url ?? null)}
                             alt={alt}
                             loading={loading}
-                            failed={metadataFailed}
-                            fallbackLabel={metadataFailed ? 'Failed to load' : undefined}
+                            failed={metadataFailed || imageBroken}
+                            fallbackLabel={imageBroken ? 'Failed to load image' : metadataFailed ? 'Failed to load' : undefined}
                             onImageError={url => setBrokenImageUrl(url)}
                         />
                     )}
