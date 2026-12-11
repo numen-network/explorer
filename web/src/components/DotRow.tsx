@@ -8,7 +8,7 @@ export default function DotRow({className, align = 'start', children}: {classNam
     return (
         <div data-slot="dot-row" className={cn('flex flex-wrap items-center gap-x-6 gap-y-2 overflow-x-clip', end ? '-mr-0.5 justify-end pr-0.5' : '-ml-0.5 pl-0.5', className)}>
             {Children.toArray(children).map((child, i) => (
-                <span key={i} className={cn('flex items-baseline gap-2', end ? '-mr-4 flex-row-reverse' : '-ml-4')}>
+                <span key={i} className={cn('flex min-w-0 max-w-[calc(100%+1rem)] items-baseline gap-2', end ? '-mr-4 flex-row-reverse' : '-ml-4')}>
                     <span className="w-2 shrink-0 text-center text-dim">·</span>
                     {child}
                 </span>

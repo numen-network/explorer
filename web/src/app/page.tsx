@@ -261,7 +261,6 @@ async function Home({searchParams}: PageProps<'/'>) {
                             <span key="kind" className="whitespace-nowrap">
                                 {SPEND_KIND_LABEL[s.kind] ?? s.kind}
                             </span>,
-                            <AccountLink key="beneficiary" addr={ss58Encode(s.beneficiary.id, props.ss58)} acc={s.beneficiary} className="min-w-0" />,
                             s.referendum && (
                                 <span key="referendum" className="whitespace-nowrap">
                                     Referendum{' '}
@@ -270,6 +269,7 @@ async function Home({searchParams}: PageProps<'/'>) {
                                     </Link>
                                 </span>
                             ),
+                            <AccountLink key="beneficiary" addr={ss58Encode(s.beneficiary.id, props.ss58)} acc={s.beneficiary} copy={false} className="min-w-0" />,
                         ]}
                         status={<SpendTag state={state} />}
                         className={rowHidden(i, upcoming.length)}
