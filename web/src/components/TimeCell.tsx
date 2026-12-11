@@ -31,6 +31,11 @@ const loadPref = () => {
     } catch {}
 }
 
+export function resetTimeMode() {
+    loaded = false
+    useTimeMode.setState(useTimeMode.getInitialState())
+}
+
 const QUIET = "h-auto min-w-0 gap-1 rounded-none p-0 text-[length:inherit] hover:bg-transparent aria-pressed:bg-transparent data-pressed:bg-transparent [&_svg:not([class*='size-'])]:size-[1em]"
 
 export function TimeModeButton() {

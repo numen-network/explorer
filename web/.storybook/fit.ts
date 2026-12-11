@@ -213,10 +213,17 @@ export function expectTooltipsInView(root: Element) {
         // place, so turning the transition off lands every move at once
         chart.setOption({tooltip: {transitionDuration: 0}})
         chart.getDom().scrollIntoView({block: 'center'})
-        const last = (chart.getOption().series as Series[])[0].data.length - 1
-        for (const dataIndex of new Set([0, last, Math.floor(last / 2)])) {
+        const data = (chart.getOption().series as {data?: unknown[]}[])[0]?.data ?? []
+        const indices = data.flatMap((d, i) => (d != null && typeof d === 'object' && 'silent' in d && (d as {silent?: boolean}).silent ? [] : [i]))
+        const last = indices.length - 1
+        expect(last).toBeGreaterThanOrEqual(0)
+        for (const dataIndex of new Set([indices[0], indices[last], indices[Math.floor(last / 2)]])) {
             chart.dispatchAction({type: 'showTip', seriesIndex: 0, dataIndex})
-            const box = tooltipOf(chart).getBoundingClientRect()
+            const tip = tooltipOf(chart)
+            expect(tip).toBeDefined()
+            const box = tip.getBoundingClientRect()
+            expect(box.width).toBeGreaterThan(0)
+            expect(box.height).toBeGreaterThan(0)
             expect(box.left).toBeGreaterThanOrEqual(0)
             expect(box.top).toBeGreaterThanOrEqual(0)
             expect(box.right).toBeLessThanOrEqual(view.clientWidth)
@@ -429,7 +436,15 @@ export function expectAddressForm(root: Element) {
         const text = link.innerText.trim()
         const short = text.startsWith('0x') ? /^0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}$/ : /^nu\w{5}…\w{4}$/
         expect(text).toMatch(narrow && link.closest('td') ? short : /^\w{42,}$/)
-        expectFits(link, ...link.querySelectorAll('span'))
+        if (getComputedStyle(link).display === 'inline') {
+            const boxes = textBoxes(link)
+            expect(boxes.length).toBeGreaterThan(0)
+            const edges = contentEdges(blockOf(link))
+            const out = boxes.filter(r => r.left < edges.left - 0.5 || r.right > edges.right + 0.5)
+            expect({text, out: out.length}).toEqual({text, out: 0})
+        } else {
+            expectFits(link, ...link.querySelectorAll('span'))
+        }
     }
 }
 

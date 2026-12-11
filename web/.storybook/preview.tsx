@@ -6,6 +6,7 @@ import {MINIMAL_VIEWPORTS} from 'storybook/viewport'
 import {useFaceOrder} from '../src/components/AccountFace'
 import {HeadsProvider} from '../src/components/blockStatus'
 import {useCurveToggles} from '../src/components/charts'
+import {resetTimeMode} from '../src/components/TimeCell'
 import {TooltipProvider} from '../src/components/ui/tooltip'
 import {WellKnownProvider} from '../src/components/wellKnown'
 import {setTokenAssets} from '../src/lib/assets'
@@ -204,6 +205,7 @@ const preview: Preview = {
         localStorage.clear()
         useFaceOrder.setState(useFaceOrder.getInitialState())
         useCurveToggles.setState(useCurveToggles.getInitialState())
+        resetTimeMode()
         clearSourcifyAbiCache()
         clearSourcifyContractsCache()
         clearFourByteCache()
