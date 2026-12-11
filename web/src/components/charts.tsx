@@ -1477,7 +1477,7 @@ export function OverlaySeriesChart({
                     {name: overlay.name, icon: SOLID_LEGEND},
                 ],
             },
-            grid: plotGrid({left: room, right: dual ? 0 : room, top: 20, bottom: 86}),
+            grid: plotGrid({left: room, right: room, top: 20, bottom: 86}),
             dataZoom: [{type: 'inside'}, zoomRail(labels.length > 1)],
             xAxis: catAxis(labels),
             yAxis: (dual ? [leftAxis, rightAxis] : leftAxis) as never,
