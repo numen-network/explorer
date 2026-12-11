@@ -1,6 +1,6 @@
 'use client'
 
-import {Fragment, useState} from 'react'
+import {Fragment, useEffect, useRef, useState} from 'react'
 import {Check, Copy, ExternalLink, Rss} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
@@ -33,7 +33,19 @@ function BreakableUrl({url}: {url: string}) {
 
 function FeedRows({feeds}: {feeds: FeedItem[]}) {
     const [copied, setCopied] = useState<string | null>(null)
+    const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    useEffect(() => () => clearTimeout(timer.current), [])
     const resolve = (href: string) => (typeof window !== 'undefined' ? new URL(href, window.location.origin).href : href)
+    const copy = (href: string, full: string) => {
+        navigator.clipboard
+            ?.writeText(full)
+            .then(() => {
+                clearTimeout(timer.current)
+                setCopied(href)
+                timer.current = setTimeout(() => setCopied(null), 1200)
+            })
+            .catch(() => {})
+    }
 
     return (
         <>
@@ -63,12 +75,7 @@ function FeedRows({feeds}: {feeds: FeedItem[]}) {
                                 variant="outline"
                                 size="sm"
                                 aria-label={`Copy ${item.title} feed URL`}
-                                onClick={() => {
-                                    navigator.clipboard.writeText(full).then(() => {
-                                        setCopied(item.href)
-                                        setTimeout(() => setCopied(cur => (cur === item.href ? null : cur)), 1200)
-                                    })
-                                }}
+                                onClick={() => copy(item.href, full)}
                                 className="h-7 shrink-0 bg-card text-xs"
                             >
                                 {isCopied ? <Check className="text-good" /> : <Copy />}

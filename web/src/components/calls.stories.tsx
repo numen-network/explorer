@@ -2,6 +2,7 @@ import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import type {ReactNode} from 'react'
 import {expect, screen, waitFor, within} from 'storybook/test'
 import type {CallCount, CallRef} from '@/lib/gql'
+import {expectFits} from '../../.storybook/fit'
 import {CallCell, CallPill, ClassBadge, ResultBadge} from './calls'
 
 const meta = {title: 'Components/Calls'} satisfies Meta
@@ -113,9 +114,14 @@ export const CallPills: Story = {
             <Case label="long method name">
                 <CallPill call={call('Referenda.refund_submission_deposit')} />
             </Case>
+            <Case label="narrow flex container">
+                <div className="flex max-w-36" data-testid="narrow-pill">
+                    <CallPill call={call('Referenda.refund_submission_deposit')} />
+                </div>
+            </Case>
         </div>
     ),
-    play: async ({canvasElement, userEvent}) => {
+    play: async ({canvas, canvasElement, userEvent}) => {
         const row = (label: string) => canvasElement.querySelector<HTMLElement>(`[data-case="${label}"]`)!
         expect(within(row('no inner call')).getByText('—')).toBeVisible()
         expect(row('no inner call').querySelector('[data-variant]')).toBeNull()
@@ -133,6 +139,8 @@ export const CallPills: Story = {
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('Referenda.refund_submission_deposit')
         await userEvent.unhover(long)
         await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        expectFits(canvas.getByTestId('narrow-pill'))
     },
 }
 
@@ -143,6 +151,7 @@ export const CallCells: Story = {
             return [...cell.children].map(el => el.textContent)
         }
         expect(linesOf('wraps nothing')).toEqual(['Balances.transfer_keep_alive'])
+        expect(linesOf('empty leaves array')).toEqual(['Balances.transfer_keep_alive'])
         expect(linesOf('one inner call')).toEqual(['Proxy.proxy', 'Balances.transfer_keep_alive'])
         expect(linesOf('identical calls counted')).toEqual(['Utility.batch_all', '7× Balances.transfer_keep_alive'])
         expect(linesOf('different calls that fit')).toEqual(['Utility.batch_all', 'System.remark · Balances.transfer_keep_alive'])
@@ -166,11 +175,16 @@ export const CallCells: Story = {
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('System.remark · Assets.mint · Balances.transfer_keep_alive')
         await userEvent.unhover(truncated)
         await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        expectFits(...canvasElement.querySelectorAll('[data-case] > div'))
     },
     render: () => (
         <div className="pt-8">
             <Case label="wraps nothing">
                 <CallCell call={call('Balances.transfer_keep_alive')} leaves={null} />
+            </Case>
+            <Case label="empty leaves array">
+                <CallCell call={call('Balances.transfer_keep_alive')} leaves={[]} />
             </Case>
             <Case label="one inner call">
                 <CallCell call={call('Proxy.proxy')} leaves={[leaf('Balances.transfer_keep_alive')]} />

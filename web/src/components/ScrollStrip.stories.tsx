@@ -1,4 +1,5 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
+import {useState} from 'react'
 import {expect, waitFor, within} from 'storybook/test'
 import {expectArrowsWalkToEnd, expectFits} from '../../.storybook/fit'
 import ScrollStrip from './ScrollStrip'
@@ -91,5 +92,39 @@ export const WalksBothWays: Story = {
         await expect(strip.scrollLeft).toBeCloseTo(0, 0)
         await expect(arrows.queryByRole('button', {name: 'Scroll left'})).toBeNull()
         await expect(arrows.getByRole('button', {name: 'Scroll right'})).toBeVisible()
+    },
+}
+
+function DynamicFixture() {
+    const [count, setCount] = useState(2)
+    return (
+        <div className="space-y-3">
+            <button type="button" onClick={() => setCount(n => (n === 2 ? 6 : 2))} className="rounded-md border px-3 py-1 text-xs">
+                Toggle items ({count})
+            </button>
+            <Strip count={count} look="bar" compact />
+        </div>
+    )
+}
+
+export const DynamicItems: Story = {
+    render: () => <DynamicFixture />,
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const strip = scroller(canvasElement)
+        await expect(canvas.queryByRole('button', {name: 'Scroll left'})).toBeNull()
+        await expect(canvas.queryByRole('button', {name: 'Scroll right'})).toBeNull()
+
+        await userEvent.click(canvas.getByRole('button', {name: /Toggle items/}))
+        const right = await canvas.findByRole('button', {name: 'Scroll right'})
+        const settled = new Promise(resolve => strip.addEventListener('scrollend', resolve, {once: true}))
+        await userEvent.click(right)
+        await settled
+        await canvas.findByRole('button', {name: 'Scroll left'})
+
+        await userEvent.click(canvas.getByRole('button', {name: /Toggle items/}))
+        await waitFor(() => {
+            expect(canvas.queryByRole('button', {name: 'Scroll left'})).toBeNull()
+            expect(canvas.queryByRole('button', {name: 'Scroll right'})).toBeNull()
+        })
     },
 }

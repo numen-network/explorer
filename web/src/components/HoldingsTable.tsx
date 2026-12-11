@@ -62,27 +62,27 @@ function Underlying({h}: {h: HoldingRow}) {
     const supply = BigInt(t.totalSupply ?? 0)
     if (t.reserve0 == null || t.reserve1 == null || supply === 0n) return null
     const side = (reserve: string, symbol: string | null, addr: string | null, decimals: number | null) => (
-        <Stat label={`Underlying ${symbol ?? shortHash(addr!)}`} value={<Approx planck={(BigInt(h.balance) * BigInt(reserve)) / supply} decimals={decimals ?? 0} symbol={symbol ?? undefined} />} />
+        <Stat label={`Underlying ${symbol ?? shortHash(addr!)}`} value={<Approx planck={(BigInt(h.balance) * BigInt(reserve)) / supply} decimals={decimals ?? 0} symbol={symbol ?? undefined} breakable />} />
     )
     return (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 border-b text-sm sm:grid-cols-2">
-            <div>{side(t.reserve0, t.token0Symbol, t.token0, t.token0Decimals)}</div>
-            <div className="border-t sm:border-t-0">{side(t.reserve1, t.token1Symbol, t.token1, t.token1Decimals)}</div>
+            <div className="min-w-0">{side(t.reserve0, t.token0Symbol, t.token0, t.token0Decimals)}</div>
+            <div className="min-w-0 border-t sm:border-t-0">{side(t.reserve1, t.token1Symbol, t.token1, t.token1Decimals)}</div>
         </div>
     )
 }
 
 function HoldingDetail({h}: {h: HoldingRow}) {
-    const amount = (planck: string) => <Approx planck={planck} decimals={h.token.decimals ?? 0} symbol={h.token.symbol ?? undefined} />
+    const amount = (planck: string) => <Approx planck={planck} decimals={h.token.decimals ?? 0} symbol={h.token.symbol ?? undefined} breakable />
     return (
         <div className="bg-[#fafaf9] px-5 py-4">
             <Underlying h={h} />
             <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 text-sm sm:grid-cols-2">
-                <div>
+                <div className="min-w-0">
                     <Stat label="Transfer-in Count" value={fmtInt(h.transferInCount)} />
                     <Stat label="Transfer-in Volume" value={amount(h.transferInVolume)} />
                 </div>
-                <div className="border-t sm:border-t-0">
+                <div className="min-w-0 border-t sm:border-t-0">
                     <Stat label="Transfer-out Count" value={fmtInt(h.transferOutCount)} />
                     <Stat label="Transfer-out Volume" value={amount(h.transferOutVolume)} />
                 </div>

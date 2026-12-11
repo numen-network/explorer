@@ -23,6 +23,7 @@ const CASES: Case[] = [
     ['exit requested', {...base, status: 'ExitRequested'}, 'Exit requested', 'warn', `#${fmtInt(EXPIRY)}`, '—'],
     ['kicked, cooling down', {...base, status: 'Kicked', kicked: {__kind: 'Offline'}, rejoinCooldown: HEAD + 1}, 'Kicked · Offline', 'neg', `#${fmtInt(EXPIRY)}`, `#${fmtInt(HEAD + 1)}`],
     ['kicked, cooldown over', {...base, active: false, status: 'Kicked', kicked: {__kind: 'Equivocation'}, rejoinCooldown: HEAD}, 'Kicked · Equivocation', 'neg', `#${fmtInt(EXPIRY)}`, '—'],
+    ['kicked, no reason', {...base, active: false, status: 'Kicked', kicked: null, rejoinCooldown: null}, 'Kicked', 'neg', `#${fmtInt(EXPIRY)}`, '—'],
     ['released', {...base, active: false, status: 'Released', lockExpiry: null}, 'Released', 'idle', '—', '—'],
     ['released, cooling down', {...base, active: false, status: 'Released', kicked: {__kind: 'Offline'}, rejoinCooldown: HEAD + 10, lockExpiry: null}, 'Released', 'idle', '—', `#${fmtInt(HEAD + 10)}`],
     ['unknown status', {...base, status: 'SomeNewStatus'}, 'Some new status', 'idle', `#${fmtInt(EXPIRY)}`, '—'],

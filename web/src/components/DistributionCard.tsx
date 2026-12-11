@@ -61,32 +61,34 @@ export default function DistributionCard({
                             }))}
                         />
                         <div className="w-full min-w-0 flex-1 text-xs">
-                            <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 pb-1.5 text-[11px] text-muted-foreground">
-                                <span>{typeLabel}</span>
-                                <span className="text-right">{countLabel}</span>
-                                <span className="min-w-12 text-right">Percentage</span>
+                            <div className="-mx-1.5 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3">
+                                <div className="col-span-full grid grid-cols-subgrid items-center px-1.5 pb-1.5 text-[11px] text-muted-foreground">
+                                    <span>{typeLabel}</span>
+                                    <span className="text-right">{countLabel}</span>
+                                    <span className="min-w-12 text-right">Percentage</span>
+                                </div>
+                                <ul aria-label={title} className="col-span-full grid grid-cols-subgrid gap-y-0.5">
+                                    {items.map((item, i) => (
+                                        <li
+                                            key={item.key}
+                                            data-active={hovered === i ? 'true' : undefined}
+                                            onMouseEnter={() => setHovered(i)}
+                                            onMouseLeave={() => setHovered(null)}
+                                            className={cn(
+                                                'col-span-full grid grid-cols-subgrid items-center rounded-md px-1.5 py-1 transition-colors',
+                                                hovered === i && 'bg-background'
+                                            )}
+                                        >
+                                            <span className="inline-flex min-w-0 items-center gap-2">
+                                                <Swatch color={item.color} />
+                                                <span className="truncate text-foreground">{item.label}</span>
+                                            </span>
+                                            <span className="text-right font-mono tabular-nums">{fmtInt(item.count)}</span>
+                                            <span className="min-w-12 text-right font-mono text-muted-foreground tabular-nums">{item.share}</span>
+                                        </li>
+                                    ))}
+                                </ul>
                             </div>
-                            <ul aria-label={title} className="-mx-1.5 space-y-0.5">
-                                {items.map((item, i) => (
-                                    <li
-                                        key={item.key}
-                                        data-active={hovered === i ? 'true' : undefined}
-                                        onMouseEnter={() => setHovered(i)}
-                                        onMouseLeave={() => setHovered(null)}
-                                        className={cn(
-                                            'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-md px-1.5 py-1 transition-colors',
-                                            hovered === i && 'bg-background'
-                                        )}
-                                    >
-                                        <span className="inline-flex min-w-0 items-center gap-2">
-                                            <Swatch color={item.color} />
-                                            <span className="truncate text-foreground">{item.label}</span>
-                                        </span>
-                                        <span className="text-right font-mono tabular-nums">{fmtInt(item.count)}</span>
-                                        <span className="min-w-12 text-right font-mono text-muted-foreground tabular-nums">{item.share}</span>
-                                    </li>
-                                ))}
-                            </ul>
                         </div>
                     </div>
                 )}

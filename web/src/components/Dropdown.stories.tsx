@@ -50,7 +50,10 @@ const MIXED_ICONS: DropdownOption<string>[] = [
     {value: 'wtmr', label: 'WTMR', icon: <Shield className="size-3.5 text-good" />, note: '0xa179…a2e9'},
 ]
 
-const LONG_LABEL = [{value: 'long', label: 'A very long governance track name'}]
+const LONG_LABEL: DropdownOption<string>[] = [
+    {value: 'long', label: 'A very long governance track name', count: 152_131},
+    {value: 'note', label: 'SUPERLONGSPAMTOKENSYMBOL', note: '0xa179…a2e9'},
+]
 
 // the open list spends the same room around its text as the trigger, and the
 // trigger holds the widest row, counts and notes too, so the two match
@@ -88,13 +91,14 @@ export const ClosedVariants: Story = {
                 </div>
             </Case>
             <Case label="narrow container">
-                <div className="max-w-36" data-testid="narrow-dropdown">
+                <div className="max-w-44" data-testid="narrow-dropdown">
                     <Demo label="Narrow" options={LONG_LABEL} initial="long" />
                 </div>
             </Case>
         </div>
     ),
     play: async ({canvas, userEvent}) => {
+        await document.fonts.ready
         // plain trigger stays the same width after switching from short to longer option and matches listbox width
         const plain = canvas.getByRole('combobox', {name: 'Plain'})
         const plainWidth = plain.getBoundingClientRect().width
@@ -163,12 +167,29 @@ export const ClosedVariants: Story = {
         const fitWide = canvas.getByRole('combobox', {name: 'Fit wide'})
         expect(Math.abs(fitShort.getBoundingClientRect().width - fitWide.getBoundingClientRect().width)).toBeLessThan(1)
 
-        // narrow container clamps trigger width and truncates the long label
+        // narrow container clamps trigger width, truncates long labels, and keeps open-listbox tails inside the popup
         const narrowBox = canvas.getByTestId('narrow-dropdown')
         const narrowTrigger = within(narrowBox).getByRole('combobox', {name: 'Narrow'})
         const visibleLabel = narrowTrigger.querySelector<HTMLElement>('span.truncate:not([aria-hidden])')!
         expectFits(narrowBox)
         expect(visibleLabel.scrollWidth).toBeGreaterThan(visibleLabel.clientWidth)
+
+        await userEvent.click(narrowTrigger)
+        const narrowList = await screen.findByRole('listbox')
+        const narrowPopup = narrowList.closest<HTMLElement>('[data-slot=select-content]')!
+        await waitFor(() => expect(Math.abs(narrowPopup.getBoundingClientRect().width - narrowTrigger.getBoundingClientRect().width)).toBeLessThan(1))
+        const narrowPopupRect = narrowPopup.getBoundingClientRect()
+        expectFits(narrowPopup, narrowList)
+        for (const option of within(narrowList).getAllByRole('option')) {
+            const labelEl = option.querySelector<HTMLElement>('span.truncate')!
+            const tailEl = labelEl.nextElementSibling as HTMLElement
+            expect(labelEl.scrollWidth).toBeGreaterThan(labelEl.clientWidth)
+            const tailRect = tailEl.getBoundingClientRect()
+            expect(tailRect.left).toBeGreaterThanOrEqual(narrowPopupRect.left)
+            expect(tailRect.right).toBeLessThanOrEqual(narrowPopupRect.right - 24)
+        }
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
     },
 }
 

@@ -48,17 +48,31 @@ export default function ScrollStrip({children, look, className, stripClassName, 
     const sync = () => {
         const el = ref.current
         if (!el) return
-        setState({
-            left: el.scrollLeft > 1,
-            right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
-        })
+        const left = el.scrollLeft > 1
+        const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+        setState(prev => (prev.left === left && prev.right === right ? prev : {left, right}))
     }
     useEffect(() => {
-        sync()
+        const el = ref.current
+        if (!el) return
         const ro = new ResizeObserver(sync)
-        ro.observe(ref.current!)
-        return () => ro.disconnect()
-    }, [])
+        const observeChildren = () => {
+            ro.disconnect()
+            ro.observe(el)
+            for (const child of el.children) ro.observe(child)
+        }
+        observeChildren()
+        sync()
+        const mo = new MutationObserver(() => {
+            observeChildren()
+            sync()
+        })
+        mo.observe(el, {childList: true, subtree: true, characterData: true})
+        return () => {
+            mo.disconnect()
+            ro.disconnect()
+        }
+    }, [ref])
     const nudge = (dir: 1 | -1) => ref.current?.scrollBy({left: dir * ref.current.clientWidth * 0.6, behavior: 'smooth'})
     const l = LOOKS[look]
     const arrow = 'absolute inset-y-0 z-10 h-auto w-auto rounded-none bg-origin-border bg-clip-border from-background to-transparent hover:bg-transparent'

@@ -87,6 +87,26 @@ export const States: Story = {
                     }}
                 />
             </DetailRow>
+            <DetailRow label="Long field names">
+                <EvmValue
+                    value={{
+                        kind: 'tuple',
+                        fields: [
+                            [
+                                'destinationContractAddress',
+                                {
+                                    kind: 'tuple',
+                                    fields: [
+                                        ['recipient', {kind: 'address', address: alice}],
+                                        ['salt', {kind: 'scalar', text: nestedSalt}],
+                                    ],
+                                },
+                            ],
+                            ['maxPriorityFeePerGasLimit', {kind: 'address', address: bob}],
+                        ],
+                    }}
+                />
+            </DetailRow>
             <DetailRow label="Empty tuple">
                 <EvmValue value={{kind: 'tuple', fields: []}} />
             </DetailRow>
@@ -101,7 +121,11 @@ export const States: Story = {
         await expect(ctx.canvas.getByText('{}')).toBeVisible()
         await expect(ctx.canvas.getByText('maker')).toBeVisible()
         await expect(ctx.canvas.getByText('path')).toBeVisible()
-        await expect(ctx.canvas.getByText('salt')).toBeVisible()
-        await expect(ctx.canvas.getByText(nestedSalt)).toBeVisible()
+        await expect(ctx.canvas.getByText('destinationContractAddress')).toBeVisible()
+        await expect(ctx.canvas.getByText('maxPriorityFeePerGasLimit')).toBeVisible()
+        const nestedValue = ctx.canvas.getByText('destinationContractAddress').parentElement!.nextElementSibling as HTMLElement
+        expect(nestedValue.getBoundingClientRect().width).toBeGreaterThanOrEqual(120)
+        await expect(ctx.canvas.getAllByText('salt').length).toBeGreaterThanOrEqual(1)
+        await expect(ctx.canvas.getAllByText(nestedSalt).length).toBeGreaterThanOrEqual(1)
     },
 }

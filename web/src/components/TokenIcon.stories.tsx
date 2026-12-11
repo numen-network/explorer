@@ -1,7 +1,8 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
+import {http, HttpResponse} from 'msw'
 import type {ReactNode} from 'react'
-import {expect} from 'storybook/test'
-import {WellKnownProvider} from '@/components/wellKnown'
+import {expect, waitFor} from 'storybook/test'
+import {EvmLabelsProvider, WellKnownEvmAddr, WellKnownProvider} from '@/components/wellKnown'
 import {chainInfo} from '../../../mock/fixtures.js'
 import {token, WTMR} from '../../../mock/fixtures/evm.js'
 import TokenIcon from './TokenIcon'
@@ -86,5 +87,37 @@ export const States: Story = {
         expect(mdImg.getBoundingClientRect().width).toBe(28)
         expect(lgImg.getBoundingClientRect().width).toBe(40)
         expect(inlineImg.getBoundingClientRect().width).toBeLessThan(28)
+    },
+}
+
+const BROKEN_LOGO = '/broken-token.svg'
+
+export const BrokenLogoFallback: Story = {
+    parameters: {msw: [http.get('*/broken-token.svg', () => new HttpResponse(null, {status: 404}))]},
+    render: () => (
+        <WellKnownProvider treasury="" prime="" evmChainId={chainInfo.evmChainId} tokenProfiles={{[WTMR.id]: {logo: BROKEN_LOGO}}}>
+            <EvmLabelsProvider tokens={[WTMR]}>
+                <div className="divide-y rounded-lg border bg-card px-4 py-1">
+                    <Row label="TokenIcon 404" testId="broken-icon">
+                        <TokenIcon addr={WTMR.id} />
+                        {WTMR.name}
+                    </Row>
+                    <Row label="WellKnownEvmAddr chip 404" testId="broken-chip">
+                        <WellKnownEvmAddr addr={WTMR.id} copy={false} />
+                    </Row>
+                    <Row label="WellKnownEvmAddr full 404" testId="broken-full">
+                        <WellKnownEvmAddr addr={WTMR.id} full copy={false} />
+                    </Row>
+                </div>
+            </EvmLabelsProvider>
+        </WellKnownProvider>
+    ),
+    play: async ({canvas}) => {
+        for (const id of ['broken-icon', 'broken-chip', 'broken-full']) {
+            await waitFor(() => expect(canvas.getByTestId(id).querySelector('img')).toBeNull())
+        }
+        expect(canvas.getByTestId('broken-icon')).toHaveTextContent(WTMR.name)
+        expect(canvas.getByTestId('broken-chip')).toHaveTextContent(WTMR.symbol!)
+        expect(canvas.getByTestId('broken-full')).toHaveTextContent(WTMR.symbol!)
     },
 }

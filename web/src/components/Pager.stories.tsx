@@ -290,6 +290,15 @@ export const GoToPage: Story = {
         await expect(status).toHaveTextContent('page 50000 · size 20 · offset 999980')
         await expect(input).toHaveValue('')
 
+        await userEvent.keyboard('{Enter}')
+        await expect(status).toHaveTextContent('page 50000 · size 20 · offset 999980')
+        await expect(input).toHaveValue('')
+
+        await userEvent.type(input, '   {Enter}')
+        await expect(status).toHaveTextContent('page 50000 · size 20 · offset 999980')
+        await expect(input).toHaveValue('   ')
+        await userEvent.clear(input)
+
         await userEvent.type(input, '0{Enter}')
         await expect(status).toHaveTextContent('page 1 · size 20 · offset 0')
         await expect(input).toHaveValue('')

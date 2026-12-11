@@ -19,21 +19,21 @@ export default function StatList({items, className}: {items: StatItem[]; classNa
     return (
         <Card size="flush" className={cn('divide-y', className)}>
             {items.map(s => (
-                <div key={s.label} data-slot="stat-row" className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-5 py-2.5">
-                    <div className="text-[13px] text-muted-foreground">
+                <div key={s.label} data-slot="stat-row" className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-5 py-2.5">
+                    <div className="min-w-0 text-[13px] text-muted-foreground">
                         <StatLabel label={s.label} href={s.href} />
                         {s.tip && <HelpTip text={s.tip} />}
                     </div>
-                    <div data-slot="stat-value" className="text-right text-[15px] leading-snug font-semibold tracking-tight whitespace-nowrap">
+                    <div data-slot="stat-value" className="ml-auto min-w-0 text-right text-[15px] leading-snug font-semibold tracking-tight wrap-anywhere">
                         {s.value}
                     </div>
                     {s.chips && (
-                        <div data-slot="stat-chips" className="col-span-full mt-0.5 flex flex-wrap justify-end gap-x-2.5 text-[11px] whitespace-nowrap">
+                        <div data-slot="stat-chips" className="mt-0.5 flex basis-full flex-wrap justify-end gap-x-2.5 text-[11px] whitespace-nowrap">
                             <StatChips chips={s.chips} />
                         </div>
                     )}
                     {s.foot && (
-                        <div data-slot="stat-foot" className="col-span-full mt-0.5 flex flex-wrap justify-end text-[11px] whitespace-nowrap">
+                        <div data-slot="stat-foot" className="mt-0.5 flex basis-full flex-wrap justify-end text-[11px] whitespace-nowrap">
                             {s.foot}
                         </div>
                     )}

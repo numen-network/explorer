@@ -4,7 +4,7 @@ import {Badge} from '@/components/ui/badge'
 import {Card} from '@/components/ui/card'
 import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, PEOPLE} from '../../../mock/fixtures.js'
-import {expectDotsBetweenFacts, expectFits, expectNoHangingDots, expectTimesFit} from '../../.storybook/fit'
+import {expectDotsBetweenFacts, expectFits, expectInContentBox, expectNoHangingDots, expectTimesFit} from '../../.storybook/fit'
 import AccountLink from './AccountLink'
 import DotRow from './DotRow'
 import {TimeCell} from './TimeCell'
@@ -24,6 +24,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const [polaris] = PEOPLE
+const longName = PEOPLE[7]
 const ISO = '2026-09-30T12:00:00.000Z'
 
 const who = <AccountLink addr={ss58Encode(polaris.id, chainInfo.ss58)} acc={polaris} />
@@ -128,6 +129,27 @@ export const LongFactWrapsUnderItsDot: Story = {
     },
 }
 
+// a long account label truncates inside a narrow dot row without overflowing the card
+export const LongAccountTruncates: Story = {
+    render: () => (
+        <div className="max-w-56">
+            <DotRow className="text-xs">
+                <AccountLink addr={ss58Encode(longName.id, chainInfo.ss58)} acc={longName} />
+                {track}
+                {when}
+            </DotRow>
+        </div>
+    ),
+    play: async ({canvas, canvasElement}) => {
+        const link = canvas.getByRole('link')
+        const label = link.lastElementChild!
+        expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+        expectNoHangingDots(canvasElement)
+        expectDotsBetweenFacts(canvasElement)
+        expectFits(canvasElement.querySelector('.max-w-56')!, canvasElement.querySelector('[data-slot=card]')!)
+    },
+}
+
 // end-aligned facts on one line show the separator dot between them and clip the rightmost trailing dot
 export const EndAlignedSingleLine: Story = {
     render: () => (
@@ -168,5 +190,7 @@ export const EndAlignedWraps: Story = {
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('in 3y 7mo').getBoundingClientRect().top).toBeGreaterThanOrEqual(canvas.getByText('#12,500,000').getBoundingClientRect().bottom)
         expectDotsBetweenFacts(canvasElement)
+        expectInContentBox(canvasElement.querySelector('.max-w-28')!, canvas.getByText('#12,500,000'), canvas.getByText('in 3y 7mo'))
+        expectFits(canvasElement.querySelector('[data-slot=card]')!)
     },
 }

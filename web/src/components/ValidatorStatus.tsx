@@ -16,8 +16,10 @@ function look(v: Lifecycle) {
             return v.active ? {label: 'Active', variant: 'pos'} as const : {label: 'Pending', variant: 'primary'} as const
         case 'ExitRequested':
             return {label: 'Exit requested', variant: 'warn'} as const
-        case 'Kicked':
-            return {label: `Kicked · ${variantName(v.kicked)}`, variant: 'neg'} as const
+        case 'Kicked': {
+            const reason = variantName(v.kicked)
+            return {label: reason ? `Kicked · ${reason}` : 'Kicked', variant: 'neg'} as const
+        }
         default:
             return {label: camelLabel(v.status), variant: 'idle'} as const
     }

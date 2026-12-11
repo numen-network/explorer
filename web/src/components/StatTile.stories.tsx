@@ -1,6 +1,6 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, waitFor} from 'storybook/test'
-import {all, cardsFit, expectOneLine, progressIn, tileText, type Play} from '../../.storybook/fit'
+import {all, cardsFit, expectFits, expectOneLine, progressIn, tileText, type Play} from '../../.storybook/fit'
 import {CHAIN} from '../../../mock/fixtures/accounts.js'
 import {numn} from '../../../mock/fixtures.js'
 import Approx from './Approx'
@@ -222,14 +222,29 @@ export const StatTips: Story = {
 export const MultiFigureLayouts: Story = {
     render: () => (
         <div className="col-span-full space-y-4">
-            <div data-case="even">
-                <StatTile label="In lock" value="700,000 NUMN" beside={[{label: 'Still vesting', value: '520,000 NUMN'}, {label: 'Releasable by vest', value: '180,000 NUMN'}]} even />
+            <div data-case="even" className="max-w-xl">
+                <StatTile label="In lock" value="700,000 NUMN" beside={[{label: 'Still vesting across schedules', value: '520,000 NUMN'}, {label: 'Releasable by vest', value: '180,000 NUMN'}]} even />
             </div>
-            <div data-case="row">
-                <StatTile label="Threshold" value="2 of 3" beside={[{label: 'Pending', value: '1'}, {label: 'Operations', value: '1,024'}]} row />
+            <div data-case="row" className="max-w-sm">
+                <StatTile label="Deployed contracts" value="128" beside={[{label: 'Yesterday', value: '4'}, {label: 'Verified source', value: '92'}]} row />
             </div>
             <div data-case="pairs">
                 <StatTile label="All votes" value="12" beside={[{label: 'Active', value: '2'}, {label: 'Participation rate', value: '63.15%'}, {label: 'Total locked', value: '250,000 NUMN'}]} pairs />
+            </div>
+            <div data-case="grid">
+                <StatTile
+                    label="Status"
+                    value="Active"
+                    beside={[
+                        {label: 'Locked', value: '100M NUMN'},
+                        {label: 'Lock expiry', value: 'Auto-renews'},
+                        {label: 'Rejoin after', value: '#1,012,000'},
+                        {label: 'Offline (30d)', value: '0'},
+                        {label: 'Equivocations (30d)', value: '1'},
+                        {label: 'Last active session', value: '#16,666'},
+                    ]}
+                    grid
+                />
             </div>
         </div>
     ),
@@ -254,6 +269,9 @@ export const MultiFigureLayouts: Story = {
 
         const pairs = canvasElement.querySelector<HTMLElement>('[data-case=pairs]')!
         expect(new Set(figureTops(pairs)).size).toBe(wide ? 1 : 2)
+
+        const grid = canvasElement.querySelector<HTMLElement>('[data-case=grid]')!
+        expectFits(...grid.querySelectorAll('[data-slot=card-title]'))
     }),
 }
 

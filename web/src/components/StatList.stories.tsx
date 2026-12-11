@@ -1,6 +1,8 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen} from 'storybook/test'
-import {all, cardsFit} from '../../.storybook/fit'
+import {all, cardsFit, expectFits} from '../../.storybook/fit'
+import Approx from './Approx'
+import KpiValueView from './KpiValueView'
 import StatList, {type StatItem} from './StatList'
 
 const meta = {
@@ -50,5 +52,30 @@ export const States: Story = {
         expect(canvas.getByRole('link', {name: 'Transfers'})).toHaveAttribute('href', '/charts/transfers-total')
         await userEvent.hover(canvas.getByLabelText(TIP))
         await expect(await screen.findByRole('tooltip')).toHaveTextContent(TIP)
+    }),
+}
+
+const UINT256_MAX = (1n << 256n) - 1n
+
+export const LongValues: Story = {
+    args: {
+        items: [
+            {
+                label: 'All-time high cumulative supply',
+                value: <Approx planck={UINT256_MAX} decimals={18} symbol="NUMN" breakable />,
+                foot: <span className="text-good">+100.00%</span>,
+            },
+            {
+                label: 'Peak network difficulty',
+                value: <KpiValueView value={{kind: 'text', text: '340,282,366,920,938,463,463'}} decimals={18} symbol="NUMN" />,
+            },
+            {
+                label: 'Total signed extrinsics',
+                value: <KpiValueView value={{kind: 'amount', planck: UINT256_MAX, move: false}} decimals={18} symbol="NUMN" />,
+            },
+        ],
+    },
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(...canvasElement.querySelectorAll('[data-slot=stat-row]'), ...canvasElement.querySelectorAll('[data-slot=stat-value]'))
     }),
 }

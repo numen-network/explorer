@@ -67,7 +67,7 @@ function fit(parts: string[]): string {
 
 /** A list row for a call, with what it ran underneath when it wraps anything, or the root or referendum it sits in. */
 export function CallCell({call, leaves, within, referendum}: {call: CallRef; leaves: CallCount[] | null; within?: CallRef | null; referendum?: number}) {
-    const parts = leaves?.map(c => counted(qualified(c), c.count))
+    const parts = leaves?.length ? leaves.map(c => counted(qualified(c), c.count)) : null
     return (
         <div className="font-mono text-[13px]">
             <div>{qualified(call)}</div>

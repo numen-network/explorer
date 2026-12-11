@@ -25,15 +25,18 @@ export default function ChartRange({
     href: (range: string | null) => string
     extra?: ReactNode
 }) {
+    const lastDay = head.timestamp?.slice(0, 10) ?? null
     return (
         <div className="flex flex-wrap items-center gap-2">
-            <Form className="flex flex-wrap items-center gap-2 text-xs" action={action} scroll={false} prefetch={false}>
-                {Object.entries(keep).map(([k, v]) => (
-                    <input key={k} type="hidden" name={k} value={v} />
-                ))}
-                <DateRange key={`${win.after}|${win.before}`} after={win.after} before={win.before} lastDay={head.timestamp?.slice(0, 10) ?? null} active={win.custom} />
-                <ApplyButton />
-            </Form>
+            {lastDay != null && (
+                <Form className="flex flex-wrap items-center gap-2 text-xs" action={action} scroll={false} prefetch={false}>
+                    {Object.entries(keep).map(([k, v]) => (
+                        <input key={k} type="hidden" name={k} value={v} />
+                    ))}
+                    <DateRange key={`${win.after}|${win.before}`} after={win.after} before={win.before} lastDay={lastDay} active={win.custom} />
+                    <ApplyButton />
+                </Form>
+            )}
             <SegmentedControl aria-label="Range" options={RANGES.map(([k, label]) => ({label, href: href(k === DEFAULT_RANGE ? null : k), active: k === win.range}))} />
             {extra}
         </div>

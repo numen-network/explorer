@@ -1,14 +1,19 @@
-import type {ReactNode} from 'react'
+import {Children, type ReactNode} from 'react'
 import {cn} from 'cn'
 import {Card} from '@/components/ui/card'
 
 // rows never shrink below their widest part, so the card scrolls sideways instead
-export function SplitRows({children}: {children: ReactNode}) {
+export function SplitRows({children, empty = 'None'}: {children: ReactNode; empty?: ReactNode}) {
+    const hasRows = Children.toArray(children).length > 0
     return (
         <Card size="flush">
-            <div className="overflow-x-auto">
-                <div className="min-w-min divide-y whitespace-nowrap">{children}</div>
-            </div>
+            {hasRows ? (
+                <div className="overflow-x-auto">
+                    <div className="min-w-min divide-y whitespace-nowrap">{children}</div>
+                </div>
+            ) : (
+                <div className="px-5 py-5 text-sm text-muted-foreground">{empty}</div>
+            )}
         </Card>
     )
 }

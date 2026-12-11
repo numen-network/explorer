@@ -214,8 +214,21 @@ export const WithoutRefs: Story = {
     play: async ({canvasElement}) => expect(canvasElement.querySelector('a')).toBeNull(),
 }
 
-// unbroken words, inline code, wide tables, and consecutive addresses all stay inside the card
+// unbroken words, inline code, fenced code blocks, wide tables, and consecutive addresses all stay inside the card even inside a CSS Grid track
 export const OverflowContainment: Story = {
-    args: {text: `${UNBROKEN}\n\n\`${UNBROKEN}\`\n\n| ${UNBROKEN} |\n| --- |\n| cell |\n\n${unnamed} ${named} ${unnamed}`, refs},
-    play: async ({canvasElement}) => expectFits(canvasElement.querySelector('[data-slot=card]')!, ...canvasElement.querySelectorAll('.prose > p')),
+    decorators: [
+        Story => (
+            <div className="grid">
+                <Story />
+            </div>
+        ),
+    ],
+    args: {text: `${UNBROKEN}\n\n\`${UNBROKEN}\`\n\n\`\`\`\n${UNBROKEN}\n\`\`\`\n\n| ${UNBROKEN} |\n| --- |\n| cell |\n\n${unnamed} ${named} ${unnamed}`, refs},
+    play: async ({canvasElement}) => {
+        const card = canvasElement.querySelector<HTMLElement>('[data-slot=card]')!
+        const prose = canvasElement.querySelector<HTMLElement>('.prose')!
+        expectFits(card, prose, ...canvasElement.querySelectorAll('.prose > p'))
+        const pre = canvasElement.querySelector<HTMLElement>('.prose pre')!
+        expect(pre.scrollWidth).toBeGreaterThan(pre.clientWidth)
+    },
 }

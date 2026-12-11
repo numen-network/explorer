@@ -2,7 +2,7 @@ import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import * as echarts from 'echarts'
 import {expect, waitFor, within} from 'storybook/test'
 import {ACCENT, GREEN, SUPPORT, WARN} from '@/lib/chartColors'
-import {expectFits} from '../../.storybook/fit'
+import {expectFits, expectTooltipsInView} from '../../.storybook/fit'
 import DistributionCard from './DistributionCard'
 
 const meta = {
@@ -21,6 +21,11 @@ const ITEMS = [
 ]
 
 const SINGLE = [{key: 'native', label: 'NUMN Transfers', count: 1_250, share: '100.00%', color: ACCENT}]
+
+const LONG_LABELS = [
+    {key: 'long', label: 'Very Long Custom Cross-Chain Multi-Asset Transfer Category Label For Truncation Check', count: 1_234_567, share: '99.99%', color: ACCENT},
+    {key: 'short', label: 'ERC20', count: 5, share: '0.01%', color: GREEN},
+]
 
 export const States: Story = {
     args: {
@@ -62,6 +67,15 @@ export const States: Story = {
                 slot="single-distribution"
             />
             <DistributionCard
+                title="Long Labels"
+                typeLabel="Transfer Type"
+                countLabel="Transfers"
+                unit="Transfers"
+                total={1_234_572}
+                items={LONG_LABELS}
+                slot="long-label-distribution"
+            />
+            <DistributionCard
                 title="Empty Distribution"
                 typeLabel="Transfer Type"
                 countLabel="Transfers"
@@ -76,8 +90,27 @@ export const States: Story = {
         const first = canvasElement.querySelector<HTMLElement>('[data-slot="transfer-distribution"]')!
         const second = canvasElement.querySelector<HTMLElement>('[data-slot="tx-distribution"]')!
         const single = canvasElement.querySelector<HTMLElement>('[data-slot="single-distribution"]')!
+        const longLabel = canvasElement.querySelector<HTMLElement>('[data-slot="long-label-distribution"]')!
         const empty = canvasElement.querySelector<HTMLElement>('[data-slot="empty-distribution"]')!
-        expectFits(first, second, single, empty)
+        expectFits(first, second, single, longLabel, empty)
+
+        const expectAlignedColumns = (card: HTMLElement, listName: string) => {
+            const list = within(card).getByRole('list', {name: listName})
+            const header = list.previousElementSibling as HTMLElement
+            const countRight = header.children[1].getBoundingClientRect().right
+            const shareRight = header.children[2].getBoundingClientRect().right
+            for (const row of within(list).getAllByRole('listitem')) {
+                expect(Math.abs(row.children[1].getBoundingClientRect().right - countRight)).toBeLessThanOrEqual(1)
+                expect(Math.abs(row.children[2].getBoundingClientRect().right - shareRight)).toBeLessThanOrEqual(1)
+            }
+        }
+        expectAlignedColumns(first, 'Transfer Type Distribution')
+        expectAlignedColumns(second, 'Transaction Distribution (Yesterday)')
+        expectAlignedColumns(single, 'Single Category')
+        expectAlignedColumns(longLabel, 'Long Labels')
+
+        const truncated = within(longLabel).getByText(LONG_LABELS[0].label)
+        expect(truncated.scrollWidth).toBeGreaterThan(truncated.clientWidth)
 
         expect(within(first).getByText('168K')).toBeVisible()
         expect(within(second).getByText('38')).toBeVisible()
@@ -112,6 +145,7 @@ export const States: Story = {
         await waitFor(() => expect(rows[1].dataset.active).toBe('true'))
         chart.getZr().trigger('globalout', {})
         await waitFor(() => expect(rows[1].dataset.active).toBeUndefined())
+        expectTooltipsInView(first)
 
         expect(within(second).getByRole('link', {name: 'More'})).toHaveAttribute('href', '/charts/evm-transactions')
         expect(within(empty).getByText('No Data')).toBeVisible()

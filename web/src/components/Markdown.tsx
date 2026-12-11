@@ -50,7 +50,7 @@ const withChainRefs = ({ss58, accounts, titles}: ChainRefs): Components => ({
 
 export default function Markdown({text, refs, className}: {text: string; refs?: ChainRefs; className?: string}) {
     return (
-        <div dir="auto" className={cn('prose prose-sm max-w-none wrap-anywhere', className)}>
+        <div dir="auto" className={cn('prose prose-sm min-w-0 max-w-none wrap-anywhere', className)}>
             <ReactMarkdown remarkPlugins={refs ? [remarkGfm, remarkBreaks, [remarkChainRefs, {ss58: refs.ss58}]] : [remarkGfm, remarkBreaks]} components={refs ? withChainRefs(refs) : components}>
                 {text}
             </ReactMarkdown>

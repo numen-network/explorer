@@ -66,46 +66,48 @@ export default function CallingOverviewCard({
                             }))}
                         />
                         <div className="w-full min-w-0 flex-1 text-xs">
-                            <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 pb-1.5 text-[11px] text-muted-foreground">
-                                <span>Methods Distribution</span>
-                                <span className="text-right">Calls</span>
-                                <span className="min-w-12 text-right">Percentage</span>
-                            </div>
-                            <ul aria-label="Methods Distribution" className="-mx-1.5 space-y-0.5">
-                                {methods.items.map((item, i) => {
-                                    const tip = methodTip(item)
-                                    const nameNode = (
-                                        <span className={cn('truncate', item.isOthers ? 'text-muted-foreground' : 'font-mono text-foreground')}>
-                                            {item.label}
-                                        </span>
-                                    )
-                                    return (
-                                        <li
-                                            key={item.key}
-                                            data-active={hovered === i ? 'true' : undefined}
-                                            onMouseEnter={() => setHovered(i)}
-                                            onMouseLeave={() => setHovered(null)}
-                                            className={cn(
-                                                'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-md px-1.5 py-1 transition-colors',
-                                                hovered === i && 'bg-background'
-                                            )}
-                                        >
-                                            <span className="inline-flex min-w-0 items-center gap-2">
-                                                <Swatch color={item.color} />
-                                                {tip ? (
-                                                    <Tip text={tip} align="start">
-                                                        {nameNode}
-                                                    </Tip>
-                                                ) : (
-                                                    nameNode
-                                                )}
+                            <div className="-mx-1.5 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3">
+                                <div className="col-span-full grid grid-cols-subgrid items-center px-1.5 pb-1.5 text-[11px] text-muted-foreground">
+                                    <span>Methods Distribution</span>
+                                    <span className="text-right">Calls</span>
+                                    <span className="min-w-12 text-right">Percentage</span>
+                                </div>
+                                <ul aria-label="Methods Distribution" className="col-span-full grid grid-cols-subgrid gap-y-0.5">
+                                    {methods.items.map((item, i) => {
+                                        const tip = methodTip(item)
+                                        const nameNode = (
+                                            <span className={cn('truncate', item.isOthers ? 'text-muted-foreground' : 'font-mono text-foreground')}>
+                                                {item.label}
                                             </span>
-                                            <span className="text-right font-mono tabular-nums">{fmtInt(item.calls)}</span>
-                                            <span className="min-w-12 text-right font-mono text-muted-foreground tabular-nums">{item.share}</span>
-                                        </li>
-                                    )
-                                })}
-                            </ul>
+                                        )
+                                        return (
+                                            <li
+                                                key={item.key}
+                                                data-active={hovered === i ? 'true' : undefined}
+                                                onMouseEnter={() => setHovered(i)}
+                                                onMouseLeave={() => setHovered(null)}
+                                                className={cn(
+                                                    'col-span-full grid grid-cols-subgrid items-center rounded-md px-1.5 py-1 transition-colors',
+                                                    hovered === i && 'bg-background'
+                                                )}
+                                            >
+                                                <span className="inline-flex min-w-0 items-center gap-2">
+                                                    <Swatch color={item.color} />
+                                                    {tip ? (
+                                                        <Tip text={tip} align="start">
+                                                            {nameNode}
+                                                        </Tip>
+                                                    ) : (
+                                                        nameNode
+                                                    )}
+                                                </span>
+                                                <span className="text-right font-mono tabular-nums">{fmtInt(item.calls)}</span>
+                                                <span className="min-w-12 text-right font-mono text-muted-foreground tabular-nums">{item.share}</span>
+                                            </li>
+                                        )
+                                    })}
+                                </ul>
+                            </div>
                         </div>
                     </div>
                 )}
@@ -127,17 +129,17 @@ export default function CallingOverviewCard({
                 {topCallers.items.length === 0 ? (
                     <div className="flex min-h-[88px] items-center justify-center text-sm text-dim">No Data</div>
                 ) : (
-                    <div className="text-xs">
-                        <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 pb-1.5 text-[11px] text-muted-foreground sm:grid-cols-[minmax(0,1fr)_minmax(56px,1fr)_auto_auto]">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 text-xs sm:grid-cols-[minmax(0,1fr)_minmax(56px,1fr)_auto_auto]">
+                        <div className="col-span-full grid grid-cols-subgrid items-center pb-1.5 text-[11px] text-muted-foreground">
                             <span className="sm:col-span-2">Account</span>
                             <span className="text-right">Calls</span>
                             <span className="min-w-12 text-right">Percentage</span>
                         </div>
-                        <ul aria-label="TOP 5 Accounts" className="space-y-1.5">
+                        <ul aria-label="TOP 5 Accounts" className="col-span-full grid grid-cols-subgrid gap-y-1.5">
                             {topCallers.items.map(item => (
                                 <li
                                     key={item.caller}
-                                    className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_minmax(56px,1fr)_auto_auto]"
+                                    className="col-span-full grid grid-cols-subgrid items-center"
                                 >
                                     <span className="flex min-w-0 items-center">
                                         {item.caller === address ? SELF : <EvmAddrLink addr={item.caller} />}

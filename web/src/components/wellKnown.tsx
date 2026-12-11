@@ -1,7 +1,7 @@
 'use client'
 
 import Link from '@/components/Link'
-import {createContext, useContext, useMemo, type ReactNode} from 'react'
+import {createContext, useContext, useMemo, useState, type ReactNode} from 'react'
 import {cn} from 'cn'
 import {AddrMark} from '@/components/addrHot'
 import {ContractMark} from '@/components/ContractMark'
@@ -130,6 +130,23 @@ export function useTokenProfile(addr: string): TokenProfile | null {
 
 export function useTokenIcon(addr: string): string | undefined {
     return useTokenProfile(addr)?.logo
+}
+
+export function TokenLogo({src, className}: {src?: string; className?: string}) {
+    const [failedSrc, setFailedSrc] = useState<string | null>(null)
+    if (!src || failedSrc === src) return null
+    // an image that failed before hydration never fires onError, so the ref checks it too
+    return (
+        <img
+            src={src}
+            alt=""
+            ref={img => {
+                if (img?.complete && img.naturalWidth === 0) setFailedSrc(src)
+            }}
+            onError={() => setFailedSrc(src)}
+            className={className}
+        />
+    )
 }
 
 export function useEvmLabel(addr: string): EvmLabel | null {
@@ -276,7 +293,7 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract, c
                 variant="idle"
                 className="relative top-[calc(0.5ex-0.5cap)] inline-flex max-w-44 items-center gap-1 align-middle font-sans leading-tight font-normal in-[.bg-background]:bg-card"
             >
-                {label.kind === 'token' && icon && <img src={icon} alt="" className="size-3.5 shrink-0" />}
+                {label.kind === 'token' && <TokenLogo src={icon} className="size-3.5 shrink-0" />}
                 <span className="truncate">{label.text}</span>
             </Badge>
         )
@@ -302,7 +319,7 @@ export function WellKnownEvmAddr({addr, full = false, plain = false, contract, c
                     className="mx-0 inline-flex max-w-40 min-w-0 items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5 font-sans text-xs leading-tight font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary in-[.bg-background]:bg-card"
                     render={<Link href={`/address/${addr}`} />}
                 >
-                    {label.kind === 'token' && icon && <img src={icon} alt="" className="size-3.5 shrink-0" />}
+                    {label.kind === 'token' && <TokenLogo src={icon} className="size-3.5 shrink-0" />}
                     <span className="truncate">{label.text}</span>
                 </AddrMark>
             </Tip>

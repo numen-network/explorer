@@ -165,7 +165,7 @@ const LONG_RESPONSE: SearchSuggestResponse = {
     ...CHAIN,
     query: 'display',
     highlight: 'display',
-    total: 4,
+    total: 6,
     allHref: '/search?q=display',
     groups: [
         {
@@ -189,7 +189,7 @@ const LONG_RESPONSE: SearchSuggestResponse = {
         {
             key: 'tokens',
             label: 'Tokens',
-            total: 1,
+            total: 3,
             moreHref: null,
             items: [
                 {
@@ -200,6 +200,24 @@ const LONG_RESPONSE: SearchSuggestResponse = {
                     name: 'A token display name long enough to push the address off a narrow phone row',
                     symbol: 'LONGSYMBOL',
                     pairLabel: null,
+                },
+                {
+                    kind: 'token',
+                    id: `tok:${LP_ADDR}`,
+                    href: `/token/${LP_ADDR}`,
+                    address: LP_ADDR,
+                    name: 'A very long liquidity pool display name for narrow phones',
+                    symbol: 'VERYLONGDISPLAYLP',
+                    pairLabel: 'VERYLONGDISPLAYA/VERYLONGDISPLAYB',
+                },
+                {
+                    kind: 'nftItem',
+                    id: `nfti:${NFT_ADDR}:max`,
+                    href: `/nft/${NFT_ADDR}/115792089237316195423570985008687907853269984665640564039457584007913129639935`,
+                    address: NFT_ADDR,
+                    tokenId: '115792089237316195423570985008687907853269984665640564039457584007913129639935',
+                    collectionName: 'A very long display NFT collection name for narrow phones',
+                    standard: 'ERC1155',
                 },
             ],
         },
@@ -539,7 +557,8 @@ export const LongValues: Story = {
     play: async ({canvas, userEvent}) => {
         await userEvent.type(canvas.getByRole('combobox'), 'display')
         const options = await screen.findAllByRole('option')
-        expect(options).toHaveLength(4)
+        expect(options).toHaveLength(6)
+        expect(options.some(o => o.textContent?.includes('#115792…639935'))).toBe(true)
         expectFits(...options)
     },
 }

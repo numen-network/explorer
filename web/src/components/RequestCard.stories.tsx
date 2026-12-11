@@ -7,8 +7,9 @@ import {blake2_256} from '@/lib/hash'
 import {spendPeriodAt} from '@/lib/spendPeriod'
 import {ss58Encode} from '@/lib/ss58'
 import {HEAD, hex, numn, PEOPLE} from '../../../mock/fixtures.js'
+import {MAX_U128} from '../../../mock/fixtures/accounts.js'
 import {CHAIN, proposal} from '../../../mock/fixtures/governance.js'
-import {expectFits} from '../../.storybook/fit'
+import {all, cardsFit} from '../../.storybook/fit'
 import {RequestCard} from './RequestCard'
 
 const meta = {title: 'Pages/Referendum/Request'} satisfies Meta
@@ -77,7 +78,7 @@ export const SinglePayout: Story = {
         ['Treasury.spend', {root: spend(50_000, 1)}],
         ['Treasury.spend_local', {root: spendLocal(12_000.5, 0)}],
     ]),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const asset = within(slotOf(canvasElement, 'Treasury.spend'))
         await expect(asset.getByText('Treasury spend')).toBeVisible()
         await expect(asset.getByText('50,000 NUMN')).toBeVisible()
@@ -93,7 +94,7 @@ export const SinglePayout: Story = {
         await expect(local.getByText('Next spend period')).toBeVisible()
         await expect(local.queryByText('Total')).toBeNull()
         await expect(local.queryByText(/payout/)).toBeNull()
-    },
+    }),
 }
 
 export const EveryRelease: Story = {
@@ -108,7 +109,8 @@ export const EveryRelease: Story = {
             spendLocal(60_000, 4)
         ),
     }),
-    play: async ({canvasElement, canvas, userEvent}) => {
+    play: async context => {
+        const {canvasElement, canvas, userEvent} = context
         await userEvent.click(canvas.getByRole('button', {name: 'Show all 7'}))
         await expect(payoutNotes(canvasElement)).toEqual([
             'Immediately',
@@ -119,6 +121,7 @@ export const EveryRelease: Story = {
             'In 3y · #10,460,800',
             'Next spend period',
         ])
+        await cardsFit(context)
     },
 }
 
@@ -127,7 +130,8 @@ export const PayoutCollapseThreshold: Story = {
         ['At threshold (5)', {root: batch(spend(10_000, 0), spend(20_000, 1), spend(30_000, 2), spend(40_000, 3), spend(50_000, 4))}],
         ['Past threshold (6)', {root: batch(spend(10_000, 0), spend(20_000, 1), spend(30_000, 2), spend(40_000, 3), spend(50_000, 4), spend(60_000, 5))}],
     ]),
-    play: async ({canvasElement, userEvent}) => {
+    play: async context => {
+        const {canvasElement, userEvent} = context
         const five = within(slotOf(canvasElement, 'At threshold (5)'))
         await expect(five.getByText('5 payouts')).toBeVisible()
         await expect(five.getByText('150,000 NUMN')).toBeVisible()
@@ -142,6 +146,7 @@ export const PayoutCollapseThreshold: Story = {
         await userEvent.click(six.getByRole('button', {name: 'Show all 6'}))
         await expect(six.getByText('60,000 NUMN')).toBeVisible()
         await expect(six.queryByRole('button', {name: 'Show all 6'})).toBeNull()
+        await cardsFit(context)
     },
 }
 
@@ -157,13 +162,15 @@ const staged = batch(
 
 export const ManyPayouts: Story = {
     ...card({root: staged}),
-    play: async ({canvas, userEvent}) => {
+    play: async context => {
+        const {canvas, userEvent} = context
         await expect(canvas.getByText('7 payouts')).toBeVisible()
         await expect(canvas.getByText('9,450,000 NUMN')).toBeVisible()
         await expect(canvas.queryByText('2,500,000 NUMN')).toBeNull()
         await userEvent.click(canvas.getByRole('button', {name: 'Show all 7'}))
         await expect(canvas.getByText('2,500,000 NUMN')).toBeVisible()
         await expect(canvas.queryByRole('button', {name: 'Show all 7'})).toBeNull()
+        await cardsFit(context)
     },
 }
 
@@ -205,7 +212,8 @@ export const EnactedPayoutStates: Story = {
             },
         ],
     ]),
-    play: async ({canvasElement, userEvent}) => {
+    play: async context => {
+        const {canvasElement, userEvent} = context
         const assetEl = slotOf(canvasElement, 'Asset spends')
         await userEvent.click(within(assetEl).getByRole('button', {name: 'Show all 13'}))
         await expect(payoutNotes(assetEl)).toEqual([
@@ -226,6 +234,7 @@ export const EnactedPayoutStates: Story = {
 
         const localEl = slotOf(canvasElement, 'Local spends')
         await expect(payoutNotes(localEl)).toEqual(['ApprovedAwarded in 6h 13m · #1,002,240', 'Paid', 'Voided'])
+        await cardsFit(context)
     },
 }
 
@@ -250,15 +259,15 @@ export const LocalPayoutPeriodBoundary: Story = {
             },
         ],
     ]),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         await expect(payoutNotes(slotOf(canvasElement, 'End of period (#8,639)'))).toEqual(['ApprovedAwarded in 10s · #8,640'])
         await expect(payoutNotes(slotOf(canvasElement, 'Start of new period (#8,640)'))).toEqual(['ApprovedAwarded in 1d · #17,280'])
-    },
+    }),
 }
 
 export const PayeesWithoutIdentity: Story = {
     ...card({root: batch(spend(1_000, 0), spend(0.000001, 1)), known: new Map()}),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas}) => {
         await expect(canvas.getByText('2 payouts')).toBeVisible()
         await expect(canvas.getByText('Total')).toBeVisible()
         await expect(canvas.getAllByText('1,000 NUMN')).toHaveLength(2)
@@ -267,18 +276,51 @@ export const PayeesWithoutIdentity: Story = {
         await expect(canvas.getByRole('link', {name: shortAddr(ss58(1))})).toHaveAttribute('href', `/account/${ss58(1)}`)
         await expect(canvas.queryByText('Polaris Guild')).toBeNull()
         await expect(canvas.queryByText('Orbit Labs')).toBeNull()
-    },
+    }),
 }
 
+const LONG_SUFFIX = 'thirtytwobyteunbreakablesuffix00'
+
 export const ExtremeAmount: Story = {
-    ...card({root: call('Treasury', 'spend', {assetKind: null, amount: '340282366920938463463374607431768211455', beneficiary: PEOPLE[7].id, validFrom: null})}),
-    play: async ({canvas, canvasElement}) => {
-        await expect(canvas.getByText('Treasury spend')).toBeVisible()
-        await expect(canvas.getByText('340,282,366,920,938,463,463 NUMN')).toBeVisible()
-        await expect(canvas.getByRole('link', {name: /Longest display a chain can hold/})).toHaveAttribute('href', `/account/${ss58(7)}`)
-        await expect(canvas.getByText('Immediately')).toBeVisible()
-        expectFits(canvasElement.querySelector('[data-slot=card]')!)
-    },
+    ...sheet([
+        ['Single MAX_U128 payout', {root: call('Treasury', 'spend', {assetKind: null, amount: MAX_U128, beneficiary: PEOPLE[7].id, validFrom: null})}],
+        [
+            'Multi-payout extreme total',
+            {
+                root: batch(
+                    call('Treasury', 'spend', {assetKind: null, amount: MAX_U128, beneficiary: PEOPLE[7].id, validFrom: null}),
+                    call('Treasury', 'spend', {assetKind: null, amount: MAX_U128, beneficiary: PEOPLE[0].id, validFrom: null})
+                ),
+            },
+        ],
+        [
+            'Long curator and extreme fee',
+            {root: call('Bounties', 'approve_bounty_with_curator', {bountyId: 9, curator: id(7), fee: MAX_U128}), bounties: [[9, MAX_U128]]},
+        ],
+        [
+            'Long authority and 32-byte suffix',
+            {root: call('Identity', 'add_username_authority', {authority: id(7), suffix: hex(LONG_SUFFIX), allocation: 4_294_967_295}), track: 'identity_admin'},
+        ],
+    ]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const single = within(slotOf(canvasElement, 'Single MAX_U128 payout'))
+        await expect(single.getByText('Treasury spend')).toBeVisible()
+        await expect(single.getByText('340,282,366,920,938,463,463 NUMN')).toBeVisible()
+        await expect(single.getByRole('link', {name: /Longest display a chain can hold/})).toHaveAttribute('href', `/account/${ss58(7)}`)
+        await expect(single.getByText('Immediately')).toBeVisible()
+
+        const multi = within(slotOf(canvasElement, 'Multi-payout extreme total'))
+        await expect(multi.getByText('2 payouts')).toBeVisible()
+        await expect(multi.getByText('680,564,733,841,876,926,926 NUMN')).toBeVisible()
+
+        const curator = within(slotOf(canvasElement, 'Long curator and extreme fee'))
+        await expect(curator.getByRole('link', {name: /Longest display a chain can hold/})).toHaveAttribute('href', `/account/${ss58(7)}`)
+        await expect(curator.getByText('340,282,366,920,938,463,463 NUMN')).toBeVisible()
+
+        const authority = within(slotOf(canvasElement, 'Long authority and 32-byte suffix'))
+        await expect(authority.getByRole('link', {name: /Longest display a chain can hold/})).toHaveAttribute('href', `/account/${ss58(7)}`)
+        await expect(authority.getByText(LONG_SUFFIX)).toBeVisible()
+    }),
 }
 
 const RUNTIME_BLOB = 'a runtime blob'
@@ -296,7 +338,7 @@ export const DescribedCalls: Story = {
         ['Referenda.kill', {root: call('Referenda', 'kill', {index: 5}), track: 'referendum_killer'}],
         ['Prime.upgrade', {root: call('Prime', 'upgrade', {code: hex(RUNTIME_BLOB)}), track: 'runtime_upgrade'}],
     ]),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const approve = within(slotOf(canvasElement, 'Bounties.approve_bounty'))
         await expect(approve.getByText('Approve bounty')).toBeVisible()
         await expect(approve.getByRole('link', {name: '#7'})).toHaveAttribute('href', '/bounty/7')
@@ -342,7 +384,7 @@ export const DescribedCalls: Story = {
         await expect(upgrade.getByText(shortHash(RUNTIME_BLOB_HASH))).toBeVisible()
         await expect(upgrade.getByRole('button', {name: 'copy'})).toBeVisible()
         await expect(upgrade.getByText('14 bytes')).toBeVisible()
-    },
+    }),
 }
 
 export const MixedBatch: Story = {
@@ -361,7 +403,7 @@ export const MixedBatch: Story = {
             },
         ],
     ]),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const plural = within(slotOf(canvasElement, 'Plural other calls'))
         await expect(plural.getByText('Treasury spend')).toBeVisible()
         await expect(plural.getByText('Approve bounty')).toBeVisible()
@@ -372,7 +414,7 @@ export const MixedBatch: Story = {
         await expect(singular.getByText('Treasury spend')).toBeVisible()
         await expect(singular.getByText('1 other call')).toBeVisible()
         await expect(singular.getByRole('link', {name: 'See call'})).toHaveAttribute('href', '/referendum/12?tab=call')
-    },
+    }),
 }
 
 export const FallbackRequests: Story = {
@@ -384,7 +426,7 @@ export const FallbackRequests: Story = {
         ['Empty batch', {root: batch()}],
         ['No call', {}],
     ]),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         for (const label of ['Root track', 'Wish for change track', 'Unknown call', 'Non-Id address', 'Empty batch']) {
             const box = within(slotOf(canvasElement, label))
             await expect(box.getByRole('link', {name: 'See call'})).toHaveAttribute('href', '/referendum/12?tab=call')
@@ -395,5 +437,5 @@ export const FallbackRequests: Story = {
         const empty = within(slotOf(canvasElement, 'No call'))
         await expect(empty.getByText('—')).toBeVisible()
         await expect(empty.queryByRole('link', {name: 'See call'})).toBeNull()
-    },
+    }),
 }

@@ -21,6 +21,26 @@ const row = (n: number, value = `Value ${n}`) => (
     </SplitRow>
 )
 
+export const Empty: Story = {
+    render: () => (
+        <div className="space-y-4">
+            <div data-case="default">
+                <SplitRows>{[]}</SplitRows>
+            </div>
+            <div data-case="custom">
+                <SplitRows empty="No rows yet.">{[]}</SplitRows>
+            </div>
+        </div>
+    ),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('None')).toBeVisible()
+        await expect(canvas.getByText('No rows yet.')).toBeVisible()
+        for (const card of canvasElement.querySelectorAll('[data-slot=card]')) {
+            expect(card.getBoundingClientRect().height).toBeGreaterThan(0)
+        }
+    }),
+}
+
 export const RowCounts: Story = {
     render: () => (
         <div className="space-y-4">

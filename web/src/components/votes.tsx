@@ -69,9 +69,9 @@ const AUX = 'font-mono text-muted-foreground'
 
 export function Stat({label, value}: {label: string; value: ReactNode}) {
     return (
-        <div className="flex items-baseline justify-between gap-4 border-t py-2 first:border-t-0">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t py-2 first:border-t-0">
             <span className="text-muted-foreground">{label}</span>
-            <span className="font-mono">{value}</span>
+            <span className="ml-auto min-w-0 text-right font-mono wrap-anywhere">{value}</span>
         </div>
     )
 }
@@ -113,17 +113,17 @@ export function VoteDetail({v, moreHref, decimals, symbol, pivotal = null}: {v: 
                 <div>
                     <h3 className="text-[13px] font-semibold">Direct votes</h3>
                     <div className="mt-1 text-sm">
-                        <Stat label="Votes" value={<Approx planck={v.selfVotes} decimals={decimals} symbol={symbol} />} />
+                        <Stat label="Votes" value={<Approx planck={v.selfVotes} decimals={decimals} symbol={symbol} breakable />} />
                         <Stat label="Conviction" value={v.conviction} />
-                        <Stat label="Capital" value={<Approx planck={v.capital} decimals={decimals} symbol={symbol} />} />
+                        <Stat label="Capital" value={<Approx planck={v.capital} decimals={decimals} symbol={symbol} breakable />} />
                     </div>
                 </div>
                 <div>
                     <h3 className="text-[13px] font-semibold">Received votes</h3>
                     <div className="mt-1 text-sm">
-                        <Stat label="Votes" value={<Approx planck={v.delegatedVotes} decimals={decimals} symbol={symbol} />} />
+                        <Stat label="Votes" value={<Approx planck={v.delegatedVotes} decimals={decimals} symbol={symbol} breakable />} />
                         <Stat label="Delegators" value={fmtInt(v.delegatorCount)} />
-                        <Stat label="Capital" value={<Approx planck={v.delegatedCapital} decimals={decimals} symbol={symbol} />} />
+                        <Stat label="Capital" value={<Approx planck={v.delegatedCapital} decimals={decimals} symbol={symbol} breakable />} />
                     </div>
                 </div>
             </div>

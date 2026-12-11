@@ -67,7 +67,9 @@ export default function Pager({paging: {page, size}, total, href, maxRows = MAX_
     const narrow = pagination.connect(useMachine(pagination.machine, {...props, id: useId(), siblingCount: 0}), normalizeProps)
     const narrowest = pagination.connect(useMachine(pagination.machine, {...props, id: useId(), siblingCount: 0, boundaryCount: 0}), normalizeProps)
     const jump = () => {
-        const n = Math.min(api.totalPages, Math.max(1, Math.floor(Number(goto))))
+        const raw = goto.trim()
+        if (!raw) return
+        const n = Math.min(api.totalPages, Math.max(1, Math.floor(Number(raw))))
         if (!n) return
         setGoto('')
         go(n, size)

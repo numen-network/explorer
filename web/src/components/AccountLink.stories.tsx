@@ -5,7 +5,7 @@ import type {IdentityRef} from '@/lib/identity'
 import {ss58Encode} from '@/lib/ss58'
 import {PRIME_KEY, TREASURY} from '../../../mock/fixtures/accounts.js'
 import {acct, chainInfo, hashOf, identity, PEOPLE, subOf} from '../../../mock/fixtures.js'
-import {expectFits} from '../../.storybook/fit'
+import {expectFits, expectInContentBox, expectOneLine} from '../../.storybook/fit'
 import AccountLink from './AccountLink'
 import {shortAddr} from './AddressText'
 import {shortHash} from '@/lib/format'
@@ -171,6 +171,30 @@ export const NarrowColumn: Story = {
     },
 }
 
+// a short bare address keeps its 7…4 form on one line inside tight flex rows
+export const ShortBareStaysSingleLine: Story = {
+    render: () => (
+        <div className="w-40 space-y-2 rounded-md border p-2 text-xs">
+            <div className="flex items-center justify-between gap-2" data-testid="tight-with-copy">
+                <span className="truncate text-muted-foreground">Author</span>
+                <AccountLink addr={addr(bare)} />
+            </div>
+            <div className="flex items-center justify-between gap-2" data-testid="tight-no-copy">
+                <span className="truncate text-muted-foreground">Very long neighbor label</span>
+                <AccountLink addr={addr(bare)} copy={false} />
+            </div>
+        </div>
+    ),
+    play: async ({canvas, canvasElement}) => {
+        const links = canvas.getAllByRole('link')
+        expect(links).toHaveLength(2)
+        expectOneLine(...links)
+        expectInContentBox(canvas.getByTestId('tight-with-copy'), links[0].firstElementChild!)
+        expectInContentBox(canvas.getByTestId('tight-no-copy'), links[1].firstElementChild!)
+        expectFits(canvasElement.firstElementChild!)
+    },
+}
+
 // an account named in a line of text stays on that line, and one too long for
 // what is left of it moves down and truncates
 export const InText: Story = {
@@ -201,7 +225,11 @@ export const HoverShowsAddressAndFields: Story = {
     render: () => <AccountLink addr={addr(polaris)} acc={polaris} />,
     play: async ({canvas, userEvent}) => {
         await userEvent.hover(canvas.getByRole('link'))
-        const tip = within(await screen.findByRole('tooltip'))
+        const tooltip = await screen.findByRole('tooltip')
+        const box = tooltip.getBoundingClientRect()
+        expect(box.left).toBeGreaterThanOrEqual(-0.5)
+        expect(box.right).toBeLessThanOrEqual(document.documentElement.clientWidth + 0.5)
+        const tip = within(tooltip)
         for (const text of [addr(polaris), 'Web', 'polaris.example', 'X', '@polaris_guild', 'Discord', 'polarisguild']) expect(tip.getByText(text)).toBeInTheDocument()
     },
 }

@@ -82,7 +82,7 @@ const sheet = (cases: BannerCase[]): Story => ({
             if (c.expected == null) expect(alert).toBeNull()
             else await expect(alert).toHaveTextContent(c.expected)
         }
-        expectFits(canvasElement.firstElementChild!, canvasElement.firstElementChild!.firstElementChild!)
+        expectFits(canvasElement.firstElementChild!, ...canvasElement.querySelectorAll('[data-testid]'), ...canvasElement.querySelectorAll('[role=alert]'))
     },
 })
 

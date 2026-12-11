@@ -56,6 +56,35 @@ const NO_BIO_UNNAMED = acct(
     })
 )
 
+const WIDE_CODE = 'x'.repeat(200)
+
+const WIDE_MARKDOWN = acct(
+    95,
+    identity('AuroraIntergalacticValidatorCollective', {
+        judgements: ['KnownGood'],
+        bio: [
+            'https://validator.example.com/charter/2026/governance-policy/unbroken-segment-for-wrapping-check',
+            '',
+            '```txt',
+            WIDE_CODE,
+            '```',
+            '',
+            '| Track | Threshold | Deposit | Confirm | Decision |',
+            '| --- | --- | --- | --- | --- |',
+            '| MediumSpender | 500,000 NUMN | 5 NUMN | 24h | 14d |',
+        ].join('\n'),
+        web: 'aurora.example',
+    })
+)
+
+const NO_SOCIALS = acct(
+    96,
+    identity('Solo Validator', {
+        judgements: ['Reasonable'],
+        bio: 'Runs a quiet validator with no public social handles.',
+    })
+)
+
 function Case({label, children}: {label: string; children: ReactNode}) {
     return (
         <div className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[160px_minmax(0,1fr)]" data-case={label}>
@@ -164,6 +193,35 @@ export const NoBioAddressFallback: Story = {
         expect(dialog.querySelector('.prose')).toBeNull()
         expect(box.getByRole('link', {name: 'Web'})).toHaveAttribute('href', 'https://anon.example/')
         expect(box.getByLabelText('Discord')).toBeInTheDocument()
+        expectFits(dialog)
+    },
+}
+
+// wide fenced code blocks and tables scroll inside the dialog's grid track without widening the modal
+export const WideMarkdownAndLongText: Story = {
+    render: () => <BioDialog acc={WIDE_MARKDOWN} addr={addrOf(WIDE_MARKDOWN)} />,
+    play: async ({canvas, userEvent}) => {
+        await userEvent.click(canvas.getByRole('button', {name: 'Bio'}))
+        const dialog = await screen.findByRole('dialog')
+        const rect = dialog.getBoundingClientRect()
+        expect(rect.left).toBeGreaterThanOrEqual(0)
+        expect(rect.right).toBeLessThanOrEqual(document.documentElement.clientWidth)
+        expectFits(dialog)
+        const pre = dialog.querySelector<HTMLElement>('pre')!
+        expect(pre).not.toBeNull()
+        expect(pre.scrollWidth).toBeGreaterThan(pre.clientWidth)
+    },
+}
+
+// an identity without social channels hides the empty Socials container
+export const NoSocials: Story = {
+    render: () => <BioDialog acc={NO_SOCIALS} addr={addrOf(NO_SOCIALS)} />,
+    play: async ({canvas, userEvent}) => {
+        await userEvent.click(canvas.getByRole('button', {name: 'Bio'}))
+        const dialog = await screen.findByRole('dialog')
+        const emptySocials = dialog.querySelector<HTMLElement>('span:empty')!
+        expect(emptySocials).not.toBeNull()
+        expect(getComputedStyle(emptySocials).display).toBe('none')
         expectFits(dialog)
     },
 }

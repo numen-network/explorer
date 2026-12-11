@@ -35,10 +35,12 @@ export function EvmValue({value}: {value: DecodedValue}) {
             return (
                 <div className="space-y-1 rounded-md border bg-background px-2.5 py-1.5">
                     {value.fields.map(([name, field], i) => (
-                        <div key={`${name}-${i}`} className="flex flex-wrap items-baseline gap-x-1.5">
-                            <span className="text-muted-foreground">{name}</span>
-                            <span className="text-dim">:</span>
-                            <div className="min-w-0 flex-1">
+                        <div key={`${name}-${i}`} className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                            <span className="inline-flex min-w-0 items-baseline gap-1.5">
+                                <span className="text-muted-foreground wrap-anywhere">{name}</span>
+                                <span className="shrink-0 text-dim">:</span>
+                            </span>
+                            <div className="min-w-0 grow basis-[min(100%,10rem)]">
                                 <EvmValue value={field} />
                             </div>
                         </div>

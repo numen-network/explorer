@@ -6,7 +6,7 @@ import {ss58Encode} from '@/lib/ss58'
 import {numn, person} from '../../../mock/fixtures.js'
 import {MAX_U128} from '../../../mock/fixtures/accounts.js'
 import {anon, CHAIN} from '../../../mock/fixtures/governance.js'
-import {all, cardsFit, columnTexts, expectPagersFit, progressIn} from '../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectFits, expectPagersFit, progressIn} from '../../.storybook/fit'
 import {urlUpdates} from '../../.storybook/url'
 import VoteLists, {type Delegator, type SplitEntry, type VoteEntry, type VoteGroup, type VoteRows} from './votes'
 
@@ -143,4 +143,30 @@ export const VotesCappedAtMaxRows: Story = {
         await expect(within(pagers[1]).getByText('Latest 10,000')).toBeVisible()
         expectPagersFit(canvasElement)
     }),
+}
+
+// expanded Stat rows wrap extreme MAX_U128 amounts without overflowing narrow cards
+export const ExtremeVoteDetail: Story = {
+    ...lists(
+        groups('Aye', 1, 0, 0),
+        standard([
+            {
+                ...vote(0, '6x', 1),
+                capital: MAX_U128,
+                selfVotes: MAX_U128,
+                delegatorCount: 1,
+                delegatedCapital: MAX_U128,
+                delegatedVotes: MAX_U128,
+                delegators: [{...delegator(anon(1), '6x', 1), capital: MAX_U128, votes: MAX_U128}],
+            },
+        ])
+    ),
+    play: async context => {
+        const {canvas, canvasElement, userEvent} = context
+        await userEvent.click(canvas.getByRole('button', {name: 'expand'}))
+        const directHeading = await canvas.findByRole('heading', {name: 'Direct votes'})
+        const receivedHeading = canvas.getByRole('heading', {name: 'Received votes'})
+        expectFits(...directHeading.nextElementSibling!.children, ...receivedHeading.nextElementSibling!.children)
+        await cardsFit(context)
+    },
 }

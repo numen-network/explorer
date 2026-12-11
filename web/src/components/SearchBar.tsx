@@ -42,6 +42,7 @@ import {StatusTag} from '@/components/referenda'
 import {Badge} from '@/components/ui/badge'
 import {InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput} from '@/components/ui/input-group'
 import {camelLabel, fmtInt} from '@/lib/format'
+import {shortTokenId} from '@/lib/nft'
 import type {SearchSuggestResponse, SuggestGroup, SuggestItem} from '@/lib/searchSuggest'
 
 export const SUGGEST_PAUSE_MS = 300
@@ -241,13 +242,15 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
                             <Highlighted text={item.name ?? 'Unknown'} query={query} />
                         </span>
                         {item.symbol && (
-                            <span className="shrink-0 text-xs text-muted-foreground">
+                            <span className="min-w-0 shrink truncate text-xs text-muted-foreground">
                                 <Highlighted text={item.symbol} query={query} />
                             </span>
                         )}
                         {item.pairLabel && (
-                            <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
-                                <Highlighted text={item.pairLabel} query={query} />
+                            <Badge variant="idle" className="hidden min-w-0 max-w-36 shrink overflow-hidden font-normal group-data-highlighted/item:bg-card sm:inline-flex">
+                                <span className="truncate">
+                                    <Highlighted text={item.pairLabel} query={query} />
+                                </span>
                             </Badge>
                         )}
                     </span>
@@ -286,8 +289,8 @@ function SuggestionRow({item, query, decimals, symbol}: {item: SuggestItem; quer
                             <TokenIcon addr={item.address} />
                             {item.collectionName ?? 'NFT Collection'}
                         </span>
-                        <span className="shrink-0 font-mono text-xs text-muted-foreground">#{item.tokenId}</span>
-                        <Badge variant="idle" className="shrink-0 font-normal group-data-highlighted/item:bg-card">
+                        <span className="min-w-0 shrink truncate font-mono text-xs text-muted-foreground">#{shortTokenId(item.tokenId)}</span>
+                        <Badge variant="idle" className="hidden shrink-0 font-normal group-data-highlighted/item:bg-card sm:inline-flex">
                             {item.standard}
                         </Badge>
                     </span>

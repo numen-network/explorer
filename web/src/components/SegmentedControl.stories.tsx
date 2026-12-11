@@ -2,6 +2,7 @@ import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, within, waitFor} from 'storybook/test'
 import {Tabs, TabsContent} from '@/components/ui/tabs'
 import {all, expectFits, expectNamedNavs, linksByKeyboard, linkStrip} from '../../.storybook/fit'
+import ScrollStrip from './ScrollStrip'
 import SegmentedControl, {type SegmentLink} from './SegmentedControl'
 
 const meta = {title: 'Components/SegmentedControl'} satisfies Meta
@@ -182,5 +183,42 @@ export const SteadyWidth: Story = {
             await userEvent.click(canvas.getByRole('tab', {name: label}))
             await expect(geometry(canvas.getByRole('tablist'))).toEqual(first)
         }
+    },
+}
+
+const WIDE_OPTIONS = ['Daily', 'Weekly', 'Monthly', 'Quarterly']
+
+export const NarrowWrap: Story = {
+    render: () => (
+        <div className="max-w-56 space-y-4">
+            <div data-case="links">
+                <SegmentedControl aria-label="Granularity" options={links(WIDE_OPTIONS, 0)} />
+            </div>
+            <div data-case="tabs">
+                <Tabs defaultValue="daily">
+                    <SegmentedControl options={WIDE_OPTIONS.map((label): [string, string] => [label.toLowerCase(), label])} />
+                </Tabs>
+            </div>
+            <div data-case="scroll">
+                <ScrollStrip look="bar" className="max-w-full">
+                    <SegmentedControl aria-label="Scrollable" options={links(WIDE_OPTIONS, 0)} />
+                </ScrollStrip>
+            </div>
+        </div>
+    ),
+    play: async ({canvas, canvasElement}) => {
+        const linksBox = canvasElement.querySelector<HTMLElement>('[data-case=links]')!
+        const tabsBox = canvasElement.querySelector<HTMLElement>('[data-case=tabs]')!
+        const nav = canvas.getByRole('navigation', {name: 'Granularity'})
+        const tablist = canvas.getByRole('tablist')
+        expectFits(linksBox, nav, tabsBox, tablist)
+        expect(nav.getBoundingClientRect().height).toBeGreaterThan(32)
+        expect(tablist.getBoundingClientRect().height).toBeGreaterThan(32)
+
+        const scrollBox = canvasElement.querySelector<HTMLElement>('[data-case=scroll]')!
+        const scrollNav = within(scrollBox).getByRole('navigation', {name: 'Scrollable'})
+        expectFits(scrollBox)
+        expect(scrollNav.getBoundingClientRect().height).toBe(32)
+        await within(scrollBox).findByRole('button', {name: 'Scroll right'})
     },
 }

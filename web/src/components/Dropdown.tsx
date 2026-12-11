@@ -72,11 +72,11 @@ export default function Dropdown<V extends string>({value, options, onChange, la
                 {options.map(o => {
                     const tail = tailOf(o)
                     return (
-                        <SelectItem key={o.value} value={o.value} label={o.label} className="gap-3 py-1.5 pl-3 *:[span]:last:grow *:[span]:last:gap-1.5 [&_svg]:text-primary">
+                        <SelectItem key={o.value} value={o.value} label={o.label} className="gap-3 py-1.5 pl-3 [&>div]:min-w-0 [&>div]:shrink [&_svg]:text-primary">
                             {iconed && <IconSlot icon={o.icon} />}
-                            <span className="flex grow items-center">
-                                {o.label}
-                                {tail && <span className={cn('ml-auto pl-2', tail.cls)}>{tail.text}</span>}
+                            <span className="flex min-w-0 grow items-center">
+                                <span className="min-w-0 truncate">{o.label}</span>
+                                {tail && <span className={cn('ml-auto shrink-0 pl-2', tail.cls)}>{tail.text}</span>}
                             </span>
                         </SelectItem>
                     )
