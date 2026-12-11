@@ -66,9 +66,9 @@ function StatusRow({label, children}: {label: string; children: React.ReactNode}
 
 function InfoCell({label, children}: {label: string; children: React.ReactNode}) {
     return (
-        <div className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 truncate font-mono">{children}</dd>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 text-sm">
+            <dt className="shrink-0 text-muted-foreground">{label}</dt>
+            <dd className="ml-auto min-w-0 overflow-x-clip text-right font-mono wrap-anywhere">{children}</dd>
         </div>
     )
 }
@@ -534,7 +534,7 @@ async function Home({searchParams}: PageProps<'/'>) {
 
             <Section title="Network info">
                 <Card size="flush" className="py-2">
-                    <dl className="grid gap-x-10 px-5 py-1 sm:grid-cols-2 lg:grid-cols-3">
+                    <dl className="grid grid-cols-1 gap-x-10 px-5 py-1 sm:grid-cols-2 lg:grid-cols-3">
                         <InfoCell label="Chain">{props.chain}</InfoCell>
                         <InfoCell label="Token">{props.symbol}</InfoCell>
                         <InfoCell label="Decimals">{props.decimals}</InfoCell>
