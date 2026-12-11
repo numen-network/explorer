@@ -1,7 +1,7 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor} from 'storybook/test'
 import {minedDays} from '../../../../mock/fixtures/accounts.js'
-import {axesLegible, categoriesIn, tooltipsInView} from '../../../.storybook/fit'
+import {all, axesLegible, categoriesIn, tooltipsInView} from '../../../.storybook/fit'
 import {MinedDaysChart} from './Mining'
 
 const meta = {title: 'Pages/Account/Mining'} satisfies Meta
@@ -12,7 +12,7 @@ const SIXTY_DAYS = minedDays(60)
 
 export const ChartOneDay: Story = {render: () => <MinedDaysChart days={minedDays(1)} />, play: axesLegible}
 
-export const ChartThirtyDays: Story = {render: () => <MinedDaysChart days={minedDays(30)} />, play: axesLegible}
+export const ChartThirtyDays: Story = {render: () => <MinedDaysChart days={minedDays(30)} />, play: all(axesLegible, tooltipsInView)}
 
 // sixty days in, the newest thirty drawn oldest first
 export const ChartCapsAtThirtyDays: Story = {
@@ -26,5 +26,3 @@ export const ChartCapsAtThirtyDays: Story = {
             ])
         ),
 }
-
-export const ChartThirtyDaysTooltip: Story = {...ChartThirtyDays, play: tooltipsInView}

@@ -4,7 +4,7 @@ import {encodeAbiParameters, keccak256, parseAbi, toEventSelector, toHex} from '
 import {HEAD} from '../../../../../mock/fixtures.js'
 import {calldata, evmAddress, evmLog, evmTx, exit, EXIT, nftCollection, NUMN, pair, SELECTOR, TOPIC, topicOf, units, word, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {NST} from '../../../../../mock/fixtures/sourcify.js'
-import {expectAddressForm, expectFits, tabPanel} from '../../../../.storybook/fit'
+import {expectAddressForm, expectFits, expectPagersFit, tabPanel} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import {sourcify} from '../../../../.storybook/sourcify'
@@ -16,7 +16,22 @@ export default {title: 'Pages/EVM Transaction/Event Logs', ...pageMeta(EvmTxPage
 
 const LOGS_TAB = {tab: 'logs'}
 
-export const One = txPage(call, {logs: [callTransfer.log], transfers: [callTransfer.transfer]}, LOGS_TAB)
+export const One: StoryObj = {
+    ...txPage(call, {logs: [callTransfer.log], transfers: [callTransfer.transfer]}, LOGS_TAB),
+    play: async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const cards = [...panel.querySelectorAll<HTMLElement>('[data-slot=card] > *')]
+        expect(cards).toHaveLength(1)
+        await expect(within(cards[0]).getByText('#0')).toBeVisible()
+        await expect(cards[0]).toHaveTextContent('Transfer')
+        const pager = within(within(panel).getByRole('navigation', {name: 'pagination'}))
+        expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(/^1$/)
+        expect(pager.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', 'true')
+        expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
+        expectFits(cards[0])
+        expectPagersFit(canvasElement)
+    },
+}
 
 export const Empty: StoryObj = {
     ...txPage(plain, {}, LOGS_TAB),
@@ -91,6 +106,8 @@ const dispatchAbi = parseAbi(['event Dispatch(address indexed sender, uint32 ind
 const dispatchTopic0 = toEventSelector(dispatchAbi[0])
 const feeAbi = parseAbi(['event ProtocolFeePaid(address indexed sender, uint256 amount)'])
 const feeTopic0 = toEventSelector(feeAbi[0])
+const rateAbi = parseAbi(['event RateUpdated(uint256 rate, uint64 epoch)'])
+const rateTopic0 = toEventSelector(rateAbi[0])
 const fbTx = evmTx(HEAD - 26, 0, {from: alice, to: bridgeAddr, input: calldata('0x81b4e8b4'), ...exit(EXIT.returned)})
 const fbLogs = [
     evmLog(fbTx, 0, {address: bridgeAddr, topics: [TOPIC.ownershipTransferred, topicOf(alice), topicOf(bob)], data: '0x'}),
@@ -103,6 +120,11 @@ const fbLogs = [
         address: bridgeAddr,
         topics: [feeTopic0, topicOf(alice)],
         data: `0x${word(units(5, 18))}`,
+    }),
+    evmLog(fbTx, 3, {
+        address: bridgeAddr,
+        topics: [rateTopic0],
+        data: encodeAbiParameters([{type: 'uint256'}, {type: 'uint64'}], [12500n, 9n]),
     }),
 ]
 
@@ -117,6 +139,7 @@ export const FourByteResolvedAndAmbiguous: StoryObj = {
                         [TOPIC.ownershipTransferred]: [{name: 'OwnershipTransferred(address,address)', hasVerifiedContract: true}],
                         [dispatchTopic0]: [{name: 'Dispatch(address,uint32,bytes32,bytes)', hasVerifiedContract: true}],
                         [feeTopic0]: [{name: 'ProtocolFeePaid(address,uint256)', hasVerifiedContract: true}],
+                        [rateTopic0]: [{name: 'RateUpdated(uint256,uint64)', hasVerifiedContract: true}],
                     },
                 }),
             ],
@@ -126,6 +149,8 @@ export const FourByteResolvedAndAmbiguous: StoryObj = {
     play: async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
         const cards = [...panel.querySelectorAll('[data-slot=card] > *')] as HTMLElement[]
+        expect(cards).toHaveLength(4)
+        for (const card of cards) await expect(within(card).getByText('4byte')).toBeVisible()
         // OwnershipTransferred (k === n): topics 1 and 2 decoded
         await expect(cards[0]).toHaveTextContent('OwnershipTransferred')
         await expect(within(cards[0]).getByRole('group', {name: 'Topic 1 format'})).toBeVisible()
@@ -133,35 +158,87 @@ export const FourByteResolvedAndAmbiguous: StoryObj = {
         // Dispatch (unique valid indexed split): topics 1-3 and bytes data decoded
         await expect(cards[1]).toHaveTextContent('Dispatch')
         await expect(cards[1]).toHaveTextContent('8453')
+        await expect(within(cards[1]).getByText('param0')).toBeVisible()
         await expect(within(cards[1]).getByRole('group', {name: 'Log data format'})).toBeVisible()
         // ProtocolFeePaid (ambiguous indexed placement): signature shown without guessed decoding
         await expect(cards[2]).toHaveTextContent('ProtocolFeePaid')
         await expect(within(cards[2]).queryByRole('group', {name: 'Topic 1 format'})).toBeNull()
         await expect(within(cards[2]).queryByRole('group', {name: 'Log data format'})).toBeNull()
+        // RateUpdated (k === 0): all parameters sit in data with positional fallback names
+        await expect(cards[3]).toHaveTextContent('RateUpdated')
+        await expect(within(cards[3]).queryByRole('group', {name: 'Topic 1 format'})).toBeNull()
+        await expect(within(cards[3]).getByRole('group', {name: 'Log data format'})).toBeVisible()
+        await expect(within(cards[3]).getByText('param0')).toBeVisible()
+        await expect(within(cards[3]).getByText('param1')).toBeVisible()
+        await expect(cards[3]).toHaveTextContent('12500')
+        await expect(cards[3]).toHaveTextContent('9')
         expectFits(...cards)
     },
 }
 
 const rawTopic0 = '0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890'
-const undecodedLog = evmLog(fbTx, 0, {address: bridgeAddr, topics: [rawTopic0], data: `0x${word(units(1, 18))}`})
+const undecodedLogs = [
+    evmLog(fbTx, 0, {address: bridgeAddr, topics: [rawTopic0], data: `0x${word(units(1, 18))}`}),
+    evmLog(fbTx, 1, {address: bridgeAddr, topics: [], data: `0x${word(42)}`}),
+    evmLog(fbTx, 2, {address: bridgeAddr, topics: [rawTopic0], data: '0x'}),
+]
 
 export const UndecodedLog: StoryObj = {
-    ...txPage(fbTx, {logs: [undecodedLog]}, LOGS_TAB),
+    ...txPage(fbTx, {logs: undecodedLogs}, LOGS_TAB),
     play: async ({canvasElement}) => {
         const panel = tabPanel(canvasElement, 'Transaction')
-        const scope = within(panel)
-        await expect(scope.queryByText('Event')).toBeNull()
-        await expect(scope.queryByRole('group')).toBeNull()
-        await expect(panel).toHaveTextContent(rawTopic0)
-        expectFits(panel.querySelector('[data-slot=card]')!)
+        const cards = [...panel.querySelectorAll<HTMLElement>('[data-slot=card] > *')]
+        expect(cards).toHaveLength(3)
+        // unknown topic0 with data
+        await expect(within(cards[0]).queryByText('Event')).toBeNull()
+        await expect(within(cards[0]).queryByRole('group')).toBeNull()
+        await expect(within(cards[0]).getByText('Topics')).toBeVisible()
+        await expect(within(cards[0]).getByText('Data')).toBeVisible()
+        await expect(cards[0]).toHaveTextContent(rawTopic0)
+        // anonymous LOG0 omits both Event and Topics
+        await expect(within(cards[1]).queryByText('Event')).toBeNull()
+        await expect(within(cards[1]).queryByText('Topics')).toBeNull()
+        await expect(within(cards[1]).getByText('Data')).toBeVisible()
+        await expect(cards[1]).toHaveTextContent(`0x${word(42)}`)
+        // empty 0x data omits Data
+        await expect(within(cards[2]).queryByText('Event')).toBeNull()
+        await expect(within(cards[2]).getByText('Topics')).toBeVisible()
+        await expect(within(cards[2]).queryByText('Data')).toBeNull()
+        expectFits(...cards)
     },
 }
 
-export const Airdrop = airdropPage('logs')
+const AIRDROP_LAST = Number(lastPage(drops.length))
 
-export const AirdropPage2 = airdropPage('logs', '2')
+const checkAirdropLogsPage =
+    (page: number, firstIndex: number, lastIndex: number): StoryObj['play'] =>
+    async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const cards = [...panel.querySelectorAll<HTMLElement>('[data-slot=card] > *')]
+        expect(cards).toHaveLength(20)
+        await expect(within(cards[0]).getByText(`#${firstIndex}`)).toBeVisible()
+        await expect(within(cards.at(-1)!).getByText(`#${lastIndex}`)).toBeVisible()
+        const pager = within(within(panel).getByRole('navigation', {name: 'pagination'}))
+        expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(new RegExp(`^${page}$`))
+        expect(pager.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', String(page === 1))
+        expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', String(page === AIRDROP_LAST))
+        expectPagersFit(canvasElement)
+    }
 
-export const AirdropLastPage = airdropPage('logs', lastPage(drops.length))
+export const Airdrop: StoryObj = {
+    ...airdropPage('logs'),
+    play: checkAirdropLogsPage(1, 0, 19),
+}
+
+export const AirdropPage2: StoryObj = {
+    ...airdropPage('logs', '2'),
+    play: checkAirdropLogsPage(2, 20, 39),
+}
+
+export const AirdropLastPage: StoryObj = {
+    ...airdropPage('logs', lastPage(drops.length)),
+    play: checkAirdropLogsPage(AIRDROP_LAST, 100, 119),
+}
 
 export const CrowdedBlock: StoryObj = {
     ...crowdedPage('logs'),

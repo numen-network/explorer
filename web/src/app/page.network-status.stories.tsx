@@ -23,26 +23,40 @@ export const GenesisOnly: StoryObj = {
     },
 }
 
-// mainnet rebuilding from genesis, indexed to #30,979 while the chain stood at
-// #220,176, the catch up names both and every other figure counts from #30,979
-export const Indexing: StoryObj = {
-    ...pageStory(home({head: 30_979, best: 220_176, finalized: 30_977, days: chainDays(30_979), objects: minedUpTo(30_979, 5, 30_977)})),
+// ten blocks behind stays within BEHIND_BLOCKS, so the card still reads Operational
+export const Operational: StoryObj = {
+    ...pageStory(home({...many, best: HEAD + 10})),
     play: async ({canvasElement}) => {
         const status = within(card(canvasElement))
-        await expect(status.getByText('Indexing')).toBeVisible()
-        await expect(status.getByText('Catching up').nextElementSibling).toHaveTextContent(/^30,979 \/ 220,176$/)
-        await expect(row(canvasElement, 'Latest block')).toHaveTextContent(/^30,979$/)
-        await expect(row(canvasElement, 'Latest block').querySelector('a')).toHaveAttribute('href', '/block/30979')
-        await expect(row(canvasElement, 'Finalized')).toHaveTextContent(/^30,977$/)
-        await expect(row(canvasElement, 'Session')).toHaveTextContent(/^#516$/)
-        await expect(status.getByText('Block 20 / 60')).toBeVisible()
+        await expect(status.getByText('Operational')).toBeVisible()
+        await expect(status.queryByText('Indexing')).toBeNull()
+        await expect(status.queryByText('Catching up')).toBeNull()
+        await expect(row(canvasElement, 'Latest block')).toHaveTextContent(/^1,000,000$/)
+        await expect(row(canvasElement, 'Finalized')).toHaveTextContent(/^999,998$/)
     },
 }
 
-// twenty blocks behind is past the line the banner draws, so the card reads Indexing too
-export const SlightlyBehind: StoryObj = {
-    ...pageStory(home({...many, best: HEAD + 20})),
-    play: async ({canvasElement}) => expect(within(card(canvasElement)).getByText('Indexing')).toBeVisible(),
+// eleven blocks behind crosses BEHIND_BLOCKS, so catch-up opens and every other figure still counts from the indexed head
+export const Indexing: StoryObj = {
+    ...pageStory(home({head: 30_955, best: 30_966, finalized: 30_953, days: chainDays(30_955), objects: minedUpTo(30_955, 5, 30_953)})),
+    play: async ({canvasElement}) => {
+        const status = within(card(canvasElement))
+        await expect(status.getByText('Indexing')).toBeVisible()
+        await expect(status.getByText('Catching up').nextElementSibling).toHaveTextContent(/^30,955 \/ 30,966$/)
+        await expect(row(canvasElement, 'Latest block')).toHaveTextContent(/^30,955$/)
+        await expect(row(canvasElement, 'Latest block').querySelector('a')).toHaveAttribute('href', '/block/30955')
+        await expect(row(canvasElement, 'Finalized')).toHaveTextContent(/^30,953$/)
+        await expect(row(canvasElement, 'Session')).toHaveTextContent(/^#515$/)
+        await expect(status.getByText('Block 56 / 60')).toBeVisible()
+    },
+}
+
+// a single block in the current UTC day leaves no interval to average
+const oneBlockDays = [...DAILY.slice(0, -1), {...DAILY.at(-1)!, blocks: 1, tsLast: DAILY.at(-1)!.tsFirst}]
+
+export const OneBlockToday: StoryObj = {
+    ...pageStory(home({...many, days: oneBlockDays})),
+    play: async ({canvasElement}) => expect(row(canvasElement, 'Avg block time')).toHaveTextContent(/^—$/),
 }
 
 // the day's thousand and one blocks came 9.96s apart, which reads cut at the tenth

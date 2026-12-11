@@ -2,10 +2,11 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor, within} from 'storybook/test'
 import {WTMR} from '../../../../mock/fixtures/evm.js'
 import {UNSUPPORTED_CHAIN} from '../../../../mock/fixtures/sourcify.js'
+import {MAX_LIST_ROWS} from '@/lib/paging'
 import {SOURCIFY_VERIFY_GUIDE} from '@/lib/sourcify'
 import {columnTexts, expectFits, expectPagersFit, filterChips} from '../../../.storybook/fit'
 import {withNetworkConfig} from '../../../.storybook/networkConfig'
-import {pageMeta} from '../../../.storybook/page'
+import {lastPage, pageMeta} from '../../../.storybook/page'
 import {sourcifyContractsDown, sourcifyContractsError} from '../../../.storybook/sourcify'
 import ContractsPage from './page'
 import {
@@ -209,7 +210,7 @@ export const Many: StoryObj = {
         factoryCreators: [FACTORY],
         verified: MANY_VERIFIED,
     }),
-    play: async ({canvas, canvasElement}) => {
+    play: async ({canvas, canvasElement, userEvent}) => {
         const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
         const table = cards.at(-1)!
         expectFits(...cards)
@@ -253,6 +254,81 @@ export const Many: StoryObj = {
         // Default Calls header links to ascending toggle
         expect(within(table).getByRole('link', {name: 'Calls'})).toHaveAttribute('href', '/contracts?sort=calls&order=asc')
         await expect(canvas.getByPlaceholderText('Search by Contract Address / Name')).toBeVisible()
+
+        // Hover Match row (null license, optimizer disabled) and summary-error row (null summary)
+        const matchLink = within(rows[1].children[2] as HTMLElement).getByRole('link', {name: 'Match'})
+        await userEvent.hover(matchLink)
+        const matchTip = await within(document.body).findByRole('tooltip')
+        expect(matchTip).toHaveTextContent('Match via Sourcify')
+        expect(matchTip).toHaveTextContent('Verified On')
+        expect(matchTip).toHaveTextContent('License not set')
+        expect(matchTip).not.toHaveTextContent('Optimization Enabled')
+        expect(matchTip).not.toHaveTextContent('Settings')
+        await userEvent.unhover(matchLink)
+        await waitFor(() => expect(within(document.body).queryByRole('tooltip')).toBeNull())
+
+        const fallbackLink = within(rows[4].children[2] as HTMLElement).getByRole('link', {name: 'Exact match'})
+        await userEvent.hover(fallbackLink)
+        const fallbackTip = await within(document.body).findByRole('tooltip')
+        expect(fallbackTip).toHaveTextContent('Exact match via Sourcify')
+        expect(fallbackTip).toHaveTextContent('Verified On')
+        expect(fallbackTip).not.toHaveTextContent('License')
+        expect(fallbackTip).not.toHaveTextContent('Settings')
+        await userEvent.unhover(fallbackLink)
+        await waitFor(() => expect(within(document.body).queryByRole('tooltip')).toBeNull())
+    },
+}
+
+const PAGED_ROWS: MockContractListRow[] = Array.from({length: 25}, (_, i) =>
+    contractListRow(plainContract(10 + i), {
+        deployer: i % 2 === 0 ? EOA_A : EOA_B,
+        deployBlock: 100_000 - i * 100,
+        calls: 250 - i * 10,
+    })
+)
+
+export const LastPage: StoryObj = {
+    ...contractsListStory(PAGED_ROWS, {searchParams: {page: lastPage(PAGED_ROWS.length)}}),
+    play: async ({canvas, canvasElement}) => {
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const table = cards.at(-1)!
+        expectFits(...cards)
+        expectPagersFit(canvasElement)
+        expect(table.querySelectorAll('tbody tr')).toHaveLength(5)
+        expect(columnTexts(table, 'Calls')).toEqual(['50', '40', '30', '20', '10'])
+        await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')
+    },
+}
+
+export const AtRowCap: StoryObj = {
+    ...contractsListStory(MANY_ROWS, {
+        total: MAX_LIST_ROWS,
+        factoryCreators: [FACTORY],
+        verified: MANY_VERIFIED,
+    }),
+    play: async ({canvas, canvasElement}) => {
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+        expectPagersFit(canvasElement)
+        expect(filterChips(canvasElement, 'Status')).toEqual(['[All 10,000]', 'Verified 5', 'Not verified 9,995'])
+        expect(canvas.queryByText('Latest 10,000')).toBeNull()
+        expect(canvasElement.querySelector('a[href*="page=500"]')).not.toBeNull()
+        expect(canvasElement.querySelector('a[href*="page=501"]')).toBeNull()
+    },
+}
+
+export const OverRowCap: StoryObj = {
+    ...contractsListStory(MANY_ROWS, {
+        total: MAX_LIST_ROWS + 1,
+        factoryCreators: [FACTORY],
+        verified: MANY_VERIFIED,
+    }),
+    play: async ({canvas, canvasElement}) => {
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+        expectPagersFit(canvasElement)
+        expect(filterChips(canvasElement, 'Status')).toEqual(['[All 10,001]', 'Verified 5', 'Not verified 9,996'])
+        await expect(canvas.getByText('Latest 10,000')).toBeVisible()
+        expect(canvasElement.querySelector('a[href*="page=500"]')).not.toBeNull()
+        expect(canvasElement.querySelector('a[href*="page=501"]')).toBeNull()
     },
 }
 
@@ -283,6 +359,19 @@ export const NotVerifiedFilter: StoryObj = {
         expectFits(...cards)
         expect(filterChips(canvasElement, 'Status')).toEqual(['All 8', 'Verified 5', '[Not verified 3]'])
         expect(columnTexts(table, 'Status')).toEqual(['Not verified', 'Not verified', 'Not verified'])
+    },
+}
+
+export const VerifiedFilterEmpty: StoryObj = {
+    ...contractsListStory(MANY_ROWS, {
+        factoryCreators: [FACTORY],
+        verified: [],
+        searchParams: {status: 'verified'},
+    }),
+    play: async ({canvas, canvasElement}) => {
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+        expect(filterChips(canvasElement, 'Status')).toEqual(['All 8', '[Verified 0]', 'Not verified 8'])
+        await expect(canvas.getByText('No matching contracts.')).toBeVisible()
     },
 }
 

@@ -1,9 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor, within} from 'storybook/test'
+import {GREEN, RED, tint} from '@/lib/chartColors'
 import {CHARTS, GROUPS} from '@/lib/charts'
 import type {PalletDayRow} from '@/lib/gql'
 import {numn} from '../../../../mock/fixtures.js'
-import {categoriesIn, expectFits, expectLegibleAxes, lonePointsPainted} from '../../../.storybook/fit'
+import {categoriesIn, expectFits, expectLegibleAxes, expectTooltipsInView, filledSpans, lastTooltipLines, lonePointsPainted} from '../../../.storybook/fit'
 import {pageMeta} from '../../../.storybook/page'
 import ChartsPage from './page'
 import {buildDays, overviewStory} from './page.stories.helpers'
@@ -202,6 +203,25 @@ export const AllGroups: StoryObj = overviewStory(
             expect(c[c.length - 1]).toBe('12-02')
         }
         expectFits(...cards)
+
+        const blocksCard = cardByTitle(canvasElement, 'Blocks Produced')
+        const minerIncomeCard = cardByTitle(canvasElement, 'Miner Income')
+        const difficultyCard = cardByTitle(canvasElement, 'Difficulty')
+        const netIssuanceCard = cardByTitle(canvasElement, 'Net Issuance')
+        const contractsCard = cardByTitle(canvasElement, 'Contracts Deployed')
+
+        expect(lastTooltipLines(blocksCard)[0]).toEqual(['2026-12-02 (UTC)', 'Blocks8,400'])
+        expect(lastTooltipLines(minerIncomeCard)[0]).toEqual([
+            '2026-12-02 (UTC)Miner Income135K NUMNBlock Production Rewards134.4K NUMN (99.55%)Fees600 NUMN (0.44%)',
+        ])
+        expect(lastTooltipLines(difficultyCard)[0]).toEqual(['2026-12-02 (UTC)', 'Average5,000,000,000', 'High6,250,000,000', 'Low4,000,000,000'])
+        expect(lastTooltipLines(netIssuanceCard)[0]).toEqual(['2026-12-02 (UTC)', 'Net Increase +130K NUMN', 'Block Production Rewards 134.4K NUMN'])
+        expect(netIssuanceCard.querySelector('[data-chart-tip] .text-good')).toHaveTextContent('+130K NUMN')
+        expect(lastTooltipLines(contractsCard)[0]).toEqual(['2026-12-02 (UTC)', 'New Contracts 5', 'Total Contracts 85'])
+
+        for (const card of [blocksCard, minerIncomeCard, difficultyCard, netIssuanceCard, contractsCard]) {
+            expectTooltipsInView(card)
+        }
     },
     FULL_PALLET_DAYS
 )
@@ -226,6 +246,42 @@ export const OneCompletedDay: StoryObj = overviewStory(ONE_COMPLETED, {tab: 'net
     await waitFor(() => expectLegibleAxes(context.canvasElement))
     await lonePointsPainted(context)
     expectFits(...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]'))
+})
+
+const SINGLE_BLOCK_YESTERDAY = FULL_HISTORY.slice(-4).map((d, i) => (i === 2 ? {...d, ...pacedDay(d.id, 1, 0), difficultySum: d.difficultyClose} : d))
+
+export const SingleBlockYesterday: StoryObj = overviewStory(SINGLE_BLOCK_YESTERDAY, {tab: 'network'}, async ({canvasElement}) => {
+    const blockTimeCard = cardByTitle(canvasElement, 'Average Block Time')
+    expect(cardReading(canvasElement, 'Average Block Time')).toEqual(['—', '—'])
+    expect(within(blockTimeCard).getByText('Yesterday')).toBeVisible()
+    expect(cardReading(canvasElement, 'Blocks Produced')).toEqual(['1', '−99.98%'])
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectFits(...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]'))
+})
+
+const DEFLATION_SUPPLY = buildDays(5, back => {
+    if (back === 0) return {issuanceTotal: numn(999_000_000), rewards: numn(999_000)}
+    const issuanceTotal = numn(back === 4 ? 586_600_000 : back === 3 ? 586_700_000 : back === 2 ? 586_800_000 : 586_750_000)
+    return {
+        issuanceTotal,
+        issuanceInactive: numn(550_000_000),
+        issuanceTransferable: numn(580_000_000),
+        treasuryPot: numn(500_000_000 + (4 - back) * 100_000),
+        rewards: numn(100_000),
+    }
+})
+
+export const DeflationNetIssuance: StoryObj = overviewStory(DEFLATION_SUPPLY, {tab: 'supply'}, async ({canvasElement}) => {
+    expect(cardReading(canvasElement, 'Net Issuance')).toEqual(['−50K NUMN', '−150.00%'])
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    const netCard = cardByTitle(canvasElement, 'Net Issuance')
+    expect(filledSpans(netCard, tint(RED, 0.65))[0]).toHaveLength(1)
+    expect(filledSpans(netCard, tint(GREEN, 0.55))[0]).toHaveLength(3)
+    expect(lastTooltipLines(netCard)[0]).toEqual(['2026-12-02 (UTC)', 'Net Increase −50K NUMN', 'Block Production Rewards 100K NUMN'])
+    expect(netCard.querySelector('[data-chart-tip] .text-destructive')).toHaveTextContent('−50K NUMN')
+    expect(netCard.querySelector('[data-chart-tip] .text-good')).toBeNull()
+    expectTooltipsInView(netCard)
+    expectFits(...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]'))
 })
 
 const ONLY_HEAD = buildDays(1, () => ({blocks: 42}))

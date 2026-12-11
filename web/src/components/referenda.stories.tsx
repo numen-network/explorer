@@ -1,29 +1,48 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import type {ReactNode} from 'react'
 import {expect, waitFor, within} from 'storybook/test'
-import type {OngoingReferendumSummary, ReferendumRow} from '@/lib/gql'
+import {shortAddr} from '@/components/AddressText'
+import type {OngoingReferendumSummary, ReferendumDepositRow, ReferendumRow} from '@/lib/gql'
 import {MAX_TRACK_SLOTS, PHASE_LABEL, PHASE_TIP, phaseOf, referendumCountdown, type Phase} from '@/lib/referendum'
 import {blockTimeAt, blocksConstant} from '@/lib/runtime'
+import {ss58Encode} from '@/lib/ss58'
 import {referenda} from '../../../mock/data.js'
 import {CHAIN} from '../../../mock/fixtures/accounts.js'
 import {at, block, HEAD, person} from '../../../mock/fixtures.js'
 import {expectFits} from '../../.storybook/fit'
-import {Gauge, ReferendumByline, StatusBadge, StatusTag, ThresholdBar, TrackDeciding, TrackPhaseCount} from './referenda'
+import {DepositState, Gauge, ReferendumByline, StatusBadge, StatusTag, ThresholdBar, TrackDeciding, TrackPhaseCount} from './referenda'
 
 const meta = {title: 'Components/Referenda'} satisfies Meta
 export default meta
 type Story = StoryObj<typeof meta>
+type UserEvent = Parameters<NonNullable<Story['play']>>[0]['userEvent']
 
 const PHASES = Object.keys(PHASE_LABEL) as Phase[]
 const NUMN = 10n ** 18n
 
-function Case({label, children}: {label: string; children: ReactNode}) {
+function Case({label, wide, children}: {label: string; wide?: boolean; children: ReactNode}) {
     return (
-        <div className="grid grid-cols-[180px_minmax(0,320px)] items-center gap-4 py-2">
+        <div
+            data-case={label}
+            className={
+                wide
+                    ? 'grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[180px_minmax(0,1fr)]'
+                    : 'grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[180px_minmax(0,320px)]'
+            }
+        >
             <span className="text-xs text-muted-foreground">{label}</span>
-            <div>{children}</div>
+            <div className="min-w-0">{children}</div>
         </div>
     )
+}
+
+async function tipOf(el: Element, userEvent: UserEvent) {
+    await userEvent.hover(el)
+    return waitFor(() => {
+        const id = el.getAttribute('aria-describedby')
+        expect(id).toBeTruthy()
+        return document.getElementById(id!)!.textContent
+    })
 }
 
 export const EveryPhase: Story = {
@@ -53,22 +72,6 @@ export const EveryPhase: Story = {
             'Timed out',
             'Killed',
         ])
-    },
-}
-
-export const PhaseTip: Story = {
-    render: () => <StatusBadge phase="ExecutedWithError" />,
-    play: async ({canvas, userEvent}) => {
-        const tipOf = async (el: Element) => {
-            await userEvent.hover(el)
-            return waitFor(() => {
-                const id = el.getAttribute('aria-describedby')
-                expect(id).toBeTruthy()
-                return document.getElementById(id!)!.textContent
-            })
-        }
-        await expect(await tipOf(canvas.getByText('Approved'))).toBe('Vote passed')
-        await expect(await tipOf(canvas.getByText('Exec failed'))).toBe(PHASE_TIP.ExecutedWithError)
     },
 }
 
@@ -104,19 +107,22 @@ export const PhaseCountdowns: Story = {
     },
 }
 
-export const CountdownTip: Story = {
-    render: () => <StatusBadge phase="WaitingForDeposit" countdown={countdownOf(byIndex(8))} />,
+export const StatusBadgeTips: Story = {
+    render: () => (
+        <div className="flex flex-wrap gap-2">
+            <StatusBadge phase="ExecutedWithError" />
+            <StatusBadge phase="WaitingForDeposit" countdown={countdownOf(byIndex(8))} />
+        </div>
+    ),
     play: async ({canvas, canvasElement, userEvent}) => {
-        const tipOf = async (el: Element) => {
-            await userEvent.hover(el)
-            return waitFor(() => {
-                const id = el.getAttribute('aria-describedby')
-                expect(id).toBeTruthy()
-                return document.getElementById(id!)!.textContent
-            })
-        }
-        await expect(await tipOf(canvas.getByText('Awaiting deposit'))).toBe(PHASE_TIP.WaitingForDeposit)
-        await expect(await tipOf(canvasElement.querySelector('[data-slot=referendum-countdown]')!)).toBe('Timeout in 7d 1h · #1,060,960')
+        const items = [...canvasElement.querySelector('.flex-wrap')!.children]
+        expectFits(...items)
+        await expect(await tipOf(canvas.getByText('Approved'), userEvent)).toBe('Vote passed')
+        await expect(await tipOf(canvas.getByText('Exec failed'), userEvent)).toBe(PHASE_TIP.ExecutedWithError)
+        await expect(await tipOf(canvas.getByText('Awaiting deposit'), userEvent)).toBe(PHASE_TIP.WaitingForDeposit)
+        const countdown = canvasElement.querySelector('[data-slot=referendum-countdown]')!
+        await expect(await tipOf(countdown, userEvent)).toBe('Timeout in 7d 1h · #1,060,960')
+        await userEvent.unhover(countdown)
     },
 }
 
@@ -147,6 +153,68 @@ export const EveryPhaseTag: Story = {
             'Cancelled',
             'Timed out',
             'Killed',
+        ])
+    },
+}
+
+export const StatusTagTipsAndPlain: Story = {
+    render: () => (
+        <>
+            <Case label="with tooltips">
+                <div data-group="tipped" className="flex flex-wrap gap-2">
+                    <StatusTag phase="Deciding" />
+                    <StatusTag phase="ExecutedWithError" />
+                </div>
+            </Case>
+            <Case label="plain without tooltips">
+                <div data-group="plain" className="flex flex-wrap gap-2">
+                    <StatusTag phase="Deciding" plain />
+                    <StatusTag phase="ExecutedWithError" plain />
+                </div>
+            </Case>
+        </>
+    ),
+    play: async ({canvasElement, userEvent}) => {
+        const tipped = canvasElement.querySelector<HTMLElement>('[data-group=tipped]')!
+        const plain = canvasElement.querySelector<HTMLElement>('[data-group=plain]')!
+        expectFits(tipped, plain)
+
+        const deciding = within(tipped).getByText('Deciding')
+        const approved = within(tipped).getByText('Approved')
+        const failed = within(tipped).getByText('Exec failed')
+        await expect(await tipOf(deciding, userEvent)).toBe(PHASE_TIP.Deciding)
+        await expect(await tipOf(approved, userEvent)).toBe('Vote passed')
+        await expect(await tipOf(failed, userEvent)).toBe(PHASE_TIP.ExecutedWithError)
+        await userEvent.unhover(failed)
+        await waitFor(() => expect(within(document.body).queryByRole('tooltip')).toBeNull())
+
+        for (const label of ['Deciding', 'Approved', 'Exec failed']) {
+            const el = within(plain).getByText(label)
+            await userEvent.hover(el)
+            expect(el.getAttribute('aria-describedby')).toBeNull()
+            expect(within(document.body).queryByRole('tooltip')).toBeNull()
+            await userEvent.unhover(el)
+        }
+    },
+}
+
+const DEPOSIT_STATES: ReferendumDepositRow['state'][] = ['Held', 'Refunded', 'Slashed']
+
+export const DepositStates: Story = {
+    render: () => (
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+            {DEPOSIT_STATES.map(state => (
+                <DepositState key={state} state={state} />
+            ))}
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        const items = [...canvasElement.querySelectorAll('.flex-wrap > span')]
+        expectFits(...items)
+        expect(items.map(el => [el.textContent, el.classList.contains('text-destructive')])).toEqual([
+            ['Held', false],
+            ['Refunded', false],
+            ['Slashed', true],
         ])
     },
 }
@@ -182,69 +250,91 @@ const REFERENDUM: ReferendumRow = {
     trackParams: referenda[1].trackParams,
 }
 
-export const BylineWithSubmitter: Story = {
-    render: () => <ReferendumByline r={REFERENDUM} chain={CHAIN} />,
-    play: async ({canvasElement}) => expect(canvasElement.querySelector('a[href^="/account/"]')).toHaveTextContent('Polaris Guild'),
-}
-
-export const BylineWithoutSubmitter: Story = {
-    render: () => <ReferendumByline r={{...REFERENDUM, submitter: null}} chain={CHAIN} />,
-    play: async ({canvas, canvasElement}) => {
-        await expect(canvasElement.querySelector('a[href^="/account/"]')).toBeNull()
-        await expect(canvas.getByText('—')).toBeInTheDocument()
-    },
-}
-
-export const BylineWithCountdown: Story = {
-    render: () => <ReferendumByline r={{...byIndex(6), submitter: person(0)} as unknown as ReferendumRow} chain={CHAIN} countdown={countdownOf(byIndex(6))} />,
+export const BylineStates: Story = {
+    render: () => (
+        <>
+            <Case label="with submitter" wide>
+                <ReferendumByline r={REFERENDUM} chain={CHAIN} />
+            </Case>
+            <Case label="without submitter" wide>
+                <ReferendumByline r={{...REFERENDUM, submitter: null}} chain={CHAIN} />
+            </Case>
+            <Case label="with countdown" wide>
+                <ReferendumByline r={{...byIndex(6), submitter: person(0)} as unknown as ReferendumRow} chain={CHAIN} countdown={countdownOf(byIndex(6))} />
+            </Case>
+        </>
+    ),
     play: async ({canvasElement}) => {
-        expect(canvasElement.querySelector('[data-slot=status-countdown]')?.firstElementChild).toHaveTextContent('Confirming')
-        expect(canvasElement.querySelector('[data-slot=referendum-countdown]')).toHaveTextContent('ends in 1d 20h')
+        const cells = [...canvasElement.querySelectorAll<HTMLElement>('[data-case] > .min-w-0')]
+        expectFits(...cells)
+        const [withSub, withoutSub, withCountdown] = cells
+        expect(withSub.querySelector('a[href^="/account/"]')).toHaveTextContent('Polaris Guild')
+        expect(withoutSub.querySelector('a[href^="/account/"]')).toBeNull()
+        expect(within(withoutSub).getByText('—')).toBeInTheDocument()
+        expect(withCountdown.querySelector('[data-slot=status-countdown]')?.firstElementChild).toHaveTextContent('Confirming')
+        expect(withCountdown.querySelector('[data-slot=referendum-countdown]')).toHaveTextContent('ends in 1d 20h')
     },
 }
 
-export const SplitGauge: Story = {
-    render: () => (
-        <>
-            <Case label="no votes">
-                <Gauge value={null} variant="split" />
-            </Case>
-            <Case label="all nay">
-                <Gauge value={0} variant="split" />
-            </Case>
-            <Case label="aye 37%">
-                <Gauge value={37} variant="split" />
-            </Case>
-            <Case label="all aye">
-                <Gauge value={100} variant="split" />
-            </Case>
-            <Case label="aye 62% under a 90% need">
-                <Gauge value={62} need={90} variant="split" />
-            </Case>
-            <Case label="aye 95% over a 90% need">
-                <Gauge value={95} need={90} variant="split" />
-            </Case>
-        </>
-    ),
-}
+const GAUGE_CASES: {label: string; value: number | null; need?: number; variant: 'split' | 'solid'; thin?: boolean}[] = [
+    {label: 'split no votes', value: null, variant: 'split'},
+    {label: 'split all nay', value: 0, variant: 'split'},
+    {label: 'split aye 37%', value: 37, variant: 'split'},
+    {label: 'split all aye', value: 100, variant: 'split'},
+    {label: 'split aye 62% under 90% need', value: 62, need: 90, variant: 'split'},
+    {label: 'split aye 95% over 90% need', value: 95, need: 90, variant: 'split'},
+    {label: 'split thin aye 62%', value: 62, need: 80, variant: 'split', thin: true},
+    {label: 'solid no issuance', value: null, variant: 'solid'},
+    {label: 'solid no support', value: 0, variant: 'solid'},
+    {label: 'solid support 3% under 4% need', value: 3, need: 4, variant: 'solid'},
+    {label: 'solid support 7% over 4% need', value: 7, need: 4, variant: 'solid'},
+    {label: 'solid support past 100%', value: 140, need: 50, variant: 'solid'},
+    {label: 'solid thin clamped edges', value: -10, need: 120, variant: 'solid', thin: true},
+]
 
-export const SolidGauge: Story = {
+export const GaugeVariants: Story = {
     render: () => (
         <>
-            <Case label="no support">
-                <Gauge value={0} variant="solid" />
-            </Case>
-            <Case label="support 3% under a 4% need">
-                <Gauge value={3} need={4} variant="solid" />
-            </Case>
-            <Case label="support 7% over a 4% need">
-                <Gauge value={7} need={4} variant="solid" />
-            </Case>
-            <Case label="support past 100%">
-                <Gauge value={140} need={50} variant="solid" />
-            </Case>
+            {GAUGE_CASES.map(({label, ...props}) => (
+                <Case key={label} label={label}>
+                    <Gauge {...props} />
+                </Case>
+            ))}
         </>
     ),
+    play: async ({canvasElement}) => {
+        const cells = [...canvasElement.querySelectorAll<HTMLElement>('[data-case] > .min-w-0')]
+        expectFits(...cells)
+        const shapes = cells.map(cell => {
+            const gauge = cell.querySelector<HTMLElement>('.rounded-full')!
+            const fill = gauge.querySelector<HTMLElement>('.bg-good, .bg-support')
+            const sep = gauge.querySelector<HTMLElement>('.bg-card')
+            const tick = gauge.querySelector<HTMLElement>('span')
+            return {
+                height: Math.round(gauge.getBoundingClientRect().height),
+                empty: gauge.querySelector('.bg-border') !== null,
+                fillWidth: fill?.style.width ?? null,
+                fillVariant: fill ? (fill.classList.contains('bg-good') ? 'split' : 'solid') : null,
+                sep: sep ? (sep.classList.contains('w-0.5') ? 'thin' : 'default') : null,
+                tickLeft: tick?.style.left ?? null,
+            }
+        })
+        expect(shapes).toEqual([
+            {height: 8, empty: true, fillWidth: null, fillVariant: null, sep: null, tickLeft: null},
+            {height: 8, empty: false, fillWidth: '0%', fillVariant: 'split', sep: null, tickLeft: null},
+            {height: 8, empty: false, fillWidth: '37%', fillVariant: 'split', sep: 'default', tickLeft: null},
+            {height: 8, empty: false, fillWidth: '100%', fillVariant: 'split', sep: null, tickLeft: null},
+            {height: 8, empty: false, fillWidth: '62%', fillVariant: 'split', sep: 'default', tickLeft: '90%'},
+            {height: 8, empty: false, fillWidth: '95%', fillVariant: 'split', sep: 'default', tickLeft: '90%'},
+            {height: 4, empty: false, fillWidth: '62%', fillVariant: 'split', sep: 'thin', tickLeft: '80%'},
+            {height: 8, empty: true, fillWidth: null, fillVariant: null, sep: null, tickLeft: null},
+            {height: 8, empty: false, fillWidth: '0%', fillVariant: 'solid', sep: null, tickLeft: null},
+            {height: 8, empty: false, fillWidth: '3%', fillVariant: 'solid', sep: null, tickLeft: '4%'},
+            {height: 8, empty: false, fillWidth: '7%', fillVariant: 'solid', sep: null, tickLeft: '4%'},
+            {height: 8, empty: false, fillWidth: '100%', fillVariant: 'solid', sep: null, tickLeft: '50%'},
+            {height: 4, empty: false, fillWidth: '0%', fillVariant: 'solid', sep: null, tickLeft: '100%'},
+        ])
+    },
 }
 
 // a figure reads green once it meets its need, red short of it, and grey with nothing to measure
@@ -253,6 +343,9 @@ export const EveryThresholdOutcome: Story = {
         <>
             <Case label="approval passing">
                 <ThresholdBar label="Approval" variant="split" part={895n} whole={1000n} need={84.1} foot={<span>aye 5.09M</span>} />
+            </Case>
+            <Case label="approval meeting need">
+                <ThresholdBar label="Approval" variant="split" part={500n} whole={1000n} need={50} />
             </Case>
             <Case label="approval failing">
                 <ThresholdBar label="Approval" variant="split" part={596n} whole={1000n} need={90} />
@@ -266,6 +359,9 @@ export const EveryThresholdOutcome: Story = {
             <Case label="support passing">
                 <ThresholdBar label="Support" variant="solid" part={74n} whole={1000n} need={3.6} />
             </Case>
+            <Case label="support at zero need">
+                <ThresholdBar label="Support" variant="solid" part={0n} whole={1000n} need={0} />
+            </Case>
             <Case label="support failing">
                 <ThresholdBar label="Support" variant="solid" part={27n} whole={1000n} need={3.9} />
             </Case>
@@ -277,22 +373,27 @@ export const EveryThresholdOutcome: Story = {
             </Case>
         </>
     ),
-    play: async ({canvas}) => {
+    play: async ({canvas, canvasElement}) => {
+        expectFits(...canvasElement.querySelectorAll<HTMLElement>('[data-case] > .min-w-0'))
         const figures = canvas.getAllByText(/^need /).map(need => need.parentElement!)
         await expect(figures.map(figure => figure.textContent)).toEqual([
             '89.50% need 84.10%',
+            '50.00% need 50.00%',
             '59.60% need 90.00%',
             '— need 100.00%',
             '99.99% need 84.10%',
             '7.40% need 3.60%',
+            '0.00% need 0.00%',
             '2.70% need 3.90%',
             '<0.01% need 0.50%',
             '— need 0.50%',
         ])
         await expect(figures.map(figure => figure.firstElementChild!.className)).toEqual([
             'text-good',
+            'text-good',
             'text-destructive',
             'text-muted-foreground',
+            'text-good',
             'text-good',
             'text-good',
             'text-destructive',
@@ -335,6 +436,9 @@ export const TrackSlots: Story = {
                 <Case label="exact slot cap">
                     <TrackDeciding refs={ten} max={MAX_TRACK_SLOTS} ss58={CHAIN.ss58} />
                 </Case>
+                <Case label="partial under large cap">
+                    <TrackDeciding refs={two} max={20} ss58={CHAIN.ss58} />
+                </Case>
                 <Case label="overflow past slot cap">
                     <TrackDeciding refs={twelve} max={20} ss58={CHAIN.ss58} />
                 </Case>
@@ -342,6 +446,7 @@ export const TrackSlots: Story = {
         )
     },
     play: async ({canvasElement, userEvent}) => {
+        expectFits(...canvasElement.querySelectorAll<HTMLElement>('[data-case] > .min-w-0'))
         const items = [...canvasElement.querySelectorAll('[data-slot=track-deciding]')]
         const shape = (el: Element) => ({
             text: el.querySelector('[data-slot=track-deciding-count]')!.textContent,
@@ -356,15 +461,32 @@ export const TrackSlots: Story = {
             {text: `2 / ${MAX_TRACK_SLOTS}`, dots: [...Array(MAX_TRACK_SLOTS - 2).fill('idle'), 'used', 'used']},
             {text: `2 / ${MAX_TRACK_SLOTS}`, dots: ['used', 'used', ...Array(MAX_TRACK_SLOTS - 2).fill('idle')]},
             {text: `${MAX_TRACK_SLOTS} / ${MAX_TRACK_SLOTS}`, dots: Array(MAX_TRACK_SLOTS).fill('used')},
+            {text: '2 / 20', dots: [...Array(MAX_TRACK_SLOTS - 2).fill('idle'), 'used', 'used']},
             {text: `${MAX_TRACK_SLOTS + 2} / 20`, dots: Array(MAX_TRACK_SLOTS).fill('used')},
         ])
-        const lastDot = items[6].querySelectorAll('[data-slot=track-slot-used]')[MAX_TRACK_SLOTS - 1]
+
+        const idleCount = items[1].querySelector('[data-slot=track-deciding-count]')!
+        await userEvent.hover(idleCount)
+        expect(idleCount.getAttribute('aria-describedby')).toBeNull()
+        expect(within(document.body).queryByRole('tooltip')).toBeNull()
+        await userEvent.unhover(idleCount)
+
+        const activeCount = items[3].querySelector('[data-slot=track-deciding-count]')!
+        await userEvent.hover(activeCount)
+        const countTip = await within(document.body).findByRole('tooltip')
+        expect([...countTip.querySelectorAll('a')].map(a => a.textContent)).toEqual(['#1 · Proposal 1', '#2 · Proposal 2'])
+        await userEvent.unhover(activeCount)
+        await waitFor(() => expect(within(document.body).queryByRole('tooltip')).toBeNull())
+
+        const lastDot = items[7].querySelectorAll('[data-slot=track-slot-used]')[MAX_TRACK_SLOTS - 1]
         await userEvent.hover(lastDot)
         const tip = await within(document.body).findByRole('tooltip')
         expect([...tip.querySelectorAll('a')].map(a => a.textContent)).toEqual(['#10 · Proposal 10', '#11 · Proposal 11', '#12 · Proposal 12'])
         await userEvent.unhover(lastDot)
     },
 }
+
+const BARE_SUBMITTER = person(2)
 
 export const TrackPhaseCounts: Story = {
     render: () => (
@@ -374,23 +496,35 @@ export const TrackPhaseCounts: Story = {
                 refs={[
                     makeOngoing(30, {title: null, decidingSince: null, inQueue: true, submitter: null}),
                     makeOngoing(31, {decidingSince: null, inQueue: true, submitter: person(0)}),
+                    makeOngoing(32, {decidingSince: null, inQueue: true, submitter: BARE_SUBMITTER}),
                 ]}
                 ss58={CHAIN.ss58}
             />
         </div>
     ),
     play: async ({canvasElement, userEvent}) => {
-        expect(canvasElement.querySelector('[data-slot=track-phase-count]')).toHaveTextContent('2')
+        const empty = canvasElement.querySelector('.flex > span:first-child')!
+        expect(empty).toHaveTextContent('0')
+        expect(empty).toHaveClass('text-dim')
+        expect(empty.getAttribute('data-slot')).toBeNull()
+        await userEvent.hover(empty)
+        expect(empty.getAttribute('aria-describedby')).toBeNull()
+        expect(within(document.body).queryByRole('tooltip')).toBeNull()
+        await userEvent.unhover(empty)
+
         const active = canvasElement.querySelector('[data-slot=track-phase-count]')!
+        expect(active).toHaveTextContent('3')
         await userEvent.hover(active)
         const tip = await within(document.body).findByRole('tooltip')
         expect([...tip.querySelectorAll('a')].map(a => [a.textContent, a.getAttribute('href')])).toEqual([
             ['#30 · [Big Spender] Referendum #30', '/referendum/30'],
             ['#31 · Proposal 31', '/referendum/31'],
+            ['#32 · Proposal 32', '/referendum/32'],
         ])
         expect([...tip.querySelectorAll('a')].map(a => a.nextElementSibling!.textContent)).toEqual([
             'Queueing',
             'Proposer: Polaris Guild · Queueing',
+            `Proposer: ${shortAddr(ss58Encode(BARE_SUBMITTER.id, CHAIN.ss58))} · Queueing`,
         ])
         await userEvent.unhover(active)
     },

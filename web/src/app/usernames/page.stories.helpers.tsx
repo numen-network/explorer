@@ -76,8 +76,36 @@ export const EVERY_AUTHORITY: Authority[] = [
     authority('maxed', person(1), {allocation: INT_MAX, usernameCount: INT_MAX}),
 ]
 
-const filterUsernames = (list: Username[], where?: {status_eq?: string; suffix_eq?: string}) =>
-    list.filter(u => (where?.status_eq == null || u.status === where.status_eq) && (where?.suffix_eq == null || u.suffix === where.suffix_eq))
+interface UsernameWhere {
+    status_eq?: string
+    suffix_eq?: string
+    owner?: {id_eq?: string}
+    AND?: {OR?: ({id_containsInsensitive?: string} | {owner?: {OR?: {identityDisplay_containsInsensitive?: string}[]}})[]}
+}
+
+const filterUsernames = (list: Username[], where?: UsernameWhere) =>
+    list.filter(u => {
+        if (where?.status_eq != null && u.status !== where.status_eq) return false
+        if (where?.suffix_eq != null && u.suffix !== where.suffix_eq) return false
+        if (where?.owner?.id_eq != null && u.owner.id !== where.owner.id_eq) return false
+        if (where?.AND?.OR) {
+            const matched = where.AND.OR.some(clause => {
+                if ('id_containsInsensitive' in clause && clause.id_containsInsensitive != null) {
+                    return u.id.toLowerCase().includes(clause.id_containsInsensitive.toLowerCase())
+                }
+                if ('owner' in clause && clause.owner?.OR) {
+                    return clause.owner.OR.some(
+                        oc =>
+                            oc.identityDisplay_containsInsensitive != null &&
+                            ((u.owner as {identityDisplay?: string | null}).identityDisplay ?? '').toLowerCase().includes(oc.identityDisplay_containsInsensitive.toLowerCase())
+                    )
+                }
+                return false
+            })
+            if (!matched) return false
+        }
+        return true
+    })
 
 export const usernamesPageStory = (
     rows: Username[],
@@ -101,8 +129,8 @@ export const usernamesPageStory = (
 ) =>
     pageStory(
         {
-            usernames: ({where, limit, offset}: {where?: {status_eq?: string; suffix_eq?: string}; limit?: number; offset?: number}) => paged(filterUsernames(rows, where))({limit, offset}),
-            usernamesConnection: ({where}: {where?: {status_eq?: string; suffix_eq?: string}}) => ({totalCount: filterUsernames(rows, where).length}),
+            usernames: ({where, limit, offset}: {where?: UsernameWhere; limit?: number; offset?: number}) => paged(filterUsernames(rows, where))({limit, offset}),
+            usernamesConnection: ({where}: {where?: UsernameWhere}) => ({totalCount: filterUsernames(rows, where).length}),
             usernameAuthorities: ({where, limit, offset}: {where?: Record<string, unknown>; limit?: number; offset?: number}) =>
                 paged(where && Object.keys(where).length > 0 && matchedAuthorities ? matchedAuthorities : authorities)({limit, offset}),
             usernameAuthoritiesConnection: ({where}: {where?: Record<string, unknown>}) => ({

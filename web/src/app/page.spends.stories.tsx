@@ -1,11 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {PEOPLE} from '../../../mock/fixtures.js'
-import {SPEND_STATUSES, spend, spendsInEveryState} from '../../../mock/fixtures/governance.js'
+import {HEAD, PEOPLE} from '../../../mock/fixtures.js'
+import {spend} from '../../../mock/fixtures/governance.js'
 import {expectDotsBetweenFacts} from '../../.storybook/fit'
 import {pageMeta, pageStory} from '../../.storybook/page'
 import Home from './page'
-import {NEAREST, UPCOMING, UPCOMING_SPENDS, expectLevel, home, listCard, listRows, many, strips, viewAll} from './page.stories.helpers'
+import {NEAREST, UPCOMING, UPCOMING_SPENDS, expectLevel, expectReferendaFit, home, listCard, listRows, many, strips, viewAll} from './page.stories.helpers'
 
 export default {title: 'Pages/Home/Spends', ...pageMeta(Home)}
 
@@ -34,38 +34,75 @@ export const One: StoryObj = {
 
 export const Many: StoryObj = {
     ...spendsTab([0, 1, 2, 3, 4].map(n => titled(n, 'Paid'))),
-    play: async ({canvasElement}) => expect(listRows(canvasElement, 'Governance')).toHaveLength(5),
-}
-
-// one row per status a spend can last have raised, each read as its state at the indexed head
-export const ViewAll: StoryObj = {...spendsTab([spend(0, 'Paid')]), play: async ({canvasElement}) => expect(viewAll(canvasElement, 'Governance')).toHaveAttribute('href', '/treasury')}
-
-export const EveryStatus: StoryObj = {
-    ...spendsTab(SPEND_STATUSES.map((status, i) => titled(i, status))),
-    play: async ({canvasElement}) => expect(badges(canvasElement)).toEqual(['Approved', 'Paid', 'Voided', 'Claimable', 'Paid', 'Voided', 'Failed', 'Expired']),
-}
-
-// one row per state, the asset spends told apart by their bounds against the indexed head
-export const EveryState: StoryObj = {
-    ...spendsTab(spendsInEveryState()),
-    play: async ({canvasElement}) => expect(badges(canvasElement)).toEqual(['Approved', 'Pending', 'Claimable', 'Expired', 'Paid', 'Failed', 'Voided']),
-}
-
-// with no referendum on record the row names the spend itself and links to the treasury list
-export const NoReferendum: StoryObj = {
-    ...spendsTab([spend(1, 'Awarded', {referendum: null})]),
     play: async ({canvasElement}) => {
-        const [row] = listRows(canvasElement, 'Governance')
-        expect(within(row).getByText('Treasury spend #1')).toBeVisible()
-        expect(within(row).getByRole('link', {name: '#1'})).toHaveAttribute('href', '/treasury')
-        expect(within(row).queryByText(/^Referendum/)).toBeNull()
+        expect(listRows(canvasElement, 'Governance')).toHaveLength(5)
+        expect(viewAll(canvasElement, 'Governance')).toHaveAttribute('href', '/treasury')
     },
 }
 
-// an untitled referendum leaves the spend to name itself
-export const UntitledReferendum: StoryObj = {
-    ...spendsTab([titled(2, 'Paid', null)]),
-    play: async ({canvasElement}) => expect(within(listRows(canvasElement, 'Governance')[0]).getByText('Treasury spend #2')).toBeVisible(),
+// every status, exact head-bound edge, and SpendProcessed paidAt branch mapped to its state at HEAD
+const everyState = [
+    titled(0, 'SpendApproved'),
+    titled(1, 'Awarded'),
+    titled(2, 'Removed'),
+    titled(3, 'AssetSpendApproved', 'Grant number 3', {validFrom: HEAD + 1, expireAt: HEAD + 100}),
+    titled(4, 'AssetSpendApproved', 'Grant number 4', {validFrom: HEAD, expireAt: HEAD + 1}),
+    titled(5, 'AssetSpendApproved', 'Grant number 5', {validFrom: HEAD - 100, expireAt: HEAD}),
+    titled(6, 'Paid'),
+    titled(7, 'PaymentFailed'),
+    titled(8, 'AssetSpendVoided'),
+    titled(9, 'SpendProcessed', 'Grant number 9', {paidAt: HEAD - 10}),
+    titled(10, 'SpendProcessed', 'Grant number 10', {paidAt: null}),
+]
+
+export const EveryState: StoryObj = {
+    ...spendsTab(everyState),
+    play: async ({canvasElement}) => {
+        const rows = listRows(canvasElement, 'Governance')
+        expect(badges(canvasElement)).toEqual(['Approved', 'Paid', 'Voided', 'Pending', 'Claimable', 'Expired', 'Paid', 'Failed', 'Voided', 'Paid', 'Expired'])
+        expect(within(rows[0]).getByText('Local')).toBeVisible()
+        expect(within(rows[3]).getByText('Spend')).toBeVisible()
+    },
+}
+
+// without a referendum the row names itself and links to /treasury; an untitled referendum still links to it
+export const ReferendumFallbacks: StoryObj = {
+    ...spendsTab([spend(1, 'Awarded', {referendum: null}), titled(2, 'Paid', null)]),
+    play: async ({canvasElement}) => {
+        const [noRef, untitled] = listRows(canvasElement, 'Governance')
+        expect(within(noRef).getByText('Treasury spend #1')).toBeVisible()
+        expect(within(noRef).getByRole('link', {name: '#1'})).toHaveAttribute('href', '/treasury')
+        expect(within(noRef).getByText('Local')).toBeVisible()
+        expect(within(noRef).queryByText(/^Referendum/)).toBeNull()
+        expect(within(untitled).getByText('Treasury spend #2')).toBeVisible()
+        expect(within(untitled).getByRole('link', {name: '#2'})).toHaveAttribute('href', '/referendum/102')
+        expect(within(untitled).getByText('Spend')).toBeVisible()
+        expect(within(untitled).getByRole('link', {name: '#102'})).toHaveAttribute('href', '/referendum/102')
+    },
+}
+
+const extremeSpends = [
+    spend(123_456, 'AssetSpendApproved', {
+        amount: '199999999999999999999999',
+        validFrom: HEAD - 600,
+        expireAt: HEAD + 10_000,
+        beneficiary: PEOPLE[7],
+        referendum: {index: 123_456, title: 'Fund the multi-year protocol security audit and continuous formal verification program across every pallet'},
+    }),
+    spend(123_455, 'SpendApproved', {
+        amount: '987654321000000000000000000',
+        beneficiary: PEOPLE[8],
+        referendum: null,
+    }),
+]
+
+// the widest amount, title, and beneficiary name a home spend row carries
+export const Extremes: StoryObj = {
+    ...spendsTab(extremeSpends),
+    play: async ({canvasElement}) => {
+        expectReferendaFit(canvasElement)
+        expectDotsBetweenFacts(listCard(canvasElement, 'Governance'))
+    },
 }
 
 // the strips sit over the spends as they do over the referenda, and side by side both spends still fit

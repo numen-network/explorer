@@ -43,6 +43,9 @@ interface Scene {
     evmChainId?: number
     // the runtime of the newest indexed block
     specVersion?: number
+    difficulty?: string
+    tokens?: {id: string; [key: string]: unknown}[]
+    contracts?: string[]
 }
 
 // what the deadline strips read, the ongoing referenda and the spends and bounties already cut to the window
@@ -87,7 +90,7 @@ const close = (d: Day) => ({difficulty: d.difficultyClose, issuanceTotal: d.issu
 
 const cumTotal = (w: Window) => BigInt(Math.max(w[0], w[1], w[2]))
 
-export function home({head, best = head, finalized = Math.max(0, head - 5), days, objects = [], transfers = [], evmTxs = [], referendums = [], spends = [], upcoming = {}, validators = 4, windows = {}, sessionLength = chainInfo.sessionLength, evmChainId = chainInfo.evmChainId, specVersion = FRONTIER_SPEC}: Scene) {
+export function home({head, best = head, finalized = Math.max(0, head - 5), days, objects = [], transfers = [], evmTxs = [], referendums = [], spends = [], upcoming = {}, validators = 4, windows = {}, sessionLength = chainInfo.sessionLength, evmChainId = chainInfo.evmChainId, specVersion = FRONTIER_SPEC, difficulty, tokens = [], contracts = []}: Scene) {
     const counts = {...windowsOf(days), ...windows}
     const headSigned = cumTotal(counts.extrinsics)
     const headTransfers = cumTotal(counts.transfers)
@@ -118,7 +121,7 @@ export function home({head, best = head, finalized = Math.max(0, head - 5), days
             return [
                 block(head, {
                     timestamp: head > 0 ? new Date().toISOString() : null,
-                    difficulty: days.at(-1)?.difficultyClose ?? '3600000000',
+                    difficulty: difficulty ?? days.at(-1)?.difficultyClose ?? '3600000000',
                     specVersion,
                     cumExtrinsicsSigned: String(headSigned),
                     cumTransfers: String(headTransfers),
@@ -135,6 +138,14 @@ export function home({head, best = head, finalized = Math.max(0, head - 5), days
         meshTopologies: objects.length ? [{id: PROTOCOL, faceCount: 8}] : [],
         transfers,
         evmTransactions: evmTxs,
+        tokens: ({where = {}}: {where?: {id_in?: string[]}}) => {
+            const ids = where.id_in?.map(id => id.toLowerCase())
+            return ids ? tokens.filter(t => ids.includes(t.id.toLowerCase())) : tokens
+        },
+        evmAddresses: ({where = {}}: {where?: {id_in?: string[]}}) => {
+            const ids = where.id_in?.map(id => id.toLowerCase())
+            return contracts.filter(id => !ids || ids.includes(id.toLowerCase())).map(id => ({id}))
+        },
         referendums: ({where = {}}: {where?: Where}) => (where.status_eq === 'Ongoing' ? (upcoming.ongoing ?? []) : referendums),
         referendumsConnection: {totalCount: referendums.length},
         treasurySpends: ({where = {}}: {where?: Where}) => (where.validFrom_gt != null ? (upcoming.spendsValid ?? []) : where.expireAt_gt != null ? (upcoming.spendsExpire ?? []) : spends),
@@ -169,14 +180,14 @@ const manyTransfers = [
 ]
 
 // DAILY rolls with the clock, so the chip the story checks reads a fixed window
-const NDEX = {id: evmAddress(1000), symbol: 'NDEX', decimals: 18}
+export const NDEX = {id: evmAddress(1000), symbol: 'NDEX', decimals: 18}
 const NDEX_LP = {id: evmAddress(1001), symbol: 'NDEX-LP', decimals: 18}
-const SENDER = evmAddress(0)
-const PAIR = evmAddress(30)
-const coin = (token: typeof NDEX, from: string, n: number) => ({from, amount: units(n, token.decimals), token})
-const native = (from: string, to: string, amount: string, revive = false) => ({amount, from: {id: evmMappedAccount(from, revive)}, to: {id: evmMappedAccount(to, revive)}})
+export const SENDER = evmAddress(0)
+export const PAIR = evmAddress(30)
+export const coin = (token: typeof NDEX, from: string, n: number) => ({from, amount: units(n, token.decimals), token})
+export const native = (from: string, to: string, amount: string, revive = false) => ({amount, from: {id: evmMappedAccount(from, revive)}, to: {id: evmMappedAccount(to, revive)}})
 // the sender's token and native transfers, as the home query asks for them
-const legs = (height: number, index: number, tokens: object[], natives: object[] = []) => ({tokenTransfers: tokens, extrinsic: {id: squidId(height, index + 1), transfers: natives}})
+export const legs = (height: number, index: number, tokens: object[], natives: object[] = []) => ({tokenTransfers: tokens, extrinsic: {id: squidId(height, index + 1), transfers: natives}})
 
 // adding liquidity, removing it, a payment, a deployment and a reverted call, newest first
 const manyEvm = [

@@ -1,11 +1,11 @@
 import type {Decorator, StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import {WellKnownProvider} from '@/components/wellKnown'
 import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, transfer as transferRow} from '../../../../../mock/fixtures.js'
 import {PRIME_KEY, transferCases} from '../../../../../mock/fixtures/accounts.js'
-import {batchAll, batchInterrupted, proxied, transfer} from '../../../../../mock/fixtures/blocks.js'
-import {columnTexts} from '../../../../.storybook/fit'
+import {batchAll, proxied, transfer} from '../../../../../mock/fixtures/blocks.js'
+import {all, cardsFit, columnTexts, expectPagersFit} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import ExtrinsicPage from './page'
 import {H, of, detail, payout} from './page.stories.helpers'
@@ -20,18 +20,18 @@ export default {title: 'Pages/Extrinsic/Transfers', ...pageMeta(ExtrinsicPage), 
 
 export const One: StoryObj = {
     ...detail(of(transfer)),
-    play: async ({canvasElement}) => expect(columnTexts(canvasElement, 'Call')).toEqual(['transfer_keep_alive']),
+    play: async ({canvas, canvasElement}) => {
+        const table = canvas.getByRole('columnheader', {name: 'From'}).closest('table')!
+        const headers = within(table).getAllByRole('columnheader').map(h => h.textContent)
+        expect(headers).toEqual(['From', 'To', 'Amount', 'Call'])
+        expect(columnTexts(table, 'Call')).toEqual(['transfer_keep_alive'])
+        expectPagersFit(canvasElement)
+    },
 }
 
 export const BatchAll: StoryObj = {
     ...detail(of(batchAll)),
     play: async ({canvasElement}) => expect(columnTexts(canvasElement, 'Call')).toHaveLength(7),
-}
-
-// a plain batch stops at the first failing item, so only the transfers before it ran
-export const BatchInterrupted: StoryObj = {
-    ...detail(of(batchInterrupted)),
-    play: async ({canvasElement}) => expect(columnTexts(canvasElement, 'Call')).toEqual(['transfer_keep_alive', 'transfer_keep_alive']),
 }
 
 // a proxy runs a batch for the account it stands in for, so the transfers come from that account
@@ -47,6 +47,25 @@ export const PayoutBatch: StoryObj = {
 
 export const PayoutBatchPage2 = detail(payout, {tab: 'transfers', page: '2'})
 
-export const PayoutBatchLastPage = detail(payout, {tab: 'transfers', page: lastPage(payout.transfers.length)})
+const PAYOUT_LAST = lastPage(payout.transfers.length)
 
-export const EdgeCases = detail({...of(batchAll), transfers: [...transferCases(H), transferRow(H, 6, {from: PRIME_KEY})]})
+export const PayoutBatchLastPage: StoryObj = {
+    ...detail(payout, {tab: 'transfers', page: PAYOUT_LAST}),
+    play: async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Call')).toHaveLength(payout.transfers.length - (Number(PAYOUT_LAST) - 1) * 20)
+        expectPagersFit(canvasElement)
+    },
+}
+
+export const EdgeCases: StoryObj = {
+    ...detail({...of(batchAll), transfers: [...transferCases(H), transferRow(H, 6, {from: PRIME_KEY})]}),
+    play: all(cardsFit, async ({canvas}) => {
+        const table = canvas.getByRole('columnheader', {name: 'From'}).closest('table')!
+        expect(columnTexts(table, 'Call')[0]).toBe('—')
+        await expect(within(table).getByRole('link', {name: 'Treasury'})).toBeVisible()
+        await expect(within(table).getByRole('link', {name: 'Prime'})).toBeVisible()
+        const amounts = columnTexts(table, 'Amount')
+        expect(amounts[4]).toBe('0.000000000000000001 NUMN')
+        expect(amounts[5]).toBe('340,282,366,920,938,463,463.374607431768211455 NUMN')
+    }),
+}

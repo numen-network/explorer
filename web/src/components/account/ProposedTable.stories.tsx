@@ -16,21 +16,47 @@ const table = (rows: ProposedRow[]) => (
     </Card>
 )
 
-export const Empty: Story = {render: () => table([])}
-
-// held on an open referendum, claimable, kept for good after a rejection, slashed by a kill, refunded, and a referendum without a title
-export const EveryRefund: Story = {
-    render: () => table(EVERY_REFUND),
-    play: async ({canvasElement}) => {
-        expect(columnTexts(canvasElement, 'Referendum')).toEqual(['#9 · Referendum 9 title', '#8 · Referendum 8 title', '#7', '#4 · Referendum 4 title', '#1 · Referendum 1 title'])
-        expect(columnTexts(canvasElement, 'Deposit')).toEqual(['SubmissionDecision', 'SubmissionDecision', 'Submission', 'SubmissionDecision', 'Decision'])
-        expect(columnTexts(canvasElement, 'Amount')).toEqual(['5 NUMN1,000 NUMN', '5 NUMN1,000 NUMN', '5 NUMN', '5 NUMN1,000 NUMN', '1,000 NUMN'])
-        expect(columnTexts(canvasElement, 'Refund')).toEqual(['——', 'RefundableRefundable', 'Never refunded', '#991,000 · Slashed#991,000 · Slashed', '#980,000 · Refunded'])
-    },
+export const Empty: Story = {
+    render: () => table([]),
+    play: async ({canvasElement}) => expect(canvasElement.querySelector('tbody td')!.textContent).toBe('No referenda yet.'),
 }
 
-// a track reads by its chain name split at the underscores
-export const TrackLabels: Story = {
-    render: () => table(['root', 'treasurer', 'big_spender'].map((name, i) => proposal(3 - i, 'Ongoing', [proposalDeposit('Submission')], {track: {name}}))),
-    play: async ({canvasElement}) => expect(columnTexts(canvasElement, 'Track')).toEqual(['Root', 'Treasurer', 'Big Spender']),
+// every deposit/refund outcome across Ongoing, Approved, Rejected, Cancelled, TimedOut and Killed,
+// untitled referendum, and snake_case track labels
+const ROWS: ProposedRow[] = [
+    {...EVERY_REFUND[0], track: {name: 'root'}},
+    EVERY_REFUND[1],
+    EVERY_REFUND[2],
+    proposal(6, 'Cancelled', [proposalDeposit('Submission')]),
+    proposal(5, 'TimedOut', [proposalDeposit('Submission'), proposalDeposit('Decision')]),
+    EVERY_REFUND[3],
+    EVERY_REFUND[4],
+]
+
+export const EveryRefund: Story = {
+    render: () => table(ROWS),
+    play: async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Referendum')).toEqual([
+            '#9 · Referendum 9 title',
+            '#8 · Referendum 8 title',
+            '#7',
+            '#6 · Referendum 6 title',
+            '#5 · Referendum 5 title',
+            '#4 · Referendum 4 title',
+            '#1 · Referendum 1 title',
+        ])
+        expect(columnTexts(canvasElement, 'Track')).toEqual(['Root', 'Small Spender', 'Small Spender', 'Small Spender', 'Small Spender', 'Treasurer', 'Big Spender'])
+        expect(columnTexts(canvasElement, 'Status')).toEqual(['Confirming', 'Approved', 'Rejected', 'Cancelled', 'Timed out', 'Killed', 'Approved'])
+        expect(columnTexts(canvasElement, 'Deposit')).toEqual(['SubmissionDecision', 'SubmissionDecision', 'Submission', 'Submission', 'SubmissionDecision', 'SubmissionDecision', 'Decision'])
+        expect(columnTexts(canvasElement, 'Amount')).toEqual(['5 NUMN1,000 NUMN', '5 NUMN1,000 NUMN', '5 NUMN', '5 NUMN', '5 NUMN1,000 NUMN', '5 NUMN1,000 NUMN', '1,000 NUMN'])
+        expect(columnTexts(canvasElement, 'Refund')).toEqual([
+            '——',
+            'RefundableRefundable',
+            'Never refunded',
+            'Refundable',
+            'Never refundedRefundable',
+            '#991,000 · Slashed#991,000 · Slashed',
+            '#980,000 · Refunded',
+        ])
+    },
 }

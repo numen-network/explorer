@@ -1,6 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
 import {expect, within} from 'storybook/test'
+import {shortHash} from '@/lib/format'
 import {evmAddress, token, tokenTransfer, UINT256_MAX, units, WTMR, ZERO_ADDRESS} from '../../../../mock/fixtures/evm.js'
 import {HEAD, rows} from '../../../../mock/fixtures.js'
 import {all, cardsFit, columnTexts, expectPagersFit, poisonedRows} from '../../../.storybook/fit'
@@ -74,7 +75,10 @@ export const Many: StoryObj = {
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('A total of 48,311 ERC20 transfers')).toBeVisible()
         const table = canvas.getByRole('columnheader', {name: 'Token'}).closest('table')!
-        expect(columnTexts(table, 'Token').slice(0, 4)).toEqual(['wWTMR', 'oUSD', 'PLRS', 'wWTMR'])
+        expect(columnTexts(table, 'Token')).toEqual(['wWTMR', 'oUSD', 'PLRS', 'wWTMR', shortHash(BARE_TOKEN.id)])
+        expect(columnTexts(table, 'Amount')[4]).toBe('12,345')
+        await expect(canvas.getByText('Latest 10,000')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
         expectPagersFit(canvasElement)
     }),
 }
@@ -155,17 +159,36 @@ export const FilteredEmpty: StoryObj = {
     }),
 }
 
+// exact 10,000 total stays uncapped without the Latest 10,000 notice
 export const Pagination: StoryObj = {
     ...transfersStory({
         tokenTransfers: rows(20, (h: number, i: number) => tokenTransfer([WTMR, ORBIT_TOKEN, POLARIS_TOKEN][i % 3], h, i)),
-        counts: {erc20: 454},
+        counts: {erc20: 10_000},
         searchParams: {...ERC20_TAB, page: '2'},
     }),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('A total of 10,000 ERC20 transfers')).toBeVisible()
         await expect(canvas.getByRole('link', {name: 'page 2', current: 'page'})).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
+        await expect(canvas.queryByText(/^Latest /)).toBeNull()
         const pages = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
         expect(pages.length).toBeGreaterThan(0)
         for (const a of pages) expect(params(a)).toMatchObject({tab: 'erc20'})
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...transfersStory({
+        tokenTransfers: [],
+        counts: {erc20: 40},
+        searchParams: {...ERC20_TAB, page: '5'},
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('A total of 40 ERC20 transfers')).toBeVisible()
+        await expect(canvas.getByText('No transfers yet.')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 2'})).toBeVisible()
+        expect(canvasElement.querySelector('[data-slot=pagination] [aria-current="page"]')).toBeNull()
         expectPagersFit(canvasElement)
     }),
 }
@@ -186,5 +209,6 @@ export const Extremes: StoryObj = {
     play: all(cardsFit, async ({canvas}) => {
         const table = canvas.getByRole('columnheader', {name: 'Amount'}).closest('table')!
         expect(columnTexts(table, 'Amount')).toEqual(['115,792,089,237,316,195,423,570,985,008,687,907,853,269,984,665,640,564,039,457,584,007,913,129,639,935'])
+        expect(columnTexts(table, 'Token')).toEqual([shortHash(BARE_TOKEN.id)])
     }),
 }

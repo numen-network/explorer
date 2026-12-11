@@ -4,7 +4,7 @@ import {expect, waitFor, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
 import {chainInfo, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {counted, listed, proposal, step} from '../../../../mock/fixtures/governance.js'
-import {all, axesLegible, cardsFit, expectFits, expectInContentBox, expectNoHangingDots, expectTimesFit, filterOptions, type Play} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, expectFits, expectInContentBox, expectNoHangingDots, expectPagersFit, expectTimesFit, filterOptions, type Play} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
 
@@ -65,27 +65,77 @@ const failedEnactment = {
     timeline: byIndex(10).timeline.map((s: {name: string}) => (s.name === 'Scheduler.Dispatched' ? {...s, error: 'Treasury.InsufficientPermission'} : s)),
     enactmentResult: {__kind: 'Err', value: 'Treasury.InsufficientPermission'},
 }
+const callUnavailable = {
+    ...byIndex(0),
+    id: '26',
+    index: 26,
+    timeline: byIndex(0).timeline.map((s: {name: string}) => (s.name === 'Scheduler.Dispatched' ? step('Scheduler.CallUnavailable', 597_280, 0) : s)),
+    enactmentStatus: 'CallUnavailable',
+    enactmentResult: null,
+}
+const overweight = {
+    ...byIndex(0),
+    id: '27',
+    index: 27,
+    timeline: byIndex(0).timeline.map((s: {name: string}) => (s.name === 'Scheduler.Dispatched' ? step('Scheduler.PermanentlyOverweight', 597_280, 0) : s)),
+    enactmentStatus: 'PermanentlyOverweight',
+    enactmentResult: null,
+}
+const unnoted = {
+    ...byIndex(9),
+    id: '30',
+    index: 30,
+    title: 'Unnoted lookup',
+    proposalPallet: null,
+    proposalMethod: null,
+    proposalCalls: null,
+    proposalPayouts: 0,
+    proposalAmount: null,
+}
 
-const PHASES = ['Approved', 'Approved · Exec failed', 'Awaiting deposit', 'Cancelled', 'Confirming', 'Deciding', 'Executed', 'Killed', 'Preparing', 'Queueing', 'Rejected', 'Timed out']
+const PHASES = [
+    'Approved',
+    'Approved · Call unavailable',
+    'Approved · Exec failed',
+    'Approved · Permanently overweight',
+    'Awaiting deposit',
+    'Cancelled',
+    'Confirming',
+    'Deciding',
+    'Executed',
+    'Killed',
+    'Preparing',
+    'Queueing',
+    'Rejected',
+    'Timed out',
+]
 
 const statusLabelOf = (el: Element) =>
     el.matches('[data-slot=status-split]') ? `${el.firstElementChild!.textContent} · ${el.lastElementChild!.textContent}` : (el.firstElementChild ?? el).textContent!
 
-// every curated phase plus queued, awaiting-enactment and failed referenda,
-// a four-tranche grant counting payouts after the total, a description
+// every phase including enactment failures, a four-tranche grant counting payouts
+// after the total, an unnoted lookup with no amount or method, a description
 // behind its icon and a byline with no submitter
 export const EveryCase: StoryObj = {
-    ...referendaTab([unsigned, staged, queued, awaitingEnactment, failedEnactment, ...referenda]),
+    ...referendaTab([unsigned, staged, queued, awaitingEnactment, failedEnactment, callUnavailable, overweight, unnoted, ...referenda]),
     play: all(async ({canvas, canvasElement}) => {
         const bylines = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(title => title.closest('[data-slot=card]')!.querySelector('[data-slot=separator] + div')!)
         expect([...new Set(bylines.map(byline => statusLabelOf(byline.lastElementChild!)))].sort()).toEqual(PHASES)
         await expect(canvas.getByText('· 4 payouts')).toBeVisible()
         expect(canvasElement.querySelectorAll('.lucide-file-text')).toHaveLength(1)
         expect(bylines.filter(byline => byline.firstElementChild!.firstElementChild!.lastElementChild!.textContent === '—')).toHaveLength(1)
+        expect(canvas.getByText('Unnoted lookup').closest('[data-slot=card]')!.firstElementChild!.lastElementChild!.textContent).toBe('')
     }, referendumCardsFit),
 }
 
-export const Many = referendaTab(Array.from({length: 40}, (_, i) => ({...referenda[i % referenda.length], id: String(i), index: i})))
+export const Many: StoryObj = {
+    ...referendaTab(Array.from({length: 40}, (_, i) => ({...referenda[i % referenda.length], id: String(i), index: i}))),
+    play: all(cardsFit, referendumCardsFit, async ({canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(canvasElement.querySelectorAll('a[href^="/referendum/"]')).toHaveLength(20)
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-label$="page 2"]')).toHaveAttribute('href', '/governance?tab=referenda&page=2&size=20')
+    }),
+}
 
 const DECIDING = referenda.find(r => r.index === 5)!
 
@@ -186,22 +236,6 @@ export const LongNameShortTitle: StoryObj = {
     },
 }
 
-const callUnavailable = {
-    ...byIndex(0),
-    id: '26',
-    index: 26,
-    timeline: byIndex(0).timeline.map((s: {name: string}) => (s.name === 'Scheduler.Dispatched' ? step('Scheduler.CallUnavailable', 597_280, 0) : s)),
-    enactmentStatus: 'CallUnavailable',
-    enactmentResult: null,
-}
-const overweight = {
-    ...byIndex(0),
-    id: '27',
-    index: 27,
-    timeline: byIndex(0).timeline.map((s: {name: string}) => (s.name === 'Scheduler.Dispatched' ? step('Scheduler.PermanentlyOverweight', 597_280, 0) : s)),
-    enactmentStatus: 'PermanentlyOverweight',
-    enactmentResult: null,
-}
 const bountyApproval = {...byIndex(9), id: '28', index: 28, ...proposal({__kind: 'Bounties', value: {__kind: 'approve_bounty', bountyId: 3}})}
 const executedRemark = {...byIndex(0), id: '29', index: 29, track: byIndex(9).track, ...proposal({__kind: 'System', value: {__kind: 'remark', remark: '0x'}})}
 
@@ -276,16 +310,22 @@ export const Filtered: StoryObj = {
     },
 }
 
-export const ResetPageOnFilter: StoryObj = {
+export const ResetPageOnFilterOrSort: StoryObj = {
     ...referendaTab(
         Array.from({length: 25}, (_, i) => ({...referenda[i % referenda.length], id: String(i), index: i})),
         {type: 'treasury', page: '2'}
     ),
     play: async ({canvas, userEvent}) => {
         await userEvent.click(canvas.getByRole('combobox', {name: 'Track'}))
-        const listbox = await within(document.body).findByRole('listbox')
-        await userEvent.click(within(listbox).getByRole('option', {name: /Small Spender/}))
+        const tracks = await within(document.body).findByRole('listbox')
+        await userEvent.click(within(tracks).getByRole('option', {name: /Small Spender/}))
         await expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=referenda&type=treasury&track=30', {scroll: false})
+        await waitFor(() => expect(within(document.body).queryByRole('listbox')).toBeNull())
+
+        await userEvent.click(canvas.getByRole('combobox', {name: 'Sort'}))
+        const sorts = await within(document.body).findByRole('listbox')
+        await userEvent.click(within(sorts).getByRole('option', {name: 'Latest activity'}))
+        await expect(getRouter().push).toHaveBeenLastCalledWith('/governance?tab=referenda&type=treasury&sort=activity', {scroll: false})
     },
 }
 
@@ -324,19 +364,6 @@ export const SortedByActivity: StoryObj = {
         expect(activitySortOrders.at(-1)).toEqual(['lastActivityAt_DESC', 'index_DESC'])
         const shown = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(a => a.firstElementChild!.textContent)
         expect(shown).toEqual(['#8', '#6', '#5', '#7', '#4', '#10', '#0', '#1', '#11'])
-    },
-}
-
-export const ResetPageOnSort: StoryObj = {
-    ...referendaTab(
-        Array.from({length: 25}, (_, i) => ({...referenda[i % referenda.length], id: String(i), index: i})),
-        {type: 'treasury', page: '2'}
-    ),
-    play: async ({canvas, userEvent}) => {
-        await userEvent.click(canvas.getByRole('combobox', {name: 'Sort'}))
-        const listbox = await within(document.body).findByRole('listbox')
-        await userEvent.click(within(listbox).getByRole('option', {name: 'Latest activity'}))
-        await expect(getRouter().push).toHaveBeenCalledWith('/governance?tab=referenda&type=treasury&sort=activity', {scroll: false})
     },
 }
 
@@ -419,7 +446,7 @@ export const SelectedTrack: StoryObj = {
         ],
         {track: '31'}
     ),
-    play: all(axesLegible, cardsFit, referendumCardsFit, async ({canvasElement, userEvent}) => {
+    play: all(axesLegible, cardsFit, referendumCardsFit, async ({canvas, canvasElement, userEvent}) => {
         const summary = canvasElement.querySelector('[data-slot=track-summary]')!
         expect(summaryParams(summary)).toEqual([
             ['Max spend', '1,000,000 NUMN'],
@@ -445,6 +472,15 @@ export const SelectedTrack: StoryObj = {
         await userEvent.hover(decidingDot)
         await expect(await within(document.body).findByRole('tooltip')).toHaveTextContent(/#6 · Confirming with approval/)
         await userEvent.unhover(decidingDot)
+
+        await userEvent.click(canvas.getByRole('button', {name: 'Atom feed'}))
+        const popover = (await within(document.body).findByText('Referenda lifecycle events in Medium Spender')).closest('[data-slot="popover-content"]') as HTMLElement
+        expect(within(popover).getAllByRole('link', {name: /Open XML/}).map(a => a.getAttribute('href'))).toEqual([
+            '/governance/track/31/atom.xml',
+            '/governance/atom.xml',
+        ])
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(document.querySelector('[data-slot="popover-content"]')).toBeNull())
     }),
 }
 
@@ -468,7 +504,7 @@ export const FinalTalliesOnEndedCards: StoryObj = {
         byIndex(2),
         byIndex(4),
     ]),
-    play: all(async ({canvasElement}) => {
+    play: all(async ({canvasElement, userEvent}) => {
         const cards = [...canvasElement.querySelectorAll('a[href^="/referendum/"]')].map(a => a.closest('[data-slot=card]')!)
         const tallied = cards.flatMap(card => {
             const el = card.querySelector('[data-slot=final-tally]')
@@ -486,14 +522,10 @@ export const FinalTalliesOnEndedCards: StoryObj = {
             ['#2', 'Approval 75.00%', 'Support 0.47%'],
             ['#4', 'Approval 4.65%', 'Support 0.28%'],
         ])
-    }, referendumCardsFit),
-}
 
-export const FinalTallyTip: StoryObj = {
-    ...referendaTab([byIndex(0), byIndex(3)]),
-    play: async ({canvasElement, userEvent}) => {
-        const tallies = [...canvasElement.querySelectorAll('[data-slot=final-tally]')]
+        const tallyOf = (label: string) => cards.find(c => c.querySelector('a')!.firstElementChild!.textContent === label)!.querySelector('[data-slot=final-tally]')!
         const rowsOf = async (el: Element) => {
+            el.scrollIntoView({block: 'center'})
             await userEvent.hover(el)
             return waitFor(() => {
                 const id = el.getAttribute('aria-describedby')
@@ -502,20 +534,22 @@ export const FinalTallyTip: StoryObj = {
                 return Array.from({length: cells.length / 2}, (_, i) => [cells[i * 2], cells[i * 2 + 1]])
             })
         }
-        expect(await rowsOf(tallies[0])).toEqual([
+        const voted = tallyOf('#0')
+        const empty = tallyOf('#3')
+        expect(await rowsOf(voted)).toEqual([
             ['Aye', '3.2M NUMN (88.88%)'],
             ['Nay', '400K NUMN (11.11%)'],
             ['Support', '2.6M NUMN'],
             ['Active issuance', '≈52.51M NUMN'],
         ])
-        expect(await rowsOf(tallies[1])).toEqual([
+        expect(await rowsOf(empty)).toEqual([
             ['Aye', '0 NUMN'],
             ['Nay', '0 NUMN'],
             ['Support', '0 NUMN'],
             ['Active issuance', '≈52.51M NUMN'],
         ])
-        await userEvent.unhover(tallies[1])
-    },
+        await userEvent.unhover(empty)
+    }, referendumCardsFit),
 }
 
 const barTones = (bar: Element) => [...bar.children].map(c => ['bg-good', 'bg-destructive', 'bg-border'].find(bg => c.classList.contains(bg)))

@@ -3,13 +3,28 @@ import {expect, within} from 'storybook/test'
 import {expectFits} from '../../.storybook/fit'
 import {pageMeta, pageStory} from '../../.storybook/page'
 import Home from './page'
-import {V2, home, many, mixedProtocols} from './page.stories.helpers'
+import {V2, genesisOnly, home, many, mixedProtocols} from './page.stories.helpers'
 
 const HALVING = 12_500_000
 
 export default {title: 'Pages/Home/Network info', ...pageMeta(Home)}
 
 const cell = (root: HTMLElement, label: string) => within(root).getByText(label, {selector: 'dt'}).nextElementSibling!
+const infoCard = (root: HTMLElement) => within(root).getByRole('heading', {name: 'Network info'}).closest('section')!.querySelector('[data-slot=card]') as HTMLElement
+const expectHalving = (root: HTMLElement, reward: RegExp, next: RegExp) => {
+    expect(cell(root, 'Block reward')).toHaveTextContent(reward)
+    expect(cell(root, 'Next halving')).toHaveTextContent(next)
+}
+
+// before any mined block lands, PoScan protocol has no reading to display
+export const GenesisOnly: StoryObj = {
+    ...pageStory(home(genesisOnly)),
+    play: async ({canvasElement}) => {
+        expect(cell(canvasElement, 'PoScan protocol')).toHaveTextContent(/^—$/)
+        expect(cell(canvasElement, 'Spec version')).toHaveTextContent(/^10000$/)
+        expectHalving(canvasElement, /^16 NUMN$/, /^·#12,500,000·in 3y 11mo$/)
+    },
+}
 
 // the rail mixes both protocols and the newest block's names the chain's
 export const NewestProtocol: StoryObj = {
@@ -20,11 +35,6 @@ export const NewestProtocol: StoryObj = {
 export const LongSession: StoryObj = {
     ...pageStory(home({...many, sessionLength: 14_400})),
     play: async ({canvasElement}) => expect(cell(canvasElement, 'Session length')).toHaveTextContent(/^14,400 blocks$/),
-}
-
-const expectHalving = (root: HTMLElement, reward: RegExp, next: RegExp) => {
-    expect(cell(root, 'Block reward')).toHaveTextContent(reward)
-    expect(cell(root, 'Next halving')).toHaveTextContent(next)
 }
 
 export const FirstEra: StoryObj = {
@@ -42,13 +52,21 @@ export const SecondEra: StoryObj = {
     play: async ({canvasElement}) => expectHalving(canvasElement, /^8 NUMN$/, /^·#25,000,000·in 3y 11mo$/),
 }
 
+// the 63rd halving leaves a single planck before the reward drops to zero
+export const LastRewardEra: StoryObj = {
+    ...pageStory(home({head: 63 * HALVING, days: []})),
+    play: async ({canvasElement}) => {
+        expectHalving(canvasElement, /^0\.000000000000000001 NUMN$/, /^·#800,000,000·in 3y 11mo$/)
+        const card = infoCard(canvasElement)
+        expectFits(card, ...card.querySelectorAll('dl > div'))
+    },
+}
+
 // the 64th halving shifts all of InitialReward out
 export const RewardRunOut: StoryObj = {
     ...pageStory(home({head: 64 * HALVING, days: []})),
     play: async ({canvasElement}) => expectHalving(canvasElement, /^0 NUMN$/, /^—$/),
 }
-
-const infoCard = (root: HTMLElement) => within(root).getByRole('heading', {name: 'Network info'}).closest('section')!.querySelector('[data-slot=card]') as HTMLElement
 
 export const ExternalContracts: StoryObj = {
     ...pageStory(home(many)),

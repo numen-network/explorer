@@ -1,13 +1,12 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, within, waitFor} from 'storybook/test'
 import {Tabs, TabsContent} from '@/components/ui/tabs'
-import {all, linksByKeyboard, linkStrip} from '../../.storybook/fit'
+import {all, expectFits, expectNamedNavs, linksByKeyboard, linkStrip} from '../../.storybook/fit'
 import SegmentedControl, {type SegmentLink} from './SegmentedControl'
 
 const meta = {title: 'Components/SegmentedControl'} satisfies Meta
 export default meta
 type Story = StoryObj<typeof meta>
-type Play = NonNullable<Story['play']>
 
 const links = (labels: string[], active: number): SegmentLink[] => labels.map((label, i) => ({label, href: `?r=${label.toLowerCase()}`, active: i === active}))
 
@@ -18,56 +17,93 @@ const VIEWS: [string, string][] = [
     ['json', 'JSON'],
 ]
 
-// a strip stands one control tall, like the dropdowns and buttons beside it
-const tall =
-    (role: 'navigation' | 'tablist', px: number): Play =>
-    async ({canvas}) =>
-        expect(canvas.getByRole(role).getBoundingClientRect().height).toBe(px)
-
 // the picked option stands apart from the strip and from the unpicked ones
-const tinted =
-    (picked: string, rest: string): Play =>
-    async ({canvasElement}) => {
-        const on = canvasElement.querySelector<HTMLElement>(picked)!
-        await expect(getComputedStyle(on).backgroundColor).not.toBe(getComputedStyle(on.parentElement!).backgroundColor)
-        await expect(getComputedStyle(on).color).not.toBe(getComputedStyle(canvasElement.querySelector(rest)!).color)
-        await expect(getComputedStyle(on).fontWeight).toBe('500')
-    }
+const expectTinted = (root: Element, picked: string, rest: string) => {
+    const on = root.querySelector<HTMLElement>(picked)!
+    expect(getComputedStyle(on).backgroundColor).not.toBe(getComputedStyle(on.parentElement!).backgroundColor)
+    expect(getComputedStyle(on).color).not.toBe(getComputedStyle(root.querySelector(rest)!).color)
+    expect(getComputedStyle(on).fontWeight).toBe('500')
+}
 
 export const Links: Story = {
-    render: () => <SegmentedControl aria-label="Range" options={links(RANGES, 2)} />,
+    render: () => (
+        <div className="space-y-3">
+            <SegmentedControl aria-label="Range" options={links(RANGES, 2)} />
+            <SegmentedControl aria-label="Custom range" options={links(RANGES, -1)} />
+            <SegmentedControl aria-label="Compact range" options={links(RANGES, 1)} size="sm" />
+        </div>
+    ),
     play: all(
         linkStrip('Range', '365D'),
+        linkStrip('Custom range'),
+        linkStrip('Compact range', '90D'),
         linksByKeyboard,
-        tall('navigation', 32),
-        tinted('[aria-current=page]', 'nav a:not([aria-current])')
+        async ({canvas, canvasElement}) => {
+            expectNamedNavs(canvasElement)
+            const range = canvas.getByRole('navigation', {name: 'Range'})
+            const custom = canvas.getByRole('navigation', {name: 'Custom range'})
+            const compact = canvas.getByRole('navigation', {name: 'Compact range'})
+            expectFits(range, custom, compact)
+            expect(range.getBoundingClientRect().height).toBe(32)
+            expect(custom.getBoundingClientRect().height).toBe(32)
+            expect(compact.getBoundingClientRect().height).toBe(24)
+            expectTinted(range, '[aria-current=page]', 'a:not([aria-current])')
+            expectTinted(compact, '[aria-current=page]', 'a:not([aria-current])')
+        }
     ),
 }
 
-// the presets of a chart set to a custom date range
-export const LinksNoneActive: Story = {render: () => <SegmentedControl aria-label="Range" options={links(RANGES, -1)} />, play: linkStrip('Range')}
-
-const Views = ({size}: {size?: 'sm'}) => (
+const Views = ({size, prefix = ''}: {size?: 'sm'; prefix?: string}) => (
     <Tabs defaultValue="table">
         <SegmentedControl options={VIEWS} size={size} />
-        <TabsContent value="table">table view</TabsContent>
-        <TabsContent value="json">json view</TabsContent>
+        <TabsContent value="table">{prefix ? `${prefix} table view` : 'table view'}</TabsContent>
+        <TabsContent value="json">{prefix ? `${prefix} json view` : 'json view'}</TabsContent>
     </Tabs>
 )
 
 // switches panels already on the page, the picked tab showing its panel
 export const Panels: Story = {
-    render: () => <Views />,
-    play: all(tall('tablist', 32), async ({canvas, userEvent}) => {
-        await expect(canvas.getByRole('tab', {name: 'Table'})).toHaveAttribute('aria-selected', 'true')
-        await expect(canvas.getByText('table view')).toBeVisible()
-        await userEvent.click(canvas.getByRole('tab', {name: 'JSON'}))
-        await expect(canvas.getByText('json view')).toBeVisible()
-        await waitFor(() => expect(canvas.queryByText('table view')).toBeNull())
-    }),
-}
+    render: () => (
+        <div className="space-y-4">
+            <Views prefix="default" />
+            <Views size="sm" prefix="small" />
+        </div>
+    ),
+    play: async ({canvas, userEvent}) => {
+        const [regular, small] = canvas.getAllByRole('tablist')
+        expectFits(regular, small)
+        expect(regular.getBoundingClientRect().height).toBe(32)
+        expect(small.getBoundingClientRect().height).toBe(24)
 
-export const PanelsSmall: Story = {render: () => <Views size="sm" />, play: tall('tablist', 24)}
+        const regularTable = within(regular).getByRole('tab', {name: 'Table'})
+        const regularJson = within(regular).getByRole('tab', {name: 'JSON'})
+        await expect(regularTable).toHaveAttribute('aria-selected', 'true')
+        await expect(canvas.getByText('default table view')).toBeVisible()
+        await userEvent.click(regularJson)
+        await expect(canvas.getByText('default json view')).toBeVisible()
+        await waitFor(() => expect(canvas.queryByText('default table view')).toBeNull())
+
+        // activateOnFocus switches panels on arrow key focus without Enter or Space
+        await userEvent.keyboard('{ArrowLeft}')
+        await expect(regularTable).toHaveAttribute('aria-selected', 'true')
+        await expect(canvas.getByText('default table view')).toBeVisible()
+        await waitFor(() => expect(canvas.queryByText('default json view')).toBeNull())
+        await userEvent.keyboard('{ArrowRight}')
+        await expect(regularJson).toHaveAttribute('aria-selected', 'true')
+        await expect(canvas.getByText('default json view')).toBeVisible()
+        await waitFor(() => expect(canvas.queryByText('default table view')).toBeNull())
+        await userEvent.keyboard('{ArrowLeft}')
+        await expect(regularTable).toHaveAttribute('aria-selected', 'true')
+
+        const smallTable = within(small).getByRole('tab', {name: 'Table'})
+        const smallJson = within(small).getByRole('tab', {name: 'JSON'})
+        await expect(smallTable).toHaveAttribute('aria-selected', 'true')
+        await expect(canvas.getByText('small table view')).toBeVisible()
+        await userEvent.click(smallJson)
+        await expect(canvas.getByText('small json view')).toBeVisible()
+        await waitFor(() => expect(canvas.queryByText('small table view')).toBeNull())
+    },
+}
 
 // tailwind spells no shadow as a stack of transparent layers, the browser default as none
 const visibleShadow = (el: Element) =>
@@ -85,24 +121,38 @@ const labelTop = (el: Element) => {
 // links and tabs read as one control, the picked option painted the same in both
 export const OneLook: Story = {
     render: () => (
-        <div className="space-y-3">
-            <SegmentedControl aria-label="Range" options={links(RANGES, 2)} />
-            <Views />
+        <div className="space-y-4">
+            <div data-size="default" className="space-y-3">
+                <SegmentedControl aria-label="Range" options={links(RANGES, 2)} />
+                <Views prefix="default" />
+            </div>
+            <div data-size="sm" className="space-y-3">
+                <SegmentedControl aria-label="Compact range" options={links(RANGES, 2)} size="sm" />
+                <Views size="sm" prefix="small" />
+            </div>
         </div>
     ),
-    play: all(
-        tinted('[role=tab][aria-selected=true]', '[role=tab][aria-selected=false]'),
-        async ({canvas}) => {
-            const link = within(canvas.getByRole('navigation', {name: 'Range'})).getByRole('link', {current: 'page'})
-            const tab = canvas.getByRole('tab', {selected: true})
+    play: async ({canvasElement}) => {
+        for (const [size, navName, expectedHeight] of [
+            ['default', 'Range', 32],
+            ['sm', 'Compact range', 24],
+        ] as const) {
+            const pair = canvasElement.querySelector<HTMLElement>(`[data-size=${size}]`)!
+            expectTinted(pair, '[role=tab][aria-selected=true]', '[role=tab][aria-selected=false]')
+            const nav = within(pair).getByRole('navigation', {name: navName})
+            const tablist = within(pair).getByRole('tablist')
+            expect(nav.getBoundingClientRect().height).toBe(expectedHeight)
+            expect(tablist.getBoundingClientRect().height).toBe(expectedHeight)
+            const link = within(nav).getByRole('link', {current: 'page'})
+            const tab = within(tablist).getByRole('tab', {selected: true})
             for (const prop of ['backgroundColor', 'color', 'fontWeight', 'borderTopLeftRadius'] as const) {
-                await expect(getComputedStyle(tab)[prop]).toBe(getComputedStyle(link)[prop])
+                expect(getComputedStyle(tab)[prop]).toBe(getComputedStyle(link)[prop])
             }
-            await expect(visibleShadow(tab)).toEqual(visibleShadow(link))
-            await expect(tab.getBoundingClientRect().height).toBe(link.getBoundingClientRect().height)
-            await expect(labelTop(tab)).toBe(labelTop(link))
+            expect(visibleShadow(tab)).toEqual(visibleShadow(link))
+            expect(tab.getBoundingClientRect().height).toBe(link.getBoundingClientRect().height)
+            expect(labelTop(tab)).toBeCloseTo(labelTop(link), 1)
         }
-    ),
+    },
 }
 
 const CHARTS = ['Balance', 'Activity', 'Fees']

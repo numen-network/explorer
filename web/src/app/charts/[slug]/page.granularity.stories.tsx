@@ -4,7 +4,7 @@ import {chartBySlug, chartCsv, countBucketMiners, shiftDay} from '@/lib/charts'
 import type {MinerBucketRow} from '@/lib/gql'
 import {GENESIS_HASH, HEAD, account, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {dailyMock, kpiRows, type Day, type Play} from './page.stories.helpers'
@@ -132,8 +132,10 @@ export const ByWeekFlow = granularityStory('blocks', weekFlowDays, {g: 'week'}, 
     expectPagersFit(canvasElement)
 })
 
-// flow chart summed across UTC months including Dec -> Jan year rollover
+// flow chart summed across UTC months including Dec -> Jan year rollover and a missing month breaking Change adjacency
 const monthFlowDays = [
+    makeDay('2025-10-15', {blocks: 400}),
+    // 2025-11 omitted (gap month)
     makeDay('2025-12-15', {blocks: 500}),
     makeDay('2025-12-31', {blocks: 500}),
     makeDay('2026-01-01', {blocks: 700}),
@@ -148,16 +150,16 @@ export const ByMonthFlow = granularityStory(
     async ({canvas, canvasElement}) => {
         expect(granularityNav(canvasElement).getByRole('link', {current: 'page'})).toHaveTextContent('By Month')
         await waitFor(() => expectLegibleAxes(canvasElement))
-        expect(categoriesIn(canvasElement)[0]).toEqual(['2025-12', '2026-01', '2026-02'])
+        expect(categoriesIn(canvasElement)[0]).toEqual(['2025-10', '2025-12', '2026-01', '2026-02'])
         expect(lastTooltipLines(canvasElement)[0]).toEqual(['2026-02 (UTC)', 'Blocks 750'])
         const csvLink = canvas.getByRole('link', {name: 'Download CSV File'})
         expect(csvLink.getAttribute('href')).toBe('/api/charts/blocks/csv?r=all&g=month')
         expect(csvLink.getAttribute('download')).toBe('blocks-month.csv')
-        expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-02', '2026-01', '2025-12'])
-        expect(columnTexts(canvasElement, 'Blocks Produced')).toEqual(['750', '1,500', '1,000'])
-        expect(columnTexts(canvasElement, 'Change')).toEqual(['−50.00%', '+50.00%', '—'])
+        expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-02', '2026-01', '2025-12', '2025-10'])
+        expect(columnTexts(canvasElement, 'Blocks Produced')).toEqual(['750', '1,500', '1,000', '400'])
+        expect(columnTexts(canvasElement, 'Change')).toEqual(['−50.00%', '+50.00%', '—', '—'])
         const csv = chartCsv(chartBySlug('blocks')!, monthFlowDays, [], 18, 'NUMN', 'month')
-        expect(csv).toBe(['Date (UTC),Blocks Produced,Change', '2026-02,750,-50.00%', '2026-01,1500,+50.00%', '2025-12,1000,'].join('\r\n') + '\r\n')
+        expect(csv).toBe(['Date (UTC),Blocks Produced,Change', '2026-02,750,-50.00%', '2026-01,1500,+50.00%', '2025-12,1000,', '2025-10,400,'].join('\r\n') + '\r\n')
     },
     {headAt: '2026-02-28T12:00:00.000Z'}
 )
@@ -177,18 +179,20 @@ export const ByWeekStockGap = granularityStory('treasury', weekStockDays, {after
     expect(columnTexts(canvasElement, 'Change')).toEqual(['+20.00%', '+25.00%'])
 })
 
-// stock chart takes closing value of each month
+// stock chart takes closing value of each month and compares across a missing calendar month
 const monthStockDays = [
-    makeDay('2026-10-05', {accountsTotal: 100}),
+    makeDay('2026-08-20', {accountsTotal: 100}),
+    // 2026-09 omitted (gap month)
+    makeDay('2026-10-05', {accountsTotal: 150}),
     makeDay('2026-10-31', {accountsTotal: 200}),
     makeDay('2026-11-02', {accountsTotal: 210}),
     makeDay('2026-11-30', {accountsTotal: 250}),
 ]
 
 export const ByMonthStock = granularityStory('accounts', monthStockDays, {g: 'month'}, async ({canvasElement}) => {
-    expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11', '2026-10'])
-    expect(columnTexts(canvasElement, 'Total Accounts')).toEqual(['250', '200'])
-    expect(columnTexts(canvasElement, 'Change')).toEqual(['+25.00%', '—'])
+    expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11', '2026-10', '2026-08'])
+    expect(columnTexts(canvasElement, 'Total Accounts')).toEqual(['250', '200', '100'])
+    expect(columnTexts(canvasElement, 'Change')).toEqual(['+25.00%', '+100.00%', '—'])
 })
 
 // average block time uses (blocks - 1) weighted mean and blanks out weeks with only 1-block days
@@ -363,6 +367,52 @@ export const CustomRangeBoundarySnap = granularityStory(
     }
 )
 
+// mid-month custom range snaps to full UTC months and rolls Jan priorAfter back to prior-year Dec
+const monthSnapDays = [
+    makeDay('2025-11-30', {blocks: 9_999}),
+    makeDay('2025-12-01', {blocks: 400}),
+    makeDay('2025-12-31', {blocks: 600}),
+    makeDay('2026-01-01', {blocks: 500}),
+    makeDay('2026-01-31', {blocks: 700}),
+    makeDay('2026-02-01', {blocks: 900}),
+    makeDay('2026-02-28', {blocks: 900}),
+    makeDay('2026-03-01', {blocks: 9_999}),
+]
+
+export const CustomRangeMonthlySnap = granularityStory(
+    'blocks',
+    monthSnapDays,
+    {after: '2026-01-15', before: '2026-02-10', g: 'month'},
+    async ({canvas, canvasElement}) => {
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(categoriesIn(canvasElement)[0]).toEqual(['2026-01', '2026-02'])
+        expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-02', '2026-01'])
+        expect(columnTexts(canvasElement, 'Blocks Produced')).toEqual(['1,800', '1,200'])
+        expect(columnTexts(canvasElement, 'Change')).toEqual(['+50.00%', '+20.00%'])
+        const csvLink = canvas.getByRole('link', {name: 'Download CSV File'})
+        expect(csvLink.getAttribute('href')).toBe('/api/charts/blocks/csv?after=2026-01-15&before=2026-02-10&g=month')
+        expect(csvLink.getAttribute('download')).toBe('blocks-month.csv')
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        expect(pager.getByRole('link', {current: 'page'}).getAttribute('href')).toBe('/charts/blocks?after=2026-01-15&before=2026-02-10&g=month&page=1&size=20')
+    },
+    {headAt: '2026-03-31T12:00:00.000Z'}
+)
+
+// single weekly bucket paints a lone dot on a stock line chart and uses singular record count
+const oneWeekStockDays = [makeDay('2026-11-30', {accountsTotal: 200}), makeDay('2026-12-02', {accountsTotal: 250})]
+
+export const OneWeekStock = granularityStory('accounts', oneWeekStockDays, {g: 'week'}, async context => {
+    const {canvas, canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    await lonePointsPainted(context)
+    expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week49'])
+    expect(canvas.getByText(/record in total/)).toHaveTextContent('1 record in total')
+    expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11-30~2026-12-06'])
+    expect(columnTexts(canvasElement, 'Total Accounts')).toEqual(['250'])
+    expect(columnTexts(canvasElement, 'Change')).toEqual(['—'])
+    expectPagersFit(canvasElement)
+})
+
 // weekly pagination across 25 weeks preserves g in page links and computes Change across the page break
 const twentyFiveWeeks = Array.from({length: 25}, (_, i) => {
     const monday = shiftDay('2026-11-30', -7 * (24 - i))
@@ -378,6 +428,26 @@ export const ByWeekPaginated = granularityStory('blocks', twentyFiveWeeks, {g: '
     const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
     expect(pager.getByRole('link', {name: /next/i}).getAttribute('href')).toBe('/charts/blocks?g=week&page=3&size=10')
     expectPagersFit(canvasElement)
+})
+
+// out-of-range page on bucketed table slices to empty rows while preserving chart, total count, and CSV link
+export const OutOfRangeWeekPage = granularityStory('blocks', weekFlowDays, {g: 'week', page: '99'}, async ({canvas, canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week45', '2026-Week47', '2026-Week48', '2026-Week49'])
+    expect(canvas.getByRole('cell', {name: 'No Data'})).toBeVisible()
+    expect(canvas.getByText(/records in total/)).toHaveTextContent('4 records in total')
+    expect(canvas.getByRole('link', {name: 'Download CSV File'}).getAttribute('href')).toBe('/api/charts/blocks/csv?g=week')
+    expectPagersFit(canvasElement)
+})
+
+// reversed bounds inside the same ISO week must skip weekly snapping and stay empty
+export const ReversedSameWeekRange = granularityStory('blocks', weekFlowDays, {after: '2026-11-26', before: '2026-11-24', g: 'week'}, async ({canvas, canvasElement}) => {
+    expect(granularityNav(canvasElement).getByRole('link', {current: 'page'})).toHaveTextContent('By Week')
+    expect(canvas.getByRole('button', {name: '2026-11-26 to 2026-11-24'})).toHaveAttribute('data-active', 'true')
+    expect(canvas.getByText('No data in this range.')).toBeVisible()
+    expect(canvas.getByRole('cell', {name: 'No Data'})).toBeVisible()
+    expect(canvas.queryByRole('link', {name: 'Download CSV File'})).toBeNull()
+    expect(canvas.queryByRole('navigation', {name: 'pagination'})).toBeNull()
 })
 
 // custom range outside history empties weekly chart and table without hiding KPI tiles

@@ -118,19 +118,22 @@ export const ZeroActiveDay = activeStory(zeroActiveDays, [], async context => {
     await tooltipsInView(context)
 })
 
-// WAU reads pre-aggregated deduplicated ActiveAccountPeriod rows instead of summing daily DAU
+// WAU reads pre-aggregated deduplicated ActiveAccountPeriod rows instead of summing daily DAU,
+// and falls back to 0 when a week has blocks in DailyStat but no ActiveAccountPeriod row
 const weekDays = [
-    makeDay('2026-11-16', {accountsActive: 15}),
-    makeDay('2026-11-18', {accountsActive: 12}),
-    makeDay('2026-11-23', {accountsActive: 20}),
-    makeDay('2026-11-25', {accountsActive: 20}),
+    makeDay('2026-11-09', {accountsActive: 15}),
+    makeDay('2026-11-11', {accountsActive: 12}),
+    makeDay('2026-11-16', {accountsActive: 20}),
+    makeDay('2026-11-18', {accountsActive: 20}),
+    makeDay('2026-11-23', {accountsActive: 0}),
+    makeDay('2026-11-25', {accountsActive: 0}),
     makeDay('2026-11-30', {accountsActive: 35}),
     makeDay('2026-12-02', {accountsActive: 30}),
 ]
 
 const weekPeriods: PeriodFixture[] = [
-    {granularity: 'week', period: '2026-11-16', accountsActive: 20},
-    {granularity: 'week', period: '2026-11-23', accountsActive: 30},
+    {granularity: 'week', period: '2026-11-09', accountsActive: 20},
+    {granularity: 'week', period: '2026-11-16', accountsActive: 30},
     {granularity: 'week', period: '2026-11-30', accountsActive: 45},
     {granularity: 'month', period: '2026-11', accountsActive: 999},
 ]
@@ -144,38 +147,43 @@ export const WeeklyWauWithPriorSnap = activeStory(
         const nav = granularityNav(canvasElement)
         expect(nav.getByRole('link', {current: 'page'})).toHaveTextContent('WAU')
         expect(nav.getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
-            ['DAU', '/charts/active-accounts?after=2026-11-25&before=2026-12-02'],
-            ['WAU', '/charts/active-accounts?after=2026-11-25&before=2026-12-02&g=week'],
-            ['MAU', '/charts/active-accounts?after=2026-11-25&before=2026-12-02&g=month'],
+            ['DAU', '/charts/active-accounts?after=2026-11-18&before=2026-12-02'],
+            ['WAU', '/charts/active-accounts?after=2026-11-18&before=2026-12-02&g=week'],
+            ['MAU', '/charts/active-accounts?after=2026-11-18&before=2026-12-02&g=month'],
         ])
 
-        expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week48', '2026-Week49'])
+        expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week47', '2026-Week48', '2026-Week49'])
         expect(lastTooltipLines(canvasElement)[0]).toEqual(['2026-Week49', '(2026-11-30~2026-12-06 UTC)', 'Active Accounts 45'])
         await tooltipsInView(context)
 
-        expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11-30~2026-12-06', '2026-11-23~2026-11-29'])
-        expect(columnTexts(canvasElement, 'Active Accounts')).toEqual(['45', '30'])
-        expect(columnTexts(canvasElement, 'Change')).toEqual(['+50.00%', '+50.00%'])
+        expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11-30~2026-12-06', '2026-11-23~2026-11-29', '2026-11-16~2026-11-22'])
+        expect(columnTexts(canvasElement, 'Active Accounts')).toEqual(['45', '0', '30'])
+        expect(columnTexts(canvasElement, 'Change')).toEqual(['—', '−100.00%', '+50.00%'])
 
         const csvLink = canvas.getByRole('link', {name: 'Download CSV File'})
-        expect(csvLink.getAttribute('href')).toBe('/api/charts/active-accounts/csv?after=2026-11-25&before=2026-12-02&g=week')
+        expect(csvLink.getAttribute('href')).toBe('/api/charts/active-accounts/csv?after=2026-11-18&before=2026-12-02&g=week')
         expect(csvLink.getAttribute('download')).toBe('active-accounts-week.csv')
 
         const distinct = new Map(weekPeriods.filter(p => p.granularity === 'week').map(p => [p.period, p.accountsActive]))
         const csv = chartCsv(
             chartBySlug('active-accounts')!,
-            weekDays.filter(d => d.id >= '2026-11-23'),
-            weekDays.filter(d => d.id < '2026-11-23'),
+            weekDays.filter(d => d.id >= '2026-11-16'),
+            weekDays.filter(d => d.id < '2026-11-16'),
             18,
             'NUMN',
             'week',
             distinct
         )
         expect(csv).toBe(
-            ['Date (UTC),Active Accounts,Change', '2026-11-30~2026-12-06,45,+50.00%', '2026-11-23~2026-11-29,30,+50.00%'].join('\r\n') + '\r\n'
+            [
+                'Date (UTC),Active Accounts,Change',
+                '2026-11-30~2026-12-06,45,',
+                '2026-11-23~2026-11-29,0,-100.00%',
+                '2026-11-16~2026-11-22,30,+50.00%',
+            ].join('\r\n') + '\r\n'
         )
     },
-    {after: '2026-11-25', before: '2026-12-02', g: 'week'}
+    {after: '2026-11-18', before: '2026-12-02', g: 'week'}
 )
 
 // MAU slices YYYY-MM-DD fetch bounds to YYYY-MM so the first and prior months are included

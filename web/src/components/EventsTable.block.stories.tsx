@@ -2,8 +2,7 @@ import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {withEventViews} from '@/lib/args'
 import type {EventRow} from '@/lib/gql'
-import {HEAD} from '../../../mock/fixtures.js'
-import {batchAll, CHAIN_PROPS, mined, timestampSet} from '../../../mock/fixtures/blocks.js'
+import {CHAIN_PROPS} from '../../../mock/fixtures/blocks.js'
 import {EventsTable} from './EventsTable'
 import {Card} from './ui/card'
 import {BLOCK_EVENTS, opening} from './EventsTable.stories.helpers'
@@ -20,10 +19,14 @@ const inBlock = (rows: EventRow[]): Story => ({
     ),
 })
 
-// an item's events name the inner call that raised them, the batch's own events name the batch
-export const BatchItemsNameTheirCall = inBlock(mined(HEAD - 7, [timestampSet, batchAll]).events as EventRow[])
-
-export const OneRow = inBlock(BLOCK_EVENTS.slice(0, 1))
+export const OneRow: Story = {
+    ...inBlock(BLOCK_EVENTS.slice(0, 1)),
+    play: async ({canvas}) => {
+        const table = canvas.getByRole('table')
+        expect(within(table).getAllByRole('row')).toHaveLength(2)
+        await expect(within(table).getByText(`${BLOCK_EVENTS[0].pallet}.${BLOCK_EVENTS[0].method}`)).toBeVisible()
+    },
+}
 
 export const RowExpandedNested: Story = {
     ...inBlock(BLOCK_EVENTS),

@@ -14,6 +14,7 @@ export default {title: 'Pages/Governance/Statistics', ...pageMeta(GovernancePage
 // active issuance of 100M NUMN makes each 1M of capital a clean one percent turnout
 const TOTAL_ISSUANCE = numn(650_000_000)
 const INACTIVE_ISSUANCE = numn(550_000_000)
+const U128_MAX = (2n ** 128n - 1n).toString()
 
 const tracksById = Object.fromEntries(data.tracks.map(t => [t.id, t]))
 
@@ -104,6 +105,7 @@ function statsStory(refs: ReturnType<typeof statRef>[], filters: Record<string, 
 }
 
 const chartsIn = (root: Element) => [...root.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
+const ringCenter = (root: Element) => [...chartsIn(root)[0].getDom().nextElementSibling!.children].map(el => el.textContent)
 
 const countItems = (root: HTMLElement) =>
     within(within(root).getByRole('list', {name: 'Referendum Count'}))
@@ -155,6 +157,16 @@ export const OnlyOngoing: StoryObj = {
     }),
 }
 
+// selecting a track while no referendum on chain has finished still shows the unfiltered empty message
+export const OnlyOngoingSelectedTrack: StoryObj = {
+    ...statsStory([statRef({index: 0, track: '30', status: 'Ongoing', submittedAt: HEAD, directVoters: 2, directCapital: 3_000_000})], {track: '30'}),
+    play: all(cardsFit, axesLegible, async ({canvas, canvasElement}) => {
+        await waitFor(() => expect(chartsIn(canvasElement)).toHaveLength(2))
+        await expect(canvas.getByText('No referenda yet.')).toBeInTheDocument()
+        expect(canvas.queryByText('No matching referenda.')).toBeNull()
+    }),
+}
+
 export const One: StoryObj = {
     ...statsStory([
         statRef({
@@ -172,11 +184,13 @@ export const One: StoryObj = {
     play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
         await waitFor(() => expect(chartsIn(canvasElement)).toHaveLength(5))
         expect(countItems(canvasElement)[0]).toEqual(['Small Spender', '1', '100.00%'])
+        expect(ringCenter(canvasElement)).toEqual(['1', 'Referenda'])
         // under ten finished referenda no slider is mounted
         for (const chart of chartsIn(canvasElement).slice(2)) {
             expect(chart.getOption().dataZoom ?? []).toEqual([])
         }
-        const [, avgTip, voteTip, accTip, turnoutTip] = lastTooltipLines(canvasElement)
+        const [ringTip, avgTip, voteTip, accTip, turnoutTip] = lastTooltipLines(canvasElement)
+        expect(ringTip).toEqual(['Small Spender1 · 100.00%'])
         expect(avgTip).toEqual(['Big Spender', ' Turnout Percentage0.00%'])
         expect(voteTip).toEqual(['Referendum #0', 'Direct Capital1.5M NUMN', 'Delegation Capital1M NUMN', 'Direct Votes4M NUMN', 'Delegation Votes3M NUMN'])
         expect(accTip).toEqual(['Referendum #0', 'Direct3', 'Delegated2'])
@@ -199,6 +213,11 @@ export const Many: StoryObj = {
             ['Referendum Canceller', '', ''],
             ['Referendum Killer', '', ''],
         ])
+        expect(ringCenter(canvasElement)).toEqual(['12', 'Referenda'])
+        expect(lastTooltipLines(canvasElement)[0]).toEqual(['Big Spender1 · 8.33%'])
+        const list = within(canvasElement).getByRole('list', {name: 'Referendum Count'})
+        expect(within(list).getByRole('link', {name: 'Small Spender'})).toHaveAttribute('href', '/governance?tab=statistics&track=30')
+        expect(within(list).getByRole('link', {name: 'Referendum Killer'})).toHaveAttribute('href', '/governance?tab=statistics&track=21')
         expect(await filterOptions(canvasElement, 'Track')).toEqual([
             '[All 12]',
             'Root 1',
@@ -260,15 +279,84 @@ export const SliderWindow: StoryObj = {
     }),
 }
 
+export const ZeroTurnout: StoryObj = {
+    ...statsStory([
+        statRef({index: 0, track: '30', status: 'TimedOut'}),
+        statRef({index: 1, track: '31', status: 'Cancelled'}),
+    ]),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        await waitFor(() => expect(chartsIn(canvasElement)).toHaveLength(5))
+        expect(ringCenter(canvasElement)).toEqual(['2', 'Referenda'])
+        const [ringTip, avgTip, voteTip, accTip, turnoutTip] = lastTooltipLines(canvasElement)
+        expect(ringTip).toEqual(['Medium Spender1 · 50.00%'])
+        expect(avgTip).toEqual(['Big Spender', ' Turnout Percentage0.00%'])
+        expect(voteTip).toEqual(['Referendum #1', 'Direct Capital0 NUMN', 'Delegation Capital0 NUMN', 'Direct Votes0 NUMN', 'Delegation Votes0 NUMN'])
+        expect(accTip).toEqual(['Referendum #1', 'Direct0', 'Delegated0'])
+        expect(turnoutTip).toEqual(['Referendum #1', 'Turnout Percentage0.00%'])
+    }),
+}
+
+export const ExtremeAmounts: StoryObj = {
+    ...statsStory([
+        {
+            ...statRef({index: 0, track: '30', directVoters: 1}),
+            directCapital: '1',
+            delegatedCapital: '0',
+            directVotes: '1',
+            delegatedVotes: '0',
+            ayes: '1',
+            support: '1',
+        },
+        {
+            ...statRef({index: 1, track: '32', directVoters: 2_147_483_647, delegatedVoters: 1_000_000_000}),
+            totalIssuance: U128_MAX,
+            inactiveIssuance: '0',
+            directCapital: U128_MAX,
+            delegatedCapital: '0',
+            directVotes: U128_MAX,
+            delegatedVotes: U128_MAX,
+            ayes: U128_MAX,
+            support: U128_MAX,
+        },
+    ]),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        await waitFor(() => expect(chartsIn(canvasElement)).toHaveLength(5))
+        const [ringTip, avgTip, voteTip, accTip, turnoutTip] = lastTooltipLines(canvasElement)
+        expect(ringTip).toEqual(['Big Spender1 · 50.00%'])
+        expect(avgTip).toEqual(['Big Spender', ' Turnout Percentage100.00%'])
+        expect(voteTip).toEqual([
+            'Referendum #1',
+            'Direct Capital≈340.28E NUMN',
+            'Delegation Capital0 NUMN',
+            'Direct Votes≈340.28E NUMN',
+            'Delegation Votes≈340.28E NUMN',
+        ])
+        expect(accTip).toEqual(['Referendum #1', 'Direct2,147,483,647', 'Delegated1,000,000,000'])
+        expect(turnoutTip).toEqual(['Referendum #1', 'Turnout Percentage100.00%'])
+    }),
+}
+
 export const SelectedTrack: StoryObj = {
     ...statsStory(MANY_REFS, {track: '30'}),
-    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvas, canvasElement, userEvent}) => {
         await waitFor(() => expect(chartsIn(canvasElement)).toHaveLength(5))
         // cross-track count card keeps all 12 referenda while per-referendum bars narrow to Small Spender's finished #0, #1 and #2
         expect(countItems(canvasElement)[0]).toEqual(['Small Spender', '4', '33.33%'])
         for (const chart of chartsIn(canvasElement).slice(2)) {
             expect((chart.getOption().xAxis as {data: string[]}[])[0].data).toEqual(['#0', '#1', '#2'])
         }
+        const router = getRouter()
+        router.push.mockClear()
+        await userEvent.click(canvas.getByRole('combobox', {name: 'Track'}))
+        await userEvent.click(within(await within(document.body).findByRole('listbox')).getByRole('option', {name: /Medium Spender/}))
+        await waitFor(() => expect(within(document.body).queryByRole('listbox')).toBeNull())
+        await userEvent.click(canvas.getByRole('combobox', {name: 'Track'}))
+        await userEvent.click(within(await within(document.body).findByRole('listbox')).getByRole('option', {name: /^All/}))
+        await waitFor(() => expect(within(document.body).queryByRole('listbox')).toBeNull())
+        expect(router.push.mock.calls).toEqual([
+            ['/governance?tab=statistics&track=31', {scroll: false}],
+            ['/governance?tab=statistics', {scroll: false}],
+        ])
     }),
 }
 
@@ -278,15 +366,6 @@ export const FilteredEmpty: StoryObj = {
         await waitFor(() => expect(chartsIn(canvasElement)).toHaveLength(2))
         await expect(canvas.getByText('No matching referenda.')).toBeInTheDocument()
     }),
-}
-
-export const TrackLinkHref: StoryObj = {
-    ...statsStory(MANY_REFS),
-    play: async ({canvasElement}) => {
-        const list = within(canvasElement).getByRole('list', {name: 'Referendum Count'})
-        expect(within(list).getByRole('link', {name: 'Small Spender'})).toHaveAttribute('href', '/governance?tab=statistics&track=30')
-        expect(within(list).getByRole('link', {name: 'Referendum Killer'})).toHaveAttribute('href', '/governance?tab=statistics&track=21')
-    },
 }
 
 export const DelegatedToggle: StoryObj = {

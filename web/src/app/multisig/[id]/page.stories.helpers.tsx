@@ -1,5 +1,5 @@
 import type {MultisigStep} from '@/lib/gql'
-import {account, at, hashOf, HEAD, numn, PEOPLE, person, squidId} from '../../../../../mock/fixtures.js'
+import {account, at, base, hashOf, HEAD, numn, PEOPLE, person, squidId} from '../../../../../mock/fixtures.js'
 import {multisigCall, SIGNATORIES} from '../../../../../mock/fixtures/accounts.js'
 import {batchAll, NOT_VOTER} from '../../../../../mock/fixtures/blocks.js'
 import {pageStory} from '../../../../.storybook/page'
@@ -88,6 +88,7 @@ export function makeOp(overrides: Partial<OpFixture> = {}): OpFixture {
 }
 
 export const FAILED_RESULT = {__kind: 'Err', value: NOT_VOTER}
+export const BAD_ORIGIN_RESULT = {__kind: 'Err', value: {__kind: 'BadOrigin'}}
 
 export const defaultBatch = () => opWithCall(batchAll)
 
@@ -95,7 +96,10 @@ export function extraSignatories(n: number): string[] {
     return Array.from({length: n}, (_, i) => (i < PEOPLE.length ? PEOPLE[i].id : account(500 + i)))
 }
 
-export function detail(op: OpFixture, {calls = [], tab = '', refs = PEOPLE}: {calls?: object[]; tab?: string; refs?: (typeof PEOPLE)[number][]} = {}) {
+export function detail(
+    op: OpFixture,
+    {calls = [], tab = '', refs = PEOPLE, blockSpec}: {calls?: object[]; tab?: string; refs?: (typeof PEOPLE)[number][]; blockSpec?: number | null} = {}
+) {
     // eventsByIds returns steps in TIMELINE_ORDER (newest first)
     const events = [...op.timeline].reverse().map(s => ({
         id: s.event,
@@ -107,6 +111,14 @@ export function detail(op: OpFixture, {calls = [], tab = '', refs = PEOPLE}: {ca
     return pageStory(
         {
             multisigOpById: op,
+            ...(blockSpec !== undefined && {
+                blocks: ({where}: {where?: {height_eq?: number; timestamp_in?: string[]}} = {}) =>
+                    where?.height_eq === op.updatedBlock
+                        ? blockSpec == null
+                            ? []
+                            : [{height: op.updatedBlock, specVersion: blockSpec}]
+                        : base.blocks({where}),
+            }),
             accounts: ({where}: {where?: {id_in?: string[]}}) => (where?.id_in ? refs.filter(a => where.id_in!.includes(a.id)) : refs),
             calls: ({where, limit}: {where?: {id_startsWith?: string}; limit?: number}) => {
                 const matched = where?.id_startsWith ? calls.filter((c: {id?: string}) => c.id?.startsWith(where.id_startsWith!)) : calls

@@ -1,5 +1,6 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
+import {hashOf} from '../../../mock/fixtures.js'
 import {evmAddress} from '../../../mock/fixtures/evm.js'
 import {cardsFit} from '../../.storybook/fit'
 import {DetailCard, DetailRow} from './Detail'
@@ -11,6 +12,8 @@ type Story = StoryObj<typeof meta>
 
 const alice = evmAddress(0)
 const bob = evmAddress(1)
+const longScalar = hashOf('bytes32', 1)
+const nestedSalt = hashOf('bytes32', 2)
 
 export const States: Story = {
     render: () => (
@@ -20,6 +23,9 @@ export const States: Story = {
             </DetailRow>
             <DetailRow label="Scalar">
                 <EvmValue value={{kind: 'scalar', text: '1234500000000000000000'}} />
+            </DetailRow>
+            <DetailRow label="Long scalar">
+                <EvmValue value={{kind: 'scalar', text: longScalar}} />
             </DetailRow>
             <DetailRow label="Empty scalar">
                 <EvmValue value={{kind: 'scalar', text: ''}} />
@@ -50,6 +56,37 @@ export const States: Story = {
                     }}
                 />
             </DetailRow>
+            <DetailRow label="Nested composite">
+                <EvmValue
+                    value={{
+                        kind: 'list',
+                        items: [
+                            {
+                                kind: 'tuple',
+                                fields: [
+                                    [
+                                        'path',
+                                        {
+                                            kind: 'list',
+                                            items: [
+                                                {kind: 'address', address: alice},
+                                                {kind: 'address', address: bob},
+                                            ],
+                                        },
+                                    ],
+                                    [
+                                        'meta',
+                                        {
+                                            kind: 'tuple',
+                                            fields: [['salt', {kind: 'scalar', text: nestedSalt}]],
+                                        },
+                                    ],
+                                ],
+                            },
+                        ],
+                    }}
+                />
+            </DetailRow>
             <DetailRow label="Empty tuple">
                 <EvmValue value={{kind: 'tuple', fields: []}} />
             </DetailRow>
@@ -58,8 +95,13 @@ export const States: Story = {
     play: async ctx => {
         await cardsFit(ctx)
         await expect(ctx.canvas.getByText('1234500000000000000000')).toBeVisible()
+        await expect(ctx.canvas.getByText(longScalar)).toBeVisible()
+        await expect(ctx.canvas.getByText('—')).toBeVisible()
         await expect(ctx.canvas.getByText('[]')).toBeVisible()
         await expect(ctx.canvas.getByText('{}')).toBeVisible()
         await expect(ctx.canvas.getByText('maker')).toBeVisible()
+        await expect(ctx.canvas.getByText('path')).toBeVisible()
+        await expect(ctx.canvas.getByText('salt')).toBeVisible()
+        await expect(ctx.canvas.getByText(nestedSalt)).toBeVisible()
     },
 }

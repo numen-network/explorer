@@ -1,10 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, userEvent, within} from 'storybook/test'
-import {all, cardsFit, expectPagersFit} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit} from '../../../.storybook/fit'
 import {squidId} from '../../../../mock/fixtures.js'
-import {pageMeta} from '../../../.storybook/page'
+import {lastPage, pageMeta} from '../../../.storybook/page'
 import RuntimePage from './page'
-import {runtimeStory, SPEC_BLOCKS} from './page.stories.helpers'
+import {ALL_FIXTURES, runtimeStory, SPEC_BLOCKS, type RuntimeSpecFixture} from './page.stories.helpers'
 
 export default {title: 'Pages/Runtime/Upgrades', ...pageMeta(RuntimePage)}
 
@@ -36,7 +36,7 @@ export const MultipleUpgrades: StoryObj = {
 
 export const ExpandUpgradeDiff: StoryObj = {
     ...runtimeStory({searchParams: {tab: 'upgrades'}}),
-    play: async ({canvasElement}) => {
+    play: all(async ({canvasElement}) => {
         const v10200Row = specRowEl(canvasElement, '10200')
         await userEvent.click(within(v10200Row).getByRole('button', {name: 'expand'}))
         const page = within(canvasElement)
@@ -54,7 +54,35 @@ export const ExpandUpgradeDiff: StoryObj = {
 
         const revive = within(page.getByText('Revive', {exact: true}).closest('tr')!)
         await expect(revive.getByText('Added')).toBeVisible()
-    },
+    }, cardsFit),
+}
+
+export const NoInterfaceChanges: StoryObj = {
+    ...runtimeStory({
+        versions: [
+            {specVersion: 10100, firstBlock: 0, timestamp: null},
+            {
+                specVersion: 10101,
+                cloneFrom: 10100,
+                firstBlock: 450_000,
+                timestamp: '2026-11-08T10:00:00.000Z',
+                refIndex: 4,
+                refTitle: 'Runtime v10101 logic fix',
+                codeHash: '0x2222222222222222222222222222222222222222222222222222222222222222',
+            },
+        ],
+        searchParams: {tab: 'upgrades'},
+    }),
+    play: all(async ({canvasElement}) => {
+        const v10101Row = specRowEl(canvasElement, '10101')
+        await expect(within(v10101Row).getByText('No interface changes')).toBeVisible()
+        await userEvent.click(within(v10101Row).getByRole('button', {name: 'expand'}))
+        const expandRow = v10101Row.nextElementSibling as HTMLElement
+        await expect(within(expandRow).getByText('No interface changes')).toBeVisible()
+        await expect(within(expandRow).getByText('Interface changes only')).toBeVisible()
+        await expect(within(expandRow).getByRole('link', {name: '449999-0'})).toHaveAttribute('href', '/event/449999-0')
+        await expect(within(expandRow).getByRole('link', {name: 'Referendum #4 Upgrade tab →'})).toHaveAttribute('href', '/referendum/4?tab=upgrade')
+    }, cardsFit),
 }
 
 export const DirectExtrinsicUpgrade: StoryObj = {
@@ -72,14 +100,61 @@ export const DirectExtrinsicUpgrade: StoryObj = {
         ],
         searchParams: {tab: 'upgrades'},
     }),
-    play: async ({canvasElement}) => {
+    play: all(async ({canvasElement}) => {
+        const upgradesTile = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')[1]
+        await expect(within(upgradesTile).getByRole('link', {name: '437944-1'})).toHaveAttribute('href', '/extrinsic/437944-1')
+        await expect(within(upgradesTile).getByText('· extrinsic')).toBeVisible()
+
         const v10100Row = specRowEl(canvasElement, '10100')
         await expect(within(v10100Row).getByRole('link', {name: '437944-1'})).toHaveAttribute('href', '/extrinsic/437944-1')
         await userEvent.click(within(v10100Row).getByRole('button', {name: 'expand'}))
-        const page = within(canvasElement)
-        await expect(page.getAllByText('1 → 2')).toHaveLength(2)
-        await expect(page.getByText('GenesisRegistrars')).toBeVisible()
-    },
+        const expandRow = v10100Row.nextElementSibling as HTMLElement
+        await expect(within(expandRow).getByText('Extrinsic', {exact: true})).toBeVisible()
+        await expect(within(expandRow).getByRole('link', {name: '437944-1'})).toHaveAttribute('href', '/extrinsic/437944-1')
+        await expect(within(expandRow).getAllByText('1 → 2')).toHaveLength(2)
+        await expect(within(expandRow).getByText('GenesisRegistrars')).toBeVisible()
+    }, cardsFit),
+}
+
+const MANY_VERSIONS: RuntimeSpecFixture[] = [
+    ALL_FIXTURES[0],
+    ALL_FIXTURES[1],
+    ...Array.from({length: 20}, (_, i) => ({
+        specVersion: 10001 + i,
+        cloneFrom: 10000,
+        firstBlock: 130_000 + i * 10_000,
+        timestamp: new Date(Date.UTC(2026, 9, 2 + i, 8, 0, 0)).toISOString(),
+    })),
+    ALL_FIXTURES[2],
+    ALL_FIXTURES[3],
+]
+
+export const Many: StoryObj = {
+    ...runtimeStory({versions: MANY_VERSIONS, searchParams: {tab: 'upgrades'}}),
+    play: all(
+        cardsFit,
+        async ({canvasElement}) => expectPagersFit(canvasElement),
+        async ({canvas, canvasElement}) => {
+            const table = canvasElement.querySelector('table')!
+            expect(table.querySelectorAll('tbody tr')).toHaveLength(20)
+            expect(columnTexts(table, 'Spec Version')[0]).toBe('10200Current')
+            await expect(canvas.getByRole('link', {name: /page 1$/})).toHaveAttribute('aria-current', 'page')
+        }
+    ),
+}
+
+export const LastPage: StoryObj = {
+    ...runtimeStory({versions: MANY_VERSIONS, searchParams: {tab: 'upgrades', page: lastPage(MANY_VERSIONS.length)}}),
+    play: all(
+        cardsFit,
+        async ({canvasElement}) => expectPagersFit(canvasElement),
+        async ({canvas, canvasElement}) => {
+            const table = canvasElement.querySelector('table')!
+            expect(table.querySelectorAll('tbody tr')).toHaveLength(4)
+            expect(columnTexts(table, 'Spec Version')).toEqual(['10002', '10001', '10000', '100Genesis'])
+            await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')
+        }
+    ),
 }
 
 export const GenesisOnly: StoryObj = {
@@ -103,5 +178,6 @@ export const Empty: StoryObj = {
     ...runtimeStory({versions: [], searchParams: {tab: 'upgrades'}}),
     play: all(cardsFit, async ({canvas}) => {
         await expect(canvas.getByText('No runtime versions yet.')).toBeVisible()
+        expect(canvas.queryByRole('navigation', {name: /pagination/i})).toBeNull()
     }),
 }

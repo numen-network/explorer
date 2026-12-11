@@ -25,6 +25,14 @@ const BATCH_SPEND_CALL = {
     },
 }
 
+const BATCH_REMARK_CALL = {
+    __kind: 'Utility',
+    value: {
+        __kind: 'batch_all',
+        calls: [REMARK_CALL, REMARK_CALL],
+    },
+}
+
 const UNNOTED_HASH = hashOf('unnoted', 1)
 
 const EVERY_CASE = [
@@ -55,6 +63,12 @@ const EVERY_CASE = [
         callHash: UNNOTED_HASH,
         referendum: {index: 8, title: null},
     }),
+    scheduledTask({
+        n: 4,
+        when: HEAD + 259_200,
+        origin: {__kind: 'Origins', value: {__kind: 'SmallSpender'}},
+        call: SPEND_CALL(12_345, PEOPLE[0].id),
+    }),
 ]
 
 const MANY_TASKS = Array.from({length: 25}, (_, i) => scheduledTask({n: i, when: HEAD + (i + 1) * 60, call: NUDGE_CALL}))
@@ -80,12 +94,15 @@ export const One: StoryObj = {
 export const DueBoundary: StoryObj = {
     ...schedulerStory({
         scheduled: [
-            scheduledTask({n: 0, when: HEAD, call: NUDGE_CALL}),
-            scheduledTask({n: 1, when: HEAD + 1, call: REMARK_CALL}),
+            scheduledTask({n: 0, when: HEAD - 1, call: BATCH_REMARK_CALL}),
+            scheduledTask({n: 1, when: HEAD, call: NUDGE_CALL}),
+            scheduledTask({n: 2, when: HEAD + 1, call: REMARK_CALL}),
         ],
     }),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
-        expect(columnTexts(canvasElement, 'When')).toEqual(['Due#1,000,000', 'in 10s · #1,000,001'])
+        expect(canvas.queryByText('Scheduled Treasury Spends')).not.toBeInTheDocument()
+        expect(columnTexts(canvasElement, 'When')).toEqual(['Due#999,999', 'Due#1,000,000', 'in 10s · #1,000,001'])
+        expect(canvas.getByRole('link', {name: '#999,999'})).toHaveAttribute('href', '/block/999999')
         expect(canvas.getByRole('link', {name: '#1,000,000'})).toHaveAttribute('href', '/block/1000000')
         expect(canvas.queryByRole('link', {name: '#1,000,001'})).not.toBeInTheDocument()
     }),
@@ -95,13 +112,31 @@ export const EveryCase: StoryObj = {
     ...schedulerStory({scheduled: EVERY_CASE}),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         expectPagersFit(canvasElement)
-        expect(tileText(canvasElement, 'Scheduled Treasury Spends')).toEqual(['Scheduled Treasury Spends', '2', 'Amount', '125K NUMN'])
-        expect(columnTexts(canvasElement, 'Interval')).toEqual(['—', '12h', '—', '—'])
-        expect(columnTexts(canvasElement, 'Origin')).toEqual(['MediumSpender', ANON_SHORT, 'Root', 'SmallSpender'])
-        expect(canvas.getByRole('link', {name: 'Referendum #6'})).toHaveAttribute('href', '/referendum/6')
+        expect(tileText(canvasElement, 'Scheduled Treasury Spends')).toEqual(['Scheduled Treasury Spends', '3', 'Amount', '≈137.34K NUMN'])
+        expect(columnTexts(canvasElement, 'Call')).toEqual([
+            'Utility.batch_allin Referendum #6Treasury.spend · Treasury.spend_local',
+            'System.remark',
+            'Referenda.nudge_referendum',
+            `${shortHash(UNNOTED_HASH)}in Referendum #8`,
+            'Treasury.spend',
+        ])
+        expect(columnTexts(canvasElement, 'Interval')).toEqual(['—', '12h', '—', '—', '—'])
+        expect(columnTexts(canvasElement, 'Origin')).toEqual(['MediumSpender', ANON_SHORT, 'Root', 'SmallSpender', 'SmallSpender'])
+        const refLink = canvas.getByRole('link', {name: 'Referendum #6'})
+        expect(refLink).toHaveAttribute('href', '/referendum/6')
         expect(canvas.getByRole('link', {name: 'Referendum #8'})).toHaveAttribute('href', '/referendum/8')
         expect(canvas.getByText(shortHash(UNNOTED_HASH))).toBeInTheDocument()
-        expect(canvas.getAllByRole('button', {name: 'expand'})).toHaveLength(3)
+        const toggles = canvas.getAllByRole('button', {name: 'expand'})
+        expect(toggles).toHaveLength(4)
+
+        refLink.addEventListener('click', e => e.preventDefault(), {once: true})
+        await userEvent.click(refLink)
+        expect(toggles[0]).toHaveAttribute('aria-expanded', 'false')
+
+        const blockLink = within(canvasElement.querySelectorAll('tbody tr')[0] as HTMLElement).getByRole('link', {name: /^#/})
+        blockLink.addEventListener('click', e => e.preventDefault(), {once: true})
+        await userEvent.click(blockLink)
+        expect(toggles[0]).toHaveAttribute('aria-expanded', 'false')
     }),
 }
 
@@ -149,6 +184,8 @@ export const LastPage: StoryObj = {
     ...schedulerStory({scheduled: MANY_TASKS, searchParams: {page: lastPage(MANY_TASKS.length)}}),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         expectPagersFit(canvasElement)
-        await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(/^2$/)
+        await expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
     }),
 }

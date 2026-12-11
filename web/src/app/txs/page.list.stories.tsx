@@ -1,12 +1,12 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, screen, within} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
 import {parseAbi, toFunctionSelector} from 'viem'
 import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, REVERT, reviveTx, SELECTOR, units, WTMR} from '../../../../mock/fixtures/evm.js'
 import {HEAD} from '../../../../mock/fixtures.js'
 import {all, cardsFit, columnTexts, expectPagersFit} from '../../../.storybook/fit'
-import {fourbyte} from '../../../.storybook/fourbyte'
+import {fourbyte, fourbyteDown} from '../../../.storybook/fourbyte'
 import {pageMeta} from '../../../.storybook/page'
-import {sourcifyByAddress} from '../../../.storybook/sourcify'
+import {sourcifyByAddress, sourcifyDown} from '../../../.storybook/sourcify'
 import TxsPage from './page'
 import {CONTRACT_ADDR, HYPERLANE_BRIDGE, LP_TOKEN, txsStory, wellKnown} from './page.stories.helpers'
 
@@ -95,6 +95,34 @@ const MIXED_ROWS = [
         timestamp: '2026-11-20T11:53:40.000Z',
         extrinsic: {fee: null, tip: null},
     }),
+    // Frontier Revert failure
+    evmTx(HEAD - 40, 0, {
+        from: evmAddress(11),
+        to: WTMR.id,
+        value: '0',
+        input: calldata(SELECTOR.transfer, evmAddress(12), units(99, 1)),
+        ...exit(EXIT.reverted),
+        timestamp: '2026-11-20T11:52:50.000Z',
+    }),
+    // Frontier Fatal failure
+    evmTx(HEAD - 45, 0, {
+        from: evmAddress(12),
+        to: evmAddress(13),
+        value: units(1, 18),
+        input: '0x',
+        ...exit(EXIT.notSupported),
+        timestamp: '2026-11-20T11:52:00.000Z',
+    }),
+    // Revive failure without dispatchError renders bare badge without tooltip
+    reviveTx(HEAD - 50, 0, {
+        from: evmAddress(13),
+        to: CONTRACT_ADDR,
+        value: '0',
+        input: calldata(UNKNOWN_SEL, 2),
+        success: false,
+        dispatchError: null,
+        timestamp: '2026-11-20T11:51:10.000Z',
+    }),
 ]
 
 const MIXED_MSW = [
@@ -134,22 +162,51 @@ export const Many: StoryObj = {
             UNKNOWN_SEL,
             'Create Contract',
             '—',
+            'transfer',
+            'Transfer',
+            UNKNOWN_SEL,
         ])
-        expect(columnTexts(canvasElement, 'Result')).toEqual(['Success', 'Success', 'Success', 'Success', 'Success', 'Error', 'Revert', 'Success'])
+        expect(columnTexts(canvasElement, 'Result')).toEqual([
+            'Success',
+            'Success',
+            'Success',
+            'Success',
+            'Success',
+            'Error',
+            'Revert',
+            'Success',
+            'Revert',
+            'Fatal',
+            'Revert',
+        ])
         expect(columnTexts(canvasElement, 'Fee (NUMN)')[1]).toBe('0.04712')
         expect(columnTexts(canvasElement, 'Fee (NUMN)')[7]).toBe('—')
         expect(columnTexts(canvasElement, 'To')[0]).toContain('Hyperlane Bridge')
         expect(columnTexts(canvasElement, 'To')[4]).toMatch(/^create → SC 0x/)
         expect(columnTexts(canvasElement, 'To')[6]).toBe('create')
 
-        const table = within(canvas.getByRole('table'))
-        await userEvent.hover(table.getByText('Error'))
-        await expect(await screen.findByRole('tooltip')).toHaveTextContent('OutOfGas')
-        await userEvent.unhover(table.getByText('Error'))
+        const bodyRows = [...canvas.getByRole('table').querySelectorAll<HTMLElement>('tbody tr')]
+        const resultCell = (rowIndex: number) => bodyRows[rowIndex].lastElementChild as HTMLElement
 
-        await userEvent.hover(table.getByText('Revert'))
-        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Revive.ContractReverted')
-        await userEvent.unhover(table.getByText('Revert'))
+        const checkTip = async (rowIndex: number, label: string, tip: string) => {
+            const badge = within(resultCell(rowIndex)).getByText(label)
+            await userEvent.hover(badge)
+            await expect(await screen.findByRole('tooltip')).toHaveTextContent(tip)
+            await userEvent.unhover(badge)
+            await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+        }
+
+        await checkTip(5, 'Error', 'OutOfGas')
+        await checkTip(6, 'Revert', 'Revive.ContractReverted')
+        await checkTip(8, 'Revert', 'Reverted')
+        await checkTip(9, 'Fatal', 'NotSupported')
+
+        const bareRevertCell = resultCell(10)
+        expect(bareRevertCell.querySelector('[data-slot=tooltip-trigger]')).toBeNull()
+        const bareRevert = within(bareRevertCell).getByText('Revert')
+        await userEvent.hover(bareRevert)
+        await expect(screen.queryByRole('tooltip')).toBeNull()
+        await userEvent.unhover(bareRevert)
 
         expectPagersFit(canvasElement)
     }),
@@ -164,11 +221,51 @@ const TWENTY = Array.from({length: 20}, (_, i) =>
     })
 )
 
+// exact 10,000 total stays uncapped without the Latest 10,000 notice
 export const Pagination: StoryObj = {
-    ...txsStory(TWENTY, {total: 454, searchParams: {page: '2'}}),
+    ...txsStory(TWENTY, {total: 10_000, searchParams: {page: '2'}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('A total of 10,000 transactions')).toBeVisible()
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {name: 'page 2', current: 'page'})).toBeVisible()
+        await expect(pager.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
+        await expect(pager.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', 'false')
+        await expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'false')
+        await expect(canvas.queryByText(/^Latest /)).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+// totals over 10,000 show Latest 10,000 and clamp requests past page 500 back to the last reachable page
+export const CappedAtTenThousand: StoryObj = {
+    ...txsStory(TWENTY, {total: 10_001, searchParams: {page: '501'}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('A total of 10,001 transactions')).toBeVisible()
+        await expect(canvas.getByText('Latest 10,000')).toBeVisible()
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {name: 'last page, page 500', current: 'page'})).toBeVisible()
+        await expect(pager.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', 'false')
+        await expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...txsStory([], {total: 454, searchParams: {page: '99'}}),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('A total of 454 transactions')).toBeVisible()
-        await expect(canvas.getByRole('link', {name: 'page 2', current: 'page'})).toBeVisible()
+        await expect(canvas.getByText('No EVM transactions yet.')).toBeVisible()
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {name: 'last page, page 23'})).toBeVisible()
+        expect(canvasElement.querySelector('[data-slot=pagination] [aria-current="page"]')).toBeNull()
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const UpstreamsDown: StoryObj = {
+    ...txsStory([MIXED_ROWS[0], MIXED_ROWS[1], MIXED_ROWS[2]], {total: 3, msw: [sourcifyDown, fourbyteDown]}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, /^Transaction Type/)).toEqual([TRANSFER_REMOTE_SEL, 'approve', FOURBYTE_SEL])
         expectPagersFit(canvasElement)
     }),
 }

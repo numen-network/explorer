@@ -57,6 +57,7 @@ export const ZeroYesterday: StoryObj = {
     play: all(cardsFit, async ({canvasElement}) => {
         const [countTile, volTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
         const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="transfer-distribution"]')!
+        expectFits(countTile, volTile, distCard)
         expect(cardLines(countTile)).toEqual(['Transfers', '60', 'Yesterday', '+0'])
         expect(cardLines(volTile)).toEqual(['NUMN Transfer Volume', '5,000 NUMN', 'Yesterday', '+0 NUMN'])
         const rows = within(within(distCard).getByRole('list', {name: 'Transfer Type Distribution'})).getAllByRole('listitem')
@@ -76,6 +77,7 @@ export const Empty: StoryObj = {
     play: all(cardsFit, async ({canvasElement}) => {
         const [countTile, volTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
         const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="transfer-distribution"]')!
+        expectFits(countTile, volTile, distCard)
         expect(cardLines(countTile)).toEqual(['Transfers', '0', 'Yesterday', '+0'])
         expect(cardLines(volTile)).toEqual(['NUMN Transfer Volume', '0 NUMN', 'Yesterday', '+0 NUMN'])
         expect(within(distCard).getByText('No Data')).toBeVisible()
@@ -93,6 +95,7 @@ export const GenesisHead: StoryObj = {
     play: all(cardsFit, async ({canvasElement}) => {
         const [countTile, volTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
         const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="transfer-distribution"]')!
+        expectFits(countTile, volTile, distCard)
         expect(cardLines(countTile)).toEqual(['Transfers', '0', 'Yesterday', '—'])
         expect(cardLines(volTile)).toEqual(['NUMN Transfer Volume', '0 NUMN', 'Yesterday', '—'])
         expect(within(distCard).getByText('No Data')).toBeVisible()
@@ -108,7 +111,54 @@ export const ExtremeCounts: StoryObj = {
     }),
     play: all(cardsFit, async ({canvasElement}) => {
         const [countTile, volTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="transfer-distribution"]')!
+        expectFits(countTile, volTile, distCard)
         expect(cardLines(countTile)).toEqual(['Transfers', '2,280,246,790', 'Yesterday', '+9,823,521'])
         expect(cardLines(volTile)).toEqual(['NUMN Transfer Volume', '≈987.65B NUMN', 'Yesterday', '≈+128.45M NUMN'])
+    }),
+}
+
+// non-native dominant sorting puts ERC20 first and formats a 1-of-162,501 slice as <0.01%
+export const DistributionEdges: StoryObj = {
+    ...transfersStory({
+        transfers: SAMPLE,
+        counts: {native: 12_500, erc20: 150_000, erc721: 0, erc1155: 1},
+        totalVolume: units(500_000, 18),
+        yesterday: {native: 120, erc20: 450, nft: 0, volume: units(2_500, 18)},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const [countTile, volTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="transfer-distribution"]')!
+        expectFits(countTile, volTile, distCard)
+        const rows = within(within(distCard).getByRole('list', {name: 'Transfer Type Distribution'})).getAllByRole('listitem')
+        expect(rows).toHaveLength(3)
+        expect(rows[0].textContent).toContain('ERC20 Transfers')
+        expect(rows[0].textContent).toContain('92.30%')
+        expect(rows[1].textContent).toContain('NUMN Transfers')
+        expect(rows[1].textContent).toContain('7.69%')
+        expect(rows[2].textContent).toContain('ERC1155 Transfers')
+        expect(rows[2].textContent).toContain('<0.01%')
+    }),
+}
+
+// a single populated transfer type takes 100.00% while EVM activity pairs positive yesterday count with zero native volume
+export const SingleTypeAndMixedYesterday: StoryObj = {
+    ...transfersStory({
+        counts: {native: 0, erc20: 50, erc721: 0, erc1155: 0},
+        totalVolume: '0',
+        yesterday: {native: 0, erc20: 17, nft: 0, volume: '0'},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const [countTile, volTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="transfer-distribution"]')!
+        expectFits(countTile, volTile, distCard)
+        expect(cardLines(countTile)).toEqual(['Transfers', '50', 'Yesterday', '+17'])
+        expect(cardLines(volTile)).toEqual(['NUMN Transfer Volume', '0 NUMN', 'Yesterday', '+0 NUMN'])
+        expect(within(countTile).getByText('+17')).toHaveClass('text-good')
+        expect(within(volTile).getByText('+0 NUMN')).toHaveClass('text-dim')
+        const rows = within(within(distCard).getByRole('list', {name: 'Transfer Type Distribution'})).getAllByRole('listitem')
+        expect(rows).toHaveLength(1)
+        expect(rows[0].textContent).toContain('ERC20 Transfers')
+        expect(rows[0].textContent).toContain('100.00%')
     }),
 }

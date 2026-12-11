@@ -11,6 +11,7 @@ export const nftItemPage = (
     {
         transfers = [],
         balances = [],
+        balanceCount,
         contractInfo = null,
         blockTimes,
         knownTokens = [],
@@ -20,6 +21,7 @@ export const nftItemPage = (
     }: {
         transfers?: NftTransferRow[]
         balances?: NftBalanceRow[]
+        balanceCount?: number
         contractInfo?: TokenContractDeploy | null
         blockTimes?: Record<number, string | null>
         knownTokens?: TokenRow[]
@@ -47,7 +49,7 @@ export const nftItemPage = (
             contractById: contractInfo,
             nftTransfers: (args: {limit: number; offset?: number}) => paged(transfers)(args),
             nftBalances: (args: {limit: number; offset?: number}) => paged(balances)(args),
-            nftBalancesConnection: {totalCount: balances.length},
+            nftBalancesConnection: {totalCount: balanceCount ?? balances.length},
             evmAddresses: ({where}: {where?: {id_in?: string[]; isContract_eq?: boolean}} = {}) => {
                 if (!where?.isContract_eq) return []
                 const ids = where.id_in ?? [...contractSet]

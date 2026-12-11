@@ -1,5 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
+import {expect, screen, within} from 'storybook/test'
 import {chainInfo, HEAD} from '../../../../../mock/fixtures.js'
 import {
     evmAddress,
@@ -16,6 +16,10 @@ import {
     WTMR,
     ZERO_ADDRESS,
 } from '../../../../../mock/fixtures/evm.js'
+import {approvalAmountTip, UNLIMITED_THRESHOLD} from '@/lib/approvals'
+import {fmtBalance, shortHash} from '@/lib/format'
+import {shortTokenId} from '@/lib/nft'
+import {columnTexts, expectPagersFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import EvmAddressPage from './page'
 import {addressPage, alice, everyTx} from './page.stories.helpers'
@@ -27,14 +31,19 @@ const ROUTER = evmAddress(50)
 const MARKETPLACE = evmAddress(51)
 const EOA_SPENDER = evmAddress(52)
 const UNINDEXED_TOKEN = evmAddress(53)
+const UNINDEXED_NFT = evmAddress(54)
+
+const BELOW_UNLIMITED = (UNLIMITED_THRESHOLD - 1n).toString()
+const AT_UNLIMITED = UNLIMITED_THRESHOLD.toString()
 
 const LP = pair(10, NUMN, {address: WTMR.id, symbol: WTMR.symbol, decimals: WTMR.decimals})
+const NULL_META_TOKEN = token(3, {name: null, symbol: null, decimals: null})
 const ERC721_COL = nftCollection(0, 'ERC721')
 const ERC1155_COL = nftCollection(1, 'ERC1155')
 
-const ALL_TOKENS = [WTMR, LP]
+const ALL_TOKENS = [WTMR, LP, NULL_META_TOKEN]
 const ALL_NFTS = [ERC721_COL, ERC1155_COL]
-const ALL_CONTRACTS = [HYPERLANE_BRIDGE, ROUTER, MARKETPLACE, UNINDEXED_TOKEN]
+const ALL_CONTRACTS = [HYPERLANE_BRIDGE, ROUTER, MARKETPLACE, UNINDEXED_TOKEN, UNINDEXED_NFT]
 
 const TXS = [evmTx(HEAD - 5, 0, everyTx[0])]
 
@@ -61,6 +70,26 @@ const ACTIVE_APPROVALS = [
     }),
     tokenApproval({
         kind: 'ERC20',
+        token: WTMR.id,
+        owner: alice,
+        spender: MARKETPLACE,
+        amount: AT_UNLIMITED,
+        eventCount: 1,
+        lastBlock: HEAD - 18,
+        lastLogIndex: 0,
+    }),
+    tokenApproval({
+        kind: 'ERC20',
+        token: WTMR.id,
+        owner: alice,
+        spender: EOA_SPENDER,
+        amount: BELOW_UNLIMITED,
+        eventCount: 1,
+        lastBlock: HEAD - 24,
+        lastLogIndex: 0,
+    }),
+    tokenApproval({
+        kind: 'ERC20',
         token: LP.id,
         owner: alice,
         spender: ROUTER,
@@ -80,6 +109,16 @@ const ACTIVE_APPROVALS = [
         lastLogIndex: 3,
     }),
     tokenApproval({
+        kind: 'ERC721',
+        token: UNINDEXED_NFT,
+        owner: alice,
+        spender: EOA_SPENDER,
+        tokenId: '7',
+        eventCount: 1,
+        lastBlock: HEAD - 110,
+        lastLogIndex: 0,
+    }),
+    tokenApproval({
         kind: 'ApprovalForAll',
         token: ERC1155_COL.id,
         owner: alice,
@@ -88,6 +127,16 @@ const ACTIVE_APPROVALS = [
         eventCount: 2,
         lastBlock: HEAD - 140,
         lastLogIndex: 1,
+    }),
+    tokenApproval({
+        kind: 'ERC20',
+        token: NULL_META_TOKEN.id,
+        owner: alice,
+        spender: ROUTER,
+        amount: '42000',
+        eventCount: 1,
+        lastBlock: HEAD - 170,
+        lastLogIndex: 0,
     }),
     tokenApproval({
         kind: 'ERC20',
@@ -188,7 +237,7 @@ const HISTORY_EVENTS = [
     }),
 ]
 
-// active approvals covering native 0x0802 unlimited, ERC20 finite, LP pair, ERC721 token id, ERC1155 ApprovalForAll and an unindexed contract
+// active approvals covering native unlimited, 2^255 threshold boundary, LP pair, indexed/unindexed ERC721, ApprovalForAll, null-metadata token, and unindexed raw units
 export const CurrentApprovals: StoryObj = {
     ...addressPage(
         alice,
@@ -202,7 +251,7 @@ export const CurrentApprovals: StoryObj = {
         },
         {tab: 'approvals'}
     ),
-    play: async ({canvasElement}) => {
+    play: async ({canvasElement, userEvent}) => {
         const ui = within(canvasElement)
         const switcher = within(ui.getByRole('navigation', {name: 'Approvals view'}))
         expect(switcher.getByRole('link', {name: 'Active'})).toHaveAttribute('aria-current', 'page')
@@ -217,13 +266,29 @@ export const CurrentApprovals: StoryObj = {
 
         expect(ui.getByText('Native')).toBeVisible()
         expect(ui.getByText('Hyperlane Bridge')).toBeVisible()
-        expect(ui.getByText('Unlimited')).toBeVisible()
+        const unlimitedBadges = ui.getAllByText('Unlimited')
+        expect(unlimitedBadges).toHaveLength(2)
+        await userEvent.hover(unlimitedBadges[1])
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(approvalAmountTip(AT_UNLIMITED, WTMR.decimals, WTMR.symbol))
+        await userEvent.unhover(unlimitedBadges[1])
+
+        expect(ui.getByText(fmtBalance(BELOW_UNLIMITED, WTMR.decimals, WTMR.symbol))).toBeVisible()
         expect(ui.getByText('1,250.5 wWTMR')).toBeVisible()
         expect(ui.getByText('LP NUMN/wWTMR')).toBeVisible()
         expect(ui.getByText('500 NDEX-LP')).toBeVisible()
-        expect(ui.getByText('#42')).toBeVisible()
+        expect(ui.getByRole('link', {name: '#42'})).toHaveAttribute('href', `/nft/${ERC721_COL.id}/42`)
+
+        const unlinkedId = ui.getByText('#7')
+        expect(unlinkedId.closest('a')).toBeNull()
         expect(ui.getByText('All')).toBeVisible()
-        expect(ui.getByText('987,654,321,000')).toBeVisible()
+
+        const nullMetaLink = ui.getByRole('link', {name: shortHash(NULL_META_TOKEN.id)})
+        expect(nullMetaLink).toHaveAttribute('href', `/token/${NULL_META_TOKEN.id}`)
+        const rawAmount = ui.getByText('987,654,321,000')
+        expect(rawAmount).toBeVisible()
+        await userEvent.hover(rawAmount)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Raw base units (token decimals unknown)')
+        await userEvent.unhover(rawAmount)
 
         const drillDown = ui.getByRole('link', {name: '3 records'})
         const url = new URL(drillDown.getAttribute('href')!, 'http://x')
@@ -231,6 +296,8 @@ export const CurrentApprovals: StoryObj = {
         expect(url.searchParams.get('view')).toBe('history')
         expect(url.searchParams.get('token')).toBe(chainInfo.nativeErc20.toLowerCase())
         expect(url.searchParams.get('spender')).toBe(HYPERLANE_BRIDGE)
+        expect(ui.getAllByRole('link', {name: '1 record'}).length).toBeGreaterThan(0)
+        expectPagersFit(canvasElement)
     },
 }
 
@@ -279,7 +346,7 @@ export const ApprovalChangeHistory: StoryObj = {
         },
         {tab: 'approvals', view: 'history'}
     ),
-    play: async ({canvasElement}) => {
+    play: async ({canvasElement, userEvent}) => {
         const ui = within(canvasElement)
         const switcher = within(ui.getByRole('navigation', {name: 'Approvals view'}))
         expect(switcher.getByRole('link', {name: 'History'})).toHaveAttribute('aria-current', 'page')
@@ -297,6 +364,18 @@ export const ApprovalChangeHistory: StoryObj = {
         expect(ui.getByText('Zero Address')).toBeVisible()
         expect(ui.getByText('Unlimited')).toBeVisible()
         expect(ui.getByText('250 NUMN')).toBeVisible()
+
+        const table = canvasElement.querySelector('table')!
+        const bodyRows = [...table.querySelectorAll('tbody tr')]
+        expect(bodyRows[5].querySelector('a[href^="/extrinsic/"]')).not.toBeNull()
+        expect(columnTexts(table, 'Transaction')[6]).toBe('—')
+
+        const longIdLink = ui.getByRole('link', {name: `#${shortTokenId(NFT_LONG_ID)}`})
+        expect(longIdLink).toHaveAttribute('href', `/nft/${ERC721_COL.id}/${NFT_LONG_ID}`)
+        await userEvent.hover(longIdLink)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(`#${NFT_LONG_ID}`)
+        await userEvent.unhover(longIdLink)
+        expectPagersFit(canvasElement)
     },
 }
 
@@ -327,6 +406,50 @@ export const FilteredHistory: StoryObj = {
     },
 }
 
+// history filtered by token alone shows the Token prefix chip
+export const FilteredHistoryByTokenOnly: StoryObj = {
+    ...addressPage(
+        alice,
+        {
+            txs: TXS,
+            approvals: ACTIVE_APPROVALS,
+            approvalEvents: HISTORY_EVENTS,
+            tokens: ALL_TOKENS,
+            nfts: ALL_NFTS,
+            contracts: ALL_CONTRACTS,
+        },
+        {tab: 'approvals', view: 'history', token: WTMR.id}
+    ),
+    play: async ({canvasElement}) => {
+        const ui = within(canvasElement)
+        const chip = ui.getByRole('link', {name: 'Clear filter'}).parentElement!
+        expect(chip.textContent).toBe('TokenwWTMR')
+        expect(ui.getAllByRole('row')).toHaveLength(3)
+    },
+}
+
+// history filtered by spender alone shows the Spender prefix chip
+export const FilteredHistoryBySpenderOnly: StoryObj = {
+    ...addressPage(
+        alice,
+        {
+            txs: TXS,
+            approvals: ACTIVE_APPROVALS,
+            approvalEvents: HISTORY_EVENTS,
+            tokens: ALL_TOKENS,
+            nfts: ALL_NFTS,
+            contracts: ALL_CONTRACTS,
+        },
+        {tab: 'approvals', view: 'history', spender: MARKETPLACE}
+    ),
+    play: async ({canvasElement}) => {
+        const ui = within(canvasElement)
+        const chip = ui.getByRole('link', {name: 'Clear filter'}).parentElement!
+        expect(chip.textContent).toBe(`Spender${shortHash(MARKETPLACE)}`)
+        expect(ui.getAllByRole('row')).toHaveLength(3)
+    },
+}
+
 // filtered history with no matching records keeps the filter chip visible and shows the filtered empty message
 export const FilteredHistoryEmpty: StoryObj = {
     ...addressPage(
@@ -345,6 +468,27 @@ export const FilteredHistoryEmpty: StoryObj = {
         const ui = within(canvasElement)
         expect(ui.getByText('No approval records match this filter.')).toBeVisible()
         expect(ui.getByRole('link', {name: 'Clear filter'})).toBeVisible()
+    },
+}
+
+// non-H160 token and spender query values are ignored so unfiltered history renders without a filter chip
+export const InvalidHistoryFilterIgnored: StoryObj = {
+    ...addressPage(
+        alice,
+        {
+            txs: TXS,
+            approvals: ACTIVE_APPROVALS,
+            approvalEvents: HISTORY_EVENTS,
+            tokens: ALL_TOKENS,
+            nfts: ALL_NFTS,
+            contracts: ALL_CONTRACTS,
+        },
+        {tab: 'approvals', view: 'history', token: 'not-an-address', spender: '0x1234'}
+    ),
+    play: async ({canvasElement}) => {
+        const ui = within(canvasElement)
+        expect(ui.queryByRole('link', {name: 'Clear filter'})).toBeNull()
+        expect(ui.getAllByRole('row')).toHaveLength(HISTORY_EVENTS.length + 1)
     },
 }
 
@@ -379,5 +523,59 @@ export const ManyApprovals: StoryObj = {
         const p2 = pager.getByRole('link', {current: 'page'})
         expect(p2).toHaveTextContent(/^2$/)
         expect(new URL(p2.getAttribute('href')!, 'http://x').searchParams.get('tab')).toBe('approvals')
+        expectPagersFit(canvasElement)
+    },
+}
+
+// multi-page approval history preserves view=history and active token filter across pager links
+export const ManyApprovalHistory: StoryObj = {
+    ...addressPage(
+        alice,
+        {
+            txs: TXS,
+            approvals: ACTIVE_APPROVALS,
+            approvalEvents: [
+                ...Array.from({length: 30}, (_, i) =>
+                    tokenApprovalEvent({
+                        kind: 'ERC20',
+                        token: WTMR.id,
+                        owner: alice,
+                        spender: evmAddress(220 + i),
+                        amount: i % 4 === 0 ? '0' : units(50 * (i + 1), WTMR.decimals),
+                        height: HEAD - i * 3,
+                        logIndex: i,
+                    })
+                ),
+                tokenApprovalEvent({
+                    kind: 'ERC20',
+                    token: LP.id,
+                    owner: alice,
+                    spender: ROUTER,
+                    amount: units(10, LP.decimals),
+                    height: HEAD - 120,
+                    logIndex: 0,
+                }),
+            ],
+            tokens: ALL_TOKENS,
+            nfts: ALL_NFTS,
+            contracts: ALL_CONTRACTS,
+        },
+        {tab: 'approvals', view: 'history', token: WTMR.id, page: '2', size: '20'}
+    ),
+    play: async ({canvasElement}) => {
+        const ui = within(canvasElement)
+        expect(ui.getAllByRole('row')).toHaveLength(11)
+        const pager = within(ui.getByRole('navigation', {name: 'pagination'}))
+        const p2 = pager.getByRole('link', {current: 'page'})
+        expect(p2).toHaveTextContent(/^2$/)
+        const links = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
+        expect(links.length).toBeGreaterThan(0)
+        for (const a of links) {
+            const sp = new URL(a.getAttribute('href')!, 'http://x').searchParams
+            expect(sp.get('tab')).toBe('approvals')
+            expect(sp.get('view')).toBe('history')
+            expect(sp.get('token')).toBe(WTMR.id.toLowerCase())
+        }
+        expectPagersFit(canvasElement)
     },
 }

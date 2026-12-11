@@ -33,10 +33,12 @@ const poisoningTransfers = (height = HEAD - 3) => [
     tokenTransfer(plrs, height - 4, 4, {from: bob, to: alice, amount: units(5, 18), thirdParty: true}),
 ]
 
+const activePage = (root: Element) => within(root.querySelector<HTMLElement>('[data-slot=pagination]')!).getByRole('link', {current: 'page'}).textContent
+
 const manyWithPoisoning = [
-    ...manyTransfers,
-    tokenTransfer(WTMR, HEAD - 300, 1, {from: alice, to: evmAddress(12), amount: '0', thirdParty: true}),
-    tokenTransfer(ousd, HEAD - 301, 2, {from: evmAddress(13), to: alice, amount: '0', thirdParty: true}),
+    tokenTransfer(WTMR, HEAD, 1, {from: alice, to: evmAddress(12), amount: '0', thirdParty: true}),
+    tokenTransfer(ousd, HEAD - 1, 2, {from: evmAddress(13), to: alice, amount: '0', thirdParty: true}),
+    ...manyTransfers.slice(0, 60),
 ]
 
 export const Empty: StoryObj = {
@@ -107,12 +109,15 @@ export const HideRiskyOff: StoryObj = {
 export const HideRisky: StoryObj = {
     ...addressPage(alice, {transfers: manyWithPoisoning}, {...TRANSFERS_TAB, hide: 'risky'}),
     play: async ({canvas, canvasElement, userEvent}) => {
-        expect(tabCount(canvasElement, 'transfers')).toBe('65')
+        expect(tabCount(canvasElement, 'transfers')).toBe('62')
         expect(params(canvas.getByRole('link', {name: 'IN'}))).toEqual({tab: 'transfers', dir: 'in', hide: 'risky'})
+        const rowsOnPage = [...canvasElement.querySelectorAll('tbody tr')]
+        expect(rowsOnPage).toHaveLength(20)
+        expect(poisonedRows(rowsOnPage).every(p => !p)).toBe(true)
         const pages = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
         expect(pages.length).toBeGreaterThan(0)
         for (const a of pages) expect(params(a)).toMatchObject({tab: 'transfers', hide: 'risky'})
-        expect(canvas.getByRole('link', {name: 'last page, page 4'})).toBeVisible()
+        expect(canvas.getByRole('link', {name: 'last page, page 3'})).toBeVisible()
         const toggle = canvas.getByRole('switch', {name: 'Hide risky txns'})
         expect(toggle).toHaveAttribute('aria-checked', 'true')
         await userEvent.click(toggle)
@@ -123,10 +128,13 @@ export const HideRisky: StoryObj = {
 export const InHideRisky: StoryObj = {
     ...addressPage(alice, {transfers: manyWithPoisoning}, {...TRANSFERS_TAB, dir: 'in', hide: 'risky'}),
     play: async ({canvas, canvasElement, userEvent}) => {
-        expect(tabCount(canvasElement, 'transfers')).toBe('65')
+        expect(tabCount(canvasElement, 'transfers')).toBe('62')
         expect(filterChips(canvasElement, 'Direction')).toEqual(['All', '[IN]', 'OUT'])
         expect(params(canvas.getByRole('link', {name: 'All'}))).toEqual({tab: 'transfers', hide: 'risky'})
         expect(params(canvas.getByRole('link', {name: 'OUT'}))).toEqual({tab: 'transfers', dir: 'out', hide: 'risky'})
+        const table = canvas.getByRole('columnheader', {name: 'Token'}).closest('table')!
+        expect(columnTexts(table, 'To').every(t => t === 'self')).toBe(true)
+        expect(poisonedRows([...canvasElement.querySelectorAll('tbody tr')]).every(p => !p)).toBe(true)
         const pages = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
         expect(pages.length).toBeGreaterThan(0)
         for (const a of pages) expect(params(a)).toMatchObject({tab: 'transfers', dir: 'in', hide: 'risky'})
@@ -144,6 +152,40 @@ export const FilteredEmpty: StoryObj = {
     },
 }
 
-export const Page2 = addressPage(alice, {transfers: manyTransfers}, {...TRANSFERS_TAB, page: '2'})
+// hiding risky transfers alone can empty the list while Direction stays on All
+export const HideRiskyEmpty: StoryObj = {
+    ...addressPage(
+        alice,
+        {
+            transfers: [
+                tokenTransfer(WTMR, HEAD - 1, 1, {from: alice, to: evmAddress(12), amount: '0', thirdParty: true}),
+                tokenTransfer(ousd, HEAD - 2, 2, {from: evmAddress(13), to: alice, amount: '0', thirdParty: true}),
+            ],
+        },
+        {...TRANSFERS_TAB, hide: 'risky'}
+    ),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No matching transfers.')).toBeInTheDocument()
+        expect(tabCount(canvasElement, 'transfers')).toBe('2')
+        expect(filterChips(canvasElement, 'Direction')).toEqual(['[All]', 'IN', 'OUT'])
+        expect(canvas.getByRole('switch', {name: 'Hide risky txns'})).toHaveAttribute('aria-checked', 'true')
+    },
+}
 
-export const LastPage = addressPage(alice, {transfers: manyTransfers}, {...TRANSFERS_TAB, page: lastPage(manyTransfers.length)})
+export const Page2: StoryObj = {
+    ...addressPage(alice, {transfers: manyTransfers}, {...TRANSFERS_TAB, page: '2'}),
+    play: async ({canvasElement}) => {
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(20)
+        expect(activePage(canvasElement)).toBe('2')
+        expectPagersFit(canvasElement)
+    },
+}
+
+export const LastPage: StoryObj = {
+    ...addressPage(alice, {transfers: manyTransfers}, {...TRANSFERS_TAB, page: lastPage(manyTransfers.length)}),
+    play: async ({canvasElement}) => {
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(3)
+        expect(activePage(canvasElement)).toBe('4')
+        expectPagersFit(canvasElement)
+    },
+}

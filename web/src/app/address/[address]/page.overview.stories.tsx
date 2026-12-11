@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import {parseAbi, toFunctionSelector} from 'viem'
 import {account, at, chainInfo, HEAD, rows} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, contractCallerDayRows, contractDayRows, contractMethodDayRows, evmAddress, evmTx, exit, EXIT, holding, nftCollection, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
+import {bytecode, calldata, contractCallerDayRows, contractDayRows, evmAddress, evmTx, exit, EXIT, holding, nftCollection, NUMN, pair, REVIVE_SPEC, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectDotsBetweenFacts, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
 import {withNetworkConfig} from '../../../../.storybook/networkConfig'
@@ -20,6 +20,7 @@ export default {title: 'Pages/EVM Address/Overview', ...pageMeta(EvmAddressPage)
 
 const overviewCard = (root: HTMLElement) => within(root).getByText('Overview', {selector: 'div'}).closest<HTMLElement>('[data-slot=card]')!
 const overviewValue = (root: HTMLElement, label: string) => within(overviewCard(root)).getByText(label, {selector: 'div'}).nextElementSibling as HTMLElement
+const mapping = (root: HTMLElement) => within(root).getByText('Mapped substrate account').parentElement!.textContent
 
 const FIXED_DEPLOY_TS = '2026-09-20T08:35:06.000Z'
 const FIXED_FIRST_TS = '2026-09-29T20:55:45.000Z'
@@ -27,7 +28,7 @@ const FIXED_LAST_TS = '2026-12-01T17:46:54.000Z'
 const BRIDGE_EVM = '0x0cd52bf83734f86bf3c1e74b702a816001299e96'
 const BRIDGE_DEPLOYER = '0xc72c05f9a8605f69a05c4f88c386454fc9522778'
 
-// active EOA with dust full-precision balance, token holdings link, and first/latest activity timestamps
+// active EOA with indexed 0xEE-padded Revive mapping, dust full-precision balance, token holdings link, and activity timestamps
 export const EoaActive: StoryObj = {
     ...addressPage(alice, {
         txs: rows(3, (h: number, i: number) => evmTx(h, i, {from: alice, to: bob, value: units(i + 1, 18)})),
@@ -38,6 +39,9 @@ export const EoaActive: StoryObj = {
         specVersion: REVIVE_SPEC,
     }),
     play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        await expect(canvas.getByRole('heading', {level: 1})).toHaveTextContent('EVM address')
+        expect(canvas.queryByText('Numen only')).toBeNull()
+        expect(mapping(canvasElement)).toBe(`Mapped substrate account${ss58Encode(alice + 'ee'.repeat(12), chainInfo.ss58)}both ways, balances live there`)
         expect(within(canvas.getByText(alice).parentElement!).queryByText('SC')).toBeNull()
         const card = overviewCard(canvasElement)
         expect(overviewValue(canvasElement, 'NUMN Balance').textContent).toBe('0.000029509070000001 NUMN')
@@ -73,10 +77,11 @@ export const EoaReceiveOnly: StoryObj = {
     }),
 }
 
-// a valid H160 never seen on chain shows zero counts and dashes for activity
+// a valid Frontier H160 never seen on chain shows zero counts, dashes for activity, and one-way mapping
 export const EoaUnseen: StoryObj = {
     ...addressPage(alice),
     play: all(cardsFit, async ({canvasElement}) => {
+        expect(mapping(canvasElement)).toContain('one way, balances live there')
         expect(overviewValue(canvasElement, 'NUMN Balance').textContent).toBe('0 NUMN')
         expect(overviewValue(canvasElement, 'Transactions').textContent).toBe('0')
         expect(overviewValue(canvasElement, 'Tokens').textContent).toBe('0')
@@ -396,7 +401,13 @@ export const TokenContract: StoryObj = {
         asToken: WTMR,
         evmAddress: {id: WTMR.id, txCount: 4, firstSeenBlock: WTMR.deployTx.block.height, lastActiveBlock: null, isContract: true, creator: alice, deployTx: {id: wtmrDeploy.id, block: {height: WTMR.deployTx.block.height}}},
     }),
-    play: async ({canvas}) => expect(canvas.queryByText(/^LP /)).toBeNull(),
+    play: all(cardsFit, async ({canvas}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('Contract')).toBeVisible()
+        const tokenLink = header.getByRole('link', {name: /Wrapped WTMR \(wWTMR\)/})
+        expect(tokenLink).toHaveAttribute('href', `/token/${WTMR.id}`)
+        expect(canvas.queryByText(/^LP /)).toBeNull()
+    }),
 }
 
 const pool = pair(10, NUMN, {address: WTMR.id, symbol: 'wWTMR', decimals: WTMR.decimals})
@@ -407,12 +418,24 @@ export const PairContract: StoryObj = {
     play: async ({canvas}) => expect(canvas.getByText('LP NUMN/wWTMR')).toBeVisible(),
 }
 
-export const TokenContractNoMetadata = addressPage(factoryBuilt.id, {
-    txs: rows(2, (h: number, i: number) => evmTx(h, i, {from: evmAddress(i), to: factoryBuilt.id, input: calldata(SELECTOR.transfer, bob, units(5, 12)), gasLimit: '65000', gasUsed: '48000', ...exit(EXIT.returned)})),
-    asToken: factoryBuilt,
-})
+// a token contract without name or symbol falls back to Token with no symbol suffix
+export const TokenContractNoMetadata: StoryObj = {
+    ...addressPage(factoryBuilt.id, {
+        txs: rows(2, (h: number, i: number) => evmTx(h, i, {from: evmAddress(i), to: factoryBuilt.id, input: calldata(SELECTOR.transfer, bob, units(5, 12)), gasLimit: '65000', gasUsed: '48000', ...exit(EXIT.returned)})),
+        asToken: factoryBuilt,
+    }),
+    play: all(cardsFit, async ({canvas}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('Contract')).toBeVisible()
+        const tokenLink = header.getByRole('link', {name: /Token/})
+        expect(tokenLink).toHaveAttribute('href', `/token/${factoryBuilt.id}`)
+        expect(tokenLink.textContent!.trim()).toBe('Token')
+        expect(tokenLink.textContent).not.toContain('(')
+    }),
+}
 
 const stonesNft = nftCollection(0, 'ERC721')
+const unnamed1155 = nftCollection(1, 'ERC1155', {name: null, symbol: null})
 
 // an NFT contract links to its collection page beside its standard badge
 export const NftContract: StoryObj = {
@@ -425,12 +448,18 @@ export const NftContract: StoryObj = {
     }),
 }
 
-const mapping = (root: HTMLElement) => within(root).getByText('Mapped substrate account').parentElement!.textContent
-
-// Frontier hashes the H160 into an account nothing leads back from
-export const MappedOneWay: StoryObj = {
-    ...addressPage(alice),
-    play: async ({canvasElement}) => expect(mapping(canvasElement)).toContain('one way, balances live there'),
+// an unnamed ERC1155 contract falls back to NFT Collection without a symbol suffix
+export const NftContractNoMetadata: StoryObj = {
+    ...addressPage(unnamed1155.id, {asNft: unnamed1155}),
+    play: all(cardsFit, async ({canvas}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        const nftLink = header.getByRole('link', {name: /NFT Collection/})
+        expect(nftLink).toHaveAttribute('href', `/nft/${unnamed1155.id}`)
+        expect(nftLink.textContent!.trim()).toBe('NFT Collection')
+        expect(nftLink.textContent).not.toContain('(')
+        await expect(header.getByText('ERC1155')).toBeVisible()
+        await expect(header.getByText('Contract')).toBeVisible()
+    }),
 }
 
 // under revive an H160 mapped to a native Numen account works on Numen only
@@ -446,24 +475,18 @@ export const MappedToAnAccountUnderRevive: StoryObj = {
     },
 }
 
-// an indexed 0xEE-padded account still presents as a standard EVM address
-export const IndexedPaddedUnderRevive: StoryObj = {
-    ...addressPage(alice, {mapped: [{id: alice + 'ee'.repeat(12), balance: '0'}], specVersion: REVIVE_SPEC}),
-    play: async ({canvas, canvasElement}) => {
-        await expect(canvas.getByRole('heading', {level: 1})).toHaveTextContent('EVM address')
-        expect(canvas.queryByText('Numen only')).toBeNull()
-        expect(mapping(canvasElement)).toBe(`Mapped substrate account${ss58Encode(alice + 'ee'.repeat(12), chainInfo.ss58)}both ways, balances live there`)
-    },
-}
-
-// an H160 no SS58 account owns maps to itself padded with 0xEE
+// an unindexed H160 under Revive pads with 0xEE and reads its balance from the fallback account
 export const PaddedUnderRevive: StoryObj = {
-    ...addressPage(alice, {specVersion: REVIVE_SPEC}),
-    play: async ({canvas, canvasElement}) => {
+    ...addressPage(alice, {
+        fallback: {id: evmMappedAccount(alice, true), balance: '42500000000000000000'},
+        specVersion: REVIVE_SPEC,
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         await expect(canvas.getByRole('heading', {level: 1})).toHaveTextContent('EVM address')
         expect(canvas.queryByText('Numen only')).toBeNull()
         expect(mapping(canvasElement)).toBe(`Mapped substrate account${ss58Encode(alice + 'ee'.repeat(12), chainInfo.ss58)}both ways, balances live there`)
-    },
+        expect(overviewValue(canvasElement, 'NUMN Balance').textContent).toBe('42.5 NUMN')
+    }),
 }
 
 const HEAD_ISO = at(HEAD)
@@ -530,21 +553,35 @@ export const CallingOverviewRich: StoryObj = {
         expect(methodRows[1].dataset.active).toBe('true')
         await userEvent.unhover(methodRows[1])
 
+        const othersLabel = within(methodRows[5]).getByText('Others')
+        await userEvent.hover(othersLabel)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('2 other methods')
+        await userEvent.unhover(othersLabel)
+
         const callerRows = within(within(card).getByRole('list', {name: 'TOP 5 Accounts'})).getAllByRole('listitem')
         expect(callerRows).toHaveLength(5)
         expect(within(card).getByText('Calling Accounts').parentElement!.textContent).toContain('8')
     }),
 }
 
-// calling overview with fewer than 5 distinct methods omits the Others row
+// exact RANK_RING_TOP (5) methods omits Others, and a self-caller renders gray self
 export const CallingOverviewFewMethods: StoryObj = {
     ...addressPage(
         contract,
         {
             created: [deploy],
             headTimestamp: HEAD_ISO,
-            contractMethodDays: contractMethodDayRows(contract, OVERVIEW_DAYS.slice(-3), [SELECTOR.transfer, SELECTOR.approve, rawSel]),
-            contractCallerDays: contractCallerDayRows(contract, OVERVIEW_DAYS.slice(-3), 2),
+            contractMethodDays: [
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.transfer, calls: 100, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.approve, calls: 80, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.transferFrom, calls: 60, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.withdraw, calls: 40, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: rawSel, calls: 20, failedCalls: 0},
+            ],
+            contractCallerDays: [
+                {day: OVERVIEW_DAYS.at(-1)!.day, caller: contract, calls: 180},
+                {day: OVERVIEW_DAYS.at(-1)!.day, caller: bob, calls: 120},
+            ],
         },
         {},
         [sourcifyUnverified, fourbyte()]
@@ -552,12 +589,47 @@ export const CallingOverviewFewMethods: StoryObj = {
     play: all(cardsFit, async ({canvasElement}) => {
         const card = canvasElement.querySelector<HTMLElement>('[data-slot="calling-overview"]')!
         const methodRows = within(within(card).getByRole('list', {name: 'Methods Distribution'})).getAllByRole('listitem')
-        expect(methodRows).toHaveLength(3)
+        expect(methodRows).toHaveLength(5)
         expect(within(card).queryByText('Others')).toBeNull()
-        expect(methodRows[2].textContent).toContain(rawSel)
+        expect(methodRows[4].textContent).toContain(rawSel)
         const callerRows = within(within(card).getByRole('list', {name: 'TOP 5 Accounts'})).getAllByRole('listitem')
         expect(callerRows).toHaveLength(2)
+        expect(within(callerRows[0]).getByText('self')).toHaveClass('text-dim')
+        expect(within(callerRows[0]).queryByRole('link')).toBeNull()
+        expect(within(callerRows[1]).getByRole('link')).toHaveAttribute('href', `/address/${bob}`)
         expect(within(card).getByText('Calling Accounts').parentElement!.textContent).toContain('2')
+    }),
+}
+
+// 6 distinct methods crosses RANK_RING_TOP by one, grouping the sixth into singular Others
+export const CallingOverviewSixMethods: StoryObj = {
+    ...addressPage(
+        contract,
+        {
+            created: [deploy],
+            headTimestamp: HEAD_ISO,
+            contractMethodDays: [
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.transfer, calls: 100, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.approve, calls: 80, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.transferFrom, calls: 60, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.withdraw, calls: 40, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: SELECTOR.swapExactETHForTokens, calls: 20, failedCalls: 0},
+                {day: OVERVIEW_DAYS.at(-1)!.day, selector: rawSel, calls: 10, failedCalls: 0},
+            ],
+            contractCallerDays: [{day: OVERVIEW_DAYS.at(-1)!.day, caller: alice, calls: 310}],
+        },
+        {},
+        [sourcifyUnverified, fourbyte()]
+    ),
+    play: all(cardsFit, async ({canvasElement, userEvent}) => {
+        const card = canvasElement.querySelector<HTMLElement>('[data-slot="calling-overview"]')!
+        const methodRows = within(within(card).getByRole('list', {name: 'Methods Distribution'})).getAllByRole('listitem')
+        expect(methodRows).toHaveLength(6)
+        const othersLabel = within(methodRows[5]).getByText('Others')
+        await expect(othersLabel).toBeVisible()
+        await userEvent.hover(othersLabel)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('1 other method')
+        await userEvent.unhover(othersLabel)
     }),
 }
 

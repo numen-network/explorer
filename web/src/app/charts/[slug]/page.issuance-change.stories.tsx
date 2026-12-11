@@ -1,6 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
+import {approxParts, fmtBalance} from '@/lib/format'
 import {GENESIS_HASH, GENESIS_ISSUANCE, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
@@ -24,6 +25,16 @@ function makeDay(id: string, overrides: Partial<Day> = {}): Day {
         tsLast: `${id}T23:59:55.000Z`,
         ...overrides,
     }
+}
+
+function buildDays(count: number, make: (back: number, id: string) => Partial<Day> | null): Day[] {
+    const out: Day[] = []
+    for (let back = count - 1; back >= 0; back--) {
+        const id = shiftDay(HEAD_DAY, -back)
+        const patch = make(back, id)
+        if (patch !== null) out.push(makeDay(id, patch))
+    }
+    return out
 }
 
 function netIssuanceStory(days: Day[], play?: Play, searchParams: Record<string, string> = {}, genesis = GENESIS): StoryObj {
@@ -53,8 +64,19 @@ export const OneDay = checked(chart('issuance-change', FIRST), async context => 
     await waitFor(() => expectLegibleAxes(canvasElement))
     await lonePointsPainted(context)
     expect(legendsIn(canvasElement)[0]).toEqual(['Net Increase', 'Block Production Rewards'])
-    const expected = String(BigInt(FIRST[0].issuanceTotal) - BigInt(GENESIS_ISSUANCE))
-    expect(expected).toBe(FIRST[0].rewards)
+    const expected = BigInt(FIRST[0].issuanceTotal) - BigInt(GENESIS_ISSUANCE)
+    expect(expected).toBe(BigInt(FIRST[0].rewards))
+    expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual([FIRST[0].id])
+    expect(columnTexts(canvasElement, 'Net Increase (NUMN)')).toEqual([`+${fmtBalance(expected, 18)}`])
+    expect(columnTexts(canvasElement, 'Block Production Rewards (NUMN)')).toEqual([fmtBalance(FIRST[0].rewards, 18)])
+    expect(columnTexts(canvasElement, 'Change')).toEqual(['—'])
+    const netTip = approxParts(expected, 18, 'NUMN', true)
+    const rewTip = approxParts(FIRST[0].rewards, 18, 'NUMN', false)
+    expect(lastTooltipLines(canvasElement)[0]).toEqual([
+        `${FIRST[0].id} (UTC)`,
+        `Net Increase ${netTip.exact ? '' : '≈'}${netTip.figure}`,
+        `Block Production Rewards ${rewTip.exact ? '' : '≈'}${rewTip.figure}`,
+    ])
 })
 
 export const ManyDays = checked(chart('issuance-change', DAILY), async context => {
@@ -191,6 +213,59 @@ export const CustomDailyWindowPrior = netIssuanceStory(
     },
     {after: '2026-12-01', before: '2026-12-02'}
 )
+
+// custom weekly window past day 0 relies on priorClose (2026-11-08) to telescope the prior week's diff
+const customWeeklyDays = [
+    makeDay('2026-11-08', {issuanceTotal: numn(600_500_000), rewards: numn(50_000)}),
+    makeDay('2026-11-10', {issuanceTotal: numn(600_550_000), rewards: numn(60_000)}),
+    makeDay('2026-11-15', {issuanceTotal: numn(600_600_000), rewards: numn(60_000)}),
+    makeDay('2026-11-17', {issuanceTotal: numn(600_680_000), rewards: numn(80_000)}),
+    makeDay('2026-11-22', {issuanceTotal: numn(600_750_000), rewards: numn(80_000)}),
+    makeDay('2026-11-24', {issuanceTotal: numn(600_720_000), rewards: numn(50_000)}),
+    makeDay('2026-11-29', {issuanceTotal: numn(600_690_000), rewards: numn(50_000)}),
+]
+
+export const CustomWeeklyWindowPrior = netIssuanceStory(
+    customWeeklyDays,
+    async ({canvasElement}) => {
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week47', '2026-Week48'])
+        expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11-23~2026-11-29', '2026-11-16~2026-11-22'])
+        expect(columnTexts(canvasElement, 'Net Increase (NUMN)')).toEqual(['−60,000', '+150,000'])
+        expect(columnTexts(canvasElement, 'Block Production Rewards (NUMN)')).toEqual(['100,000', '160,000'])
+        expect(columnTexts(canvasElement, 'Change')).toEqual(['−140.00%', '+50.00%'])
+    },
+    {after: '2026-11-16', before: '2026-11-29', g: 'week'}
+)
+
+// 732 days with back=731 omitted so kpiPrior (back=732) must supply the previous 365d baseline;
+// yesterday and 30d are net deflation while 90d and 365d are net inflation
+const kpi730Days = buildDays(733, back => {
+    if (back === 731) return null
+    if (back === 732) return {issuanceTotal: numn(600_000_000), rewards: numn(100_000)}
+    if (back > 366) return {issuanceTotal: numn(610_000_000), rewards: numn(100_000)}
+    if (back === 366) return {issuanceTotal: numn(620_000_000), rewards: numn(100_000)}
+    if (back > 180) return {issuanceTotal: numn(630_000_000), rewards: numn(100_000)}
+    if (back > 90) return {issuanceTotal: numn(640_000_000), rewards: numn(100_000)}
+    if (back > 60) return {issuanceTotal: numn(645_000_000), rewards: numn(100_000)}
+    if (back > 30) return {issuanceTotal: numn(650_000_000), rewards: numn(100_000)}
+    if (back > 3) return {issuanceTotal: numn(649_000_000), rewards: numn(100_000)}
+    if (back === 3) return {issuanceTotal: numn(647_000_000), rewards: numn(100_000)}
+    if (back === 2) return {issuanceTotal: numn(648_000_000), rewards: numn(100_000)}
+    if (back === 1) return {issuanceTotal: numn(646_000_000), rewards: numn(100_000)}
+    return {issuanceTotal: numn(656_000_000), rewards: numn(100_000)}
+})
+
+export const KpiFullHistoryAndDeflation = netIssuanceStory(kpi730Days, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '−2M NUMN', '−300.00%'],
+        ['30d', '−4M NUMN', '−180.00%'],
+        ['90d', '+6M NUMN', '−40.00%'],
+        ['365d', '+26M NUMN', '+30.00%'],
+    ])
+    expectKpisFit(canvasElement)
+})
 
 const onlyHeadDay = [makeDay(HEAD_DAY, {issuanceTotal: numn(600_080_000), rewards: numn(80_000)})]
 

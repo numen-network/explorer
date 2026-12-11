@@ -123,6 +123,12 @@ export const strip = (root: HTMLElement, name: string, param: string) =>
         .getAllByRole('link')
         .map(a => [new URL(a.getAttribute('href')!, 'http://x').searchParams.get(param), a.querySelector('[data-slot=badge]')?.textContent ?? null, a.getAttribute('aria-current')])
 
+// each option of a view control as its label, query params and whether it is open
+export const viewOptions = (root: HTMLElement, name: string) =>
+    within(within(root).getByRole('navigation', {name}))
+        .getAllByRole('link')
+        .map(a => [a.textContent, Object.fromEntries(new URL(a.getAttribute('href')!, 'http://x').searchParams), a.getAttribute('aria-current')])
+
 // the subject as the multisig, each operation approved by a run of its signatories
 export const addressOp = (i: number) => {
     const end = MULTISIG_ENDS[i % MULTISIG_ENDS.length]
@@ -130,3 +136,6 @@ export const addressOp = (i: number) => {
 }
 
 export const asAddress = (count: number) => Array.from({length: count}, (_, i) => addressOp(i))
+
+export const activePage = (root: Element) => within(root.querySelector<HTMLElement>('[data-slot=pagination]')!).getByRole('link', {current: 'page'}).textContent
+export const pagerHrefs = (root: Element) => [...root.querySelectorAll<HTMLAnchorElement>('[data-slot=pagination] a[href]')].map(a => a.getAttribute('href')!)

@@ -35,7 +35,7 @@ function expectMenuInViewport(menu: HTMLElement) {
     expect(box.right).toBeLessThanOrEqual(document.documentElement.clientWidth)
 }
 
-export const FirstGroupActive: Story = {
+export const GroupDropdownInteraction: Story = {
     play: async ({canvas, userEvent}) => {
         const nav = canvas.getByRole('navigation', {name: 'Chart groups'})
         const all = within(nav).getByRole('link', {name: 'All'})
@@ -46,36 +46,28 @@ export const FirstGroupActive: Story = {
             expect(trigger).toHaveAttribute('data-active', group === 'Network' ? 'true' : 'false')
         }
 
-        const network = within(nav).getByRole('button', {name: 'Network'})
-        await userEvent.click(network)
-        const menu = await screen.findByRole('menu')
-        expectMenuInViewport(menu)
+        await userEvent.click(within(nav).getByRole('button', {name: 'Network'}))
+        const networkMenu = await screen.findByRole('menu')
+        expectMenuInViewport(networkMenu)
 
-        const expected = CHARTS.filter(c => c.group === 'Network')
-        const items = within(menu).getAllByRole('menuitem')
-        expect(items.map(el => el.getAttribute('href'))).toEqual(expected.map(c => `/charts/${c.slug}`))
-        expect(items.filter(el => el.getAttribute('aria-current') === 'page').map(el => el.textContent)).toEqual(['Blocks Produced'])
+        const networkCharts = CHARTS.filter(c => c.group === 'Network')
+        const networkItems = within(networkMenu).getAllByRole('menuitem')
+        expect(networkItems.map(el => el.getAttribute('href'))).toEqual(networkCharts.map(c => `/charts/${c.slug}`))
+        expect(networkItems.filter(el => el.getAttribute('aria-current') === 'page').map(el => el.textContent)).toEqual(['Blocks Produced'])
+
+        // modal={false} lets tapping a second group close the open menu and open the next in one click
+        await userEvent.click(within(nav).getByRole('button', {name: 'Transactions'}))
+        await waitFor(() => expect(screen.queryByRole('menuitem', {name: 'Blocks Produced'})).toBeNull())
+        const txMenu = await screen.findByRole('menu')
+        expectMenuInViewport(txMenu)
+
+        const txCharts = CHARTS.filter(c => c.group === 'Transactions')
+        const txItems = within(txMenu).getAllByRole('menuitem')
+        expect(txItems.map(el => el.getAttribute('href'))).toEqual(txCharts.map(c => `/charts/${c.slug}`))
+        expect(txItems.filter(el => el.getAttribute('aria-current') === 'page')).toEqual([])
 
         await userEvent.keyboard('{Escape}')
         await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
-    },
-}
-
-// modal={false} lets tapping a second group close the open menu and open the next in one click
-export const SwitchGroupInOneClick: Story = {
-    play: async ({canvas, userEvent}) => {
-        const nav = canvas.getByRole('navigation', {name: 'Chart groups'})
-        await userEvent.click(within(nav).getByRole('button', {name: 'Network'}))
-        await screen.findByRole('menuitem', {name: 'Blocks Produced'})
-
-        await userEvent.click(within(nav).getByRole('button', {name: 'Transactions'}))
-        await waitFor(() => expect(screen.queryByRole('menuitem', {name: 'Blocks Produced'})).toBeNull())
-        const menu = await screen.findByRole('menu')
-
-        const expected = CHARTS.filter(c => c.group === 'Transactions')
-        const items = within(menu).getAllByRole('menuitem')
-        expect(items.map(el => el.getAttribute('href'))).toEqual(expected.map(c => `/charts/${c.slug}`))
-        expect(items.filter(el => el.getAttribute('aria-current') === 'page')).toEqual([])
     },
 }
 

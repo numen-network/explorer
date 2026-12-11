@@ -4,7 +4,7 @@ import {MAX_U128, PLANCK} from '../../../../mock/fixtures/accounts.js'
 import {WTMR} from '../../../../mock/fixtures/evm.js'
 import {numn} from '../../../../mock/fixtures.js'
 import {columnTexts, expectFits, expectPagersFit} from '../../../.storybook/fit'
-import {pageMeta} from '../../../.storybook/page'
+import {lastPage, pageMeta} from '../../../.storybook/page'
 import ContractsPage from './page'
 import {
     allTimeStory,
@@ -27,6 +27,17 @@ export const Empty: StoryObj = {
     play: async ({canvas}) => {
         await expect(canvas.getByText('No contract fees in this window.')).toBeVisible()
         await expect(canvas.getByText('window boundaries are UTC days')).toBeVisible()
+    },
+}
+
+export const AllTimeEmpty: StoryObj = {
+    ...allTimeStory([], {searchParams: {tab: 'fees', w: 'all'}}),
+    play: async ({canvas, canvasElement}) => {
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+        await expect(canvasElement.querySelector('nav[aria-label="Window"] [aria-current="page"]')?.textContent).toBe('All')
+        await expect(canvas.getByText('No contract fees yet.')).toBeVisible()
+        expect(canvas.queryByText('Top Contracts by NUMN Fees')).toBeNull()
+        expect(canvas.queryByText('window boundaries are UTC days')).toBeNull()
     },
 }
 
@@ -91,6 +102,31 @@ export const AllTime: StoryObj = {
         await expect(canvasElement.querySelector('nav[aria-label="Window"] [aria-current="page"]')?.textContent).toBe('All')
         await expect(canvas.queryByText('window boundaries are UTC days')).not.toBeInTheDocument()
         await expect(canvas.getByText('All other contracts')).toBeVisible()
+        expectPagersFit(canvasElement)
+    },
+}
+
+const PAGED_FEES = [
+    ...ALL_FEES,
+    ...Array.from({length: 18}, (_, i) =>
+        contractAllRow(plainContract(10 + i), {calls: 90 - i * 4, callers: 8, gasUsed: '1000000', fees: numn((20 - i) / 10)})
+    ),
+]
+
+export const LastPage: StoryObj = {
+    ...allTimeStory(PAGED_FEES, {
+        total: PAGED_FEES.length,
+        cumContractCallFees: numn(150),
+        searchParams: {tab: 'fees', w: 'all', page: lastPage(PAGED_FEES.length)},
+    }),
+    play: async ({canvas, canvasElement}) => {
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const table = cards.at(-1)!
+        expectFits(...cards)
+        expectPagersFit(canvasElement)
+        expect(columnTexts(table, '#')).toEqual(['21', '22', '23', '24'])
+        expect(columnTexts(table, 'Fees')).toEqual(['0.6 NUMN', '0.5 NUMN', '0.4 NUMN', '0.3 NUMN'])
+        await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')
     },
 }
 

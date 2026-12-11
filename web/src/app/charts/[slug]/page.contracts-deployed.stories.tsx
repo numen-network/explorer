@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor} from 'storybook/test'
-import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
+import {chartBySlug, chartCsv, chartKpis, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, lonePointsPainted, tooltipsInView} from '../../../../.storybook/fit'
@@ -107,6 +107,68 @@ export const KpisAndDualAxis = deployedStory(precisionDays, async ({canvasElemen
     )
 })
 
+const allZeroDays = Array.from({length: 10}, (_, i) => makeDay(shiftDay(HEAD_DAY, -(9 - i)), 0, 0))
+
+export const AllZeroDays = deployedStory(allZeroDays, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectKpisFit(canvasElement)
+    expect(legendsIn(canvasElement)[0]).toEqual(['New Contracts', 'Total Contracts'])
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '0', '—'],
+        ['Total Contracts', '0', '—'],
+        ['30d', '0', '—'],
+        ['90d', '0', '—'],
+        ['365d', '0', '—'],
+    ])
+    expect(lastTooltipLines(canvasElement)[0]).toEqual([`${HEAD_DAY} (UTC)`, 'New Contracts 0', 'Total Contracts 0'])
+    await tooltipsInView(context)
+
+    const table = canvasElement.querySelector('table')!
+    expect(columnTexts(table, 'New Contracts').slice(0, 3)).toEqual(['0', '0', '0'])
+    expect(columnTexts(table, 'Total Contracts').slice(0, 3)).toEqual(['0', '0', '0'])
+    expect(columnTexts(table, 'Change').slice(0, 3)).toEqual(['—', '—', '—'])
+})
+
+// covers transition off 0 total contracts (change '—') and a quiet day with unchanged total contracts (0.00%)
+const firstAndQuietDays = [
+    makeDay(shiftDay(HEAD_DAY, -3), 0, 0),
+    makeDay(shiftDay(HEAD_DAY, -2), 5, 5),
+    makeDay(shiftDay(HEAD_DAY, -1), 0, 5),
+    makeDay(HEAD_DAY, 0, 5),
+]
+
+export const FirstAndQuietDeployments = deployedStory(firstAndQuietDays, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectKpisFit(canvasElement)
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '0', '−100.00%'],
+        ['Total Contracts', '5', '0.00%'],
+        ['30d', '5', '—'],
+        ['90d', '5', '—'],
+        ['365d', '5', '—'],
+    ])
+    expect(lastTooltipLines(canvasElement)[0]).toEqual([`${HEAD_DAY} (UTC)`, 'New Contracts 0', 'Total Contracts 5'])
+    await tooltipsInView(context)
+
+    const table = canvasElement.querySelector('table')!
+    expect(columnTexts(table, 'New Contracts')).toEqual(['0', '0', '5', '0'])
+    expect(columnTexts(table, 'Total Contracts')).toEqual(['5', '5', '5', '0'])
+    expect(columnTexts(table, 'Change')).toEqual(['—', '−100.00%', '—', '—'])
+
+    // first deployment moving Total Contracts from 0 to 5 produces an undefined ('—') overlay KPI move
+    const firstDeployKpis = chartKpis(
+        chartBySlug('contracts-deployed')!,
+        firstAndQuietDays.slice(0, 2),
+        shiftDay(HEAD_DAY, -1),
+        shiftDay(HEAD_DAY, -3),
+        18,
+        'NUMN'
+    )
+    expect(firstDeployKpis[1]).toMatchObject({label: 'Total Contracts', value: {kind: 'text', text: '5'}, change: '—', tone: 'idle'})
+})
+
 const bucketDaysData = [
     // Week 48: 2 + 3 = 5 new, closing total 15
     makeDay('2026-11-24', 2, 12),
@@ -118,9 +180,17 @@ const bucketDaysData = [
 
 export const WeeklyClosingOverlay = deployedStory(
     bucketDaysData,
-    async ({canvasElement}) => {
+    async context => {
+        const {canvasElement} = context
         await waitFor(() => expectLegibleAxes(canvasElement))
         expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week48', '2026-Week49'])
+        expect(lastTooltipLines(canvasElement)[0]).toEqual([
+            '2026-Week49',
+            '(2026-11-30~2026-12-06 UTC)',
+            'New Contracts 10',
+            'Total Contracts 25',
+        ])
+        await tooltipsInView(context)
         const table = canvasElement.querySelector('table')!
         expect(columnTexts(table, 'Date (UTC)')).toEqual(['2026-11-30~2026-12-06', '2026-11-23~2026-11-29'])
         expect(columnTexts(table, 'New Contracts')).toEqual(['10', '5'])

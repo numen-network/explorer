@@ -1,6 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import {bounty} from '../../../../../mock/fixtures/governance.js'
+import {cardsFit, expectFits} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import BountyPage from './page'
 import {detail} from './page.stories.helpers'
@@ -31,13 +32,32 @@ export const Canceled: StoryObj = {
     play: async ({canvas}) => expect(canvas.getByRole('heading', {level: 1}).nextElementSibling).toHaveTextContent(/^Bounty cancelled$/),
 }
 
-export const NullableFieldsEmpty = detail(bounty(10, 'BountyRejected', {description: null, proposer: null, fee: null, value: '0'}))
+export const NullableFieldsEmpty: StoryObj = {
+    ...detail(bounty(10, 'BountyRejected', {description: null, proposer: null, fee: null, value: '0'})),
+    play: async ({canvas, canvasElement}) => {
+        const header = canvas.getByRole('heading', {level: 1}).parentElement!
+        await expect(header.nextElementSibling!.tagName).not.toBe('P')
+        const card = canvasElement.querySelector<HTMLElement>('[data-slot=card]')!
+        const rows = [...card.children].map(row => [row.firstElementChild!.textContent, row.lastElementChild!.textContent])
+        await expect(rows).toEqual([
+            ['Value', '0 NUMN'],
+            ['Proposer', '—'],
+            ['Proposed at', '#860,000'],
+        ])
+    },
+}
 
-export const LongDescription = detail(
-    bounty(11, 'Active', {
-        description:
-            'Keep the community archive node, the snapshot mirror and the public RPC endpoint running for twelve months, publish monthly uptime reports with the raw probe data, rotate the TLS certificates before they expire, and hand the whole setup over with written runbooks at the end of the term so the next curator can pick it up without a single call',
-    })
-)
+const longDescription =
+    'Keep the community archive node, the snapshot mirror and the public RPC endpoint running for twelve months, publish monthly uptime reports with the raw probe data, rotate the TLS certificates before they expire, and hand the whole setup over with written runbooks at the end of the term so the next curator can pick it up without a single call'
 
-export const HugeValue = detail(bounty(11, 'Active', {value: '987654321098765432109876543210'}))
+export const ExtremeFields: StoryObj = {
+    ...detail(bounty(11, 'Active', {description: longDescription, value: '987654321098765432109876543210'})),
+    play: async context => {
+        const description = context.canvas.getByText(longDescription)
+        await expect(description).toBeVisible()
+        expectFits(description)
+        const card = context.canvasElement.querySelector<HTMLElement>('[data-slot=card]')!
+        await expect(within(card).getByText('Value').nextElementSibling).toHaveTextContent(/^987,654,321,098\.76543210987654321 NUMN$/)
+        await cardsFit(context)
+    },
+}

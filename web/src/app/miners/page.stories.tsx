@@ -1,5 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, screen, waitFor} from 'storybook/test'
 import {account, acct, at, base, chainInfo, HEAD, HEAD_TIME, identity, numn, person} from '../../../../mock/fixtures.js'
 import {expectAddressForm} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
@@ -18,8 +18,11 @@ const sealed = <T extends {id: string}>(who: T, height: number) => {
     LAST_BLOCKS.set(lastMinedTimestamp, {height, author: {id: who.id}})
     return {...who, lastMinedTimestamp}
 }
-const blocksAt = ({where}: {where?: {timestamp_in?: string[]; height_eq?: number}} = {}) =>
-    where?.timestamp_in == null ? base.blocks({where}) : where.timestamp_in.flatMap(t => LAST_BLOCKS.get(t) ?? [])
+const blocksAt = ({where}: {where?: {timestamp_in?: string[]; height_eq?: number}} = {}) => {
+    if (where?.timestamp_in != null) return where.timestamp_in.flatMap(t => LAST_BLOCKS.get(t) ?? [])
+    if (where?.height_eq === 0) return base.blocks({where})
+    return [{height: HEAD, timestamp: at(HEAD), specVersion: 10000, cumExtrinsicsSigned: '0', cumTransfers: '0', cumEvmTxs: '0'}]
+}
 
 const WIDEST = sealed(acct(98, identity('W'.repeat(32), {judgements: ['KnownGood']})), HEAD - 150)
 
@@ -33,27 +36,71 @@ const minerDay = (who: object, daysAgo: number, blocks: number, rewards = numn(b
     account: who,
 })
 
+type MinerDayFixture = ReturnType<typeof minerDay>
+
+const filterByWindow = (rows: MinerDayFixture[], {rejectBound = false} = {}) =>
+    ({where}: {where?: {day_gte?: string | null}} = {}) => {
+        if (where == null || !('day_gte' in where)) return rows
+        if (rejectBound || where.day_gte == null) return []
+        return rows.filter(row => row.day >= where.day_gte!)
+    }
+
+const activeWindow = (root: HTMLElement) => root.querySelector('nav[aria-label="Window"] [aria-current="page"]')?.textContent
+
 // one row per miner and day, the page sums them per miner
 const dailyRows = (dayCount: number, minerCount: number) =>
     Array.from({length: dayCount}, (_, d) => Array.from({length: minerCount}, (_, m) => minerDay(miner(m), d, 700 - m * 55 + (d % 7) * 9))).flat()
 
-const minersIn = (w: string, rows: object[]) => pageStory({minerDayStats: rows, blocks: blocksAt}, {searchParams: {w}})
+const minersIn = (w: string | undefined, rows: MinerDayFixture[], opts?: {rejectBound?: boolean}) =>
+    pageStory({minerDayStats: filterByWindow(rows, opts), blocks: blocksAt}, {searchParams: w === undefined ? {} : {w}})
 
-export const Empty = minersIn('24h', [])
+export const Empty: StoryObj = {
+    ...minersIn(undefined, []),
+    play: async ({canvas, canvasElement}) => {
+        await expect(activeWindow(canvasElement)).toBe('24h')
+        await expect(canvas.getByText('No blocks in this window.')).toBeVisible()
+    },
+}
 
 export const One = minersIn('24h', [minerDay(miner(0), 0, 4_210)])
 
 export const Many = minersIn('24h', Array.from({length: 40}, (_, i) => minerDay(miner(i), 0, 340 - i * 8)))
 
-export const Week = minersIn('7d', dailyRows(7, 12))
+export const Week: StoryObj = {
+    ...minersIn('7d', [...dailyRows(7, 12), minerDay(miner(12), 8, 5_000)]),
+    play: async ({canvasElement}) => {
+        await expect(activeWindow(canvasElement)).toBe('7d')
+        await expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(12)
+    },
+}
 
-export const Month = minersIn('30d', dailyRows(30, 12))
+export const Month: StoryObj = {
+    ...minersIn('30d', [...dailyRows(30, 12), minerDay(miner(12), 31, 50_000)]),
+    play: async ({canvasElement}) => {
+        await expect(activeWindow(canvasElement)).toBe('30d')
+        await expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(12)
+    },
+}
 
 // no day bound, so 90 days of rows all count
 export const AllTime: StoryObj = {
-    ...minersIn('all', dailyRows(90, 12)),
+    ...minersIn('all', [...dailyRows(90, 12), minerDay(miner(12), 89, 100)], {rejectBound: true}),
     play: async ({canvasElement}) => {
-        await expect(canvasElement.querySelector('nav[aria-label="Window"] [aria-current="page"]')?.textContent).toBe('All')
+        await expect(activeWindow(canvasElement)).toBe('All')
+        const rows = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')]
+        await expect(rows).toHaveLength(13)
+        await expect(rows.at(-1)?.cells[3].textContent).toBe('100')
+    },
+}
+
+// unrecognised window queries fall back to the 24h cutoff
+export const InvalidWindow: StoryObj = {
+    ...minersIn('99d', [minerDay(miner(0), 0, 500), minerDay(miner(1), 2, 999)]),
+    play: async ({canvasElement}) => {
+        await expect(activeWindow(canvasElement)).toBe('24h')
+        const rows = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')]
+        await expect(rows).toHaveLength(1)
+        await expect(rows[0].cells[3].textContent).toBe('500')
     },
 }
 
@@ -82,25 +129,39 @@ export const ExtremeCounts: StoryObj = {
     },
 }
 
-// multi-day sums for Rewards, Fees and Income, covering exact figures, sub-cent truncation and zero fees
+// multi-day sums reorder rank by total blocks and show full-precision tooltips only on truncated amounts
 export const FeesAndIncome: StoryObj = {
     ...minersIn('7d', [
-        minerDay(miner(0), 0, 200, numn(3_200), '1235087049106000000'),
-        minerDay(miner(0), 1, 100, numn(1_600), '500000000000000000'),
-        minerDay(miner(1), 0, 20, numn(320), '4900000000000000'),
         minerDay(miner(2), 0, 10, numn(160), '0'),
+        minerDay(miner(1), 0, 200, numn(3_200), '4900000000000000'),
+        minerDay(miner(0), 1, 150, numn(2_400), '500000000000000000'),
+        minerDay(miner(0), 0, 150, numn(2_400), '1235087049106000000'),
     ]),
-    play: async ({canvasElement}) => {
-        const cols = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')].map(row => [
-            row.cells[5].textContent,
-            row.cells[6].textContent,
-            row.cells[7].textContent,
+    play: async ({canvasElement, userEvent}) => {
+        const rows = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')]
+        await expect(rows.map(row => [row.cells[0].textContent, row.cells[1].textContent, row.cells[3].textContent])).toEqual([
+            ['1', 'Polaris Guild', '300'],
+            ['2', 'Orbit Labs', '200'],
+            ['3', expect.any(String), '10'],
         ])
-        await expect(cols).toEqual([
+        await expect(rows.map(row => [row.cells[5].textContent, row.cells[6].textContent, row.cells[7].textContent])).toEqual([
             ['4,800 NUMN', '≈1.73 NUMN', '≈4,801.73 NUMN'],
-            ['320 NUMN', '≈0 NUMN', '≈320 NUMN'],
+            ['3,200 NUMN', '≈0 NUMN', '≈3,200 NUMN'],
             ['160 NUMN', '0 NUMN', '160 NUMN'],
         ])
+        expect(rows[0].cells[5].querySelector('[data-slot=tooltip-trigger]')).toBeNull()
+        expect(rows[2].cells[6].querySelector('[data-slot=tooltip-trigger]')).toBeNull()
+        const approxFees = rows[0].cells[6].querySelector<HTMLElement>('[data-slot=tooltip-trigger]')!
+        approxFees.scrollIntoView({inline: 'center', block: 'nearest'})
+        await userEvent.hover(approxFees)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('1.735087049106 NUMN')
+        await userEvent.unhover(approxFees)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+        const tinyFees = rows[1].cells[6].querySelector<HTMLElement>('[data-slot=tooltip-trigger]')!
+        tinyFees.scrollIntoView({inline: 'center', block: 'nearest'})
+        await userEvent.hover(tinyFees)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('0.0049 NUMN')
+        await userEvent.unhover(tinyFees)
     },
 }
 

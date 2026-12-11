@@ -8,7 +8,7 @@ import {evmTxHash} from '../../../mock/fixtures/blocks.js'
 import {evmAddress, NUMN, pair, token, WTMR} from '../../../mock/fixtures/evm.js'
 import {expectFits} from '../../.storybook/fit'
 import {withNetworkConfig} from '../../.storybook/networkConfig'
-import {BlockLink, EventLink, EvmAddrLink, EvmTxLink, ExtrinsicLink, Jump} from './links'
+import {BlockLink, BountyLink, EventLink, EvmAddrLink, EvmTxLink, ExtrinsicLink, Jump, NumberedLink, ReferendumLink} from './links'
 import {EvmLabelsProvider, WellKnownProvider} from './wellKnown'
 
 const meta = {title: 'Components/Links'} satisfies Meta
@@ -17,7 +17,7 @@ type Story = StoryObj<typeof meta>
 
 function Case({label, children}: {label: string; children: ReactNode}) {
     return (
-        <div className="grid grid-cols-[220px_minmax(0,1fr)] items-center gap-4 py-2 text-sm">
+        <div className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 text-sm sm:grid-cols-[220px_minmax(0,1fr)]">
             <span className="text-xs text-muted-foreground">{label}</span>
             <div className="min-w-0">{children}</div>
         </div>
@@ -26,45 +26,93 @@ function Case({label, children}: {label: string; children: ReactNode}) {
 
 const ADDRESS = '0x' + hashOf('evm', 1).slice(2, 42)
 
-export const BlockHeightLengths: Story = {
+export const BlockLinks: Story = {
     render: () => (
-        <>
+        <div>
             <Case label="genesis">
                 <BlockLink height={0} />
             </Case>
-            <Case label="head">
-                <BlockLink height={HEAD} />
-            </Case>
-            <Case label="largest height the schema holds">
-                <BlockLink height={2_147_483_647} />
-            </Case>
-        </>
-    ),
-}
-
-export const BlockStatuses: Story = {
-    render: () => (
-        <>
-            <Case label="finalized">
+            <Case label="finalized head">
                 <BlockLink height={chainInfo.finalizedHead} />
             </Case>
-            <Case label="indexed, not finalized yet">
+            <Case label="first confirming (finalized + 1)">
+                <BlockLink height={chainInfo.finalizedHead + 1} />
+            </Case>
+            <Case label="indexed head">
                 <BlockLink height={HEAD} />
             </Case>
             <Case label="past the indexed head">
                 <BlockLink height={HEAD + 1} />
             </Case>
-        </>
+            <Case label="largest height the schema holds">
+                <BlockLink height={2_147_483_647} />
+            </Case>
+        </div>
     ),
-    play: async ({canvas}) => {
-        await expect(canvas.getAllByRole('img').map(icon => icon.getAttribute('aria-label'))).toEqual(['Finalized', 'Confirming'])
-        await expect(canvas.getByRole('link', {name: `#${(HEAD + 1).toLocaleString('en-US')}`}).parentElement!.querySelector('svg')).toBeNull()
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const links = canvas.getAllByRole('link')
+        expect(links.map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+            ['#0', '/block/0'],
+            [`#${chainInfo.finalizedHead.toLocaleString('en-US')}`, `/block/${chainInfo.finalizedHead}`],
+            [`#${(chainInfo.finalizedHead + 1).toLocaleString('en-US')}`, `/block/${chainInfo.finalizedHead + 1}`],
+            [`#${HEAD.toLocaleString('en-US')}`, `/block/${HEAD}`],
+            [`#${(HEAD + 1).toLocaleString('en-US')}`, `/block/${HEAD + 1}`],
+            ['#2,147,483,647', '/block/2147483647'],
+        ])
+
+        const icons = canvas.getAllByRole('img')
+        expect(icons.map(icon => icon.getAttribute('aria-label'))).toEqual(['Finalized', 'Finalized', 'Confirming', 'Confirming'])
+        expect(links[4].parentElement!.querySelector('svg')).toBeNull()
+        expect(links[5].parentElement!.querySelector('svg')).toBeNull()
+
+        await userEvent.hover(icons[1])
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Finalized')
+        await userEvent.unhover(icons[1])
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        await userEvent.hover(icons[2])
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Confirming')
+        await userEvent.unhover(icons[2])
+
+        expectFits(canvasElement.firstElementChild!, canvasElement.firstElementChild!.firstElementChild!)
+    },
+}
+
+export const NumberedLinks: Story = {
+    render: () => (
+        <div>
+            <Case label="referendum without title">
+                <ReferendumLink index={0} />
+            </Case>
+            <Case label="referendum with title">
+                <ReferendumLink index={1_234} title="Fund the medium spender pilot" />
+            </Case>
+            <Case label="bounty with title">
+                <BountyLink index={5} title="Explorer indexing maintenance" />
+            </Case>
+            <Case label="bounty with null title">
+                <BountyLink index={12} title={null} />
+            </Case>
+            <Case label="numbered link with empty title">
+                <NumberedLink href="/treasury/spend/42" index={42} title="" />
+            </Case>
+        </div>
+    ),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+            ['#0', '/referendum/0'],
+            ['#1,234 · Fund the medium spender pilot', '/referendum/1234'],
+            ['#5 · Explorer indexing maintenance', '/bounty/5'],
+            ['#12', '/bounty/12'],
+            ['#42', '/treasury/spend/42'],
+        ])
+        expectFits(canvasElement.firstElementChild!, canvasElement.firstElementChild!.firstElementChild!)
     },
 }
 
 export const ExtrinsicIdForms: Story = {
     render: () => (
-        <>
+        <div>
             <Case label="first in its block">
                 <ExtrinsicLink id={squidId(HEAD, 0)} />
             </Case>
@@ -74,21 +122,40 @@ export const ExtrinsicIdForms: Story = {
             <Case label="id outside the indexer form">
                 <ExtrinsicLink id="4962-2" />
             </Case>
-        </>
+            <Case label="non-numeric three-part id">
+                <ExtrinsicLink id="bad-00000-000001" />
+            </Case>
+        </div>
     ),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+            [`${HEAD}-0`, `/extrinsic/${HEAD}-0`],
+            ['4962-2048', '/extrinsic/4962-2048'],
+            ['4962-2', '/extrinsic/4962-2'],
+            ['bad-00000-000001', '/extrinsic/bad-00000-000001'],
+        ])
+        expectFits(canvasElement.firstElementChild!, canvasElement.firstElementChild!.firstElementChild!)
+    },
 }
 
 export const EventIdLengths: Story = {
     render: () => (
-        <>
+        <div>
             <Case label="first event of genesis">
                 <EventLink height={0} index={0} />
             </Case>
             <Case label="last event of a payout block">
                 <EventLink height={HEAD} index={3_693} />
             </Case>
-        </>
+        </div>
     ),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+            ['0-0', '/event/0-0'],
+            [`${HEAD}-3693`, `/event/${HEAD}-3693`],
+        ])
+        expectFits(canvasElement.firstElementChild!, canvasElement.firstElementChild!.firstElementChild!)
+    },
 }
 
 const SHORT_ADDRESS = `${ADDRESS.slice(0, 6)}…${ADDRESS.slice(-4)}`
@@ -131,37 +198,22 @@ export const EvmAddressShortFullAndInCell: Story = {
 const BRIDGE_EVM = '0x0cd52bf83734f86bf3c1e74b702a816001299e96'
 const BRIDGE_DEPLOYER = '0xc72c05f9a8605f69a05c4f88c386454fc9522778'
 const CONTRACT_ADDR = evmAddress(42)
-
-export const EvmAddressWellKnown: Story = {
-    render: () => (
-        <>
-            <Case label="short">
-                <EvmAddrLink addr={BRIDGE_EVM} />
-            </Case>
-            <Case label="full">
-                <EvmAddrLink addr={BRIDGE_EVM} full />
-            </Case>
-        </>
-    ),
-    play: async ({canvas, userEvent}) => {
-        const [short, full] = canvas.getAllByRole('link')
-        await expect(short).toHaveTextContent('Hyperlane Bridge')
-        await expect(full).toHaveTextContent('Hyperlane Bridge')
-        await userEvent.hover(full)
-        await expect(await screen.findByRole('tooltip')).toHaveTextContent(BRIDGE_EVM)
-    },
-}
-
 const ROUTER_EVM = evmAddress(902)
 const LABEL_24_EVM = evmAddress(903)
 const LABEL_25_EVM = evmAddress(904)
 const LABEL_24 = 'Protocol Router Contract'
 const LABEL_25 = 'Protocol Router Contract2'
 
-export const EvmAddressWellKnownDescriptions: Story = withNetworkConfig(
+export const EvmAddressWellKnown: Story = withNetworkConfig(
     {
         render: () => (
-            <>
+            <div>
+                <Case label="short (with emoji)">
+                    <EvmAddrLink addr={BRIDGE_EVM} />
+                </Case>
+                <Case label="full (with emoji)">
+                    <EvmAddrLink addr={BRIDGE_EVM} full />
+                </Case>
                 <Case label="with description">
                     <EvmAddrLink addr={ROUTER_EVM} contract />
                 </Case>
@@ -171,10 +223,17 @@ export const EvmAddressWellKnownDescriptions: Story = withNetworkConfig(
                 <Case label="25-char label (over limit)">
                     <EvmAddrLink addr={LABEL_25_EVM} />
                 </Case>
-            </>
+            </div>
         ),
-        play: async ({canvas, userEvent}) => {
-            const [router, atLimit, overLimit] = canvas.getAllByRole('link')
+        play: async ({canvas, canvasElement, userEvent}) => {
+            const [short, full, router, atLimit, overLimit] = canvas.getAllByRole('link')
+            await expect(short).toHaveTextContent('Hyperlane Bridge')
+            await expect(full).toHaveTextContent('Hyperlane Bridge')
+
+            await userEvent.hover(full)
+            expect((await screen.findByRole('tooltip')).textContent).toBe(BRIDGE_EVM)
+            await userEvent.unhover(full)
+            await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 
             await userEvent.hover(router)
             const routerTip = await screen.findByRole('tooltip')
@@ -182,17 +241,20 @@ export const EvmAddressWellKnownDescriptions: Story = withNetworkConfig(
             expect(routerTip).toHaveTextContent('AMM swap router handling multi-hop pools')
             expect(routerTip).toHaveTextContent(ROUTER_EVM)
             await userEvent.unhover(router)
+            await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 
             await userEvent.hover(atLimit)
-            const atLimitTip = await screen.findByRole('tooltip')
-            expect(atLimitTip.textContent).toBe(LABEL_24_EVM)
+            expect((await screen.findByRole('tooltip')).textContent).toBe(LABEL_24_EVM)
             await userEvent.unhover(atLimit)
+            await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 
             await userEvent.hover(overLimit)
             const overLimitTip = await screen.findByRole('tooltip')
             expect(overLimitTip).toHaveTextContent(LABEL_25)
             expect(overLimitTip).toHaveTextContent(LABEL_25_EVM)
             await userEvent.unhover(overLimit)
+
+            expectFits(canvasElement.firstElementChild!, canvasElement.firstElementChild!.firstElementChild!)
         },
     },
     {
@@ -212,7 +274,14 @@ const NDEX_TOKEN = token(0, {name: 'NumenDEX Token', symbol: 'NDEX'})
 const LP_PAIR = pair(10, NUMN, {address: WTMR.id, symbol: WTMR.symbol, decimals: WTMR.decimals})
 const LONG_TOKEN = token(2, {name: 'Very Long Spam Token Name', symbol: 'SUPERLONGSPAMTOKENSYMBOL2026EDITION'})
 const BARE_TOKEN = token(3, {name: null, symbol: null})
-const LABEL_TOKENS = [WTMR, NDEX_TOKEN, LP_PAIR, LONG_TOKEN, BARE_TOKEN]
+const NAME_ONLY_TOKEN = token(4, {name: 'Nameless Symbol Coin', symbol: null})
+const SYM_20 = 'TWENTYCHARSTOKENSYM0'
+const SYM_21 = 'TWENTYONECHARSTOKEN21'
+const TOKEN_SYM_20 = token(5, {name: null, symbol: SYM_20})
+const TOKEN_SYM_21 = token(6, {name: null, symbol: SYM_21})
+const UNNAMED_LEG = evmAddress(1099)
+const PARTIAL_PAIR = pair(11, NUMN, {address: UNNAMED_LEG, symbol: null, decimals: 18})
+const LABEL_TOKENS = [WTMR, NDEX_TOKEN, LP_PAIR, LONG_TOKEN, BARE_TOKEN, NAME_ONLY_TOKEN, TOKEN_SYM_20, TOKEN_SYM_21, PARTIAL_PAIR]
 const PRECOMPILES = {[DISPATCH_PRECOMPILE]: 'Dispatch'}
 
 const LABEL_CASES: [label: string, addr: string][] = [
@@ -221,7 +290,11 @@ const LABEL_CASES: [label: string, addr: string][] = [
     ['runtime precompile', DISPATCH_PRECOMPILE],
     ['token with logo', WTMR.id],
     ['token without logo', NDEX_TOKEN.id],
+    ['name-only token', NAME_ONLY_TOKEN.id],
+    ['20-char symbol token', TOKEN_SYM_20.id],
+    ['21-char symbol token', TOKEN_SYM_21.id],
     ['LP pair', LP_PAIR.id],
+    ['LP pair with unnamed leg', PARTIAL_PAIR.id],
     ['long token symbol', LONG_TOKEN.id],
     ['token without metadata', BARE_TOKEN.id],
     ['unlabeled address', ADDRESS],
@@ -291,6 +364,18 @@ export const EvmAddressLabels: Story = {
         const lpCompact = within(canvas.getByTestId('compact-LP pair')).getByRole('link')
         await expect(lpCompact).toHaveTextContent('LP NUMN/wWTMR')
 
+        const nameOnlyCompact = within(canvas.getByTestId('compact-name-only token')).getByRole('link')
+        await expect(nameOnlyCompact).toHaveTextContent('Nameless Symbol Coin')
+
+        const sym20Compact = within(canvas.getByTestId('compact-20-char symbol token')).getByRole('link')
+        await expect(sym20Compact).toHaveTextContent(SYM_20)
+
+        const sym21Compact = within(canvas.getByTestId('compact-21-char symbol token')).getByRole('link')
+        await expect(sym21Compact).toHaveTextContent(SYM_21)
+
+        const partialPairCompact = within(canvas.getByTestId('compact-LP pair with unnamed leg')).getByRole('link')
+        await expect(partialPairCompact).toHaveTextContent(`LP NUMN/${shortHash(UNNAMED_LEG)}`)
+
         const bareCompact = within(canvas.getByTestId('compact-token without metadata')).getByRole('link')
         await expect(bareCompact).toHaveTextContent(shortHash(BARE_TOKEN.id))
 
@@ -305,12 +390,39 @@ export const EvmAddressLabels: Story = {
         const wtmrTip = await screen.findByRole('tooltip')
         await expect(wtmrTip).toHaveTextContent('Wrapped WTMR')
         await expect(wtmrTip).toHaveTextContent(WTMR.id)
+        await userEvent.unhover(wtmrCompact)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 
         await userEvent.hover(lpCompact)
         const lpTip = await screen.findByRole('tooltip')
         await expect(lpTip).toHaveTextContent(RECEIPT_TOKEN_TIP)
         await expect(lpTip).toHaveTextContent(LP_PAIR.id)
         await userEvent.unhover(lpCompact)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        // tokens whose name is null or equals the shown text get a bare-address compact tooltip
+        await userEvent.hover(nameOnlyCompact)
+        expect((await screen.findByRole('tooltip')).textContent).toBe(NAME_ONLY_TOKEN.id)
+        await userEvent.unhover(nameOnlyCompact)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        await userEvent.hover(sym20Compact)
+        expect((await screen.findByRole('tooltip')).textContent).toBe(TOKEN_SYM_20.id)
+        await userEvent.unhover(sym20Compact)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        // full-mode badges omit a tooltip at 20 chars and show the full symbol past 20 chars
+        const fullSym20Badge = within(canvas.getByTestId('full-20-char symbol token')).getByText(SYM_20)
+        fullSym20Badge.scrollIntoView({block: 'nearest', inline: 'center'})
+        await userEvent.hover(fullSym20Badge)
+        expect(screen.queryByRole('tooltip')).toBeNull()
+        await userEvent.unhover(fullSym20Badge)
+
+        const fullSym21Badge = within(canvas.getByTestId('full-21-char symbol token')).getByText(SYM_21)
+        fullSym21Badge.scrollIntoView({block: 'nearest', inline: 'center'})
+        await userEvent.hover(fullSym21Badge)
+        expect((await screen.findByRole('tooltip')).textContent).toBe(SYM_21)
+        await userEvent.unhover(fullSym21Badge)
 
         expectFits(canvas.getByTestId('muted-surface'))
 
@@ -325,6 +437,9 @@ export const EvmAddressLabels: Story = {
         expect(plainEvmLabel(ZERO_ADDRESS, ctx)).toBe('Zero Address')
         expect(resolveEvmLabel(BRIDGE_EVM, ctx)?.kind).toBe('wellKnown')
         expect(plainEvmLabel(LP_PAIR.id, ctx)).toBe('LP NUMN/wWTMR')
+        expect(plainEvmLabel(PARTIAL_PAIR.id, ctx)).toBe(`LP NUMN/${shortHash(UNNAMED_LEG)}`)
+        expect(resolveEvmLabel(NAME_ONLY_TOKEN.id, ctx)).toMatchObject({kind: 'token', text: 'Nameless Symbol Coin', name: undefined})
+        expect(resolveEvmLabel(TOKEN_SYM_20.id, ctx)).toMatchObject({kind: 'token', text: SYM_20, name: undefined})
         expect(plainEvmLabel(ADDRESS, ctx)).toBe(shortHash(ADDRESS))
         expect(uniqueEvmAddresses([ZERO_ADDRESS, WTMR.id.toUpperCase(), WTMR.id, 'not-hex', null])).toEqual([WTMR.id])
         const nested = evmAddress(44)
@@ -542,19 +657,29 @@ export const EvmTxShortFullAndInCell: Story = {
             </Case>
         </>
     ),
-    play: async ({canvas}) => {
+    play: async ({canvas, userEvent}) => {
         const [short, full, cell] = canvas.getAllByRole('link')
+        for (const link of [short, full, cell]) await expect(link).toHaveAttribute('href', `/tx/${TX}`)
         await expect(short).toHaveTextContent(SHORT_TX)
         await expect(full.textContent).toContain(TX)
         const phone = window.matchMedia('(max-width: 639px)').matches
         const shown = [...cell.querySelectorAll('span')].filter(s => s.offsetParent != null && s.childElementCount <= 1).map(s => s.textContent)
         await expect(shown).toContain(phone ? SHORT_TX : TX)
+
+        await userEvent.hover(short)
+        expect((await screen.findByRole('tooltip')).textContent).toBe(TX)
+        await userEvent.unhover(short)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        await userEvent.hover(full)
+        expect(screen.queryByRole('tooltip')).toBeNull()
+        await userEvent.unhover(full)
     },
 }
 
 export const JumpAtThreeTextSizes: Story = {
     render: () => (
-        <>
+        <div>
             {['text-xs', 'text-sm', 'text-lg'].map(size => (
                 <Case key={size} label={size}>
                     <a href="https://numen-network.org" className={`${size} text-primary hover:underline`}>
@@ -562,6 +687,11 @@ export const JumpAtThreeTextSizes: Story = {
                     </a>
                 </Case>
             ))}
-        </>
+        </div>
     ),
+    play: async ({canvas, canvasElement}) => {
+        const heights = canvas.getAllByRole('link').map(link => link.querySelector('svg')!.getBoundingClientRect().height)
+        for (let i = 1; i < heights.length; i++) expect(heights[i]).toBeGreaterThan(heights[i - 1])
+        expectFits(canvasElement.firstElementChild!, canvasElement.firstElementChild!.firstElementChild!)
+    },
 }

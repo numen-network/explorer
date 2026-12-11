@@ -5,7 +5,7 @@ import {numn} from '../../../mock/fixtures.js'
 import {all, type Play, expectFits, expectOneLine} from '../../.storybook/fit'
 import {pageMeta, pageStory} from '../../.storybook/page'
 import Home from './page'
-import {far, home, many} from './page.stories.helpers'
+import {far, genesisOnly, home, many} from './page.stories.helpers'
 
 export default {title: 'Pages/Home/Stats', ...pageMeta(Home)}
 
@@ -29,6 +29,33 @@ const statsFit: Play = async ({canvasElement}) => {
     expectOneLine(...linesOf(stats))
     const box = stats[0].parentElement!.parentElement!
     await expect(stats[0].matches('[data-slot=stat-row]')).toBe(box.clientWidth < 2 * 256 + 16)
+}
+
+export const GenesisOnly: StoryObj = {
+    ...pageStory(home({...genesisOnly, difficulty: '0'})),
+    play: all(statsFit, async ({canvasElement}) => {
+        for (const chart of ['extrinsics-total', 'transfers-total', 'evm-transactions', 'accounts']) {
+            const stat = statOf(canvasElement, chart)
+            expect(valueOf(stat)).toHaveTextContent(/^0$/)
+            expect(chipsOf(stat)).toEqual(['0 · 24h', '0 · 30d'])
+        }
+        const miners = statOf(canvasElement, 'miners')
+        expect(valueOf(miners)).toHaveTextContent(/^0$/)
+        expect(chipsOf(miners)).toEqual(['0 · 30d', '0 · total'])
+        for (const chart of ['issuance', 'active-issuance', 'transferable-issuance', 'treasury']) {
+            const stat = statOf(canvasElement, chart)
+            expect(valueOf(stat)).toHaveTextContent(/^0 NUMN$/)
+            expect(chipsOf(stat)).toEqual(['0 · 24h', '0 · 30d'])
+        }
+        const difficulty = statOf(canvasElement, 'difficulty')
+        expect(valueOf(difficulty)).toHaveTextContent(/^—$/)
+        expect(chipsOf(difficulty)).toEqual(['— · 24h', '— · 30d'])
+        for (const stat of statsOf(canvasElement)) {
+            for (const chip of stat.querySelectorAll('[data-slot=card-content] > span, [data-slot=stat-chips] > span')) {
+                expect(chip.firstElementChild).toHaveClass('text-dim')
+            }
+        }
+    }),
 }
 
 // a chip under ten thousand groups its digits like the value above it

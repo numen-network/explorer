@@ -1,8 +1,8 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import {MAX_U128, PLANCK} from '../../../../mock/fixtures/accounts.js'
 import {acct, issuance, numn, PEOPLE} from '../../../../mock/fixtures.js'
-import {columnTexts, expectAddressForm, expectFits} from '../../../.storybook/fit'
+import {columnTexts, expectAddressForm, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import AccountsPage from './page'
 import {dayWindowStory, feeAllRow, feeDay, pinnedBlocks, wellKnown} from './page.stories.helpers'
@@ -14,6 +14,24 @@ export const Empty: StoryObj = {
     play: async ({canvas}) => {
         await expect(canvas.getByText('No fees in this window.')).toBeVisible()
         await expect(canvas.getByText('window boundaries are UTC days')).toBeVisible()
+        await expect(canvas.queryByText('Top Accounts by NUMN Fees')).not.toBeInTheDocument()
+    },
+}
+
+export const AllTimeEmpty: StoryObj = {
+    ...pageStory(
+        {
+            blocks: pinnedBlocks,
+            accounts: [],
+            accountsConnection: {totalCount: 0},
+            dailyStats: [],
+        },
+        {searchParams: {tab: 'fees', w: 'all'}}
+    ),
+    play: async ({canvas}) => {
+        await expect(canvas.getByText('No fees yet.')).toBeVisible()
+        await expect(canvas.queryByText('window boundaries are UTC days')).not.toBeInTheDocument()
+        await expect(canvas.queryByText('Top Accounts by NUMN Fees')).not.toBeInTheDocument()
     },
 }
 
@@ -31,7 +49,7 @@ const FEE_DAYS = [
     feeDay(PEOPLE[0], '2026-11-20', {treasury: numn(8), miner: numn(2)}),
     feeDay(PEOPLE[0], '2026-11-19', {treasury: numn(3.84), miner: numn(0.96)}),
     feeDay(PEOPLE[1], '2026-11-20', {treasury: numn(5.6), miner: numn(1.4), tip: numn(0.42)}),
-    ...Array.from({length: 8}, (_, i) => feeDay(acct(100 + i), '2026-11-20', {treasury: numn(3.2 / (i + 1)), miner: numn(0.8 / (i + 1))})),
+    ...Array.from({length: 23}, (_, i) => feeDay(acct(100 + i), '2026-11-20', {treasury: numn(3.2 / (i + 1)), miner: numn(0.8 / (i + 1))})),
     // older day outside 1D window
     feeDay(PEOPLE[5], '2026-11-16', {treasury: numn(40), miner: numn(10), tip: numn(5)}),
 ]
@@ -42,11 +60,32 @@ export const Many: StoryObj = {
         const [ring, table] = canvasElement.querySelectorAll('[data-slot=card]')
         expectFits(ring, table)
         expectAddressForm(table)
+        expectPagersFit(canvasElement)
         await expect(canvas.getByText('All other accounts')).toBeVisible()
         expect(columnTexts(canvasElement, 'Fees')[0]).toBe('14.8 NUMN')
         expect(columnTexts(canvasElement, 'To treasury')[0]).toBe('11.84 NUMN')
         expect(columnTexts(canvasElement, 'To miner')[0]).toBe('2.96 NUMN')
         expect(columnTexts(canvasElement, 'Tip')[1]).toBe('0.42 NUMN')
+    },
+}
+
+export const Page2: StoryObj = {
+    ...dayWindowStory(FEE_DAYS, {tab: 'fees', page: '2'}),
+    play: async ({canvas, canvasElement}) => {
+        const [ring, table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(ring, table)
+        expectAddressForm(table)
+        expectPagersFit(canvasElement)
+        expect(columnTexts(table as HTMLElement, '#')).toEqual(['21', '22', '23', '24', '25'])
+        const ringList = canvas.getByRole('list', {name: 'Top Accounts by NUMN Fees'})
+        expect(within(ringList).getAllByRole('listitem')).toHaveLength(6)
+        await expect(within(ringList).getByText('Polaris Guild')).toBeVisible()
+        await expect(within(ringList).getByText('Orbit Labs')).toBeVisible()
+        await expect(within(ringList).getByText('All other accounts')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')
+        const pagerLinks = [...canvasElement.querySelectorAll<HTMLAnchorElement>('[data-slot=pagination] a[href]')]
+        expect(pagerLinks.length).toBeGreaterThan(0)
+        for (const a of pagerLinks) expect(new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab')).toBe('fees')
     },
 }
 
@@ -75,6 +114,9 @@ export const AllTime: StoryObj = {
         {searchParams: {tab: 'fees', w: 'all'}}
     ),
     play: async ({canvas, canvasElement}) => {
+        const [ring, table] = canvasElement.querySelectorAll('[data-slot=card]')
+        expectFits(ring, table)
+        expectPagersFit(canvasElement)
         await expect(canvasElement.querySelector('nav[aria-label="Window"] [aria-current="page"]')?.textContent).toBe('All')
         await expect(canvas.queryByText('window boundaries are UTC days')).not.toBeInTheDocument()
         await expect(canvas.getByText('All other accounts')).toBeVisible()

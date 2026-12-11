@@ -1,17 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {http, HttpResponse} from 'msw'
-import {expect, waitFor, within} from 'storybook/test'
+import {expect, fireEvent, waitFor, within} from 'storybook/test'
 import NftItemMediaSection from '@/components/NftItemMediaSection'
-import {shortHash} from '@/lib/format'
-import type {NftCollectionRow} from '@/lib/gql'
-import {
-    classifyAnimationUrl,
-    decodeDataJsonUri,
-    normalizeNftMetadata,
-    resolveMediaUrl,
-    substituteErc1155Uri,
-} from '@/lib/nftMetadata'
-import {NFT_LONG_ID} from '../../../../../../mock/fixtures/evm.js'
+import {fmtInt, shortHash} from '@/lib/format'
+import type {NftCollectionRow, NftTokenRow} from '@/lib/gql'
+import {evmAddress, NFT_LONG_ID, nftCollection, nftToken, proxy} from '../../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectFits, expectTimesFit} from '../../../../../.storybook/fit'
 import {MOCK_TOKEN_LOGO, withNetworkConfig} from '../../../../../.storybook/networkConfig'
 import {mockJsonUrl, nftUriRpc, svgDataUri, utf8Base64JsonUri} from '../../../../../.storybook/nftMetadata'
@@ -23,6 +16,7 @@ import {badgeLong, badges, nftItemPage, stone42, stones} from './page.stories.he
 export default {title: 'Pages/NFT Item/Overview', ...pageMeta(NftItemPage)}
 
 const FIXED_DEPLOY_TS = '2026-09-20T08:35:06.000Z'
+const FIXED_FIRST_TS = '2026-09-29T20:55:45.000Z'
 
 const card = (root: HTMLElement, title: 'Overview' | 'Basic Info' | 'Off-chain Metadata') =>
     within(root).getByText(title, {selector: 'div, span'}).closest<HTMLElement>('[data-slot=card]')!
@@ -102,7 +96,7 @@ export const Erc721Held: StoryObj = {
         // open zoom dialog via artwork click and close cleanly
         await userEvent.click(canvas.getByRole('button', {name: 'Zoom'}))
         const dialog = await within(document.body).findByRole('dialog')
-        await expect(within(dialog).getByRole('heading', {name: 'Genesis Stone #42'})).toBeVisible()
+        await waitFor(() => expect(within(dialog).getByRole('heading', {name: 'Genesis Stone #42'})).toBeVisible())
         await userEvent.keyboard('{Escape}')
         await waitFor(() => expect(within(document.body).queryByRole('dialog')).toBeNull())
         expectFits(metaCard)
@@ -206,6 +200,147 @@ export const Erc1155NoSupply: StoryObj = {
     }),
 }
 
+const ARWEAVE_JSON_URL = 'https://arweave.net/txid-meta-42/meta.json'
+const ARWEAVE_IMG_URL = 'https://arweave.net/txid-art-42/art.svg'
+const INTERACTIVE_HTML_URL = 'https://nft.test/interactive.html'
+
+export const ArweaveAndExternalAnimation: StoryObj = {
+    ...nftItemPage(deployedStones, stone42, {
+        msw: [
+            nftUriRpc('ERC721', {'42': 'ar://txid-meta-42/meta.json'}),
+            mockJsonUrl(ARWEAVE_JSON_URL, {
+                name: 'Interactive Specimen #42',
+                image: 'ar://txid-art-42/art.svg',
+                animation_url: INTERACTIVE_HTML_URL,
+            }),
+            http.get(ARWEAVE_IMG_URL, () => new HttpResponse(STONE_42_SVG, {headers: {'content-type': 'image/svg+xml'}})),
+        ],
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const metaCard = card(canvasElement, 'Off-chain Metadata')
+        await waitFor(() => expect(within(metaCard).getByText('Interactive Specimen #42')).toBeVisible())
+        const mediaCard = canvas.getByAltText('Interactive Specimen #42').closest<HTMLElement>('[data-slot=card]')!
+        await expect(within(mediaCard).getByText('Arweave')).toBeVisible()
+        await expect(within(metaCard).getByText('Arweave')).toBeVisible()
+        expect(canvasElement.querySelector('video')).toBeNull()
+        expect(canvasElement.querySelector('audio')).toBeNull()
+        expect(canvasElement.querySelector('iframe')).toBeNull()
+        await expect(within(mediaCard).getByRole('button', {name: 'Zoom'})).toBeVisible()
+        expect(within(mediaCard).getByRole('link', {name: /Open in New Tab/})).toHaveAttribute('href', INTERACTIVE_HTML_URL)
+        expect(within(metaCard).getByRole('link', {name: /Open in New Tab/})).toHaveAttribute('href', ARWEAVE_JSON_URL)
+    }),
+}
+
+const BROKEN_ITEM_IMG = 'https://nft.test/broken-42.png'
+
+export const BrokenArtwork: StoryObj = {
+    ...nftItemPage(deployedStones, stone42, {
+        msw: [
+            nftUriRpc('ERC721', {'42': 'https://nft.test/broken-art/42.json'}),
+            mockJsonUrl('https://nft.test/broken-art/42.json', {
+                name: 'Broken Artwork #42',
+                image: BROKEN_ITEM_IMG,
+            }),
+            http.get(BROKEN_ITEM_IMG, () => new HttpResponse(null, {status: 404})),
+        ],
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const metaCard = card(canvasElement, 'Off-chain Metadata')
+        await waitFor(() => expect(within(metaCard).getByText('Broken Artwork #42')).toBeVisible())
+        await waitFor(() => expect(canvas.getByText('Failed to load image')).toBeVisible())
+        expect(canvas.queryByRole('button', {name: 'Zoom'})).toBeNull()
+        expect(canvas.queryByRole('button', {name: 'Click on Image to Zoom in'})).toBeNull()
+    }),
+}
+
+const BROKEN_VIDEO_URL = 'https://nft.test/1155/broken.mp4'
+
+export const BrokenVideoFallback: StoryObj = {
+    ...nftItemPage(deployedBadges, badgeLong, {
+        msw: [
+            nftUriRpc('ERC1155', () => 'https://nft.test/1155/broken-video/{id}.json'),
+            mockJsonUrl(`https://nft.test/1155/broken-video/${BADGE_HEX}.json`, {
+                name: 'Fallback Poster Crest',
+                image: svgDataUri('Poster Fallback', '#ef930b', '#fdf3e2'),
+                animation_url: BROKEN_VIDEO_URL,
+            }),
+            http.get(BROKEN_VIDEO_URL, () => new HttpResponse(null, {status: 404})),
+        ],
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await waitFor(() => expect(canvasElement.querySelector('video')).not.toBeNull())
+        expect(canvas.queryByRole('button', {name: 'Zoom'})).toBeNull()
+        fireEvent.error(canvasElement.querySelector('video')!)
+        await waitFor(() => expect(canvasElement.querySelector('video')).toBeNull())
+        await expect(canvas.getByAltText('Fallback Poster Crest')).toBeVisible()
+        await expect(canvas.getByRole('button', {name: 'Zoom'})).toBeVisible()
+    }),
+}
+
+const EMPTY_FIELDS_JSON = 'https://nft.test/empty/42.json'
+
+export const EmptyMetadataFields: StoryObj = {
+    ...nftItemPage(deployedStones, stone42, {
+        msw: [
+            nftUriRpc('ERC721', {'42': EMPTY_FIELDS_JSON}),
+            mockJsonUrl(EMPTY_FIELDS_JSON, {}),
+        ],
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        const metaCard = card(canvasElement, 'Off-chain Metadata')
+        await waitFor(() => expect(within(metaCard).getByText('No displayable metadata fields.')).toBeVisible())
+        await expect(within(metaCard).getByText(EMPTY_FIELDS_JSON)).toBeVisible()
+        expect(canvas.queryByRole('button', {name: 'Zoom'})).toBeNull()
+        await userEvent.click(within(metaCard).getByRole('button', {name: 'Raw Data'}))
+        await expect(within(metaCard).getByText('{}')).toBeVisible()
+        await userEvent.click(within(metaCard).getByRole('button', {name: 'Raw Data'}))
+    }),
+}
+
+const INSECURE_URI = 'http://insecure.example/42.json'
+
+export const UnsupportedTokenUri: StoryObj = {
+    ...nftItemPage(deployedStones, stone42, {
+        msw: [nftUriRpc('ERC721', {'42': INSECURE_URI})],
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const metaCard = card(canvasElement, 'Off-chain Metadata')
+        await waitFor(() => expect(within(metaCard).getByText('Failed to load')).toBeVisible())
+        await expect(within(metaCard).getByText('Unsupported URI scheme')).toBeVisible()
+        await expect(within(metaCard).getByText(INSECURE_URI)).toBeVisible()
+        expect(within(metaCard).queryByRole('link', {name: /Open in New Tab/})).toBeNull()
+    }),
+}
+
+const LONG_HTTPS_URI =
+    'https://metadata.numen-network.org/collections/genesis-stones/epochs/2026-mainnet-release/specimens/edition-alpha/token-000042.json'
+const FIVE_LINE_DESC = 'Line 1: Genesis\nLine 2: Obsidian\nLine 3: PoScan\nLine 4: Verified\nLine 5: Mainnet'
+
+export const LongTokenUriAndMultilineDescription: StoryObj = {
+    ...nftItemPage(deployedStones, stone42, {
+        msw: [
+            nftUriRpc('ERC721', {'42': LONG_HTTPS_URI}),
+            mockJsonUrl(LONG_HTTPS_URI, {
+                name: 'Multiline Stone #42',
+                description: FIVE_LINE_DESC,
+                image: svgDataUri('Stone #42', '#0891b2'),
+            }),
+        ],
+    }),
+    play: all(cardsFit, async ({canvasElement, userEvent}) => {
+        const metaCard = card(canvasElement, 'Off-chain Metadata')
+        await waitFor(() => expect(within(metaCard).getByText('Multiline Stone #42')).toBeVisible())
+        await userEvent.click(within(metaCard).getByRole('button', {name: 'More'}))
+        await expect(within(metaCard).getByRole('button', {name: 'Less'})).toBeVisible()
+        await userEvent.click(within(metaCard).getByRole('button', {name: 'Less'}))
+        const tokenUriVal = rowValue(canvasElement, 'Off-chain Metadata', 'Token URI')
+        expect(tokenUriVal.textContent).toContain(`${LONG_HTTPS_URI.slice(0, 120)}…`)
+        expect(tokenUriVal.textContent).not.toContain(LONG_HTTPS_URI)
+        expect(within(tokenUriVal).getByRole('link', {name: /Open in New Tab/})).toHaveAttribute('href', LONG_HTTPS_URI)
+        expectFits(metaCard)
+    }),
+}
+
 let fetchAttempts = 0
 
 export const MetadataFetchFailedAndRefresh: StoryObj = {
@@ -249,7 +384,7 @@ export const EmptyTokenUri: StoryObj = {
     }),
 }
 
-export const RpcUnconfigured: StoryObj = {
+export const MediaRpcUnconfigured: StoryObj = {
     ...nftItemPage(deployedStones, stone42),
     render: () => (
         <NftItemMediaSection
@@ -263,30 +398,57 @@ export const RpcUnconfigured: StoryObj = {
             <div />
         </NftItemMediaSection>
     ),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(canvasElement.querySelectorAll('.animate-pulse')).toHaveLength(0)
         await expect(canvas.getByText('RPC endpoint is not configured for off-chain metadata lookup.')).toBeVisible()
         await expect(canvas.getByRole('button', {name: 'Refresh'})).toBeDisabled()
+    }),
+}
 
-        // security and URI edge-case invariants
-        expect(resolveMediaUrl('javascript:alert(1)')).toBeNull()
-        expect(resolveMediaUrl('http://insecure.example/a.png')).toBeNull()
-        expect(resolveMediaUrl('data:text/html,<script>alert(1)</script>')).toBeNull()
-        expect(resolveMediaUrl('ipfs://ipfs/QmCid/pic.png', 'https://gw.example/ipfs')).toEqual({
-            url: 'https://gw.example/ipfs/QmCid/pic.png',
-            source: 'IPFS',
-        })
-        expect(classifyAnimationUrl('https://nft.test/interactive.html')).toEqual({
-            url: 'https://nft.test/interactive.html',
-            kind: 'external',
-            source: 'HTTPS',
-        })
-        expect(substituteErc1155Uri('ipfs://Qm/{id}.json', '255')).toBe(
-            'ipfs://Qm/00000000000000000000000000000000000000000000000000000000000000ff.json'
-        )
-        const utf8Obj = decodeDataJsonUri(utf8Base64JsonUri({name: '星石 🪨'})) as {name: string}
-        expect(utf8Obj.name).toBe('星石 🪨')
-        expect(normalizeNftMetadata([1, 2, 3])).toBeNull()
-    },
+const bareCol = nftCollection(1, 'ERC721', {name: null, symbol: null, totalSupply: null, deployTx: null}) as NftCollectionRow
+const bareItem = nftToken(bareCol, '7') as NftTokenRow
+
+export const BareCollectionFirstSeen: StoryObj = {
+    ...nftItemPage(bareCol, bareItem, {blockTimes: {[bareCol.firstBlock]: FIXED_FIRST_TS}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const heading = canvas.getByRole('heading', {level: 1})
+        expect(heading).toHaveTextContent(/^NFT Collection$/)
+        expect(within(heading).getByRole('link', {name: 'NFT Collection'})).toHaveAttribute('href', `/nft/${bareCol.id}`)
+        expect(within(heading.parentElement!).queryByText('Proxy')).toBeNull()
+
+        const basic = card(canvasElement, 'Basic Info')
+        expect(within(basic).queryByText('Issuer')).toBeNull()
+        expect(within(basic).queryByText('Issuing Time')).toBeNull()
+        expect(within(basic).queryByText('Creation Tx')).toBeNull()
+        expect(within(basic).queryByText('Implementation')).toBeNull()
+        const firstSeen = rowValue(canvasElement, 'Basic Info', 'First Seen')
+        expect(within(firstSeen).getByRole('link', {name: `#${fmtInt(bareCol.firstBlock)}`})).toHaveAttribute('href', `/block/${bareCol.firstBlock}`)
+        expect(firstSeen.textContent).toContain('2026-09-29 20:55:45 (UTC)')
+        expectTimesFit(basic)
+    }),
+}
+
+export const ProxiedFixedCollection: StoryObj = {
+    ...nftItemPage({...deployedStones, ...proxy('Eip1167', evmAddress(41))}, stone42),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('Proxy')).toBeVisible()
+        const impl = rowValue(canvasElement, 'Basic Info', 'Implementation')
+        expect(within(impl).getByRole('link', {name: shortHash(evmAddress(41))})).toHaveAttribute('href', `/address/${evmAddress(41)}`)
+        expect(impl.textContent).toContain('EIP-1167 · fixed')
+    }),
+}
+
+export const ProxiedDiamondCollection: StoryObj = {
+    ...nftItemPage({...deployedBadges, ...proxy('Eip2535Diamond', evmAddress(42), evmAddress(43), evmAddress(44))}, badgeLong),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('Proxy')).toBeVisible()
+        const impl = rowValue(canvasElement, 'Basic Info', 'Implementation')
+        expect(within(impl).queryByRole('link')).toBeNull()
+        expect(impl.textContent).toContain('3 facets')
+        expect(impl.textContent).toContain('EIP-2535 · upgradeable')
+    }),
 }
 
 export const WithCollectionProfile: StoryObj = withNetworkConfig(

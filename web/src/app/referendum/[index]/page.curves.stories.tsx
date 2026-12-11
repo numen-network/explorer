@@ -1,47 +1,125 @@
+import * as echarts from 'echarts'
 import {expect, userEvent, waitFor, within} from 'storybook/test'
-import {numn, PEOPLE} from '../../../../../mock/fixtures.js'
-import {actionLog, castFromSnapshots, CHAIN, snapshots, standard} from '../../../../../mock/fixtures/governance.js'
+import type {RawStep} from '@/components/timeline'
+import {numn, paged, PEOPLE} from '../../../../../mock/fixtures.js'
+import {actionLog, castFromSnapshots, CHAIN, snapshots, standard, step} from '../../../../../mock/fixtures/governance.js'
 import {ss58Encode} from '@/lib/ss58'
-import {expectLegibleAxes, filledSpans, lastTooltipLines} from '../../../../.storybook/fit'
+import {axesLegible, expectLegibleAxes, filledSpans, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import ReferendumPage from './page'
-import {curated, story, curatedCase, cast, withPlay, secondAttempt, deciding, single, singleVote, alice, bob, grace, everyRows, everyAction, manyVotes, many, extremeAmounts} from './page.stories.helpers'
+import {curated, story, curatedCase, cast, withPlay, secondAttempt, deciding, single, singleVote, bob, grace, everyRows, everyAction, manyVotes, many, extremeAmounts} from './page.stories.helpers'
 
 export default {title: 'Pages/Referendum/Curves', ...pageMeta(ReferendumPage)}
 
-export const TimedOutAfterVotes = curatedCase(11)
+const CONFIRMATION_FILL = 'rgba(76,175,80,.11)'
+const SUB_FILL = 'rgba(124,130,142,.08)'
 
-export const ApprovedAfterLongLeadIn = curatedCase(10)
+const confirmationWindows = (root: Element, count: number) => waitFor(() => expect(filledSpans(root, CONFIRMATION_FILL)[0]).toHaveLength(count))
 
-export const VotingInPreparePeriod = curatedCase(9)
+const chartOf = (root: Element) => echarts.getInstanceByDom(root.querySelector<HTMLElement>('[_echarts_instance_]')!)!
 
-export const WaitingForDecisionDeposit = curatedCase(8)
+const windowLabels = (root: Element) =>
+    chartOf(root)
+        .getZr()
+        .storage.getDisplayList(true)
+        .flatMap(el => {
+            const attached = el.getTextContent()
+            if (attached && !attached.ignore && typeof attached.style?.text === 'string') return [attached.style.text]
+            return !el.ignore && typeof el.style?.text === 'string' ? [el.style.text] : []
+        })
+
+const votersData = (root: Element) => {
+    const series = chartOf(root).getOption().series as {name?: string; data: unknown[]}[]
+    return series.find(s => s.name === 'Voters')!.data
+}
+
+export const TimedOutAfterVotes = withPlay(curatedCase(11), axesLegible)
+
+export const ApprovedAfterLongLeadIn = withPlay(curatedCase(10), axesLegible)
+
+export const VotingInPreparePeriod = withPlay(curatedCase(9), axesLegible)
+
+export const WaitingForDecisionDeposit = withPlay(curatedCase(8), axesLegible)
 
 // nobody voted, so the action list has nothing to show
-export const SubmittedWithoutVotes = withPlay(curatedCase(7), async ({canvasElement}) => {
-    const {heading, rows} = await actionList(canvasElement)
+export const SubmittedWithoutVotes = withPlay(curatedCase(7), async context => {
+    await axesLegible(context)
+    const {heading, rows} = await actionList(context.canvasElement)
     await expect(heading).toBe('Actions (0)')
     await expect(cellsOf(rows[0])).toEqual(['No actions.'])
 })
 
-export const DecidingBelowCurves = curatedCase(5)
+// actively confirming with the now line inside its confirmation window and an Ends early band ahead
+export const Confirming = withPlay(curatedCase(6), async context => {
+    await axesLegible(context)
+    await confirmationWindows(context.canvasElement, 1)
+    await expect(windowLabels(context.canvasElement)).toContain('Ends early')
+})
+
+// currently below both curves, but the tally clears both end-of-period floors and schedules a future confirmation
+export const DecidingBelowCurves = withPlay(curatedCase(5), async context => {
+    await axesLegible(context)
+    await confirmationWindows(context.canvasElement, 1)
+})
 
 const aboveCurves = {...curated(5), ayes: numn(40_000_000), nays: numn(1_000_000), support: numn(40_000_000)}
 
 // a tally that holds opens its confirmation window ahead of any ConfirmStarted
-export const DecidingAboveCurves = withPlay(story(aboveCurves, 'curves', castFromSnapshots(aboveCurves)), async ({canvasElement}) => {
-    await waitFor(() => expect(filledSpans(canvasElement, 'rgba(76,175,80,.11)')[0]).toHaveLength(1))
+export const DecidingAboveCurves = withPlay(story(aboveCurves, 'curves', castFromSnapshots(aboveCurves)), async context => {
+    await axesLegible(context)
+    await confirmationWindows(context.canvasElement, 1)
 })
 
-export const KilledWhileDeciding = curatedCase(4)
+export const KilledWhileDeciding = withPlay(curatedCase(4), async context => {
+    await axesLegible(context)
+    await confirmationWindows(context.canvasElement, 0)
+})
 
-export const CancelledWhileDeciding = curatedCase(2)
+// killed mid-confirmation with no ConfirmAborted, so endedAt closes the confirmation window with no early-end band
+const killedConfirming = {
+    ...curated(4),
+    id: '29',
+    index: 29,
+    title: 'Killed while confirming, cutting the confirmation window short at endedAt',
+    confirmingSince: 775_000,
+    timeline: [
+        ...(curated(4).timeline as RawStep[]).slice(0, 3),
+        step('Referenda.ConfirmStarted', 775_000, 0),
+        ...(curated(4).timeline as RawStep[]).slice(3),
+    ],
+}
 
-export const RejectedAtEnd = curatedCase(1)
+export const KilledWhileConfirming = withPlay(story(killedConfirming, 'curves', castFromSnapshots(killedConfirming)), async context => {
+    await axesLegible(context)
+    await confirmationWindows(context.canvasElement, 1)
+    const series = chartOf(context.canvasElement).getOption().series as {data?: [number, number][]}[]
+    await expect(series.at(-2)!.data![0][1]).toBeCloseTo((790_000 - 761_440) / 360, 2)
+    await expect(filledSpans(context.canvasElement, SUB_FILL)[0]).toHaveLength(1)
+    const labels = windowLabels(context.canvasElement)
+    await expect(labels).not.toContain('Ends early')
+    await expect(labels).not.toContain('Ended early')
+})
 
-export const ApprovedOnFirstConfirmation = curatedCase(0)
+export const CancelledWhileDeciding = withPlay(curatedCase(2), axesLegible)
 
-export const TwoConfirmAttempts = story(secondAttempt, 'curves', castFromSnapshots(secondAttempt))
+// the tally runs to the end of the period, so the readings there list all four lines and tooltips stay in view
+export const RejectedAtEnd = withPlay(curatedCase(1), async context => {
+    await axesLegible(context)
+    await tooltipsInView(context)
+    const [, ...readings] = lastTooltipLines(context.canvasElement)[0]
+    await expect(readings.map(line => line!.replace(/[\d.]+%$/, ''))).toEqual(['Approval', 'Current approval', 'Support', 'Current support'])
+})
+
+export const ApprovedOnFirstConfirmation = withPlay(curatedCase(0), async context => {
+    await axesLegible(context)
+    await confirmationWindows(context.canvasElement, 1)
+})
+
+export const TwoConfirmAttempts = withPlay(story(secondAttempt, 'curves', castFromSnapshots(secondAttempt)), async context => {
+    await axesLegible(context)
+    await confirmationWindows(context.canvasElement, 2)
+    await expect(windowLabels(context.canvasElement)).toContain('Ended early')
+})
 
 // six thousand snapshots, the first five thousand packed close together and a swing in nays across the rest
 const longRun = {
@@ -55,7 +133,7 @@ const longRun = {
     ),
 }
 
-export const LongRun = story(longRun, 'curves')
+export const LongRun = withPlay(story(longRun, 'curves'), axesLegible)
 
 // the action list as the page shows it, its heading, pickers, search text and rows
 const actionList = async (root: HTMLElement) => {
@@ -71,37 +149,36 @@ const actionList = async (root: HTMLElement) => {
 
 const cellsOf = (row: HTMLElement) => [...row.children].map(c => c.textContent)
 
-// a delegation row reads its delegator under the action and the target's own
-// votes beside the delegated weight, every row shows what its own event moved
+// every action kind, delegation weighting, impact deltas, and replaced-vote weight moves in one pass
 export const ActionsEveryKind = withPlay(story(everyAction.referendum, 'curves', everyAction.data), async ({canvasElement}) => {
     const {heading, rows} = await actionList(canvasElement)
     await expect(heading).toBe('Actions (11)')
     const [action, amount, impact] = [3, 4, 5].map(i => rows.map(row => cellsOf(row)[i]))
+    await expect(action[0]).toBe('Voted Nay')
     await expect(action[2]).toContain('Delegated by')
     await expect(action[3]).toContain('Undelegated by')
+    await expect(amount[0]).toMatch(/\+900K$/)
+    await expect(amount[1]).toMatch(/\+300K$/)
+    await expect(amount.filter(a => /[+−][\d.]+[KM]?$/.test(a!))).toHaveLength(2)
     await expect(amount[2]).toMatch(/\+ .* received$/)
     await expect(amount[3]).not.toContain('received')
     await expect(impact.every(i => i !== '—')).toBe(true)
 })
 
-// a vote cast again shows how far it moved from the one it replaced, delegated
-// votes included. a delegation between the two doesn't count as the old vote
-export const ActionsReplacedVotes = withPlay(story(everyAction.referendum, 'curves', everyAction.data), async ({canvasElement}) => {
-    const {rows} = await actionList(canvasElement)
-    const [action, amount] = [3, 4].map(i => rows.map(row => cellsOf(row)[i]))
-    await expect(action[0]).toBe('Voted Nay')
-    await expect(amount[0]).toMatch(/\+900K$/)
-    await expect(amount[1]).toMatch(/\+300K$/)
-    await expect(amount.filter(a => /[+−][\d.]+[KM]?$/.test(a!))).toHaveLength(2)
-})
-
 // every action on the referendum lands on the chart, whichever page the list is on
-export const VotersEveryAction = withPlay(story(everyAction.referendum, 'curves', everyAction.data), async ({canvasElement}) => {
-    const toggle = within(canvasElement).getByRole('switch', {name: 'Show Voters'})
-    await expect(toggle).not.toBeChecked()
-    await userEvent.click(toggle)
-    await waitFor(() => expect(lastTooltipLines(canvasElement, 'Voters')[0].length).toBeGreaterThan(0))
-})
+export const VotersEveryAction = withPlay(
+    cast(deciding(28, 'Every voting action lands on the chart from any page'), manyVotes.slice(0, 25), 'curves', {}, [], {page: '2'}),
+    async ({canvasElement}) => {
+        const {heading, rows} = await actionList(canvasElement)
+        await expect(heading).toBe('Actions (25)')
+        await expect(rows).toHaveLength(5)
+        const toggle = within(canvasElement).getByRole('switch', {name: 'Show Voters'})
+        await expect(toggle).not.toBeChecked()
+        await userEvent.click(toggle)
+        await waitFor(() => expect(votersData(canvasElement)).toHaveLength(25))
+        await expect(lastTooltipLines(canvasElement, 'Voters')[0].length).toBeGreaterThan(0)
+    }
+)
 
 // the tooltip shows how far a vote moved from the one it replaced. the first
 // vote moved nothing, so the chart draws the replacement last
@@ -120,44 +197,74 @@ export const ActionsOne = withPlay(cast(single, singleVote, 'curves'), async ({c
 })
 
 type EveryRow = (typeof everyRows)[number]
-
-// the every kind referendum as the server answers a filtered query, the
-// controls read the filters back from the url
-const filtered = (query: Record<string, string>, keep: (row: EveryRow) => boolean, pickers: string[]) => {
-    const rows = everyRows.filter(keep)
-    return withPlay(story(everyAction.referendum, 'curves', {...everyAction.data, ...actionLog(rows)}, [], query), async ({canvasElement}) => {
-        const list = await actionList(canvasElement)
-        await expect(list.heading).toBe(`Actions (${rows.length})`)
-        await expect(list.pickers).toEqual(pickers)
-        await expect(list.search).toBe(query.q ?? '')
-        await expect(list.rows.map(row => cellsOf(row).length === 1 ? cellsOf(row)[0] : 'row')).toEqual(rows.length > 0 ? rows.map(() => 'row') : ['No matching actions.'])
-    })
+type PartyWhere = {id_eq?: string; OR?: {identityDisplay_containsInsensitive?: string}[]}
+interface ActionWhere {
+    method_eq?: string
+    approvalPart_gt?: string
+    approvalPart_lt?: string
+    supportPart_gt?: string
+    supportPart_lt?: string
+    delegator_isNull?: boolean
+    AND?: {OR?: {voter?: PartyWhere; delegator?: PartyWhere}[]}[]
 }
 
-const moved = (field: 'approvalPart' | 'supportPart', up: boolean) => (row: EveryRow) => row[field] != null && (up ? BigInt(row[field]) > 0n : BigInt(row[field]) < 0n)
-const names = (who: {id: string}) => (row: EveryRow) => row.voter.id === who.id || row.delegator?.id === who.id
+const matchesParty = (acc: {id: string; identityDisplay?: string | null} | null | undefined, where: PartyWhere | undefined): boolean => {
+    if (!where || !acc) return false
+    if (where.id_eq != null) return acc.id === where.id_eq
+    const name = where.OR?.[0]?.identityDisplay_containsInsensitive?.toLowerCase()
+    return name != null && (acc.identityDisplay ?? '').toLowerCase().includes(name)
+}
 
-export const ActionsVotes = filtered({action: 'vote'}, row => row.method === 'Voted', ['Vote', 'All impact'])
+const filterActions = (rows: EveryRow[], where: ActionWhere = {}) =>
+    rows.filter((row: EveryRow) => {
+        if (where.delegator_isNull && row.delegator != null) return false
+        if (where.method_eq && row.method !== where.method_eq) return false
+        if (where.approvalPart_gt != null && !(row.approvalPart != null && BigInt(row.approvalPart) > BigInt(where.approvalPart_gt))) return false
+        if (where.approvalPart_lt != null && !(row.approvalPart != null && BigInt(row.approvalPart) < BigInt(where.approvalPart_lt))) return false
+        if (where.supportPart_gt != null && !(row.supportPart != null && BigInt(row.supportPart) > BigInt(where.supportPart_gt))) return false
+        if (where.supportPart_lt != null && !(row.supportPart != null && BigInt(row.supportPart) < BigInt(where.supportPart_lt))) return false
+        const or = where.AND?.[0]?.OR
+        if (or) return or.some(branch => (branch.voter ? matchesParty(row.voter, branch.voter) : matchesParty(row.delegator, branch.delegator)))
+        return true
+    })
 
-export const ActionsRemovedVotes = filtered({action: 'remove'}, row => row.method === 'VoteRemoved', ['Remove vote', 'All impact'])
+// evaluates the actual GraphQL where clause from referendumActions so filter, SS58, H256 and name queries are exercised end to end
+const filtered = (query: Record<string, string>, expectedCount: number, pickers: string[]) =>
+    withPlay(
+        story(
+            everyAction.referendum,
+            'curves',
+            {
+                ...everyAction.data,
+                votingActions: ({orderBy, where, limit = 20, offset = 0}: {orderBy?: string[]; where?: ActionWhere; limit?: number; offset?: number}) => {
+                    const matched = filterActions(everyRows, where)
+                    return paged(orderBy?.includes('block_ASC') ? matched.toReversed() : matched)({limit, offset})
+                },
+                votingActionsConnection: ({where}: {where?: ActionWhere}) => ({totalCount: filterActions(everyRows, where).length}),
+            },
+            [],
+            query
+        ),
+        async ({canvasElement}) => {
+            const list = await actionList(canvasElement)
+            await expect(list.heading).toBe(`Actions (${expectedCount})`)
+            await expect(list.pickers).toEqual(pickers)
+            await expect(list.search).toBe(query.q ?? '')
+            await expect(list.rows.map(row => (cellsOf(row).length === 1 ? cellsOf(row)[0] : 'row'))).toEqual(
+                expectedCount > 0 ? Array.from({length: expectedCount}, () => 'row') : ['No matching actions.']
+            )
+        }
+    )
 
-export const ActionsDelegations = filtered({action: 'delegate'}, row => row.method === 'Delegated', ['Delegate', 'All impact'])
+export const ActionsFiltered = filtered({action: 'vote', impact: 'approval-up'}, 2, ['Vote', 'Approval up'])
 
-export const ActionsUndelegations = filtered({action: 'undelegate'}, row => row.method === 'Undelegated', ['Undelegate', 'All impact'])
+export const ActionsSearchName = filtered({q: 'Polaris'}, 5, ['All actions', 'All impact'])
 
-export const ActionsApprovalUp = filtered({impact: 'approval-up'}, moved('approvalPart', true), ['All actions', 'Approval up'])
+export const ActionsSearchAddress = filtered({q: ss58Encode(grace.id, CHAIN.ss58)}, 1, ['All actions', 'All impact'])
 
-export const ActionsApprovalDown = filtered({impact: 'approval-down'}, moved('approvalPart', false), ['All actions', 'Approval down'])
+export const ActionsSearchH256 = filtered({q: `0x${grace.id.slice(2).toUpperCase()}`}, 1, ['All actions', 'All impact'])
 
-export const ActionsSupportUp = filtered({impact: 'support-up'}, moved('supportPart', true), ['All actions', 'Support up'])
-
-export const ActionsSupportDown = filtered({impact: 'support-down'}, moved('supportPart', false), ['All actions', 'Support down'])
-
-export const ActionsSearchName = filtered({q: 'Polaris'}, names(alice), ['All actions', 'All impact'])
-
-export const ActionsSearchAddress = filtered({q: ss58Encode(grace.id, CHAIN.ss58)}, names(grace), ['All actions', 'All impact'])
-
-export const ActionsNoMatch = filtered({q: 'nobody by this name', action: 'undelegate', impact: 'support-up'}, () => false, ['Undelegate', 'Support up'])
+export const ActionsNoMatch = filtered({q: 'nobody by this name', action: 'undelegate', impact: 'support-up'}, 0, ['Undelegate', 'Support up'])
 
 const manyActions = (page: string) =>
     withPlay(cast(many, manyVotes, 'curves', {}, [], {page}), async ({canvasElement}) => {

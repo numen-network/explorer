@@ -1,4 +1,4 @@
-import {HEAD, at, block} from '../../../../mock/fixtures.js'
+import {GENESIS_HASH, HEAD, at, block} from '../../../../mock/fixtures.js'
 import {pageStory} from '../../../.storybook/page'
 
 export interface TokensListOptions {
@@ -10,7 +10,10 @@ export interface TokensListOptions {
     erc1155?: number
     weekTokens?: number
     weekNfts?: number
+    headTimestamp?: string | null
+    weekSinceBlock?: number | null
     tab?: string
+    searchParams?: Record<string, string>
 }
 
 export const tokensTracker = ({
@@ -22,12 +25,18 @@ export const tokensTracker = ({
     erc1155 = 0,
     weekTokens = 0,
     weekNfts = 0,
+    headTimestamp,
+    weekSinceBlock = HEAD - 10_000,
     tab,
+    searchParams = {},
 }: TokensListOptions) =>
     pageStory(
         {
-            blocks: ({where}: {where?: {timestamp_gte?: string}} = {}) =>
-                where?.timestamp_gte != null ? [{height: HEAD - 10_000}] : [{height: HEAD, timestamp: at(HEAD), specVersion: block(HEAD).specVersion}],
+            blocks: ({where}: {where?: {height_eq?: number; timestamp_gte?: string}} = {}) => {
+                if (where?.height_eq === 0) return [{height: 0, hash: GENESIS_HASH}]
+                if (where?.timestamp_gte != null) return weekSinceBlock != null ? [{height: weekSinceBlock}] : []
+                return [{height: HEAD, timestamp: headTimestamp !== undefined ? headTimestamp : at(HEAD), specVersion: block(HEAD).specVersion}]
+            },
             tokens,
             nftCollections,
             tokensConnection: ({where}: {where?: {token0_isNull?: boolean; firstBlock_gte?: number}}) => {
@@ -39,7 +48,7 @@ export const tokensTracker = ({
                 return {totalCount: where?.standard_eq === 'ERC721' ? erc721 : erc1155}
             },
         },
-        {searchParams: tab ? {tab} : {}}
+        {searchParams: {...(tab ? {tab} : {}), ...searchParams}}
     )
 
 // shorthand for ERC20 / LP stories

@@ -43,14 +43,6 @@ function difficultyStory(days: Day[], play?: Play, searchParams: Record<string, 
     }
 }
 
-const scaleDay = (d: Day, factor: bigint): Day => ({
-    ...d,
-    difficultyClose: String(BigInt(d.difficultyClose) * factor),
-    difficultySum: String(BigInt(d.difficultySum) * factor),
-    difficultyMin: String(BigInt(d.difficultyMin) * factor),
-    difficultyMax: String(BigInt(d.difficultyMax) * factor),
-})
-
 export const Empty = chart('difficulty', NONE)
 export const OneDay = chart('difficulty', FIRST)
 
@@ -63,46 +55,35 @@ export const ManyDays = checked(chart('difficulty', DAILY), async context => {
     await tooltipsInView(context)
 })
 
-export const Extreme = chart('difficulty', DAILY.map(d => scaleDay(d, 200_000n)))
-
-// the latest completed two days climb from just under a quintillion to just
-// over it, where a float no longer tells neighbouring integers apart
-const quintillions = DAILY.map(d => scaleDay(d, 200_000_000n))
+// spans P to E SI scale and crosses 10^18 where floats lose 1-unit integer precision
 const pastQuintillion = [
-    ...quintillions.slice(0, -3),
-    {
-        ...quintillions.at(-3)!,
-        difficultyClose: '999999999999999999',
-        difficultySum: String(999_999_999_999_999_999n * BigInt(quintillions.at(-3)!.blocks)),
-        difficultyMin: '999999999999999995',
-        difficultyMax: '999999999999999999',
-    },
-    {
-        ...quintillions.at(-2)!,
-        difficultyClose: '1000000000000000001',
-        difficultySum: String(1_000_000_000_000_000_001n * BigInt(quintillions.at(-2)!.blocks)),
-        difficultyMin: '1000000000000000000',
-        difficultyMax: '1000000000000000003',
-    },
-    {
-        ...quintillions.at(-1)!,
-        difficultyClose: '1000000000000000001',
-        difficultySum: String(1_000_000_000_000_000_001n * BigInt(quintillions.at(-1)!.blocks)),
-        difficultyMin: '1000000000000000000',
-        difficultyMax: '1000000000000000005',
-    },
+    makeDay(shiftDay(HEAD_DAY, -4), {blocks: 100, avg: 700_000_000_000_000_000n, low: 600_000_000_000_000_000n, high: 800_000_000_000_000_000n}),
+    makeDay(shiftDay(HEAD_DAY, -3), {blocks: 100, avg: 850_000_000_000_000_000n, low: 750_000_000_000_000_000n, high: 950_000_000_000_000_000n}),
+    makeDay(shiftDay(HEAD_DAY, -2), {blocks: 100, avg: 999_999_999_999_999_999n, low: 999_999_999_999_999_995n, high: 999_999_999_999_999_999n}),
+    makeDay(shiftDay(HEAD_DAY, -1), {blocks: 100, avg: 1_000_000_000_000_000_001n, low: 1_000_000_000_000_000_000n, high: 1_000_000_000_000_000_003n}),
+    makeDay(HEAD_DAY, {blocks: 100, avg: 1_000_000_000_000_000_001n, low: 1_000_000_000_000_000_000n, high: 1_000_000_000_000_000_005n}),
 ]
 
-export const PastFloat = checked(chart('difficulty', pastQuintillion), async ({canvasElement}) => {
-    expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '1E', '<+0.01%'])
-    const tip = lastTooltipLines(canvasElement)[0]
-    expect(tip).toContain('Average 1,000,000,000,000,000,001')
-    expect(tip).toContain('High1,000,000,000,000,000,005')
-    expect(tip).toContain('Low1,000,000,000,000,000,000')
+export const PastFloat = difficultyStory(pastQuintillion, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectKpisFit(canvasElement)
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '1E', '<+0.01%'],
+        ['30d avg', '887P', '—'],
+        ['90d avg', '887P', '—'],
+        ['365d avg', '887P', '—'],
+    ])
+    expect(lastTooltipLines(canvasElement)[0]).toEqual([
+        `${HEAD_DAY} (UTC)`,
+        'Average 1,000,000,000,000,000,001',
+        'High1,000,000,000,000,000,005',
+        'Low1,000,000,000,000,000,000',
+    ])
     const table = canvasElement.querySelector('table')!
-    expect(columnTexts(table, 'Average').slice(0, 2)).toEqual(['1,000,000,000,000,000,001', '1,000,000,000,000,000,001'])
-    expect(columnTexts(table, 'Low').slice(0, 2)).toEqual(['1,000,000,000,000,000,000', '1,000,000,000,000,000,000'])
-    expect(columnTexts(table, 'High').slice(0, 2)).toEqual(['1,000,000,000,000,000,005', '1,000,000,000,000,000,003'])
+    expect(columnTexts(table, 'Average').slice(0, 3)).toEqual(['1,000,000,000,000,000,001', '1,000,000,000,000,000,001', '999,999,999,999,999,999'])
+    expect(columnTexts(table, 'Low').slice(0, 3)).toEqual(['1,000,000,000,000,000,000', '1,000,000,000,000,000,000', '999,999,999,999,999,995'])
+    expect(columnTexts(table, 'High').slice(0, 3)).toEqual(['1,000,000,000,000,000,005', '1,000,000,000,000,000,003', '999,999,999,999,999,999'])
+    expect(columnTexts(table, 'Change').slice(0, 3)).toEqual(['0.00%', '<+0.01%', '+17.64%'])
 })
 
 // block-weighted mean across varying daily block counts with partial head day excluded from KPIs
@@ -179,6 +160,47 @@ export const WeeklyRange = difficultyStory(
         )
     },
     {g: 'week'}
+)
+
+const monthDays = [
+    makeDay('2026-10-05', {blocks: 100, avg: 200_000_000n, low: 110_000_000n, high: 340_000_000n}),
+    makeDay('2026-10-20', {blocks: 300, avg: 400_000_000n, low: 190_000_000n, high: 560_000_000n}),
+    makeDay('2026-11-04', {blocks: 200, avg: 600_000_000n, low: 420_000_000n, high: 1_500_000_000n}),
+    makeDay('2026-11-22', {blocks: 200, avg: 800_000_000n, low: 480_000_000n, high: 1_100_000_000n}),
+]
+
+export const MonthlyRange = difficultyStory(
+    monthDays,
+    async context => {
+        const {canvas, canvasElement} = context
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(categoriesIn(canvasElement)[0]).toEqual(['2026-10', '2026-11'])
+        expect(legendsIn(canvasElement)[0]).toEqual(['Average', 'Monthly range'])
+        const table = canvasElement.querySelector('table')!
+        expect(columnTexts(table, 'Date (UTC)')).toEqual(['2026-11', '2026-10'])
+        expect(columnTexts(table, 'Average')).toEqual(['700,000,000', '350,000,000'])
+        expect(columnTexts(table, 'Low')).toEqual(['420,000,000', '110,000,000'])
+        expect(columnTexts(table, 'High')).toEqual(['1,500,000,000', '560,000,000'])
+        expect(columnTexts(table, 'Change')).toEqual(['+100.00%', '—'])
+        expect(lastTooltipLines(canvasElement)[0]).toEqual([
+            '2026-11 (UTC)',
+            'Average 700,000,000',
+            'High1,500,000,000',
+            'Low420,000,000',
+        ])
+        await tooltipsInView(context)
+        const csvLink = canvas.getByRole('link', {name: 'Download CSV File'})
+        expect(csvLink.getAttribute('href')).toBe('/api/charts/difficulty/csv?g=month')
+        expect(csvLink.getAttribute('download')).toBe('difficulty-month.csv')
+        expect(chartCsv(chartBySlug('difficulty')!, monthDays, [], 18, 'NUMN', 'month')).toBe(
+            [
+                'Date (UTC),Average,Low,High,Change',
+                '2026-11,700000000,420000000,1500000000,+100.00%',
+                '2026-10,350000000,110000000,560000000,',
+            ].join('\r\n') + '\r\n'
+        )
+    },
+    {g: 'month'}
 )
 
 // zero-spread days where low === avg === high still paint visible bars and legible axes

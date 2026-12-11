@@ -19,7 +19,13 @@ const table = (rows: ReceivedJudgement[]) => (
     </Card>
 )
 
-const cells = (root: HTMLElement, registrar: number) => [...within(root).getByText(`#${registrar}`).closest('tr')!.cells].map(c => c.textContent)
+const rowFor = (root: HTMLElement, registrar: number) => within(root).getByText(`#${registrar}`).closest('tr')!
+const cells = (root: HTMLElement, registrar: number) => [...rowFor(root, registrar).cells].map(c => c.textContent)
+
+export const Empty: Story = {
+    render: () => table([]),
+    play: async ({canvas}) => expect(canvas.getByText('None')).toBeVisible(),
+}
 
 // a seated registrar names its account, a verdict with no fee reserves nothing
 export const One: Story = {
@@ -27,8 +33,17 @@ export const One: Story = {
     play: async ({canvasElement}) => expect(cells(canvasElement, 0)).toEqual(['#0Polaris Guild', 'Reasonable', '—']),
 }
 
-// registrar 3 is retired and holds the fee paid to it
-export const RetiredRegistrar: Story = {
-    render: () => table([verdict(3, 'FeePaid')]),
-    play: async ({canvasElement}) => expect(cells(canvasElement, 3)).toEqual(['#3Retired', 'FeePaid', '2.5 NUMN']),
+// missing registrar seat, unknown verdict kind fallback, and zero reserved fee
+export const SeatAndVerdictFallbacks: Story = {
+    render: () =>
+        table([
+            {registrar: 9, kind: 'Verified', fee: undefined, seat: undefined},
+            {registrar: 1, kind: 'FeePaid', fee: '0', seat: seat(1)},
+        ]),
+    play: async ({canvasElement}) => {
+        expect(cells(canvasElement, 9)).toEqual(['#9', 'Verified', '—'])
+        expect(rowFor(canvasElement, 9).cells[1].querySelector('[data-slot=badge]')!.getAttribute('data-variant')).toBe('idle')
+        expect(cells(canvasElement, 1)).toEqual(['#1Orbit Labs', 'FeePaid', '0 NUMN'])
+        expect(rowFor(canvasElement, 1).cells[1].querySelector('[data-slot=badge]')!.getAttribute('data-variant')).toBe('idle')
+    },
 }

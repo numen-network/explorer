@@ -13,40 +13,60 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const HASH = hashOf('block', 1)
+const SELECTOR_10 = '0xa9059cbb'
+const BOUNDARY_11 = '0x123456789'
+const BOUNDARY_12 = '0x123456789a'
+
+const CASES: [label: string, hash: string, expectedShort: string][] = [
+    ['H256', HASH, shortHash(HASH)],
+    ['H160', SUBJECT_EVM, shortHash(SUBJECT_EVM)],
+    ['10 chars (selector)', SELECTOR_10, SELECTOR_10],
+    ['11 chars (at limit)', BOUNDARY_11, BOUNDARY_11],
+    ['12 chars (truncated)', BOUNDARY_12, '0x1234…789a'],
+]
 
 function Case({label, children}: {label: string; children: ReactNode}) {
     return (
-        <div className="grid grid-cols-[160px_minmax(0,1fr)] items-center gap-4 py-2 font-mono text-sm">
+        <div className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 font-mono text-sm sm:grid-cols-[180px_minmax(0,1fr)]">
             <span className="font-sans text-xs text-muted-foreground">{label}</span>
-            <span className="min-w-0 break-all">{children}</span>
+            <div className="min-w-0 break-all">{children}</div>
         </div>
     )
 }
 
-export const Short: Story = {
+export const ShortAndFull: Story = {
     render: () => (
-        <>
-            <Case label="H256">
-                <HashText hash={HASH} />
-            </Case>
-            <Case label="H160">
-                <HashText hash={SUBJECT_EVM} />
-            </Case>
-        </>
+        <div className="divide-y">
+            {CASES.map(([label, hash]) => (
+                <Case key={label} label={label}>
+                    <div className="space-y-1">
+                        <div>
+                            <span className="mr-2 font-sans text-xs text-muted-foreground">short</span>
+                            <span data-testid={`short-${label}`}>
+                                <HashText hash={hash} />
+                            </span>
+                        </div>
+                        <div>
+                            <span className="mr-2 font-sans text-xs text-muted-foreground">full</span>
+                            <span data-testid={`full-${label}`}>
+                                <HashText full hash={hash} />
+                            </span>
+                        </div>
+                    </div>
+                </Case>
+            ))}
+        </div>
     ),
-}
-
-export const Full: Story = {
-    render: () => (
-        <>
-            <Case label="H256">
-                <HashText full hash={HASH} />
-            </Case>
-            <Case label="H160">
-                <HashText full hash={SUBJECT_EVM} />
-            </Case>
-        </>
-    ),
+    play: async ({canvas, canvasElement}) => {
+        for (const [label, hash, expectedShort] of CASES) {
+            const shortEl = canvas.getByTestId(`short-${label}`)
+            const fullEl = canvas.getByTestId(`full-${label}`)
+            expect(shortEl.textContent).toBe(expectedShort)
+            expect(fullEl.innerText).toBe(hash)
+            await expect(fullEl.firstElementChild).toBeVisible()
+        }
+        expectFits(canvasElement.firstElementChild!, canvasElement.firstElementChild!.firstElementChild!)
+    },
 }
 
 // a line wraps a full hash to fit. a table cell narrower than sm keeps 0x4…4

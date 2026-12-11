@@ -1,5 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import type {RequestHandler} from 'msw'
+import {http, HttpResponse, type RequestHandler} from 'msw'
 import {expect, spyOn, waitFor, within} from 'storybook/test'
 import {encodeErrorResult, type AbiFunction, type Hex} from 'viem'
 import ContractTabs from '@/components/ContractTabs'
@@ -24,8 +24,9 @@ import {
 } from '../../../../../mock/fixtures/sourcify.js'
 import {expectFits, tabPanel} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
-import {encodeReturn, encodeRevert, ethCall, ethCallDown} from '../../../../.storybook/rpc'
+import {encodeReturn, encodeRevert, ethCall, PUBLIC_RPC_URL} from '../../../../.storybook/rpc'
 import {sourcify, sourcifyByAddress, sourcifyDown} from '../../../../.storybook/sourcify'
+import {urlUpdates} from '../../../../.storybook/url'
 import EvmAddressPage from './page'
 import {addressPage, alice, bob, contract, deploy, factoryBuilt} from './page.stories.helpers'
 
@@ -278,6 +279,23 @@ export const CodeSearch: StoryObj = {
         expect(searchCount()).toHaveTextContent('1/16')
         expect(canvasElement.querySelector('#F1 mark[data-match-active="true"]')).toBeVisible()
 
+        // outline shows per-file match count badges while a search is active
+        await userEvent.click(canvas.getByRole('button', {name: 'Outline'}))
+        const body = within(document.body)
+        const item1 = await body.findByRole('menuitem', {name: /1\.\s*contracts\/Vault\.sol/})
+        await waitFor(() => expect(item1).toBeVisible())
+        expect(within(item1).getByText('6')).toBeVisible()
+        expect(within(body.getByRole('menuitem', {name: /2\.\s*@openzeppelin\/contracts\/token\/ERC20\/IERC20\.sol/})).getByText('3')).toBeVisible()
+        expect(within(body.getByRole('menuitem', {name: /3\.\s*contracts\/libraries\/transfers\/SafeTransferWithRevertReasons\.sol/})).getByText('7')).toBeVisible()
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(body.queryByRole('menuitem', {name: /1\.\s*contracts\/Vault\.sol/})).toBeNull())
+
+        // singular match count badge
+        await userEvent.clear(input)
+        await userEvent.type(input, 'contract Vault')
+        expect(searchCount()).toHaveTextContent('0/1')
+        expect(within(canvasElement.querySelector<HTMLElement>('#F1')!).getByText('1 match')).toBeVisible()
+
         await userEvent.clear(input)
         await userEvent.type(input, 'zzz_no_such_symbol')
         expect(searchCount()).toHaveTextContent('0/0')
@@ -294,26 +312,38 @@ export const CodeSearch: StoryObj = {
 
 export const CodeNavigation: StoryObj = {
     ...contractTab(sourcify({body: VAULT})),
+    beforeEach: () => {
+        const prev = `${window.location.pathname}${window.location.search}${window.location.hash}`
+        const next = new URL(window.location.href)
+        next.searchParams.set('file', 'F3L5')
+        next.hash = ''
+        window.history.replaceState(null, '', `${next.pathname}${next.search}`)
+        return () => window.history.replaceState(null, '', prev)
+    },
     play: async ({canvas, canvasElement, userEvent}) => {
-        const prevHash = window.location.hash
         const writeText = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
         try {
+            // initial ?file=F3L5 deep-link highlights File 3 on mount
+            await waitFor(() => expect(canvasElement.querySelector('#F3')!.className).toContain('border-primary'))
+            expect(canvasElement.querySelector('#F2')!.className).not.toContain('border-primary')
+
             await userEvent.click(canvas.getByRole('button', {name: 'Outline'}))
             const body = within(document.body)
-            const file3Item = await body.findByRole('menuitem', {name: /3\.\s*contracts\/libraries\/transfers\/SafeTransferWithRevertReasons\.sol/})
-            await waitFor(() => expect(file3Item).toBeVisible())
+            const file2Item = await body.findByRole('menuitem', {name: /2\.\s*@openzeppelin\/contracts\/token\/ERC20\/IERC20\.sol/})
+            await waitFor(() => expect(file2Item).toBeVisible())
             expect(body.getByRole('menuitem', {name: /1\.\s*contracts\/Vault\.sol/})).toBeVisible()
-            expect(body.getByRole('menuitem', {name: /2\.\s*@openzeppelin\/contracts\/token\/ERC20\/IERC20\.sol/})).toBeVisible()
-            await userEvent.click(file3Item)
-            expect(window.location.hash).toBe('#F3')
-            expect(canvasElement.querySelector('#F3')!.className).toContain('border-primary')
-
-            await userEvent.click(canvas.getByRole('button', {name: 'Copy permalink for File 2'}))
+            expect(body.getByRole('menuitem', {name: /3\.\s*contracts\/libraries\/transfers\/SafeTransferWithRevertReasons\.sol/})).toBeVisible()
+            await userEvent.click(file2Item)
             expect(window.location.hash).toBe('#F2')
+            expect(canvasElement.querySelector('#F2')!.className).toContain('border-primary')
+
+            await userEvent.click(canvas.getByRole('button', {name: 'Copy permalink for File 3'}))
+            expect(window.location.hash).toBe('#F3')
             expect(writeText).toHaveBeenCalledTimes(1)
             const copiedUrl = new URL(writeText.mock.calls[0][0])
             expect(copiedUrl.searchParams.get('tab')).toBe('contract')
-            expect(copiedUrl.hash).toBe('#F2')
+            expect(copiedUrl.searchParams.get('file')).toBeNull()
+            expect(copiedUrl.hash).toBe('#F3')
 
             const file1Box = canvasElement.querySelector<HTMLElement>('#F1 .source-code')!
             expect(file1Box.className).toContain('max-h-112')
@@ -321,10 +351,20 @@ export const CodeNavigation: StoryObj = {
             expect(file1Box.className).not.toContain('max-h-112')
             await userEvent.click(canvas.getByRole('button', {name: 'Cancel Fullscreen for File 1'}))
             expect(file1Box.className).toContain('max-h-112')
+
+            const abiBox = canvasElement.querySelector<HTMLElement>('#abi-container .source-code')!
+            expect(abiBox.className).toContain('max-h-112')
+            await userEvent.click(canvas.getByRole('button', {name: 'Toggle Fullscreen for Contract ABI'}))
+            expect(abiBox.className).not.toContain('max-h-112')
+            await userEvent.click(canvas.getByRole('button', {name: 'Cancel Fullscreen for Contract ABI'}))
+            expect(abiBox.className).toContain('max-h-112')
+            await userEvent.click(canvas.getByRole('button', {name: 'Copy Contract ABI'}))
+            expect(writeText).toHaveBeenCalledTimes(2)
+            expect(JSON.parse(writeText.mock.calls[1][0])).toEqual(VAULT.abi)
+
             expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
         } finally {
             writeText.mockRestore()
-            window.history.replaceState(null, '', prevHash || `${window.location.pathname}${window.location.search}`)
         }
     },
 }
@@ -523,25 +563,69 @@ export const ReadAddZeroes: StoryObj = {
 
         const body = within(document.body)
         const dialog = await body.findByRole('dialog')
-        expect(within(dialog).getByText('Add Zeroes')).toBeVisible()
+        await waitFor(() => expect(within(dialog).getByText('Add Zeroes')).toBeVisible())
         expect(within(dialog).getByText('Add eighteen zeroes')).toBeVisible()
+
+        // switch across 10^6 and 10^8 presets before applying 10^18
+        const selectTrigger = () => within(dialog).getByRole('combobox', {name: 'Power of ten'})
+        await userEvent.click(selectTrigger())
+        await userEvent.click(await body.findByRole('option', {name: /^10[\s^]?6$/}))
+        await waitFor(() => expect(body.queryByRole('listbox')).toBeNull())
+        expect(within(dialog).getByText('Add six zeroes')).toBeVisible()
+        await userEvent.click(selectTrigger())
+        await userEvent.click(await body.findByRole('option', {name: /^10[\s^]?8$/}))
+        await waitFor(() => expect(body.queryByRole('listbox')).toBeNull())
+        expect(within(dialog).getByText('Add eight zeroes')).toBeVisible()
+        await userEvent.click(selectTrigger())
+        await userEvent.click(await body.findByRole('option', {name: /^10[\s^]?18$/}))
+        await waitFor(() => expect(body.queryByRole('listbox')).toBeNull())
         await userEvent.click(within(dialog).getByRole('button', {name: 'Add'}))
         await waitFor(() => expect(amountInput).toHaveValue('1500000000000000000'))
+        await waitFor(() => expect(body.queryByRole('dialog')).toBeNull())
 
-        // switch preset to Custom and append 3 zeroes
+        // custom zeroes: disabled on empty and 0, strips non-digits and clamps to 77, Cancel resets and leaves input untouched
+        await userEvent.click(triggers[0])
+        const clampedDialog = await body.findByRole('dialog')
+        await waitFor(() => expect(within(clampedDialog).getByRole('combobox', {name: 'Power of ten'})).toBeVisible())
+        await userEvent.click(within(clampedDialog).getByRole('combobox', {name: 'Power of ten'}))
+        await userEvent.click(await body.findByRole('option', {name: 'Custom'}))
+        await waitFor(() => expect(body.queryByRole('listbox')).toBeNull())
+        expect(within(clampedDialog).getByText('Example: 3 to add three (000) zeroes.')).toBeVisible()
+        const customInput = within(clampedDialog).getByPlaceholderText('Enter the number of zeroes to add')
+        const addBtn = within(clampedDialog).getByRole('button', {name: 'Add'})
+        expect(addBtn).toBeDisabled()
+        await userEvent.type(customInput, '0')
+        expect(addBtn).toBeDisabled()
+        await userEvent.clear(customInput)
+        await userEvent.type(customInput, '99abc')
+        expect(customInput).toHaveValue('77')
+        expect(addBtn).toBeEnabled()
+        await userEvent.click(within(clampedDialog).getByRole('button', {name: 'Cancel'}))
+        await waitFor(() => expect(body.queryByRole('dialog')).toBeNull())
+        expect(amountInput).toHaveValue('1500000000000000000')
+
+        // reopen confirms Cancel reset preset back to 10^18, then apply custom 3 zeroes
         await userEvent.click(triggers[0])
         const customDialog = await body.findByRole('dialog')
+        await waitFor(() => expect(within(customDialog).getByText('Add eighteen zeroes')).toBeVisible())
         await userEvent.click(within(customDialog).getByRole('combobox', {name: 'Power of ten'}))
         await userEvent.click(await body.findByRole('option', {name: 'Custom'}))
-        expect(within(customDialog).getByText('Example: 3 to add three (000) zeroes.')).toBeVisible()
+        await waitFor(() => expect(body.queryByRole('listbox')).toBeNull())
         await userEvent.type(within(customDialog).getByPlaceholderText('Enter the number of zeroes to add'), '3')
         await userEvent.click(within(customDialog).getByRole('button', {name: 'Add'}))
         await waitFor(() => expect(amountInput).toHaveValue('1500000000000000000000'))
     },
 }
 
-const LONG_NOTE = 'n'.repeat(240)
+const LEN_15_NOTE = 'a'.repeat(15)
+const LEN_16_NOTE = 'b'.repeat(16)
+const LEN_200_NOTE = 'c'.repeat(200)
+const LEN_201_NOTE = 'n'.repeat(201)
 const HASH_EMPTY = `0x${'00'.repeat(32)}`
+const HASH_LEN_15 = `0x${'15'.repeat(32)}`
+const HASH_LEN_16 = `0x${'16'.repeat(32)}`
+const HASH_HEX_SHORT = `0x${'17'.repeat(32)}`
+const HASH_LEN_200 = `0x${'20'.repeat(32)}`
 const HASH_LONG = `0x${'ab'.repeat(32)}`
 
 export const ReadComplexTypes: StoryObj = {
@@ -554,7 +638,22 @@ export const ReadComplexTypes: StoryObj = {
                 [RICH_FNS.legacyRate.selector]: encodeReturn(RICH_FNS.legacyRate.item as AbiFunction, 42n),
                 [RICH_FNS.batchBalances.selector]: encodeReturn(RICH_FNS.batchBalances.item as AbiFunction, [100n, 250n]),
                 [RICH_FNS.getPosition.selector]: encodeReturn(RICH_FNS.getPosition.item as AbiFunction, {owner: bob, shares: 999n, active: true}),
-                [RICH_FNS.checkHash.selector]: req => encodeReturn(RICH_FNS.checkHash.item as AbiFunction, req.data.endsWith('00'.repeat(32)) ? '' : LONG_NOTE),
+                [RICH_FNS.checkHash.selector]: req => {
+                    const tail = req.data.slice(-64)
+                    const value =
+                        tail === '00'.repeat(32)
+                            ? ''
+                            : tail === '15'.repeat(32)
+                              ? LEN_15_NOTE
+                              : tail === '16'.repeat(32)
+                                ? LEN_16_NOTE
+                                : tail === '17'.repeat(32)
+                                  ? '0x12'
+                                  : tail === '20'.repeat(32)
+                                    ? LEN_200_NOTE
+                                    : LEN_201_NOTE
+                    return encodeReturn(RICH_FNS.checkHash.item as AbiFunction, value)
+                },
                 [RICH_FNS.ping.selector]: {result: '0x'},
                 [RICH_FNS.feeTier.selector]: encodeReturn(RICH_FNS.feeTier.item as AbiFunction, 30n),
                 [RICH_FNS.feeAccountTier.selector]: encodeReturn(RICH_FNS.feeAccountTier.item as AbiFunction, 15n),
@@ -602,16 +701,36 @@ export const ReadComplexTypes: StoryObj = {
         await waitFor(() => expect(within(posCard).getByText('999')).toBeVisible())
         expect(within(posCard).getByRole('link')).toHaveAttribute('href', `/address/${bob.toLowerCase()}`)
 
-        // empty string renders "" and long scalar shows More/Less toggle
+        // empty string, COPY_MIN_LEN (15 vs 16 and 0x prefix), and LONG_SCALAR_LEN (200 vs 201) cutoffs
         const hashCard = cardOf(canvasElement, 'read', RICH_FNS.checkHash.selector)
         await userEvent.click(within(hashCard).getByRole('button', {name: /7\.\s*checkHash/}))
         const hashInput = within(hashCard).getByPlaceholderText('digest (bytes32)')
-        await userEvent.type(hashInput, HASH_EMPTY)
-        await userEvent.click(within(hashCard).getByRole('button', {name: 'Call'}))
+        const callHash = async (digest: string) => {
+            await userEvent.clear(hashInput)
+            await userEvent.type(hashInput, digest)
+            await userEvent.click(within(hashCard).getByRole('button', {name: 'Call'}))
+        }
+        await callHash(HASH_EMPTY)
         await waitFor(() => expect(within(hashCard).getByText('""')).toBeVisible())
-        await userEvent.clear(hashInput)
-        await userEvent.type(hashInput, HASH_LONG)
-        await userEvent.click(within(hashCard).getByRole('button', {name: 'Call'}))
+        expect(within(hashCard).queryByRole('button', {name: 'copy'})).toBeNull()
+
+        await callHash(HASH_LEN_15)
+        await waitFor(() => expect(within(hashCard).getByText(LEN_15_NOTE)).toBeVisible())
+        expect(within(hashCard).queryByRole('button', {name: 'copy'})).toBeNull()
+
+        await callHash(HASH_LEN_16)
+        await waitFor(() => expect(within(hashCard).getByText(LEN_16_NOTE)).toBeVisible())
+        expect(within(hashCard).getByRole('button', {name: 'copy'})).toBeVisible()
+
+        await callHash(HASH_HEX_SHORT)
+        await waitFor(() => expect(within(hashCard).getByText('0x12')).toBeVisible())
+        expect(within(hashCard).getByRole('button', {name: 'copy'})).toBeVisible()
+
+        await callHash(HASH_LEN_200)
+        await waitFor(() => expect(within(hashCard).getByText(LEN_200_NOTE)).toBeVisible())
+        expect(within(hashCard).queryByRole('button', {name: 'More'})).toBeNull()
+
+        await callHash(HASH_LONG)
         const moreBtn = await within(hashCard).findByRole('button', {name: 'More'})
         await userEvent.click(moreBtn)
         expect(within(hashCard).getByRole('button', {name: 'Less'})).toBeVisible()
@@ -647,27 +766,51 @@ const PANIC_OVERFLOW = encodeErrorResult({
     args: [0x11n],
 })
 
+const PANIC_UNKNOWN = encodeErrorResult({
+    abi: [{type: 'error', name: 'Panic', inputs: [{name: 'code', type: 'uint256'}]}],
+    errorName: 'Panic',
+    args: [0x99n],
+})
+
 const CUSTOM_ERR = encodeErrorResult({
     abi: extractAbiErrors(READ_RICH.abi),
     errorName: 'InsufficientLiquidity',
     args: [10n, 50n],
 })
 
+const readErrorsRpc = http.post(PUBLIC_RPC_URL, async ({request}) => {
+    const body = (await request.json()) as {id?: unknown; params?: [{data?: string}]}
+    const id = body.id ?? 1
+    const data = ((body.params?.[0]?.data ?? '0x') as string).toLowerCase() as Hex
+    const selector = data.slice(0, 10) as Hex
+    switch (selector) {
+        case RICH_FNS.owner.selector:
+            return HttpResponse.json({jsonrpc: '2.0', id, ...encodeRevert('insufficient balance')})
+        case RICH_FNS.getReserves.selector:
+            return HttpResponse.json({jsonrpc: '2.0', id, error: {code: 3, message: 'execution reverted', data: PANIC_OVERFLOW}})
+        case RICH_FNS.legacyRate.selector:
+            return HttpResponse.json({jsonrpc: '2.0', id, error: {code: 3, message: 'execution reverted', data: CUSTOM_ERR}})
+        case RICH_FNS.quote.selector:
+            return HttpResponse.json({jsonrpc: '2.0', id, error: {code: 3, message: 'execution reverted: ', data: '0x'}})
+        case RICH_FNS.batchBalances.selector:
+            return HttpResponse.json({jsonrpc: '2.0', id, error: {code: 3, message: 'execution reverted', data: PANIC_UNKNOWN}})
+        case RICH_FNS.getPosition.selector:
+            return new HttpResponse('not json', {status: 200, headers: {'content-type': 'text/plain'}})
+        case RICH_FNS.checkHash.selector:
+            return HttpResponse.json({jsonrpc: '2.0', id, result: 123})
+        case RICH_FNS.ping.selector:
+            return HttpResponse.error()
+        case RICH_FNS.feeTier.selector:
+            return HttpResponse.json({jsonrpc: '2.0', id, result: data.endsWith('02') ? '0x1234' : '0x'})
+        case RICH_FNS.feeAccountTier.selector:
+            return HttpResponse.json({error: 'rpc error'}, {status: 500})
+        default:
+            return HttpResponse.json({jsonrpc: '2.0', id, error: {code: -32000, message: `No mock handler for ${selector}`}})
+    }
+})
+
 export const ReadErrors: StoryObj = {
-    ...contractTab(
-        [
-            sourcify({body: READ_RICH}),
-            ethCall({
-                [RICH_FNS.owner.selector]: encodeRevert('insufficient balance'),
-                [RICH_FNS.getReserves.selector]: {error: {code: 3, message: 'execution reverted', data: PANIC_OVERFLOW}},
-                [RICH_FNS.legacyRate.selector]: {error: {code: 3, message: 'execution reverted', data: CUSTOM_ERR}},
-                [RICH_FNS.quote.selector]: {error: {code: 3, message: 'execution reverted: ', data: '0x'}},
-                [RICH_FNS.feeTier.selector]: {result: '0x'},
-                [RICH_FNS.feeAccountTier.selector]: {status: 500},
-            }),
-        ],
-        {searchParams: {tab: 'contract', view: 'read'}}
-    ),
+    ...contractTab([sourcify({body: READ_RICH}), readErrorsRpc], {searchParams: {tab: 'contract', view: 'read'}}),
     play: async ({canvasElement, userEvent}) => {
         const ownerCard = cardOf(canvasElement, 'read', RICH_FNS.owner.selector)
         await userEvent.click(within(ownerCard).getByRole('button', {name: /1\.\s*owner/}))
@@ -689,12 +832,44 @@ export const ReadErrors: StoryObj = {
         await userEvent.click(within(quoteCard).getByRole('button', {name: 'Call'}))
         await waitFor(() => expect(within(quoteCard).getByRole('alert')).toHaveTextContent(/^execution reverted$/))
 
-        // empty 0x return when output is expected
+        // unknown Panic code omits parenthesized reason
+        const batchCard = cardOf(canvasElement, 'read', RICH_FNS.batchBalances.selector)
+        await userEvent.click(within(batchCard).getByRole('button', {name: /5\.\s*batchBalances/}))
+        await userEvent.type(within(batchCard).getByPlaceholderText('accounts (address[])'), alice)
+        await userEvent.click(within(batchCard).getByRole('button', {name: 'Call'}))
+        await waitFor(() => expect(within(batchCard).getByRole('alert')).toHaveTextContent(/^Execution reverted: Panic\(0x99\)$/))
+
+        // invalid JSON payload
+        const posCard = cardOf(canvasElement, 'read', RICH_FNS.getPosition.selector)
+        await userEvent.click(within(posCard).getByRole('button', {name: /6\.\s*getPosition/}))
+        await userEvent.click(within(posCard).getByPlaceholderText(/req \(/))
+        await userEvent.paste(JSON.stringify({token: alice, amount: '1'}))
+        await userEvent.click(within(posCard).getByRole('button', {name: 'Call'}))
+        await waitFor(() => expect(within(posCard).getByRole('alert')).toHaveTextContent('Invalid JSON response from RPC'))
+
+        // non-hex RPC result format
+        const hashCard = cardOf(canvasElement, 'read', RICH_FNS.checkHash.selector)
+        await userEvent.click(within(hashCard).getByRole('button', {name: /7\.\s*checkHash/}))
+        await userEvent.type(within(hashCard).getByPlaceholderText('digest (bytes32)'), HASH_EMPTY)
+        await userEvent.click(within(hashCard).getByRole('button', {name: 'Call'}))
+        await waitFor(() => expect(within(hashCard).getByRole('alert')).toHaveTextContent('Unexpected RPC result format'))
+
+        // network failure
+        const pingCard = cardOf(canvasElement, 'read', RICH_FNS.ping.selector)
+        await userEvent.click(within(pingCard).getByRole('button', {name: /8\.\s*ping/}))
+        await waitFor(() => expect(within(pingCard).getByRole('alert')).toHaveTextContent(/RPC request failed:/))
+
+        // empty 0x return and truncated undecodable output
         const fee1 = cardOf(canvasElement, 'read', RICH_FNS.feeTier.selector)
         await userEvent.click(within(fee1).getByRole('button', {name: /9\.\s*fee/}))
-        await userEvent.type(within(fee1).getByPlaceholderText('tier (uint256)'), '1')
+        const tierInput = within(fee1).getByPlaceholderText('tier (uint256)')
+        await userEvent.type(tierInput, '1')
         await userEvent.click(within(fee1).getByRole('button', {name: 'Call'}))
         await waitFor(() => expect(within(fee1).getByRole('alert')).toHaveTextContent('No data returned (0x)'))
+        await userEvent.clear(tierInput)
+        await userEvent.type(tierInput, '2')
+        await userEvent.click(within(fee1).getByRole('button', {name: 'Call'}))
+        await waitFor(() => expect(within(fee1).getByRole('alert')).toHaveTextContent(/^Failed to decode output:/))
 
         // non-2xx HTTP status
         const fee2 = cardOf(canvasElement, 'read', RICH_FNS.feeAccountTier.selector)
@@ -731,13 +906,44 @@ export const ReadSearch: StoryObj = {
 
 export const ReadPermalink: StoryObj = {
     ...contractTab([sourcify({body: NST}), nstRpc()], {searchParams: {tab: 'contract', view: 'read', func: NST_FNS.name.selector}}),
-    play: async ({canvasElement}) => {
-        const nameCard = cardOf(canvasElement, 'read', NST_FNS.name.selector)
-        await waitFor(() => expect(within(nameCard).getByText('Numen Sample Token')).toBeVisible())
+    play: async ({canvasElement, userEvent}) => {
+        const writeText = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+        try {
+            const nameCard = cardOf(canvasElement, 'read', NST_FNS.name.selector)
+            await waitFor(() => expect(within(nameCard).getByText('Numen Sample Token')).toBeVisible())
+            await userEvent.click(within(nameCard).getByRole('button', {name: 'Copy permalink for name'}))
+            expect(writeText).toHaveBeenCalledTimes(1)
+            const copied = new URL(writeText.mock.calls[0][0])
+            expect(copied.searchParams.get('tab')).toBe('contract')
+            expect(copied.searchParams.get('view')).toBe('read')
+            expect(copied.searchParams.get('func')).toBe(NST_FNS.name.selector)
+        } finally {
+            writeText.mockRestore()
+        }
     },
 }
 
 const proxyTargets: string[] = []
+const PROXY_IMPL_2 = '0xe7f1725e7734ce288f8367e1bb143e90bb3f0512'
+const FACET_FN: AbiFunction = {
+    name: 'facetVersion',
+    type: 'function',
+    inputs: [],
+    outputs: [{name: '', type: 'uint256', internalType: 'uint256'}],
+    stateMutability: 'view',
+}
+const FACET_READ_FN = readFnBy([FACET_FN], f => f.name === 'facetVersion')
+const PROXIED_MULTI = {
+    ...PROXIED,
+    proxyResolution: {
+        isProxy: true,
+        proxyType: 'DiamondProxy',
+        implementations: [
+            {address: PROXIED.proxyResolution.implementations[0].address, name: 'Token'},
+            {address: PROXY_IMPL_2, name: 'VersionFacet'},
+        ],
+    },
+}
 
 export const ReadAsProxy: StoryObj = {
     ...contractTab(
@@ -766,6 +972,56 @@ export const ReadAsProxy: StoryObj = {
     },
 }
 
+// multi-implementation proxy lists comma-separated implementation links and merges their read ABIs
+export const ReadAsProxyMultiImpl: StoryObj = {
+    ...contractTab(
+        [
+            sourcifyByAddress({
+                [contract]: {body: PROXIED_MULTI},
+                [PROXY_IMPL]: {body: NST},
+                [PROXY_IMPL_2]: {body: {...NST, abi: [FACET_FN]}},
+            }),
+            ethCall(req => {
+                proxyTargets.push(req.to)
+                if (req.selector === FACET_READ_FN.selector) return encodeReturn(FACET_FN, 7n)
+                return encodeReturn(NST_FNS.name.item as AbiFunction, 'Numen Sample Token')
+            }),
+        ],
+        {searchParams: {tab: 'contract', view: 'proxyread'}}
+    ),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        proxyTargets.length = 0
+        const notice = canvas.getByText('ABI for the implementation contract at:').parentElement!
+        const links = [...notice.querySelectorAll('a')]
+        expect(links.map(a => a.getAttribute('href'))).toEqual([`/address/${PROXY_IMPL}`, `/address/${PROXY_IMPL_2}`])
+        expect(within(notice).getByText(',')).toBeVisible()
+
+        const facetCard = cardOf(canvasElement, 'proxyread', FACET_READ_FN.selector)
+        await userEvent.click(within(facetCard).getByRole('button', {name: /7\.\s*facetVersion/}))
+        await waitFor(() => expect(within(facetCard).getByText('7')).toBeVisible())
+        expect(proxyTargets).toEqual([contract.toLowerCase()])
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+    },
+}
+
+// verified proxy implementation with no view/pure functions renders No Data without Expand/Reset controls
+export const ReadAsProxyNoFunctions: StoryObj = {
+    ...contractTab(
+        sourcifyByAddress({
+            [contract]: {body: PROXIED},
+            [PROXY_IMPL]: {body: VAULT},
+        }),
+        {searchParams: {tab: 'contract', view: 'proxyread'}}
+    ),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('ABI for the implementation contract at:')).toBeVisible()
+        expect(within(tabPanel(canvasElement, 'Address')).getByText('No Data')).toBeVisible()
+        expect(canvas.queryByText('Implementation contract is not verified.')).toBeNull()
+        expect(canvas.queryByRole('button', {name: 'Expand'})).toBeNull()
+        expect(canvas.queryByRole('button', {name: 'Reset'})).toBeNull()
+    },
+}
+
 export const ReadAsProxyUnverifiedImpl: StoryObj = {
     ...contractTab(
         sourcifyByAddress({
@@ -789,12 +1045,56 @@ export const ReadNoFunctions: StoryObj = {
     },
 }
 
-export const ReadRpcDown: StoryObj = {
-    ...contractTab([sourcify({body: NST}), ethCallDown], {searchParams: {tab: 'contract', view: 'read'}}),
-    play: async ({canvasElement, userEvent}) => {
-        const nameCard = cardOf(canvasElement, 'read', NST_FNS.name.selector)
-        await userEvent.click(within(nameCard).getByRole('button', {name: /4\.\s*name/}))
-        await waitFor(() => expect(within(nameCard).getByRole('alert')).toHaveTextContent(/RPC request failed:/))
+// switching between Code, Read Contract, and Read as proxy clears active search state and syncs URL params
+export const ViewSwitching: StoryObj = {
+    ...contractTab(
+        [
+            sourcifyByAddress({
+                [contract]: {body: PROXIED},
+                [PROXY_IMPL]: {body: NST},
+            }),
+            nstRpc(),
+        ],
+        {searchParams: {tab: 'contract', view: 'code', func: NST_FNS.name.selector}}
+    ),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const codeTab = canvas.getByRole('tab', {name: 'Code'})
+        const readTab = canvas.getByRole('tab', {name: 'Read Contract'})
+        const proxyTab = canvas.getByRole('tab', {name: 'Read as proxy'})
+        expect(codeTab).toHaveAttribute('aria-selected', 'true')
+
+        const codeSearch = canvas.getByPlaceholderText('Search code')
+        await userEvent.type(codeSearch, 'Token')
+        expect(canvasElement.querySelector('[data-slot=search-count]')).not.toBeNull()
+
+        await userEvent.click(readTab)
+        await waitFor(() => expect(readTab).toHaveAttribute('aria-selected', 'true'))
+        await waitFor(() => expect(urlUpdates.mock.lastCall?.[0].searchParams.get('view')).toBe('read'))
+        expect(urlUpdates.mock.lastCall![0].searchParams.get('func')).toBeNull()
+        const methodSearch = canvas.getByPlaceholderText('Search by Method Name / ID')
+        expect(methodSearch).toHaveValue('')
+        await userEvent.type(methodSearch, 'name')
+        expect(canvas.getByText('1 of 6 functions')).toBeVisible()
+
+        await userEvent.click(proxyTab)
+        await waitFor(() => expect(proxyTab).toHaveAttribute('aria-selected', 'true'))
+        await waitFor(() => expect(urlUpdates.mock.lastCall?.[0].searchParams.get('view')).toBe('proxyread'))
+        expect(canvas.getByPlaceholderText('Search by Method Name / ID')).toHaveValue('')
+
+        await userEvent.click(codeTab)
+        await waitFor(() => expect(codeTab).toHaveAttribute('aria-selected', 'true'))
+        await waitFor(() => expect(urlUpdates.mock.lastCall?.[0].searchParams.get('view')).toBeNull())
+        expect(canvas.getByPlaceholderText('Search code')).toHaveValue('')
+    },
+}
+
+// requesting an unavailable view (proxyread on a non-proxy contract) falls back to Code
+export const UnavailableViewFallback: StoryObj = {
+    ...contractTab(sourcify({body: NST}), {searchParams: {tab: 'contract', view: 'proxyread'}}),
+    play: async ({canvas}) => {
+        expect(canvas.getByRole('tab', {name: 'Code'})).toHaveAttribute('aria-selected', 'true')
+        expect(canvas.queryByRole('tab', {name: 'Read as proxy'})).toBeNull()
+        expect(canvas.getByRole('heading', {name: 'Contract Code'})).toBeVisible()
     },
 }
 

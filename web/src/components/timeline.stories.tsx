@@ -3,45 +3,74 @@ import {expect} from 'storybook/test'
 import {expectFits, expectTimesFit, expectWholeWords} from '../../.storybook/fit'
 import {CROSS, RING, StepLinks, TICK, TimelineItem, TimelineList, TimelineRows} from './timeline'
 
-const meta = {title: 'Components/Timeline'} satisfies Meta
+const NOW = Date.parse('2026-10-05T12:00:00.000Z')
+const ISO = '2026-09-30T12:00:00.000Z'
+
+const meta = {
+    title: 'Components/Timeline',
+    beforeEach: () => {
+        const realNow = Date.now
+        Date.now = () => NOW
+        return () => {
+            Date.now = realNow
+        }
+    },
+} satisfies Meta
 export default meta
 type Story = StoryObj<typeof meta>
 
-const ISO = '2026-09-30T12:00:00.000Z'
-
 export const Empty: Story = {
     render: () => <TimelineList empty>{null}</TimelineList>,
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('None')).toBeVisible()
+        await expect(canvasElement.querySelectorAll('li')).toHaveLength(0)
+    },
 }
 
-export const EveryTone: Story = {
-    render: () => (
-        <TimelineList>
-            <TimelineItem tone="idle" icon={RING} title="Submitted" iso={ISO} />
-            <TimelineItem tone="primary" icon={RING} title="Deciding" iso={ISO} />
-            <TimelineItem tone="warn" icon={RING} title="Confirming" iso={ISO} />
-            <TimelineItem tone="pos" icon={TICK} title="Approved" iso={ISO} />
-            <TimelineItem tone="neg" icon={CROSS} title="Killed" iso={ISO} />
-        </TimelineList>
-    ),
-}
+const DETAIL_ROWS: [string, string][] = [
+    ['Ayes', '3,200,000 NUMN'],
+    ['Nays', '400,000 NUMN'],
+    ['Proposal hash', '0x' + 'a1'.repeat(32)],
+]
 
-export const StepWithoutTime: Story = {
+const TONE_CLASSES: [string, string][] = [
+    ['bg-background', 'text-muted-foreground'],
+    ['bg-primary-soft', 'text-primary'],
+    ['bg-warn-soft', 'text-warn'],
+    ['bg-good-soft', 'text-good'],
+    ['bg-destructive-soft', 'text-destructive'],
+]
+
+// all five tones, a step with no timestamp, full-width timestamps, and a step
+// carrying detail rows beside its timestamp
+export const StepsAndDetails: Story = {
     render: () => (
         <TimelineList>
             <TimelineItem tone="idle" icon={RING} title="Submitted" />
+            <TimelineItem tone="primary" icon={RING} title="Deciding" iso={ISO} />
+            <TimelineItem tone="warn" icon={RING} title="Confirming" iso={ISO} />
+            <TimelineItem tone="pos" icon={TICK} title="Approved" iso={ISO} detail={<TimelineRows rows={DETAIL_ROWS} />} />
+            <TimelineItem tone="neg" icon={CROSS} title="Killed" iso={ISO} />
         </TimelineList>
     ),
-}
+    play: async ({canvasElement}) => {
+        const steps = [...canvasElement.querySelectorAll('li')]
+        await expect(steps).toHaveLength(5)
+        for (const [i, [bg, fg]] of TONE_CLASSES.entries()) {
+            const dot = steps[i].firstElementChild!
+            await expect(dot).toHaveClass(bg, fg)
+        }
 
-// the time under a step keeps to its column, the whole line or the narrow one beside a detail
-export const StepTimeFits: Story = {
-    render: () => (
-        <TimelineList>
-            <TimelineItem tone="idle" icon={RING} title="Submitted" iso={ISO} />
-            <TimelineItem tone="pos" icon={TICK} title="Approved" iso={ISO} detail={<TimelineRows rows={[['Ayes', '3,200,000 NUMN']]} />} />
-        </TimelineList>
-    ),
-    play: async ({canvasElement}) => expectTimesFit(canvasElement),
+        // the first step omits iso and renders no timestamp controls
+        await expect(steps[0].textContent).toBe('Submitted')
+        await expect(steps[0].querySelector('button[aria-label="Switch timezone"]')).toBeNull()
+
+        expectTimesFit(canvasElement)
+
+        const detail = [...steps[3].querySelectorAll('dl > div')].map(row => [row.querySelector('dt')!.textContent, row.querySelector('dd')!.textContent])
+        await expect(detail).toEqual(DETAIL_ROWS)
+        expectFits(...steps[3].querySelectorAll('dd'))
+    },
 }
 
 // a step links its block, its extrinsic when it has one and its event, each
@@ -66,28 +95,6 @@ export const StepLinksEveryForm: Story = {
             await expect(new Set(tops).size).toBe(stacked ? tops.length : 1)
         }
     },
-}
-
-export const WithDetail: Story = {
-    render: () => (
-        <TimelineList>
-            <TimelineItem
-                tone="pos"
-                icon={TICK}
-                title="Approved"
-                iso={ISO}
-                detail={
-                    <TimelineRows
-                        rows={[
-                            ['Ayes', '3,200,000 NUMN'],
-                            ['Nays', '400,000 NUMN'],
-                            ['Proposal hash', '0x' + 'a1'.repeat(32)],
-                        ]}
-                    />
-                }
-            />
-        </TimelineList>
-    ),
 }
 
 const AMOUNT = '1,000,000.12345678 NUMN'

@@ -1,12 +1,12 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, screen, within} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
 import {shortHash} from '@/lib/format'
 import type {TokenRow} from '@/lib/gql'
 import {TOKEN_LINKS_TIP} from '@/lib/tokenProfile'
-import {evmAddress, holder, holders, NUMN, pair, proxy, token, units, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {evmAddress, holder, holders, nftCollection, NUMN, pair, proxy, token, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {all, cardsFit, expectFits, expectTimesFit} from '../../../../.storybook/fit'
 import {MOCK_TOKEN_LOGO, withNetworkConfig} from '../../../../.storybook/networkConfig'
-import {pageMeta} from '../../../../.storybook/page'
+import {pageMeta, pageStory} from '../../../../.storybook/page'
 import TokenPage from './page'
 import {tokenPage, orbit, bare, huge} from './page.stories.helpers'
 
@@ -31,10 +31,12 @@ const heading = (root: HTMLElement) => within(root).getByRole('heading', {level:
 
 const deployedOrbit: TokenRow = {...orbit, deployTx: {...orbit.deployTx!, timestamp: FIXED_DEPLOY_TS}}
 
-// top-level deployed token shows Overview metrics, yesterday rise, pools link, and Basic Info deployment metadata
+// top-level deployed token shows Overview metrics, yesterday rise, pools link, no heading badges, and Basic Info deployment metadata
 export const Deployed: StoryObj = {
     ...tokenPage(deployedOrbit, {holders: holders(orbit, 5), yesterdayTransfers: 12, dayBeforeTransfers: 10, poolCount: 2}),
     play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        expect(heading(canvasElement).querySelector('[data-slot=badge]')).toBeNull()
+        expect(heading(canvasElement).querySelector('[data-variant]')).toBeNull()
         expect(rowValue(canvasElement, 'Overview', 'Total Supply').textContent).toBe('21,000,000 oUSD')
         expect(rowValue(canvasElement, 'Overview', 'Holders').textContent).toBe('4,286')
         expect(rowValue(canvasElement, 'Overview', 'Transfers (Total)').textContent).toBe('30,000')
@@ -56,31 +58,20 @@ export const Deployed: StoryObj = {
         await userEvent.hover(decimalsTip)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('The maximum decimals supported by the token')
         await userEvent.unhover(decimalsTip)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
     }),
 }
 
-// falling yesterday activity shows a signed negative move, zero prior day omits percentage, and zero pools stays plain text
-export const YesterdayDrop: StoryObj = {
-    ...tokenPage(deployedOrbit, {holders: holders(orbit, 5), yesterdayTransfers: 8, dayBeforeTransfers: 10, poolCount: 0}),
+// unknown total supply renders a dash, falling yesterday move wires through, and genesis block falls back to network genesis time
+export const SupplyUnknownAndGenesis: StoryObj = {
+    ...tokenPage({...orbit, totalSupply: null, deployTx: null, firstBlock: 0}, {holders: holders(orbit, 5), yesterdayTransfers: 8, dayBeforeTransfers: 10}),
     play: all(cardsFit, async ({canvasElement}) => {
+        expect(rowValue(canvasElement, 'Overview', 'Total Supply').textContent).toBe('—')
         expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('8 (−20.00%)')
-        expect(rowValue(canvasElement, 'Overview', 'Pools').textContent).toBe('0')
-        expect(within(rowValue(canvasElement, 'Overview', 'Pools')).queryByRole('link')).toBeNull()
-    }),
-}
-
-export const YesterdayNoPrior: StoryObj = {
-    ...tokenPage(deployedOrbit, {holders: holders(orbit, 5), yesterdayTransfers: 5, dayBeforeTransfers: 0}),
-    play: all(cardsFit, async ({canvasElement}) => {
-        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('5')
-    }),
-}
-
-// genesis-only head carries no timestamp, so yesterday transfers renders a dash
-export const GenesisHead: StoryObj = {
-    ...tokenPage(deployedOrbit, {holders: holders(orbit, 5), headTimestamp: null}),
-    play: all(cardsFit, async ({canvasElement}) => {
-        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('—')
+        const firstSeen = rowValue(canvasElement, 'Basic Info', 'First Seen')
+        expect(within(firstSeen).getByRole('link', {name: '#0'})).toHaveAttribute('href', '/block/0')
+        expect(firstSeen.textContent).toContain('2026-09-14 01:00:00 (UTC)')
+        expectTimesFit(card(canvasElement, 'Basic Info'))
     }),
 }
 
@@ -148,12 +139,6 @@ export const DecimalsZero: StoryObj = {
     }),
 }
 
-// a token that is neither a proxy nor a pair carries no badge beside its name
-export const NoBadges: StoryObj = {
-    ...tokenPage(WTMR, {holders: holders(WTMR, 5)}),
-    play: async ({canvasElement}) => expect(heading(canvasElement).querySelector('[data-slot=badge]')).toBeNull(),
-}
-
 const proxied = (kind: string, ...implementations: string[]) => tokenPage({...deployedOrbit, ...proxy(kind, ...implementations)}, {holders: holders(orbit, 5)})
 
 export const ProxyUpgradeable: StoryObj = {
@@ -165,11 +150,6 @@ export const ProxyUpgradeable: StoryObj = {
         expect(impl.textContent).toContain('EIP-1967 · upgradeable')
         expectFits(...summaryCards(canvasElement))
     }),
-}
-
-export const ProxyFixed: StoryObj = {
-    ...proxied('Eip1167', evmAddress(41)),
-    play: async ({canvasElement}) => expect(rowValue(canvasElement, 'Basic Info', 'Implementation').textContent).toContain('EIP-1167 · fixed'),
 }
 
 // a diamond delegates to one facet per group of functions
@@ -208,6 +188,18 @@ export const LpPair: StoryObj = {
     },
 }
 
+// an LP token that is itself pooled keeps the Overview Pools row with singular wording alongside its reserves strip
+export const LpWithPool: StoryObj = {
+    ...tokenPage(pooled, {holders: holders(pooled, 5), poolCount: 1, swaps: {[pooled.id]: 14}, knownTokens: [WTMR]}),
+    play: async ({canvasElement}) => {
+        const poolsLink = within(rowValue(canvasElement, 'Overview', 'Pools')).getByRole('link', {name: /1 pool/})
+        expect(poolsLink).toHaveAttribute('href', `/token/${pooled.id}?tab=pools`)
+        const strip = reservesTile(canvasElement)
+        expect(within(strip).getByText('1 NUMN = 2,500 wWTMR')).toBeVisible()
+        expectFits(...summaryCards(canvasElement), strip)
+    },
+}
+
 // real mainnet NUMN/NDEX reserves whose inverse rate is below 0.01
 const mainnetNumnNdex: TokenRow = {
     id: '0x0dced0e01056ba66880523d331c10d3f8fd7a7df',
@@ -239,7 +231,7 @@ export const LpSmallRate: StoryObj = {
         swaps: {[mainnetNumnNdex.id]: 6},
         knownTokens: [mainnetNdex],
     }),
-    play: async ({canvasElement}) => {
+    play: async ({canvasElement, userEvent}) => {
         const strip = reservesTile(canvasElement)
         expect(within(strip).getByRole('link', {name: /NUMN reserve/})).toHaveAttribute('href', `/address/${NUMN.address}`)
         expect(within(strip).getByRole('link', {name: /NDEX reserve/})).toHaveAttribute('href', `/token/${mainnetNdex.id}`)
@@ -248,7 +240,22 @@ export const LpSmallRate: StoryObj = {
         expect(titles[1]).toHaveTextContent('≈29.01K NDEX')
         expect([...titles[2].children].map(el => el.textContent)).toEqual(['1 NUMN ≈ 29.01K NDEX', '1 NDEX ≈ 0.00003446 NUMN'])
         expect(titles[3]).toHaveTextContent('6')
+        expect(strip.querySelector('sub')).toBeNull()
         expectFits(strip)
+
+        const reserveTrigger = titles[0].querySelector<HTMLElement>('[data-slot=tooltip-trigger]')!
+        await userEvent.hover(reserveTrigger)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('1.000000000000000006 NUMN')
+        await userEvent.unhover(reserveTrigger)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        const rateTrigger = titles[2].children[0].querySelector<HTMLElement>('[data-slot=tooltip-trigger]')!
+        await userEvent.hover(rateTrigger)
+        const rateTip = await screen.findByRole('tooltip')
+        expect(rateTip).toHaveTextContent('1 NUMN ≈ 29,014.666666 NDEX')
+        expect(rateTip).toHaveTextContent('1 NDEX ≈ 0.000034465327 NUMN')
+        await userEvent.unhover(rateTrigger)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
     },
 }
 
@@ -293,13 +300,32 @@ export const LpSameSymbol: StoryObj = {
     },
 }
 
+// a pooled token answering no symbol or decimals falls back to its short hash, base units, and a dash rate
+const missingMetaPair = pair(16, NUMN, {address: bare.id, symbol: null, decimals: 0}, {token1Decimals: null, reserve0: units(10, 18), reserve1: '4200'})
+
+export const LpMissingMeta: StoryObj = {
+    ...tokenPage(missingMetaPair, {holders: holders(missingMetaPair, 1), knownTokens: [bare]}),
+    play: async ({canvasElement}) => {
+        expect(within(heading(canvasElement)).getByText(`LP NUMN/${shortHash(bare.id)}`)).toBeVisible()
+        const strip = reservesTile(canvasElement)
+        expect(within(strip).getByRole('link', {name: new RegExp(`${shortHash(bare.id)} reserve`)})).toHaveAttribute('href', `/token/${bare.id}`)
+        const titles = [...strip.querySelectorAll('[data-slot=card-title]')]
+        expect(titles.map(el => el.textContent)).toEqual(['10 NUMN', '4,200', '—', '0'])
+        expectFits(strip)
+    },
+}
+
 // a proxied LP pair shows Implementation inside Basic Info above the full-width reserves strip
 const proxiedPair = {...pooled, ...proxy('Eip1167', evmAddress(46))}
 
 export const LpProxy: StoryObj = {
     ...tokenPage(proxiedPair, {holders: holders(proxiedPair, 3), swaps: {[proxiedPair.id]: 9}, knownTokens: [WTMR]}),
     play: async ({canvasElement}) => {
-        expect(rowValue(canvasElement, 'Basic Info', 'Implementation').textContent).toContain('EIP-1167 · fixed')
+        expect(within(heading(canvasElement)).getByText('LP NUMN/wWTMR')).toBeVisible()
+        expect(heading(canvasElement).querySelector('[data-slot=badge]')).toHaveTextContent('Proxy')
+        const impl = rowValue(canvasElement, 'Basic Info', 'Implementation')
+        expect(within(impl).getByRole('link', {name: shortHash(evmAddress(46))})).toHaveAttribute('href', `/address/${evmAddress(46)}`)
+        expect(impl.textContent).toContain('EIP-1167 · fixed')
         expectFits(...summaryCards(canvasElement), reservesTile(canvasElement))
     },
 }
@@ -322,13 +348,18 @@ export const LpExtremeReserves: StoryObj = {
     },
 }
 
-// a token that answers no name, symbol or decimals reads as Token, with base-unit supply and a dash for Decimals
+// a token with no metadata, zero pools, null head timestamp, and undated first block
 export const NoMetadata: StoryObj = {
-    ...tokenPage(bare, {holders: holders(bare, 5)}),
+    ...tokenPage({...bare, deployTx: null}, {holders: holders(bare, 5), blockTimes: {[bare.firstBlock]: null}, headTimestamp: null}),
     play: all(cardsFit, async ({canvasElement}) => {
         expect(heading(canvasElement)).toHaveTextContent(/^Token$/)
         expect(rowValue(canvasElement, 'Overview', 'Total Supply').textContent).toBe('21,000,000,000,000,000,000,000,000')
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('—')
+        const pools = rowValue(canvasElement, 'Overview', 'Pools')
+        expect(pools.textContent).toBe('0')
+        expect(within(pools).queryByRole('link')).toBeNull()
         expect(rowValue(canvasElement, 'Basic Info', 'Decimals').textContent).toBe('—')
+        expect(rowValue(canvasElement, 'Basic Info', 'First Seen').textContent).toBe('#429,000')
     }),
 }
 
@@ -369,6 +400,7 @@ export const DustSupply: StoryObj = {
 export const ExtremeNumbers: StoryObj = {
     ...tokenPage({...huge, deployTx: {...huge.deployTx!, timestamp: FIXED_DEPLOY_TS}}, {holders: holders(huge, 5), yesterdayTransfers: 1_234_567, dayBeforeTransfers: 1_408_358}),
     play: all(cardsFit, async ({canvasElement}) => {
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('1,234,567 (−12.33%)')
         expectFits(heading(canvasElement), ...summaryCards(canvasElement))
         expectTimesFit(card(canvasElement, 'Basic Info'))
     }),
@@ -392,6 +424,7 @@ export const WithProfile: StoryObj = withNetworkConfig(
             await userEvent.hover(linksTip)
             await expect(await screen.findByRole('tooltip')).toHaveTextContent(TOKEN_LINKS_TIP)
             await userEvent.unhover(linksTip)
+            await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 
             expectFits(heading(canvasElement), ...summaryCards(canvasElement))
         }),
@@ -412,4 +445,11 @@ export const WithProfile: StoryObj = withNetworkConfig(
             },
         },
     }
+)
+
+const nftCol = nftCollection(0, 'ERC721')
+
+export const NftCollectionRedirects: StoryObj = pageStory(
+    {tokenById: null, nftCollectionById: nftCol},
+    {params: {address: nftCol.id}, redirect: `/nft/${nftCol.id}`}
 )

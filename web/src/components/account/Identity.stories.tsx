@@ -1,7 +1,10 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect, screen, userEvent, within} from 'storybook/test'
+import {expect, screen, userEvent, waitFor, within} from 'storybook/test'
+import {shortAddr} from '@/components/AddressText'
+import {shortHash} from '@/lib/format'
+import {ss58Encode} from '@/lib/ss58'
 import {CHAIN, FULL_FIELDS, subject, subUnder} from '../../../../mock/fixtures/accounts.js'
-import {identity, PEOPLE} from '../../../../mock/fixtures.js'
+import {hashOf, identity, PEOPLE} from '../../../../mock/fixtures.js'
 import Identity from './Identity'
 
 const meta = {title: 'Pages/Account/Identity | Direct'} satisfies Meta
@@ -16,49 +19,106 @@ const card = (traits: object) => (
 
 const polarisSub = subUnder(PEOPLE[0], 'payouts')
 
-const withBio = (bio: string) => {
-    const fields = {...FULL_FIELDS, bio}
-    return card(identity('Aurora Labs', fields))
-}
+const withBio = (bio: string) => card(identity('Aurora Labs', {...FULL_FIELDS, bio}))
 
 const rowValue = (root: HTMLElement, label: string) => within(root).getByText(label, {selector: 'div'}).nextElementSibling!.textContent
 
+const sectionOf = (root: HTMLElement, key: string) => root.querySelector<HTMLElement>(`[data-case="${key}"]`)!
+
 export const Full: Story = {render: () => card(identity('Aurora Labs', FULL_FIELDS))}
 
-// the row shows the first line of a bio, a bio with nothing past it opens no dialog
-export const BioOneLine: Story = {
-    render: () => withBio('Validator operator since genesis.'),
-    play: async ({canvas, canvasElement}) => {
-        expect(rowValue(canvasElement, 'Bio')).toBe('Validator operator since genesis.')
-        expect(canvas.queryByRole('button', {name: 'Bio'})).toBeNull()
-    },
-}
+export const BioVariants: Story = {
+    render: () => (
+        <div className="space-y-6">
+            <section data-case="one-line" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Single line (no dialog)</div>
+                {withBio('Validator operator since genesis.')}
+            </section>
+            <section data-case="trailing-whitespace" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Trailing blank lines (no dialog)</div>
+                {withBio('Validator operator.\n   \n')}
+            </section>
+            <section data-case="short-and-full" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Short line and full markdown bio</div>
+                {withBio('Treasury-minded validator\n## Votes\n- **Root** and Treasurer tracks')}
+            </section>
+            <section data-case="full-only" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Full bio with empty first line</div>
+                {withBio('\nVotes within a day')}
+            </section>
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        const oneLine = sectionOf(canvasElement, 'one-line')
+        expect(rowValue(oneLine, 'Bio')).toBe('Validator operator since genesis.')
+        expect(within(oneLine).queryByRole('button', {name: 'Bio'})).toBeNull()
 
-// the dialog leads with the short bio and reads the full one as markdown
-export const BioLines: Story = {
-    render: () => withBio('Treasury-minded validator\n## Votes\n- **Root** and Treasurer tracks'),
-    play: async ({canvas, canvasElement}) => {
-        expect(rowValue(canvasElement, 'Bio')).toBe('Treasury-minded validator')
-        await userEvent.click(canvas.getByRole('button', {name: 'Bio'}))
-        const dialog = await screen.findByRole('dialog')
-        expect(dialog.querySelector('p[dir=auto]')!.textContent).toBe('Treasury-minded validator')
-        expect(within(dialog).getByRole('heading', {level: 2, name: 'Votes'})).toBeInTheDocument()
-        expect(within(dialog).getByText('Root').tagName).toBe('STRONG')
-    },
-}
+        const trailing = sectionOf(canvasElement, 'trailing-whitespace')
+        expect(rowValue(trailing, 'Bio')).toBe('Validator operator.')
+        expect(within(trailing).queryByRole('button', {name: 'Bio'})).toBeNull()
 
-// a bio with no first line leaves the row empty and still opens the full bio
-export const BioFullOnly: Story = {
-    render: () => withBio('\nVotes within a day'),
-    play: async ({canvas, canvasElement}) => {
-        expect(rowValue(canvasElement, 'Bio')).toBe('—')
-        await userEvent.click(canvas.getByRole('button', {name: 'Bio'}))
-        const dialog = await screen.findByRole('dialog')
-        expect(dialog.querySelector('p[dir=auto]')).toBeNull()
-        expect(dialog.querySelector<HTMLElement>('.prose')!.innerText).toBe('Votes within a day')
+        const shortAndFull = sectionOf(canvasElement, 'short-and-full')
+        expect(rowValue(shortAndFull, 'Bio')).toBe('Treasury-minded validator')
+        await userEvent.click(within(shortAndFull).getByRole('button', {name: 'Bio'}))
+        const firstDialog = await screen.findByRole('dialog')
+        expect(firstDialog.querySelector('p[dir=auto]')!.textContent).toBe('Treasury-minded validator')
+        expect(within(firstDialog).getByRole('heading', {level: 2, name: 'Votes'})).toBeInTheDocument()
+        expect(within(firstDialog).getByText('Root').tagName).toBe('STRONG')
+        await userEvent.click(within(firstDialog).getByRole('button', {name: 'Close'}))
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+        const fullOnly = sectionOf(canvasElement, 'full-only')
+        expect(rowValue(fullOnly, 'Bio')).toBe('—')
+        await userEvent.click(within(fullOnly).getByRole('button', {name: 'Bio'}))
+        const secondDialog = await screen.findByRole('dialog')
+        expect(secondDialog.querySelector('p[dir=auto]')).toBeNull()
+        expect(secondDialog.querySelector<HTMLElement>('.prose')!.innerText).toBe('Votes within a day')
+        await userEvent.click(within(secondDialog).getByRole('button', {name: 'Close'}))
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     },
 }
 
 export const DisplayOnly: Story = {render: () => card(identity('Aurora Labs'))}
 
-export const SubWithoutAName: Story = {render: () => card({...polarisSub, identitySubName: null, identitySubData: {__kind: 'None'}})}
+export const SubDisplayVariants: Story = {
+    render: () => (
+        <div className="space-y-6">
+            <section data-case="named" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Named sub under named super</div>
+                {card(polarisSub)}
+            </section>
+            <section data-case="hashed" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">BlakeTwo256 hashed sub</div>
+                {card({...polarisSub, identitySubName: null, identitySubData: {__kind: 'BlakeTwo256', value: hashOf('sub', 1)}})}
+            </section>
+            <section data-case="nameless-sub" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Sub with Data None</div>
+                {card({...polarisSub, identitySubName: null, identitySubData: {__kind: 'None'}})}
+            </section>
+            <section data-case="nameless-super" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Named sub under nameless super</div>
+                {card(subUnder({...PEOPLE[0], identityDisplay: null, identityJson: null}, 'payouts'))}
+            </section>
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        const named = sectionOf(canvasElement, 'named')
+        expect(within(named).getByText('No direct identity')).toBeVisible()
+        expect(rowValue(named, 'Display')).toBe('Polaris Guild/payouts')
+        expect(rowValue(named, 'Sub of')).toBe('Polaris Guild')
+
+        const hashed = sectionOf(canvasElement, 'hashed')
+        expect(within(hashed).getByText('No direct identity')).toBeVisible()
+        expect(rowValue(hashed, 'Display')).toBe(`Polaris Guild/BlakeTwo256 ${shortHash(hashOf('sub', 1))}`)
+
+        const namelessSub = sectionOf(canvasElement, 'nameless-sub')
+        expect(within(namelessSub).getByText('No direct identity')).toBeVisible()
+        expect(rowValue(namelessSub, 'Display')).toBe('—')
+
+        const namelessSuper = sectionOf(canvasElement, 'nameless-super')
+        const superAddr = ss58Encode(PEOPLE[0].id, CHAIN.ss58)
+        expect(within(namelessSuper).getByText('No direct identity')).toBeVisible()
+        expect(rowValue(namelessSuper, 'Display')).toBe('—')
+        expect(within(namelessSuper).getByRole('link', {name: shortAddr(superAddr)})).toHaveAttribute('href', `/account/${superAddr}`)
+    },
+}

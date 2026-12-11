@@ -54,6 +54,19 @@ export const ZeroYesterday: StoryObj = {
     },
 }
 
+export const ZeroVerified: StoryObj = {
+    ...contractsListStory(TWENTY.slice(0, 5), {
+        yesterdayDeployed: 0,
+        verified: [],
+    }),
+    play: async ({canvasElement}) => {
+        const [deployed, verified] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        expectFits(deployed, verified)
+        expect(cardLines(deployed)).toEqual(['Deployed Contracts', '5', 'Yesterday', '+0'])
+        expect(tileText(canvasElement, 'Verified Contracts')).toEqual(['Verified Contracts', '0(0.00%)', 'Yesterday', '+0'])
+    },
+}
+
 export const Empty: StoryObj = {
     ...contractsListStory([]),
     play: async ({canvasElement}) => {
@@ -94,7 +107,7 @@ export const SourcifyUnavailable: StoryObj = {
     },
 }
 
-export const ExtremeCounts: StoryObj = {
+export const TinyVerifiedShare: StoryObj = {
     ...contractsListStory(TWENTY.slice(0, 2), {
         total: 1_234_567,
         yesterdayDeployed: 12_345,
@@ -104,5 +117,25 @@ export const ExtremeCounts: StoryObj = {
         const [deployed, verified] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
         expectFits(deployed, verified)
         expect(cardLines(deployed)).toEqual(['Deployed Contracts', '1,234,567', 'Yesterday', '+12,345'])
+        expect(tileText(canvasElement, 'Verified Contracts')).toEqual(['Verified Contracts', '1(<0.01%)', 'Yesterday', '+1'])
+    },
+}
+
+export const ExtremeCounts: StoryObj = {
+    ...contractsListStory(TWENTY.slice(0, 2), {
+        total: 1_234_567,
+        yesterdayDeployed: 12_345,
+        verifiedTotal: 987_654,
+        verifiedYesterday: 12_345,
+        verified: [
+            {address: WTMR.id, name: 'WrappedTMR', verifiedAt: '2026-11-19T10:00:00Z'},
+            {address: HYPERLANE_BRIDGE, name: 'Mailbox', verifiedAt: '2026-11-10T09:00:00Z'},
+        ],
+    }),
+    play: async ({canvasElement}) => {
+        const [deployed, verified] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        expectFits(deployed, verified)
+        expect(cardLines(deployed)).toEqual(['Deployed Contracts', '1,234,567', 'Yesterday', '+12,345'])
+        expect(tileText(canvasElement, 'Verified Contracts')).toEqual(['Verified Contracts', '987,654(80.00%)', 'Yesterday', '+12,345'])
     },
 }

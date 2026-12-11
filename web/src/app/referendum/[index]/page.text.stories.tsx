@@ -7,7 +7,11 @@ import {curated, story, curatedCase, withPlay, markdownPitch, refundTitle, refun
 
 export default {title: 'Pages/Referendum/Text history', ...pageMeta(ReferendumPage)}
 
-export const Empty = curatedCase(6, 'text')
+export const Empty = withPlay(curatedCase(6, 'text'), async ({canvasElement}) => {
+    const panel = tabPanel(canvasElement, 'Referendum')
+    await expect(within(panel).getByText('None')).toBeVisible()
+    await expect(panel.querySelectorAll('ol > li')).toHaveLength(0)
+})
 
 const pitch = `Pays a pilot cohort of three community teams from the medium spender track.
 
@@ -17,10 +21,27 @@ const texts = [
     metadataAction(990_500, 4, 'MetadataSet', {title: curated(6).title, description: pitch}),
     metadataAction(975_100, 3, 'MetadataCleared', {hash: '0x' + 'be'.repeat(32)}),
     metadataAction(962_000, 5, 'MetadataSet', {hash: '0x' + 'be'.repeat(32)}),
+    metadataAction(961_000, 1, 'MetadataSet', {title: 'Title-only draft before the pitch was written'}),
     metadataAction(960_020, 2, 'MetadataSet', {title: 'Fund the medium spender pilot', description: 'First draft of the pitch, before the budget was split.'}),
 ]
 
-export const SeveralVersions = story({...curated(6), description: pitch}, 'text', castFromSnapshots(curated(6)), texts)
+export const SeveralVersions = withPlay(
+    story({...curated(6), description: pitch}, 'text', castFromSnapshots(curated(6)), texts),
+    async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Referendum')
+        const items = [...panel.querySelectorAll<HTMLElement>('ol > li')]
+        await expect(items.map(li => li.querySelector('.font-medium')!.textContent)).toEqual(['Text set', 'Text cleared', 'Text set', 'Text set', 'Text set'])
+        await expect(items[0].children).toHaveLength(3)
+        await expect(items[0].lastElementChild!.querySelectorAll('p')).toHaveLength(3)
+        await expect(items[1].children).toHaveLength(2)
+        await expect(items[1].querySelector('.lucide-x')).not.toBeNull()
+        await expect(within(items[2]).getByText('Nothing read back from the preimage')).toBeVisible()
+        await expect(items[2].lastElementChild!.querySelectorAll('p')).toHaveLength(2)
+        await expect(within(items[3]).getByText('Title-only draft before the pitch was written')).toBeVisible()
+        await expect(items[3].lastElementChild!.querySelectorAll('p')).toHaveLength(2)
+        await expect(items[4].lastElementChild!.querySelectorAll('p')).toHaveLength(3)
+    }
+)
 
 const drafts = Array.from({length: 45}, (_, i) =>
     i % 4 === 3

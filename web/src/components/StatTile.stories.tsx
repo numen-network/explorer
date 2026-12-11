@@ -1,5 +1,5 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect, screen} from 'storybook/test'
+import {expect, screen, waitFor} from 'storybook/test'
 import {all, cardsFit, expectOneLine, progressIn, tileText, type Play} from '../../.storybook/fit'
 import {CHAIN} from '../../../mock/fixtures/accounts.js'
 import {numn} from '../../../mock/fixtures.js'
@@ -27,19 +27,63 @@ type Story = StoryObj<typeof meta>
 
 const chips = (...list: [text: StatChip['text'], note: string, tone: StatChip['tone']][]): StatChip[] => list.map(([text, note, tone]) => ({text, note, tone}))
 
-export const Plain: Story = {}
+export const Variants: Story = {
+    render: () => (
+        <>
+            <StatTile label="Referenda" value="12" />
+            <StatTile label="Signed extrinsics" value="89,062" href="/charts/extrinsics-total" />
+            <StatTile label="Transfers" value="30,411" href="/charts/transfers-total" chips={chips(['+401', '24h', 'pos'], ['+11.4K', '30d', 'pos'])} />
+            <StatTile
+                label="Treasury pot"
+                value={<Approx planck={numn(549_923_456)} decimals={CHAIN.decimals} symbol={CHAIN.symbol} />}
+                href="/charts/treasury"
+                chips={chips(
+                    [<Approx planck={`-${numn(528.4012)}`} decimals={CHAIN.decimals} move />, '24h', 'neg'],
+                    [<Approx planck={`-${numn(70_000)}`} decimals={CHAIN.decimals} move />, '30d', 'neg']
+                )}
+            />
+            <StatTile label="Difficulty" value="5.11B" href="/charts/difficulty" chips={chips(['−0.21%', '24h', 'neg'], ['+5.83%', '30d', 'pos'])} />
+            <StatTile label="Average difficulty" value="3.68B" href="/charts/difficulty" chips={chips(['0.00%', '24h', 'idle'], ['—', '30d', 'idle'])} />
+            <StatTile label="Usernames" value="7" chips={chips(['5', 'active', 'pos'], ['1', 'pending', 'idle'], ['1', 'unbinding', 'warn'])} />
+            <StatTile label="Miners" value="23" href="/charts/miners" chips={chips(['43', '30d', 'idle'], ['54', 'total', 'idle'])} />
+            <StatTile label="Runtime" value="v10200" chips={chips(['18', 'pallets', 'fg'], ['4', 'upgrades', 'primary'])} />
+            <StatTile label="EVM txs" value="0" href="/charts/evm-transactions" chips={chips(['0', '24h', 'idle'], ['0', '30d', 'idle'])} />
+            <StatTile label="Hashrate" value="—" href="/charts/difficulty" chips={chips(['—', '24h', 'idle'], ['—', '30d', 'idle'])} />
+        </>
+    ),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const links = canvas.getAllByRole('link')
+        expect(links.map(a => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([
+            ['Signed extrinsics', '/charts/extrinsics-total'],
+            ['Transfers', '/charts/transfers-total'],
+            ['Treasury pot', '/charts/treasury'],
+            ['Difficulty', '/charts/difficulty'],
+            ['Average difficulty', '/charts/difficulty'],
+            ['Miners', '/charts/miners'],
+            ['EVM txs', '/charts/evm-transactions'],
+            ['Hashrate', '/charts/difficulty'],
+        ])
 
-export const Linked: Story = {args: {label: 'Signed extrinsics', value: '89,062', href: '/charts/extrinsics-total'}}
+        // the jump arrow shares a nowrap span and horizontal line with the last word of every linked label
+        for (const link of links) {
+            const tail = link.querySelector<HTMLElement>('span.whitespace-nowrap')!
+            expectOneLine(tail)
+            const word = document.createRange()
+            word.selectNodeContents(tail.firstChild!)
+            const wordRect = word.getBoundingClientRect()
+            const iconRect = tail.querySelector('svg')!.getBoundingClientRect()
+            expect(Math.abs(iconRect.top + iconRect.height / 2 - (wordRect.top + wordRect.height / 2))).toBeLessThanOrEqual(4)
+        }
 
-export const RisingChips: Story = {args: {label: 'Transfers', value: '30,411', href: '/charts/transfers-total', chips: chips(['+401', '24h', 'pos'], ['+11.4K', '30d', 'pos'])}}
-
-export const FallingChips: Story = {
-    args: {
-        label: 'Treasury pot',
-        value: <Approx planck={numn(549_923_456)} decimals={CHAIN.decimals} symbol={CHAIN.symbol} />,
-        href: '/charts/treasury',
-        chips: chips([<Approx planck={`-${numn(528.4012)}`} decimals={CHAIN.decimals} move />, '24h', 'neg'], [<Approx planck={`-${numn(70_000)}`} decimals={CHAIN.decimals} move />, '30d', 'neg']),
-    },
+        const chipTone = (text: string) =>
+            [...canvasElement.querySelectorAll('[data-slot=card-content] > span')].find(span => span.textContent === text)?.firstElementChild?.className
+        expect(chipTone('+401 · 24h')).toBe('text-good')
+        expect(chipTone('−0.21% · 24h')).toBe('text-destructive')
+        expect(chipTone('1 · unbinding')).toBe('text-warn')
+        expect(chipTone('4 · upgrades')).toBe('text-primary')
+        expect(chipTone('18 · pallets')).toBe('text-foreground')
+        expect(chipTone('0.00% · 24h')).toBe('text-dim')
+    }),
 }
 
 // the widest chips a home page tile can print keep to one line at the grid's 256px budget
@@ -67,12 +111,6 @@ export const WidestChips: Story = {
     },
 }
 
-export const MixedPercentChips: Story = {args: {label: 'Difficulty', value: '5.11B', href: '/charts/difficulty', chips: chips(['−0.21%', '24h', 'neg'], ['+5.83%', '30d', 'pos'])}}
-
-export const IdleChips: Story = {args: {label: 'Difficulty', value: '3.68B', href: '/charts/difficulty', chips: chips(['0.00%', '24h', 'idle'], ['—', '30d', 'idle'])}}
-
-export const StatusChips: Story = {args: {label: 'Usernames', value: '7', chips: chips(['5', 'active', 'pos'], ['1', 'pending', 'idle'], ['1', 'unbinding', 'warn'])}}
-
 export const LinkedChips: Story = {
     args: {
         label: 'Ongoing',
@@ -98,12 +136,6 @@ export const LinkedChips: Story = {
     }),
 }
 
-export const CountChips: Story = {args: {label: 'Miners', value: '23', href: '/charts/miners', chips: chips(['43', '30d', 'idle'], ['54', 'total', 'idle'])}}
-
-export const ZeroValue: Story = {args: {label: 'EVM txs', value: '0', href: '/charts/evm-transactions', chips: chips(['0', '24h', 'idle'], ['0', '30d', 'idle'])}}
-
-export const NoValue: Story = {args: {label: 'Difficulty', value: '—', href: '/charts/difficulty', chips: chips(['—', '24h', 'idle'], ['—', '30d', 'idle'])}}
-
 // a figure too long for the tile wraps between its digit groups, never inside one
 const groupsWhole: Play = async ({canvasElement}) => {
     const groups = [...canvasElement.querySelector('[data-slot=card-title]')!.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && /^\d+$/.test(node.textContent!))
@@ -128,102 +160,100 @@ const oneLine = (root: HTMLElement) => {
 
 const IDENTITY_CHIPS = chips(['2', 'verified', 'pos'], ['5', 'unverified', 'idle'], ['0', 'flagged', 'neg'])
 
+// a beside stat shares the row when room allows and drops below whole when squeezed
 export const BesideStat: Story = {
-    args: {label: 'Direct identities', value: '7', beside: [{label: 'Sub identities', value: '4'}], chips: IDENTITY_CHIPS},
-    decorators: [
-        Story => (
-            <div className="col-span-full max-w-72">
-                <Story />
+    render: () => (
+        <div className="col-span-full flex flex-col gap-4">
+            <div data-case="inline" className="max-w-72">
+                <StatTile label="Direct identities" value="7" beside={[{label: 'Sub identities', value: '4'}]} chips={IDENTITY_CHIPS} />
             </div>
-        ),
-    ],
-    play: async ({canvasElement}) => {
-        const [main, beside] = figureTops(canvasElement)
-        expect(beside).toBe(main)
-        oneLine(canvasElement)
-    },
-}
-
-// a stat with no room beside the main one drops below it whole
-export const BesideStatWrapped: Story = {
-    args: {label: 'Direct identities', value: '2,147,483,647', beside: [{label: 'Sub identities', value: '1,000,000'}], chips: IDENTITY_CHIPS},
-    decorators: [
-        Story => (
-            <div className="col-span-full max-w-56">
-                <Story />
+            <div data-case="wrapped" className="max-w-56">
+                <StatTile label="Direct identities" value="2,147,483,647" beside={[{label: 'Sub identities', value: '1,000,000'}]} chips={IDENTITY_CHIPS} />
             </div>
-        ),
-    ],
+        </div>
+    ),
     play: all(cardsFit, async ({canvasElement}) => {
-        const [main, beside] = figureTops(canvasElement)
-        expect(beside).toBeGreaterThan(main)
-        oneLine(canvasElement)
+        const inline = canvasElement.querySelector<HTMLElement>('[data-case=inline]')!
+        const [inlineMain, inlineBeside] = figureTops(inline)
+        expect(inlineBeside).toBe(inlineMain)
+        oneLine(inline)
+
+        const wrapped = canvasElement.querySelector<HTMLElement>('[data-case=wrapped]')!
+        const [wrappedMain, wrappedBeside] = figureTops(wrapped)
+        expect(wrappedBeside).toBeGreaterThan(wrappedMain)
+        oneLine(wrapped)
     }),
 }
 
-const TIP = "Production rewards plus the miner's share of fees and tips"
+const MAIN_TIP = 'Blocks authored by this miner across all eras'
+const BESIDE_TIP = "Production rewards plus the miner's share of fees and tips"
 
-// a figure beside the main one can carry a question mark that opens its note
-export const BesideStatWithTip: Story = {
-    args: {label: 'Blocks produced', value: '1,204', beside: [{label: 'Cumulative rewards', tip: TIP, value: '12,840.5 NUMN'}]},
-    play: async ({canvas, userEvent}) => {
-        await userEvent.hover(canvas.getByLabelText(TIP))
-        await expect(await screen.findByRole('tooltip')).toHaveTextContent(TIP)
-    },
+// main and beside stats can both carry a chart link and a question mark note
+export const StatTips: Story = {
+    render: () => (
+        <div className="col-span-full max-w-md">
+            <StatTile
+                label="Blocks produced"
+                value="1,204"
+                href="/charts/blocks-produced"
+                tip={MAIN_TIP}
+                beside={[{label: 'Cumulative rewards', value: '12,840.5 NUMN', href: '/charts/miner-income', tip: BESIDE_TIP}]}
+            />
+        </div>
+    ),
+    play: all(cardsFit, async ({canvas, userEvent}) => {
+        expect(canvas.getByRole('link', {name: 'Blocks produced'})).toHaveAttribute('href', '/charts/blocks-produced')
+        expect(canvas.getByRole('link', {name: 'Cumulative rewards'})).toHaveAttribute('href', '/charts/miner-income')
+
+        const mainHelp = canvas.getByLabelText(MAIN_TIP)
+        await userEvent.hover(mainHelp)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(MAIN_TIP)
+        await userEvent.unhover(mainHelp)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        const besideHelp = canvas.getByLabelText(BESIDE_TIP)
+        await userEvent.hover(besideHelp)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(BESIDE_TIP)
+        await userEvent.unhover(besideHelp)
+    }),
 }
 
-// figures share the tile evenly from sm up and stack below it
-export const Even: Story = {
-    args: {label: 'In lock', value: '700,000 NUMN', beside: [{label: 'Still vesting', value: '520,000 NUMN'}, {label: 'Releasable by vest', value: '180,000 NUMN'}], even: true},
-    decorators: [
-        Story => (
-            <div className="col-span-full">
-                <Story />
+// even shares width from sm up and stacks below it, row stays one line at every width, pairs sits two to a line below sm
+export const MultiFigureLayouts: Story = {
+    render: () => (
+        <div className="col-span-full space-y-4">
+            <div data-case="even">
+                <StatTile label="In lock" value="700,000 NUMN" beside={[{label: 'Still vesting', value: '520,000 NUMN'}, {label: 'Releasable by vest', value: '180,000 NUMN'}]} even />
             </div>
-        ),
-    ],
+            <div data-case="row">
+                <StatTile label="Threshold" value="2 of 3" beside={[{label: 'Pending', value: '1'}, {label: 'Operations', value: '1,024'}]} row />
+            </div>
+            <div data-case="pairs">
+                <StatTile label="All votes" value="12" beside={[{label: 'Active', value: '2'}, {label: 'Participation rate', value: '63.15%'}, {label: 'Total locked', value: '250,000 NUMN'}]} pairs />
+            </div>
+        </div>
+    ),
     play: all(cardsFit, async ({canvasElement}) => {
-        const titles = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card-title]')]
-        const tops = new Set(figureTops(canvasElement))
-        if (matchMedia('(min-width: 40rem)').matches) {
-            expect(tops.size).toBe(1)
-            const widths = titles.map(t => t.parentElement!.getBoundingClientRect().width)
+        const wide = matchMedia('(min-width: 40rem)').matches
+
+        const even = canvasElement.querySelector<HTMLElement>('[data-case=even]')!
+        const evenTitles = [...even.querySelectorAll<HTMLElement>('[data-slot=card-title]')]
+        const evenTops = new Set(figureTops(even))
+        if (wide) {
+            expect(evenTops.size).toBe(1)
+            const widths = evenTitles.map(t => t.parentElement!.getBoundingClientRect().width)
             expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1)
         } else {
-            expect(tops.size).toBe(3)
+            expect(evenTops.size).toBe(3)
         }
-    }),
-}
 
-// a multisig's three short figures share one line at every width
-export const Row: Story = {
-    args: {label: 'Threshold', value: '2 of 3', beside: [{label: 'Pending', value: '1'}, {label: 'Operations', value: '1,024'}], row: true},
-    decorators: [
-        Story => (
-            <div className="col-span-full">
-                <Story />
-            </div>
-        ),
-    ],
-    play: all(cardsFit, async ({canvasElement}) => {
-        expect(new Set(figureTops(canvasElement)).size).toBe(1)
-        const widths = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card-title]')].map(t => t.parentElement!.getBoundingClientRect().width)
-        expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1)
-    }),
-}
+        const row = canvasElement.querySelector<HTMLElement>('[data-case=row]')!
+        expect(new Set(figureTops(row)).size).toBe(1)
+        const rowWidths = [...row.querySelectorAll<HTMLElement>('[data-slot=card-title]')].map(t => t.parentElement!.getBoundingClientRect().width)
+        expect(Math.max(...rowWidths) - Math.min(...rowWidths)).toBeLessThan(1)
 
-// four figures share one line from sm up and sit two to a line below it
-export const Pairs: Story = {
-    args: {label: 'All votes', value: '12', beside: [{label: 'Active', value: '2'}, {label: 'Participation rate', value: '63.15%'}, {label: 'Total locked', value: '250,000 NUMN'}], pairs: true},
-    decorators: [
-        Story => (
-            <div className="col-span-full">
-                <Story />
-            </div>
-        ),
-    ],
-    play: all(cardsFit, async ({canvasElement}) => {
-        expect(new Set(figureTops(canvasElement)).size).toBe(matchMedia('(min-width: 40rem)').matches ? 1 : 2)
+        const pairs = canvasElement.querySelector<HTMLElement>('[data-case=pairs]')!
+        expect(new Set(figureTops(pairs)).size).toBe(wide ? 1 : 2)
     }),
 }
 

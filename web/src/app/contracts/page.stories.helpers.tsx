@@ -1,6 +1,7 @@
 import type {Decorator} from '@storybook/nextjs-vite'
 import type {RequestHandler} from 'msw'
 import {WellKnownProvider} from '@/components/wellKnown'
+import {utcYesterdayBounds} from '@/lib/day'
 import {ss58Encode} from '@/lib/ss58'
 import {PRIME_KEY} from '../../../../mock/fixtures/accounts.js'
 import {evmAddress, NUMN, pair, token, WTMR} from '../../../../mock/fixtures/evm.js'
@@ -275,6 +276,8 @@ export const contractsListStory = (
     {
         total,
         yesterdayDeployed = 0,
+        verifiedTotal,
+        verifiedYesterday,
         headAt = PINNED_HEAD_AT,
         searchParams = {},
         tokens = CONTRACT_TOKENS,
@@ -284,6 +287,8 @@ export const contractsListStory = (
     }: {
         total?: number
         yesterdayDeployed?: number
+        verifiedTotal?: number
+        verifiedYesterday?: number
         headAt?: string | null
         searchParams?: Record<string, string>
         tokens?: typeof CONTRACT_TOKENS
@@ -293,6 +298,17 @@ export const contractsListStory = (
     } = {}
 ) => {
     const contractSet = new Set([...rows.map(r => r.id.toLowerCase()), ...factoryCreators.map(a => a.toLowerCase())])
+    const allVerifiedIds = new Set(verified.map(v => v.address.toLowerCase()))
+    const yesterday = utcYesterdayBounds(headAt)
+    const yesterdayVerifiedIds = new Set(
+        verified
+            .filter(v => {
+                if (!yesterday) return false
+                const ms = Date.parse(v.verifiedAt ?? '2026-11-10T09:00:00Z')
+                return Number.isFinite(ms) && ms >= yesterday.startMs && ms < yesterday.endMs
+            })
+            .map(v => v.address.toLowerCase())
+    )
     const msw = sourcifyHandler
         ? Array.isArray(sourcifyHandler)
             ? sourcifyHandler
@@ -310,6 +326,14 @@ export const contractsListStory = (
             contractsConnection: ({where}: {where?: ContractWhere} = {}) => {
                 const isUnfiltered = !where || Object.keys(where).length === 0
                 if (isUnfiltered && total != null) return {totalCount: total}
+                if (where != null && Object.keys(where).length === 1 && Array.isArray(where.id_in)) {
+                    const ids = where.id_in.map(id => id.toLowerCase())
+                    const matchesAll = allVerifiedIds.size > 0 && ids.length === allVerifiedIds.size && ids.every(id => allVerifiedIds.has(id))
+                    const matchesYesterday =
+                        yesterdayVerifiedIds.size > 0 && ids.length === yesterdayVerifiedIds.size && ids.every(id => yesterdayVerifiedIds.has(id))
+                    if (matchesYesterday && !matchesAll && verifiedYesterday != null) return {totalCount: verifiedYesterday}
+                    if (matchesAll && verifiedTotal != null) return {totalCount: verifiedTotal}
+                }
                 return {totalCount: rows.filter(r => matchesContractWhere(r, where)).length}
             },
             dailyStats: ({where}: {where?: {id_eq?: string}} = {}) => (where?.id_eq ? [{contractsDeployed: yesterdayDeployed}] : []),
@@ -370,7 +394,11 @@ export const allTimeStory = (
             contracts: ({limit = 20, offset = 0}: {limit?: number; offset?: number} = {}) => rows.slice(offset, offset + limit),
             contractsConnection: {totalCount: total},
             dailyStats: ({where}: {where?: {id_eq?: string}} = {}) =>
-                where?.id_eq ? [{contractsDeployed: 0}] : [{cumContractCalls, cumContractCallers, cumContractCallFees, cumContractCallGas}],
+                where?.id_eq
+                    ? [{contractsDeployed: 0}]
+                    : rows.length === 0
+                      ? []
+                      : [{cumContractCalls, cumContractCallers, cumContractCallFees, cumContractCallGas}],
             tokens: matchTokens(tokens),
             evmAddresses: () => [],
         },

@@ -206,6 +206,21 @@ export const One: StoryObj = {
     }),
 }
 
+export const ExpandedRow: StoryObj = {
+    ...primeStory({calls: [EVERY_CALL[3]]}),
+    play: all(async ({canvas, canvasElement, userEvent}) => {
+        const expand = canvas.getByRole('button', {name: 'expand'})
+        expect(expand).toHaveAttribute('aria-expanded', 'false')
+        await userEvent.click(expand)
+        expect(expand).toHaveAttribute('aria-expanded', 'true')
+        const expandedRow = canvasElement.querySelectorAll('tbody tr')[1] as HTMLElement
+        await expect(within(expandedRow).getByText('who', {exact: true})).toBeVisible()
+        await expect(within(expandedRow).getByText('Polaris Guild')).toBeVisible()
+        await expect(within(expandedRow).getByText('exempt', {exact: true})).toBeVisible()
+        await expect(within(expandedRow).getByText('true', {exact: true})).toBeVisible()
+    }, cardsFit),
+}
+
 export const EveryCallKind: StoryObj = {
     ...primeStory({calls: EVERY_CALL}),
     play: all(cardsFit, async ({canvasElement}) => {
@@ -252,6 +267,54 @@ export const EveryCallKind: StoryObj = {
         expect(columnTexts(canvasElement, 'Result').slice(-4)).toEqual(['Failed', 'Not applied', 'Success', 'Success'])
         expect(canvasElement.querySelector('table')).not.toHaveTextContent('🔑')
         expect(canvasElement.querySelector('table svg[viewBox="0 0 56 56"]')).toBeNull()
+    }),
+}
+
+const TARGET_EDGE_CALLS = [
+    primeCall({
+        height: HEAD - 100,
+        pallet: 'Referenda',
+        method: 'submit',
+        args: {proposalOrigin: RUNTIME_UPGRADE_ORIGIN, proposal: INLINE_REMARK, enactmentMoment: AFTER_10},
+        success: false,
+        events: [],
+    }),
+    primeCall({
+        height: HEAD - 200,
+        pallet: 'Identity',
+        method: 'add_registrar',
+        args: {account: lookupId(PEOPLE[3])},
+        success: false,
+        events: [],
+    }),
+    primeCall({
+        height: HEAD - 300,
+        pallet: 'Identity',
+        method: 'remove_username_authority',
+        args: {authority: lookupId(PEOPLE[5]), suffix: '0x'},
+    }),
+    primeCall({
+        height: HEAD - 400,
+        pallet: 'Treasury',
+        method: 'void_spend',
+        args: {index: 3},
+    }),
+]
+
+export const TargetEdgeCases: StoryObj = {
+    ...primeStory({calls: TARGET_EDGE_CALLS}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(columnTexts(canvasElement, 'Call')).toEqual([
+            'Referenda.submit',
+            'Identity.add_registrar',
+            'Identity.remove_username_authority',
+            'Treasury.void_spend',
+        ])
+        expect(columnTexts(canvasElement, 'Target')).toEqual(['—', 'Redshift', 'Nova Fund', '#3 · Referendum #3'])
+        expect(columnTexts(canvasElement, 'Result')).toEqual(['Failed', 'Failed', 'Success', 'Success'])
+        const spendRow = canvasElement.querySelectorAll('tbody tr')[3] as HTMLElement
+        expect(within(spendRow).getByRole('link', {name: 'Referendum #3'})).toHaveAttribute('href', '/referendum/3')
     }),
 }
 

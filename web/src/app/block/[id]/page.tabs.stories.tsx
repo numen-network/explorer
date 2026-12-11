@@ -84,6 +84,18 @@ export const TokensOnlyTransfersTab: StoryObj = {
     },
 }
 
+// a block with NFT transfers alone links Transfers straight to NFTs and shows its secondary strip
+export const NftsOnlyTransfersTab: StoryObj = {
+    ...detail(BUSY, {tab: 'nfts', transfers: [], tokenTransfers: [], nftTransfers: [sampleNft]}),
+    play: async ({canvas}) => {
+        expect(tabCount(canvas.getByRole('navigation', {name: 'Block contents'}), 'nfts')).toBe('1')
+        const sub = canvas.getByRole('navigation', {name: 'Transfers'})
+        expect(slugsOf(sub)).toEqual(['nfts'])
+        expect(tabCount(sub, 'nfts')).toBe('1')
+        expect(within(sub).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^NFTs/)
+    },
+}
+
 // a block with neither native nor token transfers omits Transfers and falls back to Extrinsics
 export const NoTransfersTab: StoryObj = {
     ...detail(QUIET, {tab: 'transfers'}),

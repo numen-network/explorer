@@ -29,16 +29,15 @@ export const EveryStatus: StoryObj = {
     play: async ({canvasElement}) => {
         await expect(tileText(canvasElement, 'Validators')).toEqual(['Validators', '3 / 1,000', '2 · active1 · pending6 · known'])
         await expect(tileText(canvasElement, 'Total locked')).toEqual(['Total locked', '400M NUMN'])
+        await expect(tileText(canvasElement, 'Registration lock')).toEqual(['Registration lock', 'By invitation', '180d · lock duration1d · renewal interval'])
     },
-}
-
-export const RegistrationLock: StoryObj = {
-    ...validators([validator(1)]),
-    play: async ({canvasElement}) => expect(tileText(canvasElement, 'Registration lock')).toEqual(['Registration lock', 'By invitation', '180d · lock duration1d · renewal interval']),
 }
 
 // two locks at the u128 ceiling sum past what any one lock can hold
 export const ExtremeLocks: StoryObj = {
     ...validators([validator(1, {lockedAmount: U128_MAX}), validator(2, {lockedAmount: U128_MAX})]),
-    play: all(cardsFit),
+    play: all(cardsFit, async ({canvasElement}) => {
+        await expect(tileText(canvasElement, 'Validators')).toEqual(['Validators', '2 / 1,000', '2 · active0 · pending2 · known'])
+        await expect(tileText(canvasElement, 'Total locked')).toEqual(['Total locked', '≈680.56E NUMN'])
+    }),
 }

@@ -23,9 +23,11 @@ const EVERY_KIND: LockRow[] = [
     {kind: 'Reserved', source: 'Unattributed', amount: 1n, until: null, unattributed: true},
 ]
 
-export const EveryUnlock: Story = {
+export const EveryUnlockAndLink: Story = {
     render: () => <Locks rows={EVERY_KIND} chain={CHAIN} />,
-    play: async ({canvasElement}) =>
+    play: async ({canvasElement}) => {
+        const canvas = within(canvasElement)
+        expect(columnTexts(canvasElement, 'Kind')).toEqual(['Frozen', 'Frozen', 'Frozen', 'Reserved', 'Reserved', 'Reserved', 'Reserved', 'Reserved'])
         expect(columnTexts(canvasElement, 'Unlocks')).toEqual([
             'until #1,400,000',
             'until the stake lock expires',
@@ -35,15 +37,12 @@ export const EveryUnlock: Story = {
             'Never refunded',
             '—',
             'the chain records no reason for a plain reserve',
-        ]),
-}
-
-// a deposit on a referendum links to it, a session hold has no page to go to
-export const SourceLinks: Story = {
-    render: () => <Locks rows={EVERY_KIND.filter(r => r.source === 'Referendum #0 submission deposit' || r.source === 'Session hold')} chain={CHAIN} />,
-    play: async ({canvasElement}) => {
-        const canvas = within(canvasElement)
-        await expect(canvas.getByRole('link', {name: 'Referendum #0 submission deposit'})).toHaveAttribute('href', '/referendum/0')
-        await expect(canvas.queryByRole('link', {name: 'Session hold'})).toBeNull()
+        ])
+        expect(canvas.getByRole('link', {name: 'Identity deposit'})).toHaveAttribute('href', '/account/x?tab=timeline')
+        expect(canvas.getByRole('link', {name: 'Referendum #1 decision deposit'})).toHaveAttribute('href', '/referendum/1')
+        expect(canvas.getByRole('link', {name: 'Referendum #0 submission deposit'})).toHaveAttribute('href', '/referendum/0')
+        expect(canvas.queryByRole('link', {name: 'Session hold'})).toBeNull()
+        expect(canvas.queryByRole('link', {name: 'democrac'})).toBeNull()
+        expect(canvas.queryByRole('link', {name: 'Unattributed'})).toBeNull()
     },
 }

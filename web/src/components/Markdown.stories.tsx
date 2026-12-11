@@ -1,5 +1,5 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect, waitFor} from 'storybook/test'
+import {expect, screen, waitFor} from 'storybook/test'
 import {AVATAR_HOST, avatars} from '../../.storybook/avatar'
 import {expectFits} from '../../.storybook/fit'
 import {ss58Encode} from '../lib/ss58'
@@ -72,26 +72,34 @@ export const EveryBlock: Story = {
     play: async ({canvasElement}) => expect(BLOCKS.filter(block => !canvasElement.querySelector(`.prose ${block}`))).toEqual([]),
 }
 
-// an https picture shows like an avatar does, any other source stays a link
-export const Images: Story = {
-    args: {text: `![wide](${AVATAR_HOST}/wide.png)\n\n![plain](http://avatar.example/plain.png)\n\n![](data:image/svg+xml,%3Csvg%3E%3C/svg%3E)`},
+// an https picture renders inline, while non-https, sanitized, or failed sources fall back to links
+export const ImagesAndFallbacks: Story = {
+    args: {
+        text: [
+            `![wide](${AVATAR_HOST}/wide.png)`,
+            '![plain](http://avatar.example/plain.png)',
+            '![](data:image/svg+xml,%3Csvg%3E%3C/svg%3E)',
+            '![shot](https://127.0.0.1:1/shot.png)',
+            '![](https://127.0.0.1:1/blank.png)',
+        ].join('\n\n'),
+    },
     play: async ({canvas, canvasElement}) => {
         const img = canvas.getByRole('img', {name: 'wide'})
         expect(img).toHaveAttribute('referrerpolicy', 'no-referrer')
         await waitFor(() => expect((img as HTMLImageElement).naturalWidth).toBeGreaterThan(0))
         expect(img.getBoundingClientRect().width).toBeLessThanOrEqual(canvasElement.querySelector('.prose')!.clientWidth)
-        expect(canvasElement.querySelectorAll('img')).toHaveLength(1)
-        expect(canvas.getByRole('link', {name: 'plain'})).toHaveAttribute('href', 'http://avatar.example/plain.png')
-    },
-}
 
-// an image that won't load, like a web page address, falls back to a link named by its alt or its address
-export const BrokenImages: Story = {
-    args: {text: '![shot](https://127.0.0.1:1/shot.png)\n\n![](https://127.0.0.1:1/blank.png)'},
-    play: async ({canvas, canvasElement}) => {
-        await waitFor(() => expect(canvasElement.querySelectorAll('img')).toHaveLength(0))
+        await waitFor(() => expect(canvasElement.querySelectorAll('img')).toHaveLength(1))
+        expect(canvas.getByRole('link', {name: 'plain'})).toHaveAttribute('href', 'http://avatar.example/plain.png')
         expect(canvas.getByRole('link', {name: 'shot'})).toHaveAttribute('href', 'https://127.0.0.1:1/shot.png')
         expect(canvas.getByRole('link', {name: 'https://127.0.0.1:1/blank.png'})).toHaveAttribute('href', 'https://127.0.0.1:1/blank.png')
+
+        expect([...canvasElement.querySelectorAll('a')].map(a => [a.getAttribute('href') ?? '', a.textContent, a.target, a.rel])).toEqual([
+            ['http://avatar.example/plain.png', 'plain', '_blank', 'noopener noreferrer'],
+            ['', '', '_blank', 'noopener noreferrer'],
+            ['https://127.0.0.1:1/shot.png', 'shot', '_blank', 'noopener noreferrer'],
+            ['https://127.0.0.1:1/blank.png', 'https://127.0.0.1:1/blank.png', '_blank', 'noopener noreferrer'],
+        ])
     },
 }
 
@@ -106,34 +114,23 @@ export const RawHtml: Story = {
     play: async ({canvasElement}) => expect(canvasElement.querySelector('script, b')).toBeNull(),
 }
 
-// a link that leaves the page opens in a new tab with no opener or referrer, and a script url keeps no href
-export const SafeLinks: Story = {
-    args: {text: 'See the [forum thread](https://forum.example.com/t/42), or [click](javascript:alert(1))'},
+// external links open in a new tab, unsafe schemes drop href, and in-page footnotes keep no target
+export const LinkTargetsAndSafety: Story = {
+    args: {
+        text: 'See the [forum thread](https://forum.example.com/t/42), or [click](javascript:alert(1)).\n\nA late report moves its payout, never its amount.[^1]\n\n[^1]: As agreed in the forum thread.',
+    },
     play: async ({canvas, canvasElement}) => {
-        await expect([...canvasElement.querySelectorAll('a')].map(a => [a.target, a.rel])).toEqual([
-            ['_blank', 'noopener noreferrer'],
-            ['_blank', 'noopener noreferrer'],
+        await expect([...canvasElement.querySelectorAll('a')].map(a => [a.getAttribute('href') ?? '', a.target, a.rel])).toEqual([
+            ['https://forum.example.com/t/42', '_blank', 'noopener noreferrer'],
+            ['', '_blank', 'noopener noreferrer'],
+            ['#user-content-fn-1', '', ''],
+            ['#user-content-fnref-1', '', ''],
         ])
         await expect(canvas.getByText('click').getAttribute('href') ?? '').not.toMatch(/^javascript:/i)
     },
 }
 
-export const FootnoteLinksStayOnPage: Story = {
-    args: {text: 'A late report moves its payout, never its amount.[^1]\n\n[^1]: As agreed in the forum thread.'},
-    play: async ({canvasElement}) => {
-        await expect([...canvasElement.querySelectorAll('a')].map(a => [a.getAttribute('href'), a.target])).toEqual([
-            ['#user-content-fn-1', ''],
-            ['#user-content-fnref-1', ''],
-        ])
-    },
-}
-
 const UNBROKEN = 'x'.repeat(600)
-
-export const UnbrokenRunsStayInCard: Story = {
-    args: {text: `${UNBROKEN}\n\n\`${UNBROKEN}\`\n\n| ${UNBROKEN} |\n| --- |\n| cell |`},
-    play: async ({canvasElement}) => expectFits(canvasElement.querySelector('[data-slot=card]')!, ...canvasElement.querySelectorAll('.prose > p')),
-}
 
 export const RightToLeft: Story = {
     args: {text: '## نشغّل مدقق الشبكة الرئيسية\n\nونصوّت على **كل** استفتاء للخزينة.'},
@@ -146,41 +143,68 @@ const UNNAMED = `0x${'22'.repeat(32)}`
 const named = ss58Encode(NAMED, SS58)
 const unnamed = ss58Encode(UNNAMED, SS58)
 const foreign = ss58Encode(NAMED, 42)
-const refs = {ss58: SS58, accounts: new Map([[NAMED, {id: NAMED, identityDisplay: 'Orbit Labs'}]]), titles: new Map([[12, 'Fund the medium spender pilot']])}
+const broken = `${named.slice(0, -1)}${named.endsWith('1') ? '2' : '1'}`
+const refs = {
+    ss58: SS58,
+    accounts: new Map([[NAMED, {id: NAMED, identityDisplay: 'Orbit Labs'}]]),
+    titles: new Map<number, string | null>([
+        [12, 'Fund the medium spender pilot'],
+        [3, null],
+    ]),
+}
 
-// a chain address links to its account, named or not
-export const ChainAddresses: Story = {
-    args: {text: `Proposer ${named}\n\nMultisig ${unnamed} holds the payout.`, refs},
-    play: async ({canvas}) => {
+// chain addresses and valid referendum mentions auto-link while code, existing links, foreign prefixes, and bad checksums stay literal
+export const ChainRefs: Story = {
+    args: {
+        text: [
+            `Proposer ${named} and multisig ${unnamed} hold the payout.`,
+            'Follows Referendum #12, referendum #3, Referendum #0, Referendum #999999999, and Referendum #1000000000, ranked #1 globally, see issue #7.',
+            `\`${named}\``,
+            '[Referendum #6](https://forum.example.com/t/6) and [Referendum #5][ref]',
+            foreign,
+            broken,
+            '[ref]: https://forum.example.com/t/5',
+        ].join('\n\n'),
+        refs,
+    },
+    play: async ({canvas, canvasElement, userEvent}) => {
         expect(canvas.getByRole('link', {name: /Orbit Labs/})).toHaveAttribute('href', `/account/${named}`)
         const short = canvas.getByRole('link', {name: /^nu/})
         expect(short).toHaveAttribute('href', `/account/${unnamed}`)
         expect(short).not.toHaveAttribute('target')
-    },
-}
 
-// the word in front is what makes a number a referendum, the author's casing stays
-export const ReferendumMentions: Story = {
-    args: {text: 'Follows Referendum #12 and referendum #3, ranked #1 globally, see issue #7.', refs},
-    play: async ({canvas, canvasElement}) => {
-        await expect([...canvasElement.querySelectorAll('a')].map(a => [a.textContent, a.getAttribute('href'), a.target])).toEqual([
-            ['Referendum #12', '/referendum/12', ''],
-            ['referendum #3', '/referendum/3', ''],
+        await expect([...canvasElement.querySelectorAll('a')].map(a => [a.getAttribute('href'), a.target, a.rel])).toEqual([
+            [`/account/${named}`, '', ''],
+            [`/account/${unnamed}`, '', ''],
+            ['/referendum/12', '', ''],
+            ['/referendum/3', '', ''],
+            ['/referendum/0', '', ''],
+            ['/referendum/999999999', '', ''],
+            ['https://forum.example.com/t/6', '_blank', 'noopener noreferrer'],
+            ['https://forum.example.com/t/5', '_blank', 'noopener noreferrer'],
         ])
-        expect(canvas.getByText(/ranked #1 globally/)).toBeInTheDocument()
-    },
-}
 
-// code, an existing link, another chain's address and a broken checksum all stay as written
-export const TextLeftAsWritten: Story = {
-    args: {
-        text: `\`${named}\`\n\n[Referendum #5](https://forum.example.com/t/5)\n\n${foreign}\n\n${named.slice(0, -1)}${named.endsWith('1') ? '2' : '1'}`,
-        refs,
-    },
-    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getByText(/Referendum #1000000000, ranked #1 globally, see issue #7/)).toBeInTheDocument()
         expect(canvasElement.querySelector('code')).toHaveTextContent(named)
-        await expect([...canvasElement.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual(['https://forum.example.com/t/5'])
         expect(canvas.getByText(foreign)).toBeInTheDocument()
+        expect(canvas.getByText(broken)).toBeInTheDocument()
+
+        const ref12 = canvas.getByRole('link', {name: 'Referendum #12'})
+        await userEvent.hover(ref12)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('#12 Fund the medium spender pilot')
+        await userEvent.unhover(ref12)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        const ref3 = canvas.getByRole('link', {name: 'referendum #3'})
+        await userEvent.hover(ref3)
+        expect((await screen.findByRole('tooltip')).textContent?.trim()).toBe('#3')
+        await userEvent.unhover(ref3)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        const ref0 = canvas.getByRole('link', {name: 'Referendum #0'})
+        await userEvent.hover(ref0)
+        expect((await screen.findByRole('tooltip')).textContent?.trim()).toBe('#0')
+        await userEvent.unhover(ref0)
     },
 }
 
@@ -190,8 +214,8 @@ export const WithoutRefs: Story = {
     play: async ({canvasElement}) => expect(canvasElement.querySelector('a')).toBeNull(),
 }
 
-// several addresses in a row stay inside the card
-export const ChainAddressStaysInCard: Story = {
-    args: {text: `${unnamed} ${named} ${unnamed}`, refs},
+// unbroken words, inline code, wide tables, and consecutive addresses all stay inside the card
+export const OverflowContainment: Story = {
+    args: {text: `${UNBROKEN}\n\n\`${UNBROKEN}\`\n\n| ${UNBROKEN} |\n| --- |\n| cell |\n\n${unnamed} ${named} ${unnamed}`, refs},
     play: async ({canvasElement}) => expectFits(canvasElement.querySelector('[data-slot=card]')!, ...canvasElement.querySelectorAll('.prose > p')),
 }

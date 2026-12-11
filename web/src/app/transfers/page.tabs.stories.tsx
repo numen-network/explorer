@@ -67,3 +67,12 @@ export const Empty: StoryObj = {
         await expect(nav.getByRole('link', {name: /^ERC1155\s*0$/})).toBeVisible()
     },
 }
+
+export const UnknownTabFallsBack: StoryObj = {
+    ...transfersStory({
+        transfers: [transfer(HEAD, 0)],
+        counts: {native: 100, erc20: 42, erc721: 5, erc1155: 2},
+        searchParams: {tab: 'unknown'},
+    }),
+    play: async ({canvas}) => expect(tabNav(canvas).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^NUMN/),
+}

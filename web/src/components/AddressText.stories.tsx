@@ -15,29 +15,43 @@ type Story = StoryObj<typeof meta>
 const SS58 = ss58Encode(SUBJECT, chainInfo.ss58)
 const DIGIT_X_DIGIT = 'nu2w51G2x8axRd4XWCLFKXfvugjNWMqtdiaAYofShApmA67qj'
 
+const SHORT_AT_12 = 'nu1234567890'
+const SHORT_AT_13 = 'nu12345678901'
+
 function Case({label, children}: {label: string; children: ReactNode}) {
     return (
-        <div className="grid grid-cols-[160px_minmax(0,1fr)] items-center gap-4 py-2 font-mono text-sm">
+        <div className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 font-mono text-sm sm:grid-cols-[160px_minmax(0,1fr)]" data-case={label}>
             <span className="font-sans text-xs text-muted-foreground">{label}</span>
             <span className="min-w-0 break-all">{children}</span>
         </div>
     )
 }
 
-export const Short: Story = {
+export const Forms: Story = {
     render: () => (
-        <Case label="ss58">
-            <AddressText addr={SS58} />
-        </Case>
+        <div className="divide-y">
+            <Case label="short (ss58)">
+                <AddressText addr={SS58} />
+            </Case>
+            <Case label="full (ss58)">
+                <AddressText full addr={SS58} />
+            </Case>
+            <Case label="12 chars (stays whole)">
+                <AddressText addr={SHORT_AT_12} />
+            </Case>
+            <Case label="13 chars (elides)">
+                <AddressText addr={SHORT_AT_13} />
+            </Case>
+        </div>
     ),
-}
-
-export const Full: Story = {
-    render: () => (
-        <Case label="ss58">
-            <AddressText full addr={SS58} />
-        </Case>
-    ),
+    play: async ({canvasElement}) => {
+        const values = [...canvasElement.querySelectorAll<HTMLElement>('[data-case] > span:last-child')].map(el => el.innerText)
+        expect(values[0]).toBe(shortAddr(SS58))
+        expect(values[0]).toMatch(/^nu\w{5}…\w{4}$/)
+        expect(values[1]).toBe(SS58)
+        expect(values[2]).toBe(SHORT_AT_12)
+        expect(values[3]).toBe('nu12345…8901')
+    },
 }
 
 // a line wraps a full address to fit. on a screen narrower than sm a table

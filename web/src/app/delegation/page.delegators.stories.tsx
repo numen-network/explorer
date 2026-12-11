@@ -191,7 +191,11 @@ export const Many: StoryObj = {
     ...delegatorsTab(
         Array.from({length: 40}, (_, i) => delegationRow(acct(200 + i, identity(`Delegator ${i}`)), PEOPLE[i % 2], '30', 'Locked2x', numn((40 - i) * 1_000)))
     ),
-    play: all(cardsFit, async ({canvasElement}) => expectPagersFit(canvasElement)),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(canvasElement.querySelectorAll('[data-slot=table-body] tr')).toHaveLength(20)
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-label$="page 2"]')).toHaveAttribute('href', '/delegation?tab=delegators&page=2&size=20')
+    }),
 }
 
 export const FilterCounts: StoryObj = {
@@ -222,6 +226,7 @@ export const SelectedTrack: StoryObj = {
         expect(columnTexts(canvasElement, 'Conviction')).toEqual(['6x', '3x', '0.1x'])
         expect(columnTexts(canvasElement, 'Capital')).toEqual(['400K NUMN', '80K NUMN', '95K NUMN'])
         expect(columnTexts(canvasElement, 'Votes')).toEqual(['2.4M NUMN', '240K NUMN', '9,500 NUMN'])
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-label$="page 1"]')).toHaveAttribute('href', '/delegation?tab=delegators&track=30&page=1&size=20')
     }),
 }
 

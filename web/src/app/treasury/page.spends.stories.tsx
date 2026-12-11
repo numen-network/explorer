@@ -1,11 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
+import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
 import {expect, screen, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
-import {GENESIS_HASH, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
-import {counted, listed, SPEND_STATUSES, spend, spendDetailsData, spendEvent, spendRemovalCall, spendsInEveryState, spendsInOneBlock} from '../../../../mock/fixtures/governance.js'
-import {squidId} from '../../../../mock/fixtures.js'
-import {all, cardsFit, columnTexts, filterOptions, progressIn, tileText} from '../../../.storybook/fit'
-import {pageMeta, pageStory} from '../../../.storybook/page'
+import {GENESIS_HASH, HEAD, numn, PEOPLE, squidId} from '../../../../mock/fixtures.js'
+import {counted, listed, SPEND_STATUSES, spend, spendDetailsData, spendEvent, spendRemovalCall, spendsInOneBlock} from '../../../../mock/fixtures/governance.js'
+import {all, cardsFit, columnTexts, expectPagersFit, filterOptions, progressIn, tileText} from '../../../.storybook/fit'
+import {lastPage, pageMeta, pageStory} from '../../../.storybook/page'
 import TreasuryPage from './page'
 
 export default {title: 'Pages/Treasury/Spends', ...pageMeta(TreasuryPage)}
@@ -19,12 +19,14 @@ const headAt = (height: number) => ({
 })
 
 const spends = Array.from({length: 47}, (_, i) => spend(i, SPEND_STATUSES[(i * 3) % SPEND_STATUSES.length]))
+const filteredSpends = Array.from({length: 168}, (_, i) => spend(i, SPEND_STATUSES[(i * 3) % SPEND_STATUSES.length]))
 
 export const Empty: StoryObj = {
-    ...treasuryTab([]),
+    ...treasuryTab([], {}, {dailyStats: []}),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No spends yet.')).toBeInTheDocument()
         for (const row of ['Kind', 'Status', 'Track']) expect(await filterOptions(canvasElement, row)).toBeNull()
+        expect(tileText(canvasElement, 'Treasury pot')).toEqual(['Treasury pot', '—'])
         expect(tileText(canvasElement, 'Treasury requesting ')).toEqual(['Treasury requesting ', '≈3.4M NUMN', '600K · confirming4 · referenda'])
         expect(tileText(canvasElement, 'To be awarded')).toEqual(['To be awarded', '0 NUMN', '0 · claimable0 · pending'])
         expect(tileText(canvasElement, 'Spend period')).toEqual(['Spend period', '6h 13m / 1d', '74.07% · #1,002,240'])
@@ -44,6 +46,7 @@ export const StatusTiles: StoryObj = {
         spend(5, 'AssetSpendVoided', {amount: numn(300_000)}),
     ]),
     play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        expect(tileText(canvasElement, 'Treasury pot')).toEqual(['Treasury pot', '≈550M NUMN'])
         expect(tileText(canvasElement, 'Treasury requesting ')).toEqual(['Treasury requesting ', '≈3.4M NUMN', '600K · confirming4 · referenda'])
         expect(tileText(canvasElement, 'To be awarded')).toEqual(['To be awarded', '≈250.5K NUMN', '180K · claimable≈70.5K · pending'])
         expect(tileText(canvasElement, 'Spend period')).toEqual(['Spend period', '6h 13m / 1d', '74.07% · #1,002,240'])
@@ -107,53 +110,79 @@ export const PeriodStart: StoryObj = {
     }),
 }
 
-export const One = treasuryTab([spend(0, 'Paid')])
+export const One: StoryObj = {
+    ...treasuryTab([spend(0, 'Paid')]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(columnTexts(canvasElement, 'Status')).toEqual(['Paid'])
+    }),
+}
 
-export const EveryStatus = treasuryTab(SPEND_STATUSES.map((status, i) => spend(i, status)))
+const EVERY_STATE_SPENDS = [
+    spend(0, 'SpendApproved', {amount: numn(30_000)}),
+    spend(1, 'AssetSpendApproved', {amount: numn(20_000), validFrom: HEAD + 1_000}),
+    spend(2, 'AssetSpendApproved', {amount: numn(50_000)}),
+    spend(3, 'AssetSpendApproved', {expireAt: HEAD}),
+    spend(4, 'SpendProcessed', {expireAt: HEAD - 100, paidAt: null}),
+    spend(5, 'Paid'),
+    spend(6, 'Awarded'),
+    spend(7, 'SpendProcessed', {paidAt: HEAD - 500}),
+    spend(8, 'PaymentFailed'),
+    spend(9, 'PaymentFailed', {expireAt: HEAD}),
+    spend(10, 'AssetSpendVoided'),
+    spend(11, 'Removed', {amount: numn(50_000)}),
+]
 
-// one row per state, the status filter counting each state's rows at the indexed head
 export const EveryState: StoryObj = {
-    ...treasuryTab(spendsInEveryState()),
-    play: async ({canvas, canvasElement, userEvent}) => {
-        await expect(columnTexts(canvasElement, 'Status')).toEqual(['Approved', 'Pending', 'Claimable', 'Expired', 'Paid', 'Failed', 'Voided'])
+    ...treasuryTab(EVERY_STATE_SPENDS),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        expectPagersFit(canvasElement)
+        expect(tileText(canvasElement, 'To be awarded')).toEqual(['To be awarded', '100K NUMN', '50K · claimable20K · pending30K · approved'])
+        await expect(columnTexts(canvasElement, 'Status')).toEqual([
+            'Approved',
+            'Pending',
+            'Claimable',
+            'Expired',
+            'Expired',
+            'Paid',
+            'Paid',
+            'Paid',
+            'Failed',
+            'Failed',
+            'Voided',
+            'Voided',
+        ])
         await expect(columnTexts(canvasElement, 'Payout')).toEqual([
             'Awarded in 6h 13m · #1,002,240',
             'Claimable in 2h 46m · #1,001,000',
             'Expires in 29d 14h · #1,255,720',
             'Expired at #1,000,000',
-            'Paid at #993,940',
-            'Expires in 29d 2h · #1,251,400',
+            'Expired at #999,900',
+            'Paid at #992,500',
+            'Paid at #991,060',
+            'Paid at #999,500',
+            'Expires in 28d 14h · #1,247,080',
+            '—',
+            '—',
             '—',
         ])
-        await expect(columnTexts(canvasElement, 'Referendum')).toEqual([
-            '#100 · Audit the PoScan verifier and publish the report',
-            '#101 · Port the wallet to iOS and Android',
-            '#102 · Translate the docs into Spanish and Portuguese',
-            '#103 · Run a public testnet faucet for a year',
-            '#104 · Fuzz the spectral3d mesh parser',
-            '#105 · Build a block explorer API with rate limits',
-            '#106 · Write a hardware wallet integration',
+        expect(await filterOptions(canvasElement, 'Kind')).toEqual(['[All]', 'Local 3', 'Spend 9'])
+        expect(await filterOptions(canvasElement, 'Status')).toEqual([
+            '[All]',
+            'Approved 1',
+            'Pending 1',
+            'Claimable 1',
+            'Expired 2',
+            'Paid 3',
+            'Failed 2',
+            'Voided 2',
         ])
-        expect(await filterOptions(canvasElement, 'Status')).toEqual(['[All]', 'Approved 1', 'Pending 1', 'Claimable 1', 'Expired 1', 'Paid 1', 'Failed 1', 'Voided 1'])
         await userEvent.hover(canvas.getByText('Claimable in 2h 46m · #1,001,000'))
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('Valid from #1,001,000 · Expire at #1,257,160')
         await userEvent.unhover(canvas.getByText('Claimable in 2h 46m · #1,001,000'))
-    },
-}
-
-// a spend_local dropped from Approvals reads as Voided and leaves To be awarded out of it
-export const RemovedLocalApproval: StoryObj = {
-    ...treasuryTab([spend(0, 'Removed', {amount: numn(50_000)}), spend(1, 'Awarded', {amount: numn(25_000)})]),
-    play: all(cardsFit, async ({canvasElement}) => {
-        expect(tileText(canvasElement, 'To be awarded')).toEqual(['To be awarded', '0 NUMN', '0 · claimable0 · pending'])
-        await expect(columnTexts(canvasElement, 'Status')).toEqual(['Voided', 'Paid'])
-        await expect(columnTexts(canvasElement, 'Payout')).toEqual(['—', 'Paid at #998,260'])
-        expect(await filterOptions(canvasElement, 'Status')).toEqual(['[All]', 'Approved 0', 'Pending 0', 'Claimable 0', 'Expired 0', 'Paid 1', 'Failed 0', 'Voided 1'])
     }),
 }
 
-// the longest display name, an untitled referendum, a spend with no referendum on record and amounts
-// of nothing, one planck and thirty digits
 export const EdgeCases: StoryObj = {
     ...treasuryTab([
         spend(0, 'AssetSpendApproved', {beneficiary: PEOPLE[7]}),
@@ -162,7 +191,8 @@ export const EdgeCases: StoryObj = {
         spend(3, 'SpendApproved', {amount: '1'}),
         spend(4, 'SpendProcessed', {amount: '123456789012345678901234567890'}),
     ]),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Beneficiary')[0]).toBe('Longest display a chain can hold')
         await expect(columnTexts(canvasElement, 'Referendum')).toEqual([
             '#100 · Audit the PoScan verifier and publish the report',
             '—',
@@ -170,12 +200,35 @@ export const EdgeCases: StoryObj = {
             '#103 · Run a public testnet faucet for a year',
             '#104 · Fuzz the spectral3d mesh parser',
         ])
-    },
+        await expect(columnTexts(canvasElement, 'Amount')).toEqual([
+            '1,000 NUMN',
+            '8,919 NUMN',
+            '0 NUMN',
+            '0.000000000000000001 NUMN',
+            '123,456,789,012.34567890123456789 NUMN',
+        ])
+    }),
 }
 
-export const Many = treasuryTab(spends)
+export const Many: StoryObj = {
+    ...treasuryTab(spends),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expectPagersFit(canvasElement)
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        expect(pager.getByRole('link', {name: /page 2$/})).toHaveAttribute('href', '/treasury?page=2&size=20')
+    }),
+}
 
-// spends and spend_local proposals approved in turn in one block, newest first, each kind's #10 between its #11 and #9
+export const LastPage: StoryObj = {
+    ...treasuryTab(spends, {page: lastPage(spends.length)}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expectPagersFit(canvasElement)
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(/^3$/)
+        expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
+    }),
+}
+
 export const InOneBlock: StoryObj = {
     ...treasuryTab(spendsInOneBlock(HEAD - 600, [[11, 'SpendApproved'], [11, 'AssetSpendApproved'], [10, 'SpendApproved'], [10, 'AssetSpendApproved'], [9, 'SpendApproved'], [9, 'AssetSpendApproved']])),
     play: async ({canvasElement}) => {
@@ -184,9 +237,47 @@ export const InOneBlock: StoryObj = {
     },
 }
 
-export const Filtered = treasuryTab(spends, {kind: 'spend', status: 'Paid'})
+export const Filtered: StoryObj = {
+    ...treasuryTab(filteredSpends, {kind: 'spend', status: 'Paid', page: '2'}),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        expectPagersFit(canvasElement)
+        expect(within(canvasElement).getByRole('combobox', {name: 'Kind'})).toHaveTextContent('Spend')
+        expect(within(canvasElement).getByRole('combobox', {name: 'Status'})).toHaveTextContent('Paid')
+        expect(columnTexts(canvasElement, 'Kind')).toEqual(['Spend'])
+        expect(columnTexts(canvasElement, 'Status')).toEqual(['Paid'])
+        expect(await filterOptions(canvasElement, 'Kind')).toEqual(['All', 'Local 21', '[Spend 21]'])
+        expect(await filterOptions(canvasElement, 'Status')).toEqual([
+            'All',
+            'Approved 0',
+            'Pending 0',
+            'Claimable 21',
+            'Expired 21',
+            '[Paid 21]',
+            'Failed 21',
+            'Voided 21',
+        ])
+        expect(await filterOptions(canvasElement, 'Track')).toEqual([
+            '[All]',
+            'Root 0',
+            'Runtime Upgrade 0',
+            'Wish For Change 0',
+            'Identity Admin 0',
+            'Referendum Canceller 0',
+            'Referendum Killer 0',
+            'Small Spender 7',
+            'Medium Spender 7',
+            'Big Spender 7',
+        ])
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        expect(pager.getByRole('link', {name: /page 1$/})).toHaveAttribute('href', '/treasury?kind=spend&status=Paid&page=1&size=20')
+        expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(/^2$/)
 
-// no spend went through Root, so with Root picked every kind and status counts 0
+        await userEvent.click(within(canvasElement).getByRole('combobox', {name: 'Track'}))
+        await userEvent.click(await screen.findByRole('option', {name: /^Small Spender\b/}))
+        expect(getRouter().push).toHaveBeenCalledWith('/treasury?kind=spend&status=Paid&track=30', {scroll: false})
+    }),
+}
+
 export const FilteredEmpty: StoryObj = {
     ...treasuryTab(spends, {status: 'Failed', track: '0'}),
     play: async ({canvas, canvasElement}) => {
@@ -207,7 +298,6 @@ const boundarySpends = [
     spend(0, 'AssetSpendApproved', {block: HEAD - 400, validFrom: HEAD - 1_000, expireAt: HEAD}),
 ]
 
-// exact block boundaries around validFrom and expireAt, plus link click isolation inside rows
 export const WindowBoundaries: StoryObj = {
     ...treasuryTab(boundarySpends, {}, spendDetailsData(boundarySpends, {isoOf: fixedIso})),
     play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
@@ -245,33 +335,49 @@ export const WindowBoundaries: StoryObj = {
     }),
 }
 
-const lifecycleSpends = [
-    spend(2, 'SpendProcessed', {block: HEAD - 1_000, validFrom: HEAD - 1_000, expireAt: HEAD + 8_000, paidAt: HEAD - 400}),
-    spend(1, 'AssetSpendVoided', {block: HEAD - 2_000, validFrom: HEAD - 2_000, expireAt: HEAD + 7_000}),
+const detailSpends = [
+    spend(3, 'SpendProcessed', {block: HEAD - 1_000, validFrom: HEAD - 1_000, expireAt: HEAD + 8_000, paidAt: HEAD - 400}),
+    spend(2, 'AssetSpendVoided', {block: HEAD - 2_000, validFrom: HEAD - 2_000, expireAt: HEAD + 7_000}),
+    spend(1, 'PaymentFailed', {block: HEAD - 2_200, validFrom: HEAD - 1_000, expireAt: HEAD + 3_000}),
     spend(0, 'PaymentFailed', {block: HEAD - 3_000, validFrom: HEAD - 3_000, expireAt: HEAD}),
+    spend(1, 'Removed', {block: HEAD - 800}),
+    spend(0, 'Awarded', {block: HEAD - 2_000, paidAt: HEAD - 1_500, referendum: null}),
 ]
 
-const lifecycleEvents = [
-    spendEvent(HEAD - 1_000, 0, 'AssetSpendApproved', {index: 2}, {iso: fixedIso(HEAD - 1_000)}),
-    spendEvent(HEAD - 700, 2, 'PaymentFailed', {index: 2, paymentId: 42}, {extrinsic: {id: squidId(HEAD - 700, 1)}, origin: PEOPLE[2], iso: fixedIso(HEAD - 700)}),
-    spendEvent(HEAD - 400, 3, 'Paid', {index: 2, paymentId: 43}, {extrinsic: {id: squidId(HEAD - 400, 1)}, origin: PEOPLE[3], iso: fixedIso(HEAD - 400)}),
-    spendEvent(HEAD - 200, 1, 'SpendProcessed', {index: 2}, {extrinsic: {id: squidId(HEAD - 200, 1)}, origin: PEOPLE[4], iso: fixedIso(HEAD - 200)}),
-    spendEvent(HEAD - 2_000, 0, 'AssetSpendApproved', {index: 1}, {iso: fixedIso(HEAD - 2_000)}),
-    spendEvent(HEAD - 1_800, 2, 'AssetSpendVoided', {index: 1}, {extrinsic: {id: squidId(HEAD - 1_800, 1)}, origin: PEOPLE[0], iso: fixedIso(HEAD - 1_800)}),
+const detailEvents = [
+    spendEvent(HEAD - 1_000, 0, 'AssetSpendApproved', {index: 3}, {iso: fixedIso(HEAD - 1_000)}),
+    spendEvent(HEAD - 700, 2, 'PaymentFailed', {index: 3, paymentId: 42}, {extrinsic: {id: squidId(HEAD - 700, 1)}, origin: PEOPLE[2], iso: fixedIso(HEAD - 700)}),
+    spendEvent(HEAD - 400, 3, 'Paid', {index: 3, paymentId: 43}, {extrinsic: {id: squidId(HEAD - 400, 1)}, origin: PEOPLE[3], iso: fixedIso(HEAD - 400)}),
+    spendEvent(HEAD - 200, 1, 'SpendProcessed', {index: 3}, {extrinsic: {id: squidId(HEAD - 200, 1)}, origin: PEOPLE[4], iso: fixedIso(HEAD - 200)}),
+    spendEvent(HEAD - 2_000, 0, 'AssetSpendApproved', {index: 2}, {iso: fixedIso(HEAD - 2_000)}),
+    spendEvent(HEAD - 1_800, 2, 'AssetSpendVoided', {index: 2}, {extrinsic: {id: squidId(HEAD - 1_800, 1)}, origin: PEOPLE[0], iso: fixedIso(HEAD - 1_800)}),
+    spendEvent(HEAD - 2_200, 0, 'AssetSpendApproved', {index: 1}, {iso: fixedIso(HEAD - 2_200)}),
+    spendEvent(HEAD - 500, 2, 'PaymentFailed', {index: 1}, {extrinsic: {id: squidId(HEAD - 500, 1)}, origin: PEOPLE[5], iso: fixedIso(HEAD - 500)}),
     spendEvent(HEAD - 3_000, 0, 'AssetSpendApproved', {index: 0}, {iso: fixedIso(HEAD - 3_000)}),
     spendEvent(HEAD - 2_500, 2, 'PaymentFailed', {index: 0}, {extrinsic: {id: squidId(HEAD - 2_500, 1)}, origin: PEOPLE[5], iso: fixedIso(HEAD - 2_500)}),
+    spendEvent(HEAD - 800, 0, 'SpendApproved', {proposalIndex: 1}, {iso: fixedIso(HEAD - 800)}),
+    spendEvent(HEAD - 2_000, 1, 'SpendApproved', {proposalIndex: 0}, {iso: fixedIso(HEAD - 2_000)}),
+    spendEvent(HEAD - 1_500, 1, 'Awarded', {proposalIndex: 0}, {iso: fixedIso(HEAD - 1_500)}),
 ]
 
-// multi-step history kept past status overwrites, voided spend, and failed spend past expireAt
-export const SpendLifecycleTimeline: StoryObj = {
-    ...treasuryTab(lifecycleSpends, {}, spendDetailsData(lifecycleSpends, {events: lifecycleEvents, isoOf: fixedIso})),
+const detailCalls = [
+    spendRemovalCall(HEAD - 700, 1, 1, {success: false, origin: PEOPLE[2], iso: fixedIso(HEAD - 700)}),
+    spendRemovalCall(HEAD - 600, 2, 1, {success: true, origin: PEOPLE[0], iso: fixedIso(HEAD - 600)}),
+]
+
+export const SpendDetails: StoryObj = {
+    ...treasuryTab(detailSpends, {}, spendDetailsData(detailSpends, {events: detailEvents, calls: detailCalls, isoOf: fixedIso})),
     play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        expect(columnTexts(canvasElement, 'Status')).toEqual(['Paid', 'Voided', 'Failed', 'Failed', 'Voided', 'Paid'])
+        expect(columnTexts(canvasElement, 'Payout')).toEqual(['Paid at #999,600', '—', 'Expires in 8h 20m · #1,003,000', '—', '—', 'Paid at #998,500'])
+
         for (const btn of canvas.getAllByRole('button', {name: 'expand'})) await userEvent.click(btn)
         await cardsFit({canvas, canvasElement, userEvent} as never)
 
         const panels = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=spend-detail]')]
-        expect(panels[0].querySelector('[data-slot=spend-window]')).toBeNull()
         const stepTitles = (el: HTMLElement) => [...el.querySelectorAll('ol > li')].map(li => li.querySelector('div.text-sm.font-medium')!.textContent)
+
+        expect(panels[0].querySelector('[data-slot=spend-window]')).toBeNull()
         expect(stepTitles(panels[0])).toEqual(['Processed', 'Paid', 'Payment failed', 'Approved'])
         expect(within(panels[0]).getByText('43')).toBeInTheDocument()
         expect(within(panels[0]).getByText('42')).toBeInTheDocument()
@@ -282,44 +388,22 @@ export const SpendLifecycleTimeline: StoryObj = {
         expect(stepTitles(panels[1])).toEqual(['Voided', 'Approved'])
         expect(within(panels[1]).getByText('Polaris Guild')).toBeInTheDocument()
 
-        expect(panels[2].querySelector('[data-slot=spend-window]')?.textContent).toBe('Already expired#1,000,000')
+        expect(panels[2].querySelector('[data-slot=spend-window]')?.textContent).toBe('Expires in 8h 20m25.00% · #1,003,000')
+        expect(progressIn(panels[2])).toEqual([25])
         expect(stepTitles(panels[2])).toEqual(['Payment failed', 'Approved'])
-    }),
-}
 
-const localDetailSpends = [
-    spend(1, 'Removed', {block: HEAD - 800}),
-    spend(0, 'Awarded', {block: HEAD - 2_000, paidAt: HEAD - 1_500, referendum: null}),
-]
+        expect(panels[3].querySelector('[data-slot=spend-window]')?.textContent).toBe('Already expired#1,000,000')
+        expect(progressIn(panels[3])).toEqual([100])
+        expect(stepTitles(panels[3])).toEqual(['Payment failed', 'Approved'])
 
-const localDetailEvents = [
-    spendEvent(HEAD - 800, 0, 'SpendApproved', {proposalIndex: 1}, {iso: fixedIso(HEAD - 800)}),
-    spendEvent(HEAD - 2_000, 0, 'SpendApproved', {proposalIndex: 0}, {iso: fixedIso(HEAD - 2_000)}),
-    spendEvent(HEAD - 1_500, 1, 'Awarded', {proposalIndex: 0}, {iso: fixedIso(HEAD - 1_500)}),
-]
+        expect(within(panels[4]).getByRole('heading', {name: 'Metadata'})).toBeInTheDocument()
+        expect(within(panels[4]).queryByText('Valid from')).toBeNull()
+        expect(within(panels[4]).queryByText('Expire at')).toBeNull()
+        expect(stepTitles(panels[4])).toEqual(['Removed', 'Approved'])
+        expect(within(panels[4]).getByRole('link', {name: '999400-2'})).toHaveAttribute('href', '/extrinsic/999400-2')
+        expect(within(panels[4]).queryByRole('link', {name: '999300-1'})).toBeNull()
 
-const localDetailCalls = [
-    spendRemovalCall(HEAD - 700, 1, 1, {success: false, origin: PEOPLE[2], iso: fixedIso(HEAD - 700)}),
-    spendRemovalCall(HEAD - 600, 2, 1, {success: true, origin: PEOPLE[0], iso: fixedIso(HEAD - 600)}),
-]
-
-// local spends omit window bounds, filter out failed remove_approval calls, and drop Metadata when empty
-export const LocalSpendDetails: StoryObj = {
-    ...treasuryTab(localDetailSpends, {}, spendDetailsData(localDetailSpends, {events: localDetailEvents, calls: localDetailCalls, isoOf: fixedIso})),
-    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
-        for (const btn of canvas.getAllByRole('button', {name: 'expand'})) await userEvent.click(btn)
-        await cardsFit({canvas, canvasElement, userEvent} as never)
-
-        const panels = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=spend-detail]')]
-        expect(within(panels[0]).getByRole('heading', {name: 'Metadata'})).toBeInTheDocument()
-        expect(within(panels[0]).queryByText('Valid from')).toBeNull()
-        expect(within(panels[0]).queryByText('Expire at')).toBeNull()
-        const stepTitles = (el: HTMLElement) => [...el.querySelectorAll('ol > li')].map(li => li.querySelector('div.text-sm.font-medium')!.textContent)
-        expect(stepTitles(panels[0])).toEqual(['Removed', 'Approved'])
-        expect(within(panels[0]).getByRole('link', {name: '999400-2'})).toHaveAttribute('href', '/extrinsic/999400-2')
-        expect(within(panels[0]).queryByRole('link', {name: '999300-1'})).toBeNull()
-
-        expect(within(panels[1]).queryByRole('heading', {name: 'Metadata'})).toBeNull()
-        expect(stepTitles(panels[1])).toEqual(['Awarded', 'Approved'])
+        expect(within(panels[5]).queryByRole('heading', {name: 'Metadata'})).toBeNull()
+        expect(stepTitles(panels[5])).toEqual(['Awarded', 'Approved'])
     }),
 }

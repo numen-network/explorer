@@ -26,6 +26,16 @@ function makeDay(id: string, overrides: Partial<Day> = {}): Day {
     }
 }
 
+function buildDays(count: number, make: (back: number, id: string) => Partial<Day> | null): Day[] {
+    const out: Day[] = []
+    for (let back = count - 1; back >= 0; back--) {
+        const id = shiftDay(HEAD_DAY, -back)
+        const patch = make(back, id)
+        if (patch !== null) out.push(makeDay(id, patch))
+    }
+    return out
+}
+
 function newAccountsStory(days: Day[], play?: Play, searchParams: Record<string, string> = {}): StoryObj {
     return {
         ...pageStory(
@@ -176,6 +186,56 @@ export const CustomDailyWindowPrior = newAccountsStory(
     },
     {after: '2026-12-01', before: '2026-12-02'}
 )
+
+// custom weekly window past day 0 relies on priorClose (2026-11-08) to telescope the prior week's diff
+const customWeeklyDays = [
+    makeDay('2026-11-08', {accountsTotal: 1_000}),
+    makeDay('2026-11-10', {accountsTotal: 1_040}),
+    makeDay('2026-11-15', {accountsTotal: 1_100}),
+    makeDay('2026-11-17', {accountsTotal: 1_160}),
+    makeDay('2026-11-22', {accountsTotal: 1_250}),
+    makeDay('2026-11-24', {accountsTotal: 1_280}),
+    makeDay('2026-11-29', {accountsTotal: 1_310}),
+]
+
+export const CustomWeeklyWindowPrior = newAccountsStory(
+    customWeeklyDays,
+    async ({canvasElement}) => {
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week47', '2026-Week48'])
+        expect(columnTexts(canvasElement, 'Date (UTC)')).toEqual(['2026-11-23~2026-11-29', '2026-11-16~2026-11-22'])
+        expect(columnTexts(canvasElement, 'New Accounts')).toEqual(['60', '150'])
+        expect(columnTexts(canvasElement, 'Change')).toEqual(['−60.00%', '+50.00%'])
+    },
+    {after: '2026-11-16', before: '2026-11-29', g: 'week'}
+)
+
+// 732 days with back=731 omitted so kpiPrior (back=732) must supply the previous 365d baseline
+const kpi730Days = buildDays(733, back => {
+    if (back === 731) return null
+    if (back === 732) return {accountsTotal: 1_000}
+    if (back > 366) return {accountsTotal: 1_500}
+    if (back === 366) return {accountsTotal: 2_000}
+    if (back > 180) return {accountsTotal: 2_200}
+    if (back > 90) return {accountsTotal: 2_600}
+    if (back > 60) return {accountsTotal: 2_700}
+    if (back > 30) return {accountsTotal: 2_800}
+    if (back > 2) return {accountsTotal: 2_900}
+    if (back === 2) return {accountsTotal: 2_920}
+    if (back === 1) return {accountsTotal: 2_950}
+    return {accountsTotal: 3_500}
+})
+
+export const KpiFullHistory = newAccountsStory(kpi730Days, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '30', '+50.00%'],
+        ['30d', '150', '+50.00%'],
+        ['90d', '350', '−12.50%'],
+        ['365d', '950', '−5.00%'],
+    ])
+    expectKpisFit(canvasElement)
+})
 
 const onlyHeadDay = [makeDay(HEAD_DAY, {accountsTotal: 42})]
 

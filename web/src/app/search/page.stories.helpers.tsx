@@ -1,7 +1,10 @@
 import {expect} from 'storybook/test'
-import {PEOPLE, acct, identity, numn, paged} from '../../../../mock/fixtures.js'
+import type {ChainProps} from '@/lib/chain'
+import {GENESIS_HASH, PEOPLE, acct, base, chainInfo, identity, numn, paged} from '../../../../mock/fixtures.js'
 import {type Play} from '../../../.storybook/fit'
 import {pageStory} from '../../../.storybook/page'
+
+export const CHAIN: ChainProps = {...chainInfo, chain: chainInfo.name, genesis: GENESIS_HASH}
 
 interface Token {
     id: string
@@ -9,7 +12,7 @@ interface Token {
     symbol: string | null
 }
 
-interface NftHit {
+export interface NftHit {
     id: string
     standard: string
     name: string | null
@@ -35,6 +38,15 @@ export interface BountyHit {
     status: string
 }
 
+export interface ChildBountyHit {
+    id: string
+    childIndex: number
+    description: string | null
+    value: string
+    status: string
+    parent: {index: number; description: string | null}
+}
+
 export const hits = (
     accounts: object[],
     tokens: Token[],
@@ -54,6 +66,19 @@ export const hits = (
     bounties: paged(bounties),
     bountiesConnection: {totalCount: bounties.length},
     ...extra,
+})
+
+export const hexPrefixHits = (overrides: Record<string, unknown> = {}) => ({
+    blocks: ({where}: {where?: {OR?: object}}) => (where?.OR ? [] : base.blocks({where})),
+    extrinsics: [],
+    evmAddresses: [],
+    evmAddressesConnection: {totalCount: 0},
+    evmTransactions: [],
+    evmTransactionsConnection: {totalCount: 0},
+    preimages: [],
+    preimagesConnection: {totalCount: 0},
+    ...hits([], []),
+    ...overrides,
 })
 
 export const results = (
@@ -87,6 +112,16 @@ export const bountyAt = (index: number, description: string | null, traits: Part
     description,
     value: numn(20_000 + index * 2_500),
     status: 'Active',
+    ...traits,
+})
+
+export const childBountyAt = (parentIndex: number, childIndex: number, description: string | null, traits: Partial<ChildBountyHit> = {}): ChildBountyHit => ({
+    id: `${parentIndex}-${childIndex}`,
+    childIndex,
+    description,
+    value: numn(10_000 + childIndex * 1_500),
+    status: 'Active',
+    parent: {index: parentIndex, description: null},
     ...traits,
 })
 

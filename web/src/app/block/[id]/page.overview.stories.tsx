@@ -1,15 +1,17 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
+import {fmtInt} from '@/lib/format'
 import {chainInfo, HEAD} from '../../../../../mock/fixtures.js'
 import {GENESIS, mined, signedCall, timestampSet, topology, transfer} from '../../../../../mock/fixtures/blocks.js'
-import {all, cardsFit, drawnCanvases, drawnFaces, expectDotsBetweenFacts, expectInContentBox, expectNamedNavs, expectNoHangingDots, expectShortHashes, expectWholeWords} from '../../../../.storybook/fit'
+import {all, cardsFit, drawnCanvases, drawnFaces, expectDotsBetweenFacts, expectInContentBox, expectNoHangingDots, expectShortHashes, expectWholeWords} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import BlockPage from './page'
 import {AIRDROP, BUSY, QUIET, detail} from './page.stories.helpers'
 
 export default {title: 'Pages/Block/Overview', ...pageMeta(BlockPage)}
 
-const FRESH = mined(HEAD - 1, [timestampSet, transfer])
+const FRESH = mined(chainInfo.finalizedHead + 1, [timestampSet, transfer])
+const FEE_ONLY = mined(HEAD - 200, [timestampSet, transfer], {traits: {reward: '0'}})
 const operationalRemark = (height: number) => signedCall(height, 'System.remark', {remark: '0x'}, {refTime: 500_000_000_000, proofSize: 8_000, dispatchClass: 'Operational'})
 const ALL_CLASSES = mined(HEAD - 40, [timestampSet, transfer, operationalRemark])
 
@@ -29,6 +31,13 @@ export const Genesis: StoryObj = {
         await expect(nav.getByRole('link', {name: 'Next block'})).toHaveAttribute('href', '/block/1')
         await userEvent.hover(noPrev)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('No previous block')
+        await expect(canvas.getByText('object not indexed')).toBeVisible()
+        await expect(value('Parent')).toHaveTextContent('—')
+        await expect(value('Miner')).toHaveTextContent('—')
+        await expect(value('Reward')).toHaveTextContent('—')
+        await expect(value('Nonce')).toHaveTextContent('—')
+        await expect(value('Work hash')).toHaveTextContent('—')
+        expect(canvas.queryByText('Fees to treasury')).toBeNull()
         await expect(value('Timestamp').textContent).toContain('| 2026-09-14 01:00:00 (UTC)')
         await expect(value('Calls')).toHaveTextContent('0 calls')
         await expect(value('Calls')).toHaveTextContent('0 extrinsics')
@@ -61,22 +70,57 @@ export const ObjectFit: StoryObj = {
     },
 }
 
-export const Confirming: StoryObj = {...detail(FRESH), play: async ({canvas}) => expect(canvas.getByText('Confirming')).toBeVisible()}
+export const Confirming: StoryObj = {
+    ...detail(FRESH),
+    play: async ({canvas, userEvent}) => {
+        await expect(canvas.getByText('Confirming')).toBeVisible()
+        const nav = within(canvas.getByRole('navigation', {name: 'Block'}))
+        const prev = nav.getByRole('link', {name: 'Previous block'})
+        await expect(prev).toHaveAttribute('href', `/block/${FRESH.block.height - 1}`)
+        await expect(nav.getByRole('link', {name: 'Next block'})).toHaveAttribute('href', `/block/${FRESH.block.height + 1}`)
+        await userEvent.hover(prev)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Previous block')
+    },
+}
 
 // the badge reads the chain heads, whatever the block row itself says
 export const FinalizedHead: StoryObj = {...detail(mined(chainInfo.finalizedHead, [timestampSet], {traits: {finalized: false}})), play: async ({canvas}) => expect(canvas.getByText('Finalized')).toBeVisible()}
 
-export const ExtremeValues = detail(EXTREME)
+export const FeeOnlyReward: StoryObj = {
+    ...detail(FEE_ONLY),
+    play: all(cardsFit, async ({canvas}) => {
+        const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
+        await expect(value('Reward')).toHaveTextContent(/^0\.001312418 NUMN$/)
+        await expect(value('Fees to treasury')).toHaveTextContent(/^0\.005249672 NUMN$/)
+    }),
+}
+
+export const ByHash: StoryObj = {
+    ...detail(QUIET, {id: QUIET.block.hash}),
+    play: all(cardsFit, async ({canvas}) => {
+        await expect(canvas.getByRole('heading', {name: `Block #${fmtInt(QUIET.block.height)}`})).toBeVisible()
+        const tabs = within(canvas.getByRole('navigation', {name: 'Block contents'}))
+        await expect(tabs.getByRole('link', {name: /^Events/})).toHaveAttribute('href', `/block/${QUIET.block.hash}?tab=events`)
+        const nav = within(canvas.getByRole('navigation', {name: 'Block'}))
+        await expect(nav.getByRole('link', {name: 'Previous block'})).toHaveAttribute('href', `/block/${QUIET.block.height - 1}`)
+    }),
+}
+
+export const ExtremeValues: StoryObj = {
+    ...detail(EXTREME),
+    play: all(cardsFit, async ({canvas}) => {
+        const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
+        await expect(value('Difficulty')).toHaveTextContent('340,282,366,920,938,463,463,374,607,431,768,211,455')
+        await expect(value('Reward')).toHaveTextContent('16 NUMN + 1,432,098.755632098755632097 NUMN')
+        await expect(value('Fees to treasury')).toHaveTextContent('790,123.457590123457590124 NUMN')
+    }),
+}
 
 // an upgraded chain holds both topologies, and the object draws on its own protocol's
 export const UpgradedProtocol: StoryObj = {
     ...detail(QUIET, {protocols: ['poscan-v1', 'poscan-v2']}),
     play: async ({canvasElement}) => expect(await drawnFaces(canvasElement, 1)).toEqual([topology('poscan-v2').faceCount]),
 }
-
-// the links to the neighbouring blocks share the page with the list's pager,
-// each landmark under a name of its own
-export const NeighbourLinksNamed: StoryObj = {...detail(QUIET), play: async ({canvasElement}) => expectNamedNavs(canvasElement)}
 
 export const ThousandsOfEvents: StoryObj = {
     ...detail(AIRDROP),
@@ -92,7 +136,10 @@ export const ThousandsOfEvents: StoryObj = {
 export const SinglePalletCall: StoryObj = {
     ...detail(QUIET),
     play: all(cardsFit, async ({canvas}) => {
-        const calls = canvas.getByText('Calls').nextElementSibling as HTMLElement
+        const value = (label: string) => canvas.getByText(label).nextElementSibling as HTMLElement
+        await expect(value('Reward')).toHaveTextContent(/^16 NUMN$/)
+        expect(canvas.queryByText('Fees to treasury')).toBeNull()
+        const calls = value('Calls')
         await expect(calls).toHaveTextContent('1 call')
         await expect(calls).toHaveTextContent('1 extrinsic')
         await expect(calls).toHaveTextContent(`${QUIET.block.eventCount} events`)

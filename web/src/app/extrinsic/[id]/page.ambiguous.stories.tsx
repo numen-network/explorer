@@ -1,6 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
+import {expect} from 'storybook/test'
 import {extrinsic, HEAD, hashOf, paged} from '../../../../../mock/fixtures.js'
-import {expectShortHashes} from '../../../../.storybook/fit'
+import {all, cardsFit, expectPagersFit, expectShortHashes} from '../../../../.storybook/fit'
 import {lastPage, pageMeta, pageStory} from '../../../../.storybook/page'
 import ExtrinsicPage from './page'
 
@@ -16,14 +17,36 @@ const ambiguous = (hits: object[], page = '1') => pageStory({extrinsics: paged(h
 
 const replays = Array.from({length: 45}, (_, i) => hit(300_000 + i * 15_000, 1 + (i % 3)))
 
-export const Few = ambiguous([hit(412_007, 3), hit(698_311, 1), hit(HEAD - 42, 2)])
-
-// the heading shortens the hash the extrinsics share to 0x4…4
-export const ShortHashHeading: StoryObj = {
-    ...ambiguous([hit(412_007, 3), hit(HEAD - 42, 2)]),
-    play: async ({canvas}) => expectShortHashes(canvas.getByRole('heading', {name: /^Extrinsic 0x/}).textContent!),
+export const Few: StoryObj = {
+    ...ambiguous([hit(412_007, 3), hit(698_311, 1), hit(HEAD - 42, 2)]),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expectShortHashes(canvas.getByRole('heading', {name: /^Extrinsic 0x/}).textContent!)
+        await expect(canvas.getByText('3 extrinsics share this hash, pick the block you meant.')).toBeVisible()
+        const hrefs = [...canvasElement.querySelectorAll('[data-slot=card] a[href^="/extrinsic/"]')].map(a => a.getAttribute('href'))
+        expect(hrefs).toEqual(['/extrinsic/412007-3', '/extrinsic/698311-1', `/extrinsic/${HEAD - 42}-2`])
+        expectPagersFit(canvasElement)
+    }),
 }
 
-export const Many = ambiguous(replays)
+export const Many: StoryObj = {
+    ...ambiguous(replays),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('45 extrinsics share this hash, pick the block you meant.')).toBeVisible()
+        expect(canvasElement.querySelectorAll('[data-slot=card] a[href^="/extrinsic/"]')).toHaveLength(20)
+        expectPagersFit(canvasElement)
+    }),
+}
 
-export const LastPage = ambiguous(replays, lastPage(replays.length))
+export const LastPage: StoryObj = {
+    ...ambiguous(replays, lastPage(replays.length)),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('45 extrinsics share this hash, pick the block you meant.')).toBeVisible()
+        expect(canvasElement.querySelectorAll('[data-slot=card] a[href^="/extrinsic/"]')).toHaveLength(5)
+        expectPagersFit(canvasElement)
+    }),
+}
+
+export const UniqueHashRedirects = pageStory(
+    {extrinsics: paged([hit(412_007, 3)]), extrinsicsConnection: {totalCount: 1}},
+    {params: {id: shared}, redirect: '/extrinsic/412007-3'}
+)

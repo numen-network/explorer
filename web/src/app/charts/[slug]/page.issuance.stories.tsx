@@ -1,10 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
+import * as echarts from 'echarts'
 import {expect, waitFor} from 'storybook/test'
 import {annualizedInflationRate, shiftDay} from '@/lib/charts'
 import {fmtPctMove} from '@/lib/format'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {expectFits, expectLegibleAxes, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, expectFits, expectLegibleAxes, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -47,6 +48,12 @@ function supplySummaryValues(root: HTMLElement): string[] {
 
 const supplyCard = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-slot=supply-projection]')!
 
+const supplyChartOf = (root: HTMLElement) =>
+    echarts.getInstanceByDom(supplyCard(root).querySelector<HTMLElement>('[_echarts_instance_]')!)!
+
+const supplyXTicks = (root: HTMLElement, pattern: RegExp) =>
+    axisTexts(supplyCard(root))[0].find(labels => labels.length > 0 && labels.every(t => pattern.test(t)))
+
 function expectSupplyFits(root: HTMLElement) {
     const card = supplyCard(root)
     const box = card.querySelector<HTMLElement>('[data-slot=supply-next-period]')
@@ -81,14 +88,16 @@ export const Empty = checked(chart('issuance', NONE), ({canvas}) => {
     expect(canvas.queryByRole('button', {name: 'Chart menu'})).toBeNull()
 })
 
-export const OneDay = chart('issuance', FIRST)
+export const OneDay = checked(chart('issuance', FIRST), tooltipsInView)
 
-export const ManyDays = checked(chart('issuance', DAILY), async ({canvasElement}) => {
+export const ManyDays = checked(chart('issuance', DAILY), async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expect(kpiRows(canvasElement).map(r => r[0])).toEqual(['Yesterday', 'Annualized Inflation Rate', '30d', '90d', '365d'])
     expectKpisFit(canvasElement)
     expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply', 'Planned issuance', 'Projected supply'])
     expectSupplyFits(canvasElement)
+    await tooltipsInView(context)
 })
 
 // issuance near ten billion coins, more millionths of a coin than a float
@@ -107,10 +116,6 @@ export const PastFloat = checked(chart('issuance', justUnderTenBillion), async (
     expect(tips[1]).toContain('Issuance ≈9.99B NUMN')
 })
 
-// a nine digit NUMN reading makes the widest tooltip a chart shows
-export const ManyDaysTooltip: StoryObj = {...ManyDays, play: tooltipsInView}
-export const OneDayTooltip: StoryObj = {...OneDay, play: tooltipsInView}
-
 const pinnedFirstEra = [
     makeDay('2026-12-01', {blocks: 8_640, issuanceTotal: numn(610_860_000)}),
     makeDay('2026-12-02', {blocks: 8_640, issuanceTotal: numn(611_000_000)}),
@@ -122,6 +127,26 @@ export const FirstEraSchedule = supplyStory(696_535, pinnedFirstEra, async ({can
     expect(supplySummaryValues(canvasElement)).toEqual(['≈25.24M NUMN / year', '2030-08-30 - 2034-08-16', '50%'])
     expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply', 'Planned issuance', 'Projected supply'])
     expectSupplyFits(canvasElement)
+    expect(lastTooltipLines(supplyCard(canvasElement), 'Planned issuance')[0]).toEqual([
+        '2050-01-01 (UTC)',
+        'Planned issuance ≈1.57M NUMN / year',
+        'Projected supply ≈993.01M NUMN',
+    ])
+
+    const supplyChart = supplyChartOf(canvasElement)
+    expect(supplyXTicks(canvasElement, /^\d{4}$/)).toBeDefined()
+    supplyChart.dispatchAction({type: 'dataZoom', startValue: Date.UTC(2027, 0, 1), endValue: Date.UTC(2027, 6, 1)})
+    await waitFor(() => {
+        expect(supplyXTicks(canvasElement, /^\d{4}-\d{2}$/)).toBeDefined()
+        expectLegibleAxes(supplyCard(canvasElement))
+    })
+    supplyChart.dispatchAction({type: 'dataZoom', startValue: Date.UTC(2027, 0, 1), endValue: Date.UTC(2027, 0, 31)})
+    await waitFor(() => {
+        expect(supplyXTicks(canvasElement, /^\d{4}-\d{2}-\d{2}$/)).toBeDefined()
+        expectLegibleAxes(supplyCard(canvasElement))
+    })
+    supplyChart.dispatchAction({type: 'dataZoom', start: 0, end: 100})
+    await waitFor(() => expect(supplyXTicks(canvasElement, /^\d{4}$/)).toBeDefined())
 })
 
 // history crossing the first halving steps Actual issuance down from 50.49M to 25.24M
@@ -136,6 +161,27 @@ export const SecondEra = supplyStory(HALVING + 8_640, crossingFirstHalving, asyn
     expect(supplySummaryValues(canvasElement)).toEqual(['≈12.62M NUMN / year', '2030-11-18 - 2034-11-03', '50%'])
     expect(legendsIn(supplyCard(canvasElement))[0]).toEqual(['Actual issuance', 'Actual supply', 'Planned issuance', 'Projected supply'])
     expectSupplyFits(canvasElement)
+
+    const supplyChart = supplyChartOf(canvasElement)
+    const actualSeries = (supplyChart.getOption().series as {name?: string; data: [number, number][]}[]).find(s => s.name === 'Actual issuance')!
+    expect(actualSeries.data.map(p => p[1])).toEqual([50_492_160, 25_246_080, 25_246_080])
+
+    supplyChart.dispatchAction({type: 'dataZoom', startValue: Date.parse('2026-12-01T23:59:55.000Z'), endValue: Date.parse(HEAD_AT)})
+    await waitFor(() => expect(supplyXTicks(canvasElement, /^\d{4}-\d{2}-\d{2}$/)).toBeDefined())
+    supplyChart.setOption({tooltip: {transitionDuration: 0}})
+    supplyChart.dispatchAction({type: 'showTip', seriesIndex: 0, dataIndex: 0})
+    expect([...supplyCard(canvasElement).querySelector('[data-chart-tip]')!.children].map(el => el.textContent)).toEqual([
+        '2026-12-01 (UTC)',
+        'Actual issuance ≈50.49M NUMN / year',
+        'Actual supply ≈799.86M NUMN',
+    ])
+    expect(lastTooltipLines(supplyCard(canvasElement), 'Actual issuance')[0]).toEqual([
+        '2026-12-03 (UTC)',
+        'Actual issuance ≈25.24M NUMN / year',
+        'Actual supply ≈800.06M NUMN',
+    ])
+    supplyChart.dispatchAction({type: 'dataZoom', start: 0, end: 100})
+    await waitFor(() => expect(supplyXTicks(canvasElement, /^\d{4}$/)).toBeDefined())
 })
 
 // 63rd halving pays 1 planck per block, next halving drops issuance rate to zero permanently
@@ -217,4 +263,19 @@ export const AnnualizedDeflationAndGap = supplyStory(HEAD, deflationGap, ({canva
     expect(fmtPctMove(annualizedInflationRate(10n ** 28n, 10n ** 28n + 10n ** 12n, 30)!, 1)).toBe('<+0.01%')
     expect(fmtPctMove(annualizedInflationRate(10n ** 28n, 0n, 30)!, 1)).toBe('−100.00%')
     expect(annualizedInflationRate(0n, 10n ** 18n, 30)).toBeNull()
+})
+
+// unchanged issuance across the 30-day span renders the idle Stable variant
+const stable31 = buildDays(32, back => ({
+    issuanceTotal: back === 0 ? numn(999_000_000) : numn(600_000_000),
+}))
+
+export const AnnualizedStable = supplyStory(HEAD, stable31, ({canvas, canvasElement}) => {
+    const rows = kpiRows(canvasElement)
+    expect(rows[0]).toEqual(['Yesterday', '600M NUMN', '0.00%'])
+    expect(rows[1]).toEqual(['Annualized Inflation Rate', '0.00%', 'Stable · 30d'])
+    expect(rows[2]).toEqual(['30d', '0 NUMN', '0.00%'])
+    const note = canvas.getAllByText('Stable · 30d').find(el => el.checkVisibility())!
+    expect(note).toHaveClass('text-dim')
+    expectKpisFit(canvasElement)
 })

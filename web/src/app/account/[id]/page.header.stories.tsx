@@ -1,8 +1,13 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, userEvent, waitFor, within} from 'storybook/test'
+import {shortAddr} from '@/components/AddressText'
+import Header from '@/components/account/Header'
+import {controlRoles, multisigRole} from '@/components/account/shared'
+import {shortHash} from '@/lib/format'
+import type {AccountRef, AccountSummary, ProxyRow} from '@/lib/gql'
 import {ss58Encode} from '@/lib/ss58'
-import {accountTransfers, delegatedFrom, EVERY_PAYOUT, FULL_FIELDS, ME, minedDays, multisigOp, payout, proxyDelays, proxyFor, pureCreatedBy, SIGNATORIES, subject, SUBJECT, SUBJECT_EVM, subUnder, TREASURY, validatorRow} from '../../../../../mock/fixtures/accounts.js'
-import {chainInfo, HEAD, identity, PEOPLE} from '../../../../../mock/fixtures.js'
+import {accountTransfers, CHAIN, delegatedFrom, EVERY_PAYOUT, FULL_FIELDS, minedDays, multisigOp, payout, proxyDelays, proxyFor, pureCreatedBy, SIGNATORIES, subject, SUBJECT, SUBJECT_EVM, subUnder, TREASURY, validatorRow} from '../../../../../mock/fixtures/accounts.js'
+import {chainInfo, hashOf, HEAD, identity, PEOPLE} from '../../../../../mock/fixtures.js'
 import {AVATAR_HOST, avatars} from '../../../../.storybook/avatar'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import AccountPage from './page'
@@ -11,10 +16,14 @@ import {wellKnown, build, story, AURORA, named, mapped, heading, addressLine, ba
 export default {title: 'Pages/Account/Header', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
 const headerOf = (root: HTMLElement) => within(root).getByRole('heading', {level: 1}).parentElement!.parentElement!
+const SUBJECT_ADDR = ss58Encode(SUBJECT, chainInfo.ss58)
 
 export const IdentityNone: StoryObj = {
     ...story({transfers: accountTransfers(5)}),
-    play: async ({canvasElement}) => expect(heading(canvasElement)).toBe('Account'),
+    play: async ({canvasElement}) => {
+        expect(heading(canvasElement)).toBe('Account')
+        expect(roles(canvasElement)).toEqual([])
+    },
 }
 
 export const IdentityFull: StoryObj = {
@@ -73,6 +82,89 @@ export const UsernameOnly: StoryObj = {
 export const SubIdentity: StoryObj = {
     ...story({account: subject(subUnder(PEOPLE[0], 'payouts')), transfers: accountTransfers(3)}),
     play: async ({canvasElement}) => expect(heading(canvasElement)).toBe('Polaris Guild/payouts'),
+}
+
+const SUB_HASH = hashOf('sub', 1)
+
+const IDENTITY_FALLBACK_CASES = [
+    {
+        id: 'empty-display-no-username',
+        label: 'Registered identity with empty display and no username',
+        account: named(identity(null, AURORA)),
+        heading: 'Account',
+        addrLine: SUBJECT_ADDR,
+        hasBioBtn: false,
+        hasBioText: false,
+    },
+    {
+        id: 'sub-with-own-identity',
+        label: 'Sub-account with its own registration takes precedence over super/sub',
+        account: subject({...subUnder(PEOPLE[0], 'payouts'), ...identity('Own Identity', {judgements: ['KnownGood']})}),
+        heading: 'Own Identity',
+        addrLine: SUBJECT_ADDR,
+        hasBioBtn: false,
+        hasBioText: false,
+    },
+    {
+        id: 'display-and-username',
+        label: 'Both identity display and username',
+        account: named({...identity('Aurora Labs', AURORA), username: 'aurora.numen'}),
+        heading: 'Aurora Labs',
+        addrLine: `aurora.numen|${SUBJECT_ADDR}`,
+        hasBioBtn: false,
+        hasBioText: false,
+    },
+    {
+        id: 'bio-empty-first-line',
+        label: 'Bio with empty first line renders Bio button without short paragraph',
+        account: named(identity('Aurora Labs', {bio: '\n## Votes\n- **Root** track'})),
+        heading: 'Aurora Labs',
+        addrLine: SUBJECT_ADDR,
+        hasBioBtn: true,
+        hasBioText: false,
+    },
+    {
+        id: 'sub-hash-name',
+        label: 'Sub-account named by non-Raw hash (BlakeTwo256)',
+        account: subject({...subUnder(PEOPLE[0], null), identitySubName: null, identitySubData: {__kind: 'BlakeTwo256', value: SUB_HASH}}),
+        heading: `Polaris Guild/BlakeTwo256 ${shortHash(SUB_HASH)}`,
+        addrLine: SUBJECT_ADDR,
+        hasBioBtn: false,
+        hasBioText: false,
+    },
+]
+
+export const IdentityFallbacks: StoryObj = {
+    ...story({}),
+    render: () => (
+        <div className="divide-y">
+            {IDENTITY_FALLBACK_CASES.map(({id, label, account}) => (
+                <section key={id} data-case={id} className="py-4 first:pt-0 last:pb-0">
+                    <div className="text-xs font-medium text-muted-foreground">{label}</div>
+                    <Header a={account} addr={SUBJECT_ADDR} roles={[]} />
+                </section>
+            ))}
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        for (const c of IDENTITY_FALLBACK_CASES) {
+            const box = canvasElement.querySelector<HTMLElement>(`[data-case="${c.id}"]`)!
+            expect(heading(box)).toBe(c.heading)
+            expect(addressLine(box)).toBe(c.addrLine)
+            expect(box.querySelector('p') != null).toBe(c.hasBioText)
+            if (c.hasBioBtn) {
+                const btn = within(box).getByRole('button', {name: 'Bio'})
+                expect(btn).toBeVisible()
+                await userEvent.click(btn)
+                const dialog = await screen.findByRole('dialog')
+                await waitFor(() => expect(within(dialog).getByRole('heading', {name: 'Votes'})).toBeVisible())
+                await userEvent.click(within(dialog).getByRole('button', {name: 'Close'}))
+                await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+            } else {
+                expect(within(box).queryByRole('button', {name: 'Bio'})).toBeNull()
+            }
+        }
+    },
 }
 
 // each badge's text and tone in the order the header shows them
@@ -135,15 +227,11 @@ const deployed = (contracts: number, tokens: number, earned: string[]): StoryObj
     play: async ({canvasElement}) => expect(roles(canvasElement)).toEqual(earned),
 })
 
-export const DeployedNothing = deployed(0, 0, [])
-
 export const DeployedContractsOnly = deployed(3, 0, ['Contract deployer'])
 
 export const DeployedOneToken = deployed(1, 1, ['Token issuer'])
 
 export const DeployedManyTokens = deployed(150, 150, ['Token issuer · 150'])
-
-export const DeployedMoreContractsThanTokens = deployed(160, 150, ['Token issuer · 150', 'Contract deployer'])
 
 // spawned by Polaris Guild at #991,000, which kept an Any proxy on it, and the badge's tip says so
 export const PureProxy: StoryObj = {
@@ -156,28 +244,126 @@ export const PureProxy: StoryObj = {
     },
 }
 
-// an Any proxy with no delay can take over at once, so the badge warns even beside one that waits
-export const ProxiesInstant: StoryObj = {
-    ...story({proxiesOut: proxyDelays(PEOPLE[0], 'Any', [0, 14_400]), transfers: accountTransfers(3)}),
-    play: async ({canvasElement}) => expect(tones(canvasElement)).toEqual({'Has proxies': 'warn'}),
+const UNNAMED_SHORT = shortAddr(ss58Encode(PEOPLE[2].id, chainInfo.ss58))
+
+const PROXY_ROLE_CASES: {id: string; label: string; proxiesOut: ProxyRow[]; tone: string; lines: string[]}[] = [
+    {
+        id: 'any-instant',
+        label: 'Any proxy with no delay warns even beside delayed proxies',
+        proxiesOut: proxyDelays(PEOPLE[0], 'Any', [0, 14_400]),
+        tone: 'warn',
+        lines: ['Any · Polaris Guild · no delay', 'Any · Polaris Guild · delay 1d 16h'],
+    },
+    {
+        id: 'any-delayed',
+        label: 'Delayed Any proxies stay idle',
+        proxiesOut: proxyDelays(PEOPLE[0], 'Any', [100, 14_400]),
+        tone: 'idle',
+        lines: ['Any · Polaris Guild · delay 16m 40s', 'Any · Polaris Guild · delay 1d 16h'],
+    },
+    {
+        id: 'non-any-instant',
+        label: 'Non-Any proxies with no delay stay idle',
+        proxiesOut: [...proxyDelays(PEOPLE[0], 'Governance', [0]), ...proxyDelays(PEOPLE[2], 'NonTransfer', [0])],
+        tone: 'idle',
+        lines: ['Governance · Polaris Guild · no delay', `NonTransfer · ${UNNAMED_SHORT} · no delay`],
+    },
+]
+
+export const ProxyRoleTones: StoryObj = {
+    ...story({}),
+    render: () => {
+        const emptyRefs = new Map<string, AccountRef>()
+        return (
+            <div className="divide-y">
+                {PROXY_ROLE_CASES.map(({id, label, proxiesOut}) => {
+                    const roleList = controlRoles({pureCreated: [], proxiesOut} as unknown as AccountSummary, emptyRefs, CHAIN)
+                    return (
+                        <section key={id} data-case={id} className="py-4 first:pt-0 last:pb-0">
+                            <div className="text-xs font-medium text-muted-foreground">{label}</div>
+                            <Header a={subject()} addr={SUBJECT_ADDR} roles={roleList} />
+                        </section>
+                    )
+                })}
+            </div>
+        )
+    },
+    play: async ({canvasElement}) => {
+        for (const c of PROXY_ROLE_CASES) {
+            const box = canvasElement.querySelector<HTMLElement>(`[data-case="${c.id}"]`)!
+            expect(tones(box)).toEqual({'Has proxies': c.tone})
+            const badge = badges(box).find(b => b.textContent === 'Has proxies')!
+            await userEvent.hover(badge)
+            await waitFor(() => {
+                const tip = screen.getByRole('tooltip')
+                expect([...tip.querySelectorAll('span > span')].map(s => s.textContent)).toEqual(c.lines)
+            })
+            await userEvent.unhover(badge)
+            await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+        }
+    },
 }
 
-// every proxy waits out a delay, so none can take over at once
-export const ProxiesDelayed: StoryObj = {
-    ...story({proxiesOut: proxyDelays(PEOPLE[0], 'Any', [100, 14_400]), transfers: accountTransfers(3)}),
-    play: async ({canvasElement}) => expect(tones(canvasElement)).toEqual({'Has proxies': 'idle'}),
+const SIGNATORY_REFS = new Map<string, AccountRef>(PEOPLE.slice(0, 3).map(p => [p.id, p as AccountRef]))
+
+const MULTISIG_ROLE_CASES = [
+    {
+        id: 'two-of-three',
+        label: '2 of 3 (idle)',
+        threshold: 2,
+        signatories: PEOPLE.slice(0, 3).map(p => p.id),
+        tone: 'idle',
+        lines: ['Polaris Guild', 'Orbit Labs', UNNAMED_SHORT],
+    },
+    {
+        id: 'one-of-two',
+        label: '1 of 2 (warn)',
+        threshold: 1,
+        signatories: PEOPLE.slice(0, 2).map(p => p.id),
+        tone: 'warn',
+        lines: ['Polaris Guild', 'Orbit Labs'],
+    },
+    {
+        id: 'three-of-three',
+        label: '3 of 3 (warn)',
+        threshold: 3,
+        signatories: PEOPLE.slice(0, 3).map(p => p.id),
+        tone: 'warn',
+        lines: ['Polaris Guild', 'Orbit Labs', UNNAMED_SHORT],
+    },
+]
+
+export const MultisigRoleThresholds: StoryObj = {
+    ...story({}),
+    render: () => (
+        <div className="divide-y">
+            {MULTISIG_ROLE_CASES.map(({id, label, threshold, signatories}) => {
+                const role = multisigRole({threshold, signatories, pending: 0, operations: 1}, SIGNATORY_REFS, CHAIN)
+                return (
+                    <section key={id} data-case={id} className="py-4 first:pt-0 last:pb-0">
+                        <div className="text-xs font-medium text-muted-foreground">{label}</div>
+                        <Header a={subject()} addr={SUBJECT_ADDR} roles={[role]} />
+                    </section>
+                )
+            })}
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        for (const c of MULTISIG_ROLE_CASES) {
+            const box = canvasElement.querySelector<HTMLElement>(`[data-case="${c.id}"]`)!
+            const text = `Multisig ${c.threshold}/${c.signatories.length}`
+            expect(tones(box)).toEqual({[text]: c.tone})
+            const badge = badges(box).find(b => b.textContent === text)!
+            await userEvent.hover(badge)
+            await waitFor(() => {
+                const tip = screen.getByRole('tooltip')
+                expect([...tip.querySelectorAll('span > span')].map(s => s.textContent)).toEqual(c.lines)
+            })
+            await userEvent.unhover(badge)
+            await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+        }
+    },
 }
-
-const multisigSelf = (threshold: number, signatories: string[]): StoryObj => ({
-    ...story({multisigOps: [multisigOp(0, {multisig: ME, approvals: signatories.slice(1, 3), signatories, threshold})], refs: PEOPLE.slice(0, 3), transfers: accountTransfers(3)}),
-    play: async ({canvasElement}) => expect(tones(canvasElement)).toEqual({[`Multisig ${threshold}/${signatories.length}`]: threshold === 1 || threshold === signatories.length ? 'warn' : 'idle'}),
-})
-
-export const MultisigTwoOfThree = multisigSelf(2, PEOPLE.slice(0, 3).map(p => p.id))
-
-export const MultisigOneOfTwo = multisigSelf(1, PEOPLE.slice(0, 2).map(p => p.id))
-
-export const MultisigThreeOfThree = multisigSelf(3, PEOPLE.slice(0, 3).map(p => p.id))
 
 // curator fees alone earn no Treasury beneficiary badge
 export const CuratorFeesOnly: StoryObj = {

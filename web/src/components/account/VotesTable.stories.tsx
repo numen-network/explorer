@@ -4,11 +4,11 @@ import {Card} from '@/components/ui/card'
 import type {AccountVoteRow} from '@/lib/gql'
 import {voteEntry, type CountedDelegation} from '@/lib/voteEntry'
 import {account, HEAD, numn, PEOPLE, person, weigh} from '../../../../mock/fixtures.js'
-import {CHAIN, SUBJECT, vote, voteRows} from '../../../../mock/fixtures/accounts.js'
+import {CHAIN, poll, SUBJECT, vote, voteRows} from '../../../../mock/fixtures/accounts.js'
 import {columnTexts} from '../../../.storybook/fit'
 import {VotesTable} from './VotesTable'
 
-const meta = {title: 'Pages/Account/Governance | Direct votes'} satisfies Meta
+const meta = {title: 'Pages/Account/Governance | Votes'} satisfies Meta
 export default meta
 type Story = StoryObj<typeof meta>
 
@@ -31,18 +31,27 @@ const table = (rows: AccountVoteRow[], delegations: Record<number, CountedDelega
     )
 }
 
-const expand = (index: number) => async ({canvasElement, userEvent}: {canvasElement: HTMLElement; userEvent: {click: (el: Element) => Promise<void>}}) => {
-    const row = within(canvasElement).getByRole('link', {name: new RegExp(`^#${index}\\b`)}).closest('tr')!
-    await userEvent.click(within(row).getByRole('button', {name: 'expand'}))
+const rowOf = (root: HTMLElement, index: number) => within(root).getByRole('link', {name: new RegExp(`^#${index}\\b`)}).closest('tr')!
+
+const expand = async (root: HTMLElement, userEvent: {click: (el: Element) => Promise<void>}, index: number) => {
+    await userEvent.click(within(rowOf(root, index)).getByRole('button', {name: 'expand'}))
+    return rowOf(root, index).nextElementSibling as HTMLElement
 }
 
 const EVERY_KIND_DELEGATIONS = {6: [counted(1, 'Locked3x', 1_500)], 10: [counted(2, 'Locked2x', 3_000), counted(3, 'Locked4x', 1_500)]}
 
-export const Empty: Story = {render: () => table([])}
+const EVERY_KIND_ROWS = voteRows().map(v => (v.referendum.index === 0 ? {...v, lockedUntil: HEAD} : v.referendum.index === 3 ? {...v, lockedUntil: HEAD + 1} : v))
 
-// aye, nay, split and abstain, every conviction, each phase a referendum ends in, #6 and #10 counting delegations, one untitled and one removed
-export const EveryKind: Story = {
-    render: () => table(voteRows(), EVERY_KIND_DELEGATIONS),
+export const VotesTableEmpty: Story = {
+    render: () => table([]),
+    play: async ({canvasElement}) => expect(canvasElement.querySelector('tbody td')!.textContent).toBe('None'),
+}
+
+// aye, nay, split and abstain, every conviction, each phase a referendum ends in,
+// #6 and #10 counting delegations, exact unlock boundaries at HEAD and HEAD + 1,
+// one untitled and one removed
+export const VotesTableEveryKind: Story = {
+    render: () => table(EVERY_KIND_ROWS, EVERY_KIND_DELEGATIONS),
     play: async ({canvasElement}) => {
         expect(columnTexts(canvasElement, 'Referendum')).toEqual([
             '#6 · Fund the Q4 explorer roadmap',
@@ -83,16 +92,17 @@ export const EveryKind: Story = {
             '15K NUMN',
             '3,250 NUMN',
         ])
-        // an ongoing vote has no unlock yet, #1's 6x lock runs months past the head, the removed #8 is freed and the rest wait for an unlock
+        // ongoing rows show —, #0 at lockedUntil === HEAD is Unlockable while #3 at HEAD + 1 counts down in 10s,
+        // #1 runs months past the head and #8 was unlocked
         expect(columnTexts(canvasElement, 'Unlocks')).toEqual([
             '—',
             '—',
             '#940,560 · Unlockable',
             '#2,478,720 · in 5mo 21d',
-            '#588,640 · Unlockable',
+            '#1,000,000 · Unlockable',
             '#520,960 · Unlockable',
             '#652,000 · Unlockable',
-            '#820,960 · Unlockable',
+            '#1,000,001 · in 10s',
             '#790,000 · Unlockable',
             '#996,000 · Unlocked',
         ])
@@ -102,32 +112,50 @@ export const EveryKind: Story = {
     },
 }
 
-export const ExpandedWithoutDelegators: Story = {
-    render: () => table(voteRows(), EVERY_KIND_DELEGATIONS),
-    play: async ctx => {
-        await expand(3)(ctx)
-        await expect(within(ctx.canvasElement).getByText('Direct votes')).toBeInTheDocument()
-        expect(within(ctx.canvasElement).queryByText('Delegation list')).toBeNull()
-    },
+// VoteDetail across every delegator-count regime: 0, 2, exact inline cap (10), cap + 1 (11 singular), and 12 (plural)
+const EXPANDED_ROWS = [
+    vote(0, {referendum: poll(3, 'TimedOut', 820_960)}),
+    vote(1, {conviction: 'Locked3x', referendum: poll(10, 'Approved', 698_640)}),
+    vote(2, {referendum: poll(6, 'Ongoing', null)}),
+    vote(3, {referendum: poll(0, 'Approved', 588_640)}),
+    vote(4, {referendum: poll(1, 'Rejected', 543_360)}),
+]
+
+const EXPANDED_DELEGATIONS: Record<number, CountedDelegation[]> = {
+    10: [counted(2, 'Locked2x', 3_000), counted(3, 'Locked4x', 1_500)],
+    6: Array.from({length: 10}, (_, i) => unnamed(i, 10_000 - i * 500)),
+    0: Array.from({length: 11}, (_, i) => unnamed(20 + i, 11_000 - i * 500)),
+    1: Array.from({length: 12}, (_, i) => unnamed(40 + i, 12_000 - i * 500)),
 }
 
-// #10 at 3x carries two delegations, 3,000 at 2x and 1,500 at 4x
-export const ExpandedWithDelegators: Story = {
-    render: () => table(voteRows(), EVERY_KIND_DELEGATIONS),
-    play: async ctx => {
-        await expand(10)(ctx)
-        const list = within(ctx.canvasElement).getByText('Delegation list').parentElement!
-        expect(columnTexts(list, 'Capital')).toEqual(['3,000 NUMN 2x', '1,500 NUMN 4x'])
-        expect(columnTexts(list, 'Votes')).toEqual(['6,000 NUMN', '6,000 NUMN'])
-    },
-}
+export const VotesTableExpanded: Story = {
+    render: () => table(EXPANDED_ROWS, EXPANDED_DELEGATIONS),
+    play: async ({canvasElement, userEvent}) => {
+        const nonePanel = await expand(canvasElement, userEvent, 3)
+        expect(within(nonePanel).getByText('Direct votes')).toBeInTheDocument()
+        expect(within(nonePanel).queryByText('Delegation list')).toBeNull()
 
-// twelve delegations list the biggest ten, the other two wait on the account's Delegators tab
-export const ExpandedOverInlineLimit: Story = {
-    render: () => table([vote(0)], {6: Array.from({length: 12}, (_, i) => unnamed(i, 12_000 - i * 500))}),
-    play: async ctx => {
-        await expand(6)(ctx)
-        const more = within(ctx.canvasElement).getByRole('link', {name: /2 more delegators on the account page/})
-        expect(more.getAttribute('href')).toBe(MORE)
+        const twoPanel = await expand(canvasElement, userEvent, 10)
+        const twoList = within(twoPanel).getByText('Delegation list').parentElement!
+        expect(columnTexts(twoList, 'Capital')).toEqual(['3,000 NUMN 2x', '1,500 NUMN 4x'])
+        expect(columnTexts(twoList, 'Votes')).toEqual(['6,000 NUMN', '6,000 NUMN'])
+        expect(within(twoPanel).queryByRole('link', {name: /more delegator/})).toBeNull()
+
+        const capPanel = await expand(canvasElement, userEvent, 6)
+        const capList = within(capPanel).getByText('Delegation list').parentElement!
+        expect(columnTexts(capList, 'Delegator')).toHaveLength(10)
+        expect(within(capPanel).queryByRole('link', {name: /more delegator/})).toBeNull()
+
+        const singularPanel = await expand(canvasElement, userEvent, 0)
+        const singularList = within(singularPanel).getByText('Delegation list').parentElement!
+        expect(columnTexts(singularList, 'Delegator')).toHaveLength(10)
+        const singularMore = within(singularPanel).getByRole('link', {name: /^1 more delegator on the account page/})
+        expect(singularMore.getAttribute('href')).toBe(MORE)
+
+        const pluralPanel = await expand(canvasElement, userEvent, 1)
+        const pluralList = within(pluralPanel).getByText('Delegation list').parentElement!
+        expect(columnTexts(pluralList, 'Delegator')).toHaveLength(10)
+        const pluralMore = within(pluralPanel).getByRole('link', {name: /^2 more delegators on the account page/})
+        expect(pluralMore.getAttribute('href')).toBe(MORE)
     },
 }

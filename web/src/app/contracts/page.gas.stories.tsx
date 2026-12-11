@@ -3,7 +3,7 @@ import {expect} from 'storybook/test'
 import {WTMR} from '../../../../mock/fixtures/evm.js'
 import {numn} from '../../../../mock/fixtures.js'
 import {columnTexts, expectFits, expectPagersFit} from '../../../.storybook/fit'
-import {pageMeta} from '../../../.storybook/page'
+import {lastPage, pageMeta} from '../../../.storybook/page'
 import ContractsPage from './page'
 import {
     allTimeStory,
@@ -26,6 +26,17 @@ export const Empty: StoryObj = {
     play: async ({canvas}) => {
         await expect(canvas.getByText('No contract gas used in this window.')).toBeVisible()
         await expect(canvas.getByText('window boundaries are UTC days')).toBeVisible()
+    },
+}
+
+export const AllTimeEmpty: StoryObj = {
+    ...allTimeStory([], {searchParams: {tab: 'gas', w: 'all'}}),
+    play: async ({canvas, canvasElement}) => {
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+        await expect(canvasElement.querySelector('nav[aria-label="Window"] [aria-current="page"]')?.textContent).toBe('All')
+        await expect(canvas.getByText('No contract gas used yet.')).toBeVisible()
+        expect(canvas.queryByText('Top Contracts by Gas Used')).toBeNull()
+        expect(canvas.queryByText('window boundaries are UTC days')).toBeNull()
     },
 }
 
@@ -86,10 +97,53 @@ const ALL_GAS = [
 ]
 
 export const AllTime: StoryObj = {
-    ...allTimeStory(ALL_GAS, {total: 18, searchParams: {tab: 'gas', w: 'all'}}),
+    ...allTimeStory(ALL_GAS, {total: 24, searchParams: {tab: 'gas', w: 'all'}}),
     play: async ({canvas, canvasElement}) => {
         await expect(canvasElement.querySelector('nav[aria-label="Window"] [aria-current="page"]')?.textContent).toBe('All')
         await expect(canvas.queryByText('window boundaries are UTC days')).not.toBeInTheDocument()
         await expect(canvas.getByText('All other contracts')).toBeVisible()
+        expectPagersFit(canvasElement)
+    },
+}
+
+const PAGED_GAS = [
+    ...ALL_GAS,
+    ...Array.from({length: 18}, (_, i) =>
+        contractAllRow(plainContract(10 + i), {calls: 90 - i * 4, callers: 8, gasUsed: String((20 - i) * 200_000), fees: numn(1)})
+    ),
+]
+
+export const LastPage: StoryObj = {
+    ...allTimeStory(PAGED_GAS, {
+        total: PAGED_GAS.length,
+        cumContractCallGas: '412500000',
+        searchParams: {tab: 'gas', w: 'all', page: lastPage(PAGED_GAS.length)},
+    }),
+    play: async ({canvas, canvasElement}) => {
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const table = cards.at(-1)!
+        expectFits(...cards)
+        expectPagersFit(canvasElement)
+        expect(columnTexts(table, '#')).toEqual(['21', '22', '23', '24'])
+        expect(columnTexts(table, 'Gas Used')).toEqual(['1,200,000', '1,000,000', '800,000', '600,000'])
+        await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')
+    },
+}
+
+export const ExtremeNumbers: StoryObj = {
+    ...windowStory(
+        [
+            contractDay(HYPERLANE_BRIDGE, '2026-11-20', {calls: 100, callers: 10, gasUsed: '999999999999', fees: numn(50)}),
+            contractDay(plainContract(1), '2026-11-20', {calls: 1, callers: 1, gasUsed: '21000', fees: numn(0.01)}),
+        ],
+        [...callerDays(HYPERLANE_BRIDGE, '2026-11-20', [1, 2]), ...callerDays(plainContract(1), '2026-11-20', [3])],
+        {tab: 'gas'}
+    ),
+    play: async ({canvasElement}) => {
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const [, table] = cards.slice(-2)
+        expectFits(...cards)
+        expect(columnTexts(table, 'Gas Used')).toEqual(['999,999,999,999', '21,000'])
+        expect(columnTexts(table, 'Percentage')).toEqual(['99.99%', '<0.01%'])
     },
 }

@@ -3,6 +3,7 @@ import {expect} from 'storybook/test'
 import {Card} from '@/components/ui/card'
 import type {MembershipRow} from '@/lib/gql'
 import {CHAIN, membership, memberships} from '../../../../mock/fixtures/accounts.js'
+import {columnTexts} from '../../../.storybook/fit'
 import {MembershipTable} from './MembershipTable'
 
 const meta = {title: 'Pages/Account/Multisig | As a multisig signatory'} satisfies Meta
@@ -15,7 +16,10 @@ const table = (rows: MembershipRow[]) => (
     </Card>
 )
 
-export const MembershipsEmpty: Story = {render: () => table([])}
+export const MembershipsEmpty: Story = {
+    render: () => table([]),
+    play: ({canvas}) => expect(canvas.getByText('None')).toBeVisible(),
+}
 
 export const MembershipsOne: Story = {
     render: () => table([membership(0)]),
@@ -26,4 +30,10 @@ export const MembershipsOne: Story = {
 }
 
 // thresholds of two and three, nothing pending on every third
-export const MembershipsMany: Story = {render: () => table(memberships(6))}
+export const MembershipsMany: Story = {
+    render: () => table(memberships(6)),
+    play: ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Signatories')).toEqual(['2 of 3', '3 of 3', '2 of 3', '3 of 3', '2 of 3', '3 of 3'])
+        expect(columnTexts(canvasElement, 'Pending')).toEqual(['0', '1', '2', '0', '1', '2'])
+    },
+}

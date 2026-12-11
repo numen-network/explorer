@@ -26,8 +26,10 @@ export const EveryTab: StoryObj = {
 }
 
 export const ExecutedActive: StoryObj = {
-    ...schedulerStory({scheduled, executed, searchParams: {tab: 'executed'}}),
+    ...schedulerStory({scheduled, executed, searchParams: {tab: 'executed', status: 'Failed'}}),
     play: async ({canvas}) => {
-        expect(within(canvas.getByRole('navigation', {name: 'Scheduler'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Executed/)
+        const nav = canvas.getByRole('navigation', {name: 'Scheduler'})
+        expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Executed/)
+        expect(['scheduled', 'executed'].map(slug => tabCount(nav, slug))).toEqual(['3', '4'])
     },
 }

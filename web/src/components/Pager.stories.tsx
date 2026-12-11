@@ -1,10 +1,11 @@
 import {useState} from 'react'
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect, waitFor, within} from 'storybook/test'
+import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
+import {expect, fireEvent, screen, waitFor, within} from 'storybook/test'
 import {Card} from '@/components/ui/card'
 import {fmtInt} from '@/lib/format'
-import {MAX_LIST_ROWS} from '@/lib/paging'
-import {all, expectPagersFit} from '../../.storybook/fit'
+import {MAX_LIST_ROWS, PAGE_SIZES} from '@/lib/paging'
+import {expectPagersFit} from '../../.storybook/fit'
 import Pager from './Pager'
 
 const at = (page: number, size = 20) => ({page, size, offset: (page - 1) * size})
@@ -26,112 +27,188 @@ const meta = {
     args: {paging: at(1), total: 1_000, maxRows: Infinity, href: '/blocks'},
     // the list it pages sits right above it, the way every list page lays them out
     decorators: [
-        (Story, {args}) => (
-            <>
-                <Card size="flush" className="px-5 py-4 text-sm text-muted-foreground">
-                    {fmtInt(args.total)} rows
-                </Card>
+        (Story, {args, parameters}) =>
+            parameters.sheet ? (
                 <Story />
-            </>
-        ),
+            ) : (
+                <>
+                    <Card size="flush" className="px-5 py-4 text-sm text-muted-foreground">
+                        {fmtInt(args.total)} rows
+                    </Card>
+                    <Story />
+                </>
+            ),
     ],
 } satisfies Meta<typeof Pager>
 export default meta
 type Story = StoryObj<typeof meta>
-type Play = NonNullable<Story['play']>
 
 const pagerIn = (root: HTMLElement) => within(within(root).getByRole('navigation', {name: 'pagination'}))
 
-const padded: Play = async ({canvasElement}) => paddingKept(canvasElement)
-
 // the page marked current, previous off only on the first page and next only on the last
-const opens =
-    (page: number, last: number): Play =>
-    async ({canvasElement}) => {
-        const nav = pagerIn(canvasElement)
-        await expect(nav.getByRole('link', {current: 'page'})).toHaveTextContent(new RegExp(`^${page}$`))
-        await expect(nav.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', String(page === 1))
-        await expect(nav.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', String(page === last))
-    }
+async function checkOpens(root: HTMLElement, page: number, last: number) {
+    const nav = pagerIn(root)
+    await expect(nav.getByRole('link', {current: 'page'})).toHaveTextContent(new RegExp(`^${page}$`))
+    await expect(nav.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', String(page === 1))
+    await expect(nav.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', String(page === last))
+}
 
-// the size picked, and the last page it leaves the thousand rows
-const pagedBy =
-    (size: number): Play =>
-    async ({canvasElement}) => {
-        const nav = pagerIn(canvasElement)
-        await expect(nav.getByRole('combobox', {name: 'Rows per page'})).toHaveTextContent(`${size} / page`)
-        await expect(nav.getByRole('link', {name: `last page, page ${1_000 / size}`})).toBeVisible()
-    }
+// a list of one page still shows the whole pager, page 1 current and both arrows off
+async function checkOnePage(root: HTMLElement) {
+    const nav = pagerIn(root)
+    const pages = nav.getAllByRole('link', {name: /page \d+$/})
+    await expect(pages.map(p => p.textContent)).toEqual(['1'])
+    await expect(pages[0]).toHaveAttribute('aria-current', 'page')
+    for (const name of [/previous/i, /next/i]) await expect(nav.getByRole('link', {name})).toHaveAttribute('aria-disabled', 'true')
+    await expect(nav.getByRole('combobox', {name: 'Rows per page'})).toBeVisible()
+    await expect(nav.getByLabelText('Go to page')).toBeVisible()
+}
 
-// the first, middle and last page of a page count
-const lengths = (pages: number): Story => ({
-    args: {total: pages * 20},
+const POSITIONS = [
+    ['First page', 1],
+    ['Second page', 2],
+    ['Middle page', 25],
+    ['Last page', 50],
+] as const
+
+export const PagePositions: Story = {
+    parameters: {sheet: true},
     render: args => (
-        <>
-            {[1, Math.ceil(pages / 2), pages].map(page => (
-                <Pager key={page} {...args} paging={at(page)} />
+        <div className="space-y-4">
+            {POSITIONS.map(([label, page]) => (
+                <div key={page} data-page={page}>
+                    <div className="text-xs font-medium text-muted-foreground">{label}</div>
+                    <Pager {...args} paging={at(page)} />
+                </div>
             ))}
-        </>
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        for (const [, page] of POSITIONS) {
+            await checkOpens(canvasElement.querySelector<HTMLElement>(`[data-page="${page}"]`)!, page, 50)
+        }
+        expectPagersFit(canvasElement)
+    },
+}
+
+export const LowTotalBoundaries: Story = {
+    parameters: {sheet: true},
+    render: args => (
+        <div className="space-y-4">
+            <div data-case="empty">
+                <div className="text-xs font-medium text-muted-foreground">Empty (0 rows)</div>
+                <Pager {...args} total={0} paging={at(1, 20)} />
+            </div>
+            <div data-case="smallest">
+                <div className="text-xs font-medium text-muted-foreground">Exact smallest page (10 rows, 10 / page)</div>
+                <Pager {...args} total={10} paging={at(1, 10)} />
+            </div>
+            <div data-case="single">
+                <div className="text-xs font-medium text-muted-foreground">Single page (15 rows, 20 / page)</div>
+                <Pager {...args} total={15} paging={at(1, 20)} />
+            </div>
+            <div data-case="two">
+                <div className="text-xs font-medium text-muted-foreground">Two pages (11 rows, 10 / page)</div>
+                <Pager {...args} total={11} paging={at(2, 10)} />
+            </div>
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        await checkOnePage(canvasElement.querySelector<HTMLElement>('[data-case="empty"]')!)
+        const smallest = canvasElement.querySelector<HTMLElement>('[data-case="smallest"]')!
+        await checkOnePage(smallest)
+        await expect(pagerIn(smallest).getByRole('combobox', {name: 'Rows per page'})).toHaveTextContent('10 / page')
+        await checkOnePage(canvasElement.querySelector<HTMLElement>('[data-case="single"]')!)
+
+        const two = canvasElement.querySelector<HTMLElement>('[data-case="two"]')!
+        await expect(pagerIn(two).getAllByRole('link', {name: /page \d+$/}).map(link => link.textContent)).toEqual(['1', '2'])
+        await checkOpens(two, 2, 2)
+        await expect(pagerIn(two).getByRole('combobox', {name: 'Rows per page'})).toHaveTextContent('10 / page')
+        expectPagersFit(canvasElement)
+    },
+}
+
+export const PageSizes: Story = {
+    parameters: {sheet: true},
+    render: args => (
+        <div className="space-y-4">
+            {PAGE_SIZES.map(size => (
+                <div key={size} data-size={size}>
+                    <div className="text-xs font-medium text-muted-foreground">{size} / page</div>
+                    <Pager {...args} paging={at(3, size)} />
+                </div>
+            ))}
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        for (const size of PAGE_SIZES) {
+            const nav = pagerIn(canvasElement.querySelector<HTMLElement>(`[data-size="${size}"]`)!)
+            await expect(nav.getByRole('combobox', {name: 'Rows per page'})).toHaveTextContent(`${size} / page`)
+            await expect(nav.getByRole('link', {name: `last page, page ${1_000 / size}`})).toBeVisible()
+        }
+        expectPagersFit(canvasElement)
+    },
+}
+
+const DIGIT_GROUPS = [9, 99, 999, 9_999, 99_999, 999_999, 9_999_999]
+
+export const DigitLengths: Story = {
+    parameters: {sheet: true},
+    render: args => (
+        <div className="space-y-6">
+            {DIGIT_GROUPS.map(pages => {
+                const digits = String(pages).length
+                return (
+                    <div key={pages} data-digits={digits}>
+                        <div className="text-xs font-medium text-muted-foreground">
+                            {digits} {digits === 1 ? 'digit' : 'digits'} ({fmtInt(pages)} pages)
+                        </div>
+                        {[1, Math.ceil(pages / 2), pages].map(page => (
+                            <div key={page} data-page={page}>
+                                <Pager {...args} total={pages * 20} paging={at(page)} />
+                            </div>
+                        ))}
+                    </div>
+                )
+            })}
+            <div data-digits="3-4">
+                <div className="text-xs font-medium text-muted-foreground">3 and 4 digits (page 999 of 1,050)</div>
+                <Pager {...args} total={21_000} paging={at(999)} />
+            </div>
+        </div>
     ),
     play: async ({canvasElement}) => {
         await paddingKept(canvasElement)
         expectPagersFit(canvasElement)
+        await checkOpens(canvasElement.querySelector<HTMLElement>('[data-digits="5"] [data-page="99999"]')!, 99_999, 99_999)
+        await checkOpens(canvasElement.querySelector<HTMLElement>('[data-digits="7"] [data-page="9999999"]')!, 9_999_999, 9_999_999)
     },
-})
-
-export const FirstPage: Story = {play: opens(1, 50)}
-
-export const SecondPage: Story = {args: {paging: at(2)}, play: opens(2, 50)}
-
-export const MiddlePage: Story = {args: {paging: at(25)}, play: opens(25, 50)}
-
-export const LastPage: Story = {args: {paging: at(50)}, play: opens(50, 50)}
-
-// a list of one page still shows the whole pager, page 1 current and both arrows off
-async function onePage({canvasElement}: {canvasElement: HTMLElement}) {
-    const nav = within(canvasElement).getByRole('navigation')
-    const pages = within(nav).getAllByRole('link', {name: /page \d+$/})
-    await expect(pages.map(p => p.textContent)).toEqual(['1'])
-    await expect(pages[0]).toHaveAttribute('aria-current', 'page')
-    for (const name of [/previous/i, /next/i]) await expect(within(nav).getByRole('link', {name})).toHaveAttribute('aria-disabled', 'true')
-    await expect(within(nav).getByRole('combobox', {name: 'Rows per page'})).toBeVisible()
-    await expect(within(nav).getByLabelText('Go to page')).toBeVisible()
 }
-
-export const SinglePage: Story = {args: {total: 15}, play: onePage}
-
-// ten rows fill one page of the smallest size exactly
-export const FitsSmallestPage: Story = {
-    args: {paging: at(1, 10), total: 10},
-    play: all(onePage, async ({canvasElement}) => expect(pagerIn(canvasElement).getByRole('combobox', {name: 'Rows per page'})).toHaveTextContent('10 / page')),
-}
-
-export const Empty: Story = {args: {total: 0}, play: onePage}
-
-export const TwoPages: Story = {
-    args: {paging: at(2, 10), total: 11},
-    play: async ({canvasElement}) => expect(pagerIn(canvasElement).getAllByRole('link', {name: /page \d+$/}).map(link => link.textContent)).toEqual(['1', '2']),
-}
-
-export const PageSize10: Story = {args: {paging: at(3, 10)}, play: pagedBy(10)}
-
-export const PageSize50: Story = {args: {paging: at(3, 50)}, play: pagedBy(50)}
-
-export const PageSize100: Story = {args: {paging: at(3, 100)}, play: pagedBy(100)}
-
-export const ThreeAndFourDigits: Story = {args: {paging: at(999), total: 21_000}, play: padded}
-
-export const HugeTotal: Story = {args: {paging: at(41_666), total: 1_000_000}, play: padded}
-
-export const HugeTotalLastPage: Story = {args: {paging: at(50_000), total: 1_000_000}, play: all(opens(50_000, 50_000), padded)}
 
 export const Capped: Story = {
-    args: {paging: at(1), total: 100_000, maxRows: MAX_LIST_ROWS, href: '/extrinsics'},
+    parameters: {sheet: true},
+    render: () => (
+        <div className="space-y-4">
+            <div data-case="at-cap">
+                <div className="text-xs font-medium text-muted-foreground">At cap ({fmtInt(MAX_LIST_ROWS)} rows)</div>
+                <Pager paging={at(1)} total={MAX_LIST_ROWS} maxRows={MAX_LIST_ROWS} href="/extrinsics" />
+            </div>
+            <div data-case="over-cap">
+                <div className="text-xs font-medium text-muted-foreground">Over cap ({fmtInt(MAX_LIST_ROWS + 1)} rows)</div>
+                <Pager paging={at(1)} total={MAX_LIST_ROWS + 1} maxRows={MAX_LIST_ROWS} href="/extrinsics" />
+            </div>
+        </div>
+    ),
     play: async ({canvasElement}) => {
-        const nav = pagerIn(canvasElement)
-        await expect(nav.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
-        await expect(nav.getByText('Latest 10,000')).toBeVisible()
-        for (const link of nav.getAllByRole('link')) await expect(link).toHaveAttribute('rel', 'nofollow')
+        const atCap = pagerIn(canvasElement.querySelector<HTMLElement>('[data-case="at-cap"]')!)
+        await expect(atCap.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
+        expect(atCap.queryByText('Latest 10,000')).toBeNull()
+        for (const link of atCap.getAllByRole('link')) await expect(link).toHaveAttribute('rel', 'nofollow')
+
+        const overCap = pagerIn(canvasElement.querySelector<HTMLElement>('[data-case="over-cap"]')!)
+        await expect(overCap.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
+        await expect(overCap.getByText('Latest 10,000')).toBeVisible()
+        for (const link of overCap.getAllByRole('link')) await expect(link).toHaveAttribute('rel', 'nofollow')
         expectPagersFit(canvasElement)
     },
 }
@@ -139,39 +216,105 @@ export const Capped: Story = {
 export const PageSizeMenuOpen: Story = {
     play: async ({canvas, userEvent}) => {
         await userEvent.click(canvas.getByRole('combobox', {name: 'Rows per page'}))
-        await waitFor(() => expect(document.querySelectorAll('[role="option"]')).toHaveLength(4))
+        await waitFor(() => {
+            const options = [...document.querySelectorAll('[role="option"]')]
+            expect(options.map(option => option.textContent)).toEqual(PAGE_SIZES.map(n => `${n} / page`))
+        })
     },
 }
 
 export const JumpHovered: Story = {
-    args: {paging: at(25)},
-    play: async ({canvas, userEvent}) => {
-        await userEvent.hover(canvas.getByRole('link', {name: 'Next 5 pages'}))
+    parameters: {sheet: true},
+    render: args => (
+        <div className="space-y-6 pt-6">
+            <div data-case="middle">
+                <div className="text-xs font-medium text-muted-foreground">Middle page (25 of 50)</div>
+                <Pager {...args} paging={at(25)} />
+            </div>
+            <div data-case="near-start" className="max-w-xs">
+                <div className="text-xs font-medium text-muted-foreground">Near start clamped to 1 (4 of 50)</div>
+                <Pager {...args} paging={at(4)} />
+            </div>
+            <div data-case="near-end" className="max-w-xs">
+                <div className="text-xs font-medium text-muted-foreground">Near end clamped to 50 (47 of 50)</div>
+                <Pager {...args} paging={at(47)} />
+            </div>
+        </div>
+    ),
+    play: async ({canvasElement, userEvent}) => {
+        const middle = pagerIn(canvasElement.querySelector<HTMLElement>('[data-case="middle"]')!)
+        const prevJump = middle.getByRole('link', {name: 'Previous 5 pages'})
+        const nextJump = middle.getByRole('link', {name: 'Next 5 pages'})
+        await expect(prevJump).toHaveAttribute('href', '/blocks?page=20&size=20')
+        await expect(nextJump).toHaveAttribute('href', '/blocks?page=30&size=20')
+
+        const nearStart = pagerIn(canvasElement.querySelector<HTMLElement>('[data-case="near-start"]')!)
+        await expect(nearStart.getByRole('link', {name: 'Previous 5 pages'})).toHaveAttribute('href', '/blocks?page=1&size=20')
+        await expect(nearStart.getByRole('link', {name: 'Next 5 pages'})).toHaveAttribute('href', '/blocks?page=9&size=20')
+
+        const nearEnd = pagerIn(canvasElement.querySelector<HTMLElement>('[data-case="near-end"]')!)
+        await expect(nearEnd.getByRole('link', {name: 'Previous 5 pages'})).toHaveAttribute('href', '/blocks?page=42&size=20')
+        await expect(nearEnd.getByRole('link', {name: 'Next 5 pages'})).toHaveAttribute('href', '/blocks?page=50&size=20')
+
+        expectPagersFit(canvasElement)
+
+        await userEvent.hover(prevJump)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Previous 5 pages')
+        await userEvent.unhover(prevJump)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+        await userEvent.hover(nextJump)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Next 5 pages')
     },
 }
 
-export const GoToPageTyped: Story = {
+export const GoToPage: Story = {
     args: {paging: at(41_666), total: 1_000_000},
+    render: args => {
+        const [pg, setPg] = useState(args.paging)
+        return (
+            <div>
+                <div data-testid="goto-page" className="text-xs text-muted-foreground">
+                    page {pg.page} · size {pg.size} · offset {pg.offset}
+                </div>
+                <Pager {...args} paging={pg} onPageChange={setPg} />
+            </div>
+        )
+    },
     play: async ({canvas, userEvent}) => {
+        const status = canvas.getByTestId('goto-page')
         const input = canvas.getByRole('textbox', {name: 'Go to page'})
+
         await userEvent.type(input, '50000')
         await expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth)
+        await userEvent.keyboard('{Enter}')
+        await expect(status).toHaveTextContent('page 50000 · size 20 · offset 999980')
+        await expect(input).toHaveValue('')
+
+        await userEvent.type(input, '0{Enter}')
+        await expect(status).toHaveTextContent('page 1 · size 20 · offset 0')
+        await expect(input).toHaveValue('')
+
+        await userEvent.type(input, '2{Enter}')
+        await expect(status).toHaveTextContent('page 2 · size 20 · offset 20')
+        await expect(input).toHaveValue('')
+
+        await userEvent.type(input, '3.9{Enter}')
+        await expect(status).toHaveTextContent('page 3 · size 20 · offset 40')
+        await expect(input).toHaveValue('')
+
+        await userEvent.type(input, '-3{Enter}')
+        await expect(status).toHaveTextContent('page 1 · size 20 · offset 0')
+        await expect(input).toHaveValue('')
+
+        await userEvent.type(input, '999999{Enter}')
+        await expect(status).toHaveTextContent('page 50000 · size 20 · offset 999980')
+        await expect(input).toHaveValue('')
+
+        await userEvent.type(input, 'abc{Enter}')
+        await expect(status).toHaveTextContent('page 50000 · size 20 · offset 999980')
+        await expect(input).toHaveValue('abc')
     },
 }
-
-export const OneDigit: Story = lengths(9)
-
-export const TwoDigits: Story = lengths(99)
-
-export const ThreeDigits: Story = lengths(999)
-
-export const FourDigits: Story = lengths(9_999)
-
-export const FiveDigits: Story = lengths(99_999)
-
-export const SixDigits: Story = lengths(999_999)
-
-export const SevenDigits: Story = lengths(9_999_999)
 
 // the window follows the box the pager sits in, so a narrow box keeps only the
 // current page between the jumps even on a wide screen
@@ -206,8 +349,46 @@ export const ClientCallback: Story = {
         )
     },
     play: async ({canvas, userEvent}) => {
-        await expect(canvas.getByTestId('client-page')).toHaveTextContent('page 1 · size 20 · offset 0')
+        const status = canvas.getByTestId('client-page')
+        await expect(status).toHaveTextContent('page 1 · size 20 · offset 0')
+
+        const prev = canvas.getByRole('link', {name: 'previous page'})
+        await expect(prev).toHaveAttribute('aria-disabled', 'true')
+        fireEvent.click(prev)
+        await expect(status).toHaveTextContent('page 1 · size 20 · offset 0')
+
         await userEvent.click(canvas.getByRole('link', {name: /page 2$/}))
-        await expect(canvas.getByTestId('client-page')).toHaveTextContent('page 2 · size 20 · offset 20')
+        await expect(status).toHaveTextContent('page 2 · size 20 · offset 20')
+
+        await userEvent.click(canvas.getByRole('combobox', {name: 'Rows per page'}))
+        await userEvent.click(await screen.findByRole('option', {name: '50 / page'}))
+        await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+        await expect(status).toHaveTextContent('page 1 · size 50 · offset 0')
+
+        const next = canvas.getByRole('link', {name: 'next page'})
+        await expect(next).toHaveAttribute('aria-disabled', 'true')
+        fireEvent.click(next)
+        await expect(status).toHaveTextContent('page 1 · size 50 · offset 0')
+    },
+}
+
+export const PreservesQueryParams: Story = {
+    args: {paging: at(2, 20), total: 1_000, href: '/extrinsics?pallet=Balances&page=9&size=10'},
+    play: async ({canvasElement, userEvent}) => {
+        const router = getRouter()
+        const nav = pagerIn(canvasElement)
+        await expect(nav.getByRole('link', {name: 'previous page'})).toHaveAttribute('href', '/extrinsics?pallet=Balances&page=1&size=20')
+        await expect(nav.getByRole('link', {name: 'next page'})).toHaveAttribute('href', '/extrinsics?pallet=Balances&page=3&size=20')
+        await expect(nav.getByRole('link', {name: 'Next 5 pages'})).toHaveAttribute('href', '/extrinsics?pallet=Balances&page=7&size=20')
+        await expect(nav.getByRole('link', {name: 'last page, page 50'})).toHaveAttribute('href', '/extrinsics?pallet=Balances&page=50&size=20')
+
+        await userEvent.click(nav.getByRole('combobox', {name: 'Rows per page'}))
+        await userEvent.click(await screen.findByRole('option', {name: '50 / page'}))
+        await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+        await expect(router.push).toHaveBeenLastCalledWith('/extrinsics?pallet=Balances&page=1&size=50', {scroll: false})
+
+        const input = nav.getByRole('textbox', {name: 'Go to page'})
+        await userEvent.type(input, '7{Enter}')
+        await expect(router.push).toHaveBeenLastCalledWith('/extrinsics?pallet=Balances&page=7&size=20', {scroll: false})
     },
 }

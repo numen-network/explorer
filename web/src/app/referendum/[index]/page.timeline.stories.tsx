@@ -1,5 +1,5 @@
 import {expect, within} from 'storybook/test'
-import {numn, PEOPLE} from '../../../../../mock/fixtures.js'
+import {numn, PEOPLE, squidId} from '../../../../../mock/fixtures.js'
 import {castFromSnapshots, eventsById, proposal, snapshots, step, stepEvents} from '../../../../../mock/fixtures/governance.js'
 import type {RawStep} from '@/components/timeline'
 import {expectFits, expectTimesFit, expectWholeWords, tabPanel} from '../../../../.storybook/fit'
@@ -12,7 +12,7 @@ export default {title: 'Pages/Referendum/Timeline', ...pageMeta(ReferendumPage)}
 // an approved referendum ends at Confirmed with no Approved step. Executed
 // ticks when the dispatch went through, else reads Failed with the error
 // wrapped between whole words
-const approvedRail = (confirmed: string, enacted: string, error: string | null = null): Play => async ({canvas, canvasElement}) => {
+const approvedRail = (confirmed: string, enacted: string, error: string | null = null): Play => async ({canvasElement}) => {
     const step = async (title: string, block: string) => {
         const item = (await within(tabPanel(canvasElement, 'Referendum')).findByText(title)).closest<HTMLElement>('li')!
         await expect(within(item).getByRole('link', {name: block})).toBeInTheDocument()
@@ -31,15 +31,38 @@ const approvedRail = (confirmed: string, enacted: string, error: string | null =
     }
 }
 
-// every step's time breaks inside the card
+// same-extrinsic steps sort by EXTRINSIC_ORDER (Deciding above Decision deposit placed) and every time fits
 export const ApprovedEarly = withPlay(curatedCase(10, 'timeline'), async context => {
     await approvedRail('#698,640', '#707,280')!(context)
-    expectTimesFit(tabPanel(context.canvasElement, 'Referendum'))
+    const panel = tabPanel(context.canvasElement, 'Referendum')
+    const titles = [...panel.querySelectorAll('ol > li .font-medium')].map(el => el.textContent)
+    await expect(titles.indexOf('Deciding')).toBeGreaterThanOrEqual(0)
+    await expect(titles.indexOf('Deciding')).toBeLessThan(titles.indexOf('Decision deposit placed'))
+    expectTimesFit(panel)
 })
 
-export const Rejected = curatedCase(1, 'timeline')
+export const Rejected = withPlay(curatedCase(1, 'timeline'), async ({canvasElement}) => {
+    const rail = within(tabPanel(canvasElement, 'Referendum'))
+    const item = (await rail.findByText('Rejected')).closest<HTMLElement>('li')!
+    await expect(item.querySelector('.lucide-x')).not.toBeNull()
+    await expect(item.querySelector('.bg-destructive-soft')).not.toBeNull()
+    for (const label of ['Ayes', 'Nays', 'Support']) await expect(within(item).getByText(label)).toBeVisible()
+})
 
-export const TimedOut = curatedCase(11, 'timeline')
+export const TimedOut = withPlay(curatedCase(11, 'timeline'), async ({canvasElement}) => {
+    const rail = within(tabPanel(canvasElement, 'Referendum'))
+    const item = (await rail.findByText('Timed out')).closest<HTMLElement>('li')!
+    await expect(item.querySelector('.lucide-x')).not.toBeNull()
+    for (const label of ['Ayes', 'Nays', 'Support']) await expect(within(item).getByText(label)).toBeVisible()
+})
+
+// zero tally at TimedOut suppresses the Ayes, Nays and Support rows
+export const TimedOutWithoutVotes = withPlay(curatedCase(3, 'timeline'), async ({canvasElement}) => {
+    const rail = within(tabPanel(canvasElement, 'Referendum'))
+    const item = (await rail.findByText('Timed out')).closest<HTMLElement>('li')!
+    await expect(item.querySelector('.lucide-x')).not.toBeNull()
+    await expect(item.querySelector('dl')).toBeNull()
+})
 
 // referendum #12 enacted the cancel, so the step names it by its title
 const cancelled = curated(2)
@@ -51,6 +74,30 @@ export const Cancelled = withPlay(story(cancelled, 'timeline', {...castFromSnaps
     await expect(within(item).getByText('By')).toBeInTheDocument()
     await expect(item.querySelector('dd a[href="/referendum/12"]')).toHaveTextContent(`#12 · ${canceller.title}`)
 })
+
+// cancelled directly by a signed account rather than through a referendum
+const cancelledByAccount = {
+    ...curated(2),
+    id: '29',
+    index: 29,
+    title: 'Cancelled directly by a signed account',
+    timeline: (curated(2).timeline as RawStep[]).map(s => (s.name === 'Referenda.Cancelled' ? {event: s.event, name: s.name, block: s.block, timestamp: s.timestamp} : s)),
+}
+const cancelEventId = cancelledByAccount.timeline.find(s => s.name === 'Referenda.Cancelled')!.event
+const cancelledByAccountEvents = stepEvents(cancelledByAccount).map((e: {id: string}) =>
+    e.id === cancelEventId ? {...e, extrinsic: {id: squidId(652_000, 1)}, call: {origin: {id: PEOPLE[1].id}}} : e
+)
+
+export const CancelledByAccount = withPlay(
+    story(cancelledByAccount, 'timeline', {...castFromSnapshots(cancelledByAccount), events: eventsById(cancelledByAccountEvents)}),
+    async ({canvasElement}) => {
+        const rail = within(tabPanel(canvasElement, 'Referendum'))
+        const item = (await rail.findByText('Cancelled')).closest<HTMLElement>('li')!
+        await expect(within(item).getByText('By')).toBeInTheDocument()
+        await expect(within(item).getByText(PEOPLE[1].identityDisplay!)).toBeInTheDocument()
+        await expect(item.querySelector('a[href^="/extrinsic/"]')).not.toBeNull()
+    }
+)
 
 // the prime signs the kill. it slashes each deposit the referendum still held,
 // newest first, and each slash names who lost what inside the kill's extrinsic
@@ -70,6 +117,33 @@ const killRail = (amounts: string[]): Play => async ({canvas}) => {
 }
 
 export const Killed = withPlay(curatedCase(4, 'timeline'), killRail(['1,000 NUMN', '5 NUMN']))
+
+// killed via governance referendum, so Killed and both scheduler-dispatched DepositSlashed steps carry no extrinsic
+const killedByRef = {
+    ...curated(4),
+    id: '30',
+    index: 30,
+    title: 'Killed by another referendum via the scheduler',
+    timeline: (curated(4).timeline as RawStep[]).map(s => (s.name === 'Referenda.Killed' ? {...s, byReferendum: 15} : s)),
+}
+const killer = {index: 15, title: 'Kill referendum #30 via governance'}
+const killedNoExt = new Set(killedByRef.timeline.filter(s => s.name === 'Referenda.Killed' || s.name === 'Referenda.DepositSlashed').map(s => s.event))
+const killedByRefEvents = stepEvents(killedByRef).map((e: {id: string}) => (killedNoExt.has(e.id) ? {...e, extrinsic: null, call: null} : e))
+const killerTitles = ({where}: {where?: {index_in?: number[]}}) => (where?.index_in ? [killer] : [killedByRef])
+
+export const KilledByReferendum = withPlay(
+    story(killedByRef, 'timeline', {...castFromSnapshots(killedByRef), referendums: killerTitles, events: eventsById(killedByRefEvents)}),
+    async ({canvasElement}) => {
+        const rail = within(tabPanel(canvasElement, 'Referendum'))
+        const killStep = (await rail.findByText('Killed')).closest<HTMLElement>('li')!
+        await expect(within(killStep).getByText('By')).toBeInTheDocument()
+        await expect(killStep.querySelector('dd a[href="/referendum/15"]')).toHaveTextContent(`#15 · ${killer.title}`)
+        await expect(killStep.querySelector('a[href^="/extrinsic/"]')).toBeNull()
+        const slashes = (await rail.findAllByText('Deposit slashed')).map(el => el.closest<HTMLElement>('li')!)
+        await expect(slashes.map(step => within(step).getByText(/NUMN$/).textContent)).toEqual(['1,000 NUMN', '5 NUMN'])
+        for (const step of slashes) await expect(step.querySelector('a[href^="/extrinsic/"]')).toBeNull()
+    }
+)
 
 // killed before anyone placed the decision deposit, so the submission deposit is all it slashes
 const killedEarly = {
@@ -124,6 +198,23 @@ export const CallUnavailable = withPlay(story(unavailable, 'timeline', castFromS
     const rail = within(tabPanel(canvasElement, 'Referendum'))
     const item = (await rail.findByText('Call unavailable')).closest<HTMLElement>('li')!
     await expect(item.querySelector('.lucide-x')).not.toBeNull()
+    await expect(rail.queryByText('Executed')).toBeNull()
+})
+
+// the scheduled call exceeded block weight limits and was dropped permanently
+const overweight = {
+    ...curated(0),
+    id: '28',
+    index: 28,
+    title: 'Approved, then dropped by the scheduler as permanently overweight',
+    timeline: (curated(0).timeline as RawStep[]).map(s => (s.name === 'Scheduler.Dispatched' ? {...s, name: 'Scheduler.PermanentlyOverweight'} : s)),
+}
+
+export const PermanentlyOverweight = withPlay(story(overweight, 'timeline', castFromSnapshots(overweight)), async ({canvasElement}) => {
+    const rail = within(tabPanel(canvasElement, 'Referendum'))
+    const item = (await rail.findByText('Permanently overweight')).closest<HTMLElement>('li')!
+    await expect(item.querySelector('.lucide-x')).not.toBeNull()
+    await expect(item.querySelector('.bg-destructive-soft')).not.toBeNull()
     await expect(rail.queryByText('Executed')).toBeNull()
 })
 

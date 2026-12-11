@@ -22,28 +22,35 @@ const inExtrinsic = (rows: EventRow[]): Story => ({
     ),
 })
 
-export const RowExpandedProxyExecuted: Story = {...inExtrinsic(PROXY_EVENTS), play: opening('Proxy.ProxyExecuted')}
-
-export const RowExpandedWithoutArgs: Story = {...inExtrinsic(PROXY_EVENTS), play: opening('Utility.ItemCompleted')}
-
-export const RowExpandedTransfer: Story = {
+export const RowExpanded: Story = {
     ...inExtrinsic(PROXY_EVENTS),
     play: async context => {
-        await opening('Balances.Transfer')!(context)
         const canvas = within(context.canvasElement)
-        await expect(canvas.getByText('from')).toBeVisible()
-        await expect(canvas.getByText('amount')).toBeVisible()
-        await expect(canvas.getByRole('tab', {name: 'Table'})).toHaveAttribute('aria-selected', 'true')
-    },
-}
+        const panelOf = (name: string) => canvas.getAllByText(name)[0].closest('tr')!.nextElementSibling as HTMLElement
 
-export const RowExpandedJson: Story = {
-    ...inExtrinsic(PROXY_EVENTS),
-    play: async context => {
+        await opening('Proxy.ProxyExecuted')!(context)
+        const proxyPanel = within(panelOf('Proxy.ProxyExecuted'))
+        await expect(proxyPanel.getByText('result')).toBeVisible()
+        await expect(proxyPanel.getByText('Ok')).toBeVisible()
+        await expect(proxyPanel.getByRole('tab', {name: 'Table'})).toHaveAttribute('aria-selected', 'true')
+
+        await opening('Utility.ItemCompleted')!(context)
+        const emptyRow = panelOf('Utility.ItemCompleted')
+        const emptyPanel = within(emptyRow)
+        expect(emptyPanel.queryByRole('tab', {name: 'Table'})).toBeNull()
+        expect(emptyRow.querySelector('pre')).toBeNull()
+        await expect(emptyPanel.getByText('—')).toBeVisible()
+
         await opening('Balances.Transfer')!(context)
-        const canvas = within(context.canvasElement)
-        await userEvent.click(canvas.getByRole('tab', {name: 'JSON'}))
-        await expect(canvas.getByText(/"amount"/)).toBeVisible()
+        const transferPanel = within(panelOf('Balances.Transfer'))
+        await expect(transferPanel.getByText('from')).toBeVisible()
+        await expect(transferPanel.getByText('amount')).toBeVisible()
+        await expect(transferPanel.getByRole('tab', {name: 'Table'})).toHaveAttribute('aria-selected', 'true')
+        await userEvent.click(transferPanel.getByRole('tab', {name: 'JSON'}))
+        await expect(transferPanel.getByText(/"amount"/)).toBeVisible()
+        await userEvent.click(transferPanel.getByRole('tab', {name: 'Table'}))
+        await expect(transferPanel.getByText('from')).toBeVisible()
+        await expect(transferPanel.getByText('amount')).toBeVisible()
     },
 }
 

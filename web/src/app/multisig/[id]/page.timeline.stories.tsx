@@ -1,14 +1,53 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
-import {at, HEAD, squidId} from '../../../../../mock/fixtures.js'
+import {expect, screen, within} from 'storybook/test'
+import {ss58Encode} from '@/lib/ss58'
+import {at, chainInfo, HEAD, squidId} from '../../../../../mock/fixtures.js'
 import {cardsFit, expectFits, expectTimesFit, expectWholeWords, tabPanel} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import MultisigOpPage from './page'
-import {defaultBatch, detail, FAILED_RESULT, makeOp, OP_SIGNATORIES} from './page.stories.helpers'
+import {BAD_ORIGIN_RESULT, defaultBatch, detail, FAILED_RESULT, makeOp, makeTimeline, OP_SIGNATORIES, SPEC_VERSION} from './page.stories.helpers'
 
 export default {title: 'Pages/Multisig/Timeline', ...pageMeta(MultisigOpPage)}
 
 const batch = defaultBatch()
+
+const emptyTimelineOp = makeOp({
+    status: 'NewMultisig',
+    threshold: 3,
+    approvals: OP_SIGNATORIES.slice(0, 1),
+    call: null,
+    timeline: [],
+})
+
+export const Empty: StoryObj = {
+    ...detail(emptyTimelineOp, {tab: 'timeline'}),
+    play: async ctx => {
+        const panel = tabPanel(ctx.canvasElement, 'Multisig')
+        await expect(within(panel).getByText('None')).toBeVisible()
+        expect(panel.querySelectorAll('ol > li')).toHaveLength(0)
+        await cardsFit(ctx)
+    },
+}
+
+const openedOp = makeOp({
+    status: 'NewMultisig',
+    threshold: 3,
+    approvals: OP_SIGNATORIES.slice(0, 1),
+    call: null,
+})
+
+export const One: StoryObj = {
+    ...detail(openedOp, {tab: 'timeline'}),
+    play: async ctx => {
+        const panel = tabPanel(ctx.canvasElement, 'Multisig')
+        const items = [...panel.querySelectorAll<HTMLElement>('ol > li')]
+        expect(items).toHaveLength(1)
+        expect(items[0].querySelector('.font-medium')!.textContent).toBe('Opened')
+        await expect(within(items[0]).getByText('Depositor')).toBeVisible()
+        expect(items[0].querySelector('a[href^="/account/"]')).toHaveAttribute('href', `/account/${ss58Encode(OP_SIGNATORIES[0], chainInfo.ss58)}`)
+        await cardsFit(ctx)
+    },
+}
 
 const executedOp = makeOp({
     status: 'MultisigExecuted',
@@ -49,7 +88,60 @@ export const ExecutedFailed: StoryObj = {
         const first = panel.querySelector('ol > li') as HTMLElement
         await expect(within(first).getByText('Executed')).toBeVisible()
         await expect(within(first).getByText('Failed')).toBeVisible()
-        await expect(within(first).getByText('ConvictionVoting.NotVoter')).toBeVisible()
+        const err = within(first).getByText('ConvictionVoting.NotVoter')
+        await expect(err).toBeVisible()
+        await ctx.userEvent.hover(err)
+        const tip = await screen.findByRole('tooltip')
+        await expect(tip).toHaveTextContent('The given account did not vote on the poll.')
+        await ctx.userEvent.unhover(err)
+        await cardsFit(ctx)
+    },
+}
+
+const failedWithoutDocTimeline = makeTimeline(OP_SIGNATORIES.slice(0, 3), 'MultisigExecuted', HEAD - 1200, HEAD - 300).map((step, i, list) =>
+    i === list.length - 1 ? {...step, extrinsic: null} : step
+)
+const failedWithoutDocOp = makeOp({
+    status: 'MultisigExecuted',
+    threshold: 3,
+    approvals: OP_SIGNATORIES.slice(0, 3),
+    result: BAD_ORIGIN_RESULT,
+    call: null,
+    timeline: failedWithoutDocTimeline,
+})
+
+export const ExecutedFailedWithoutDoc: StoryObj = {
+    ...detail(failedWithoutDocOp, {tab: 'timeline', blockSpec: SPEC_VERSION}),
+    play: async ctx => {
+        const panel = tabPanel(ctx.canvasElement, 'Multisig')
+        const first = panel.querySelector('ol > li') as HTMLElement
+        const err = within(first).getByText('BadOrigin')
+        await expect(err).toBeVisible()
+        expect(err.closest('[data-slot=tooltip-trigger]')).toBeNull()
+        expect(first.querySelector('a[href^="/extrinsic/"]')).toBeNull()
+        expect(first.querySelector('a[href^="/block/"]')).not.toBeNull()
+        expect(first.querySelector('a[href^="/event/"]')).not.toBeNull()
+        await cardsFit(ctx)
+    },
+}
+
+const failedUnknownErrorOp = makeOp({
+    status: 'MultisigExecuted',
+    threshold: 3,
+    approvals: OP_SIGNATORIES.slice(0, 3),
+    result: FAILED_RESULT,
+    call: null,
+})
+
+export const ExecutedFailedUnknownError: StoryObj = {
+    ...detail(failedUnknownErrorOp, {tab: 'timeline', blockSpec: null}),
+    play: async ctx => {
+        const panel = tabPanel(ctx.canvasElement, 'Multisig')
+        const first = panel.querySelector('ol > li') as HTMLElement
+        await expect(within(first).getByText('Executed')).toBeVisible()
+        await expect(within(first).getByText('Failed')).toBeVisible()
+        await expect(within(first).getByText('Executed by')).toBeVisible()
+        expect(within(first).queryByText('Error')).toBeNull()
         await cardsFit(ctx)
     },
 }
@@ -95,6 +187,13 @@ export const ExecutedByOpener: StoryObj = {
         const panel = tabPanel(ctx.canvasElement, 'Multisig')
         const items = [...panel.querySelectorAll<HTMLElement>('ol > li')]
         expect(items).toHaveLength(3)
+        expect(items.map(li => li.querySelector('.font-medium')!.textContent)).toEqual(['Executed', 'Approved', 'Opened'])
+        await expect(within(items[0]).getByText('Executed by')).toBeVisible()
+        await expect(within(items[1]).getByText('Approving')).toBeVisible()
+        await expect(within(items[2]).getByText('Depositor')).toBeVisible()
+        const openerHref = `/account/${ss58Encode(opener, chainInfo.ss58)}`
+        const secondHref = `/account/${ss58Encode(second, chainInfo.ss58)}`
+        expect(items.map(li => li.querySelector('a[href^="/account/"]')?.getAttribute('href'))).toEqual([openerHref, secondHref, openerHref])
         await expect(ctx.canvas.getByText('2/2')).toBeVisible()
         await cardsFit(ctx)
     },

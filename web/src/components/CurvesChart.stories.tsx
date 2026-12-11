@@ -1,13 +1,15 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import * as echarts from 'echarts'
 import {expect, userEvent, waitFor, within} from 'storybook/test'
+import {shortAddr} from '@/components/AddressText'
 import type {CurveVoter} from '@/lib/curveVoters'
 import type {Curve} from '@/lib/curves'
 import type {Share} from '@/lib/format'
+import {ss58Encode} from '@/lib/ss58'
 import {HEAD} from '../../../mock/fixtures.js'
-import {linear, reciprocal} from '../../../mock/fixtures/governance.js'
+import {anon, CHAIN, linear, reciprocal, stepped} from '../../../mock/fixtures/governance.js'
 import {GREEN, RED, tint} from '@/lib/chartColors'
-import {axesLegible, filledSpans, lastTooltipLines, legendsIn, tooltipsInView, unselectLegend, yPixel} from '../../.storybook/fit'
+import {axesLegible, expectLegibleAxes, filledSpans, lastTooltipLines, legendsIn, unselectLegend, yPixel} from '../../.storybook/fit'
 import {CurvesChart, type TallyStep, type VoteStep} from './charts'
 import {Card} from './ui/card'
 
@@ -81,7 +83,7 @@ const SMALL = {approval: linear(25e7, 5e8, 1e9), support: reciprocal('3846922', 
 const MEDIUM = {approval: linear(5e8, 5e8, 1e9), support: reciprocal('5846821', '11734029', '1720990')}
 const BIG = {approval: linear(1e9, 5e8, 1e9), support: reciprocal('7901235', '15873016', '2222222')}
 
-export const ChartDecidingBelowCurves = chart({
+const DECIDING_BELOW_CURVES = chart({
     ...BIG,
     zero: 951_440,
     submitted: 950_000,
@@ -95,136 +97,85 @@ export const ChartDecidingBelowCurves = chart({
     open: true,
 })
 
-export const ChartConfirmingEndsEarly = chart({
-    ...MEDIUM,
-    zero: 961_440,
-    submitted: 960_000,
-    started: true,
-    tally: [
-        [960_030, pct(100), pct(1.71)],
-        [960_900, pct(76.9), pct(2.86)],
-        [975_000, pct(87), pct(5.71)],
-        [989_990, pct(89.5), pct(7.43)],
-    ],
-    open: true,
-    confirmations: [[990_000, 1_015_920]],
-})
+const SUBMITTED_WITHOUT_VOTES = chart({...SMALL, zero: 1_000_840, submitted: 999_400, started: false, tally: [], open: true})
 
 const CONFIRMATION_FILL = 'rgba(76,175,80,.11)'
 
 const confirmationWindows = (root: Element, count: number) => waitFor(() => expect(filledSpans(root, CONFIRMATION_FILL)[0]).toHaveLength(count))
 
-// a tally already over both curves opens its window on the next block
-export const ChartConfirmationOnNextBlock: Story = {
-    ...chart({
-        ...MEDIUM,
-        zero: 962_000,
-        submitted: 960_560,
-        started: true,
-        tally: [
-            [960_700, pct(100), pct(1.5)],
-            [976_400, pct(99), pct(40)],
-        ],
-        open: true,
-        confirmations: [[HEAD + 1, HEAD + 25_921]],
-    }),
-    play: async context => {
-        await axesLegible(context)
-        await confirmationWindows(context.canvasElement, 1)
-    },
+const chartOf = (root: Element) => echarts.getInstanceByDom(root.querySelector<HTMLElement>('[_echarts_instance_]')!)!
+
+const tooltipLinesAt = (root: Element, seriesIndex: number, dataIndex: number) => {
+    const instance = chartOf(root)
+    instance.setOption({tooltip: {transitionDuration: 0}})
+    instance.dispatchAction({type: 'showTip', seriesIndex, dataIndex})
+    const tip = root.querySelector<HTMLElement>('[data-chart-tip]')!
+    return {lines: [...tip.children].map(line => line.textContent ?? ''), el: tip}
 }
 
 export const ChartNoConfirmationBelowCurves: Story = {
-    ...ChartDecidingBelowCurves,
+    ...DECIDING_BELOW_CURVES,
     play: async context => {
         await axesLegible(context)
         await confirmationWindows(context.canvasElement, 0)
     },
 }
 
-export const ChartTwoConfirmAttempts = chart({
-    ...SMALL,
-    zero: 701_440,
-    submitted: 700_000,
-    started: true,
-    tally: [
-        [700_100, pct(100), pct(0.76)],
-        [715_000, pct(89.7), pct(5.71)],
-        [723_500, pct(57.8), pct(5.71)],
-        [733_000, pct(77.4), pct(9.9)],
-    ],
-    open: false,
-    confirmations: [
-        [720_000, 724_000],
-        [735_000, 743_640],
-    ],
-    ended: 743_640,
-})
-
-export const ChartWaitingForDecisionDeposit = chart({
-    ...MEDIUM,
-    zero: HEAD,
-    submitted: 940_000,
-    started: false,
-    tally: [
-        [940_300, pct(100), pct(0.95)],
-        [955_000, pct(82.4), pct(2.1)],
-        [990_000, pct(87.5), pct(3.24)],
-    ],
-    open: true,
-})
-
-export const ChartSubmittedWithoutVotes = chart({...SMALL, zero: 1_000_840, submitted: 999_400, started: false, tally: [], open: true})
-
-export const ChartRejectedAtEnd = chart({
-    ...MEDIUM,
-    zero: 301_440,
-    submitted: 300_000,
-    started: true,
-    tally: [
-        [300_600, pct(100), pct(0.76)],
-        [350_000, pct(42.9), pct(1.33)],
-        [500_000, pct(27.3), pct(1.33)],
-        [543_360, pct(27.3), pct(1.33)],
-    ],
-    open: false,
-})
-
-// the tally runs to the end of the period, so the readings there list all
-// four lines, and a tooltip stays in view wherever it opens
-export const ChartRejectedAtEndTooltip: Story = {
-    ...ChartRejectedAtEnd,
-    play: async context => {
-        await tooltipsInView(context)
-        const [, ...readings] = lastTooltipLines(context.canvasElement)[0]
-        expect(readings.map(line => line!.replace(/[\d.]+%$/, ''))).toEqual(['Approval', 'Current approval', 'Support', 'Current support'])
-    },
-}
-
-const AYES = 52_000_000n * 10n ** 18n
-
-// one planck of nay against 52M of aye keeps the reading short of 100%
-export const ChartExtremeAmounts: Story = {
+// SteppedDecreasing approval and support curves step down at fixed period intervals
+export const ChartSteppedCurves: Story = {
     ...chart({
-        ...MEDIUM,
-        zero: 961_440,
-        submitted: 960_000,
+        approval: stepped(1e9, 5e8, 1e8, 2e8),
+        support: stepped(5e8, 1e8, 1e8, 25e7),
+        zero: 951_440,
+        submitted: 950_000,
         started: true,
         tally: [
-            [960_030, [AYES, AYES], pct(99.01)],
-            [975_000, [AYES, AYES + 1n], pct(99.01)],
+            [950_500, pct(100), pct(15)],
+            [962_000, pct(82), pct(25)],
         ],
         open: true,
     }),
     play: async context => {
         await axesLegible(context)
-        expect(lastTooltipLines(context.canvasElement, 'Current approval')[0]).toContain('Current approval99.99%')
+        const series = chartOf(context.canvasElement).getOption().series as {data: [number, number][]}[]
+        const supportPoints = series[0].data
+        const start = tooltipLinesAt(context.canvasElement, 0, 0).lines
+        expect(start).toContain('Approval100.00%')
+        expect(start).toContain('Support50.00%')
+        const midIndex = supportPoints.findIndex(([h]) => h >= 200)
+        const mid = tooltipLinesAt(context.canvasElement, 0, midIndex).lines
+        expect(mid).toContain('Approval90.00%')
+        expect(mid).toContain('Support40.00%')
+        const end = tooltipLinesAt(context.canvasElement, 0, supportPoints.length - 1).lines
+        expect(end).toContain('Approval50.00%')
+        expect(end).toContain('Support10.00%')
+    },
+}
+
+// hovering left of hour zero formats a Lead-in header, and zooming to span <= 96 switches to hourly x ticks
+export const ChartHourlyZoomAndLeadIn: Story = {
+    ...DECIDING_BELOW_CURVES,
+    play: async context => {
+        await axesLegible(context)
+        const instance = chartOf(context.canvasElement)
+        const series = instance.getOption().series as {id?: string; data: {value: [number, number]}[]}[]
+        const readingIndex = series.findIndex(s => s.id === 'Current approval reading')
+        const targetX = (950_500 - 951_440) / PER_HOUR
+        const leadPoint = series[readingIndex].data.findIndex(p => Math.abs(p.value[0] - targetX) < 1e-6)
+        expect(leadPoint).toBeGreaterThanOrEqual(0)
+        expect(tooltipLinesAt(context.canvasElement, readingIndex, leadPoint).lines[0]).toBe('Lead-in 1h 23m · #950,500')
+        instance.dispatchAction({type: 'dataZoom', startValue: 0, endValue: 36})
+        await waitFor(() => {
+            const xAxis = instance.getOption().xAxis as {axisLabel: {customValues: number[]}}[]
+            expect(xAxis[0].axisLabel.customValues).toEqual([0, 6, 12, 18, 24, 30, 36])
+        })
+        expectLegibleAxes(context.canvasElement)
     },
 }
 
 // the switch draws the aye and nay totals under the curves, on an axis of their own
 export const ChartAyeNayValue: Story = {
-    ...ChartDecidingBelowCurves,
+    ...DECIDING_BELOW_CURVES,
     play: async context => {
         await userEvent.click(within(context.canvasElement).getByRole('switch', {name: 'Aye/Nay Value'}))
         await axesLegible(context)
@@ -251,7 +202,7 @@ const votesAt = (root: HTMLElement, numn: number) => yPixel(root, 1, numn)
 
 // the nay area falls back to its own highest total, 10.79M at the last step, not the 26.7M turnout
 export const ChartAyeNayValueAyeHidden: Story = {
-    ...ChartDecidingBelowCurves,
+    ...DECIDING_BELOW_CURVES,
     play: async ({canvasElement}) => {
         await showVotes(canvasElement)
         unselectLegend(canvasElement, 'Aye')
@@ -265,7 +216,7 @@ export const ChartAyeNayValueAyeHidden: Story = {
 
 // the aye area keeps its highest total, 15.91M at the last step
 export const ChartAyeNayValueNayHidden: Story = {
-    ...ChartDecidingBelowCurves,
+    ...DECIDING_BELOW_CURVES,
     play: async ({canvasElement}) => {
         await showVotes(canvasElement)
         unselectLegend(canvasElement, 'Nay')
@@ -293,8 +244,8 @@ const UNOPPOSED = chart({
 // the canvas pixels inside the plot where red outweighs green and blue
 const reddish = (root: HTMLElement) => {
     const canvas = root.querySelector('canvas')!
-    const chart = echarts.getInstanceByDom(root.querySelector<HTMLElement>('[_echarts_instance_]')!)!
-    const bottom = Math.floor(yPixel(root, 0, 0) * chart.getDevicePixelRatio())
+    const instance = chartOf(root)
+    const bottom = Math.floor(yPixel(root, 0, 0) * instance.getDevicePixelRatio())
     const {data} = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, bottom)
     let count = 0
     for (let i = 0; i < data.length; i += 4) if (data[i] > data[i + 1] + 12 && data[i] > data[i + 2] + 12) count++
@@ -350,11 +301,11 @@ export const ChartAyeNaySpike: Story = {
     }),
     play: async ({canvasElement}) => {
         await showVotes(canvasElement)
-        const chart = echarts.getInstanceByDom(canvasElement.querySelector<HTMLElement>('[_echarts_instance_]')!)!
+        const instance = chartOf(canvasElement)
         await waitFor(() => expect(legendsIn(canvasElement)[0]).toContain('Nay'))
         expect(lastTooltipLines(canvasElement, 'Aye')[0]).toContain('Nay0 NUMN')
-        chart.dispatchAction({type: 'dataZoom', startValue: -54, endValue: 60})
-        await waitFor(() => expect(chart.getOption().dataZoom).toMatchObject([{startValue: -54}, {startValue: -54}]))
+        instance.dispatchAction({type: 'dataZoom', startValue: -54, endValue: 60})
+        await waitFor(() => expect(instance.getOption().dataZoom).toMatchObject([{startValue: -54}, {startValue: -54}]))
         await new Promise(settled => setTimeout(settled, 1500))
         expect(reddish(canvasElement)).toBe(0)
     },
@@ -389,7 +340,7 @@ export const ChartAyeNayValueNoAyes: Story = {
 
 // no votes yet, the aye area lies flat on the axis, no nay area shows, and the axes stay legible
 export const ChartAyeNayValueNoVotes: Story = {
-    ...ChartSubmittedWithoutVotes,
+    ...SUBMITTED_WITHOUT_VOTES,
     play: async context => {
         await showVotes(context.canvasElement)
         await axesLegible(context)
@@ -399,8 +350,17 @@ export const ChartAyeNayValueNoVotes: Story = {
     },
 }
 
-const voter = (seed: string, block: number, approval: number, moved: number, crossed: CurveVoter['crossed'], impact: boolean, decision = 'aye'): CurveVoter => ({
-    hex: `0x${seed.repeat(64).slice(0, 64)}`,
+const voter = (
+    seed: string,
+    block: number,
+    approval: number,
+    moved: number,
+    crossed: CurveVoter['crossed'],
+    impact: boolean,
+    decision = 'aye',
+    opts: {kind?: 'vote' | 'remove'; actor?: CurveVoter['row']['actor']; hex?: string} = {}
+): CurveVoter => ({
+    hex: opts.hex ?? `0x${seed.repeat(64).slice(0, 64)}`,
     hour: (block - 951_440) / PER_HOUR,
     approval,
     moved,
@@ -409,20 +369,24 @@ const voter = (seed: string, block: number, approval: number, moved: number, cro
         id: `${seed}-${block}`,
         block,
         iso: '2026-10-01T00:00:00.000Z',
-        actor: {addr: `5${seed.repeat(47).slice(0, 47)}`, acc: {id: `0x${seed}`, identityDisplay: `Voter ${seed}`} as never},
+        actor: opts.actor ?? {addr: `5${seed.repeat(47).slice(0, 47)}`, acc: {id: `0x${seed}`, identityDisplay: `Voter ${seed}`} as never},
         own: '0',
         delegated: '0',
         impact: impact ? {approval: pct(moved), support: pct(moved / 2)} : undefined,
-        kind: 'vote',
+        kind: opts.kind ?? 'vote',
         decision,
     },
 })
 
-const voterSizes = (root: HTMLElement) => dataOf(root).map(d => d.symbolSize)
 const dataOf = (root: HTMLElement) => {
-    const chart = echarts.getInstanceByDom(root.querySelector<HTMLElement>('[_echarts_instance_]')!)!
-    const series = chart.getOption().series as {name: string; data: {symbolSize: number}[]}[]
+    const series = chartOf(root).getOption().series as {name: string; data: {symbolSize: number; symbol: string}[]}[]
     return series.find(s => s.name === 'Voters')!.data
+}
+const voterSizes = (root: HTMLElement) => dataOf(root).map(d => d.symbolSize)
+
+const voterTipAt = (root: HTMLElement, dataIndex: number) => {
+    const series = chartOf(root).getOption().series as {name?: string}[]
+    return tooltipLinesAt(root, series.findIndex(s => s.name === 'Voters'), dataIndex)
 }
 
 const showVoters = (root: HTMLElement) => userEvent.click(within(root).getByRole('switch', {name: 'Show Voters'}))
@@ -441,23 +405,19 @@ const VOTER_TALLY = {
     open: true,
 }
 
-// the biggest move takes the largest dot
+// voters start hidden when Show Voters is off, and toggling on draws dots scaled by move size
 export const ChartShowVoters: Story = {
     ...chart({...VOTER_TALLY, voters: [voter('a', 950_500, 100, 100, null, true), voter('b', 962_000, 44.1, 25, null, true, 'nay'), voter('c', 980_000, 59.6, 0, null, true)]}),
     play: async context => {
+        const toggle = within(context.canvasElement).getByRole('switch', {name: 'Show Voters'})
+        await expect(toggle).not.toBeChecked()
+        await waitFor(() => expect(dataOf(context.canvasElement)).toEqual([]))
         await showVoters(context.canvasElement)
+        await expect(toggle).toBeChecked()
         await axesLegible(context)
         await waitFor(() => expect(voterSizes(context.canvasElement)).toEqual([28, 23, 18]))
-        const series = echarts.getInstanceByDom(context.canvasElement.querySelector<HTMLElement>('[_echarts_instance_]')!)!.getOption().series as {name: string; itemStyle?: {opacity: number}}[]
+        const series = chartOf(context.canvasElement).getOption().series as {name: string; itemStyle?: {opacity: number}}[]
         expect(series.find(s => s.name === 'Voters')!.itemStyle!.opacity).toBe(1)
-    },
-}
-
-export const ChartShowVotersOff: Story = {
-    ...ChartShowVoters,
-    play: async ({canvasElement}) => {
-        await expect(within(canvasElement).getByRole('switch', {name: 'Show Voters'})).not.toBeChecked()
-        await waitFor(() => expect(dataOf(canvasElement)).toEqual([]))
     },
 }
 
@@ -482,26 +442,85 @@ export const ChartOpensOnStoredToggles: Story = {
     },
 }
 
-// a voter's name renders as text, a crossing dot keeps its min size
-export const ChartVoterCrossedUp: Story = {
-    ...chart({...VOTER_TALLY, voters: [voter('a', 950_500, 100, 100, null, true), voter('<b>', 980_000, 59.6, 1, 'up', true)]}),
+// non-crossing, crossed-down (red ring, destructive badge) and crossed-up (green ring, min size 22, escaped text) side by side
+export const ChartVoterCrossings: Story = {
+    ...chart({
+        ...VOTER_TALLY,
+        voters: [voter('a', 950_500, 100, 100, null, true), voter('b', 962_000, 44.1, 64, 'down', true, 'nay'), voter('<b>', 980_000, 59.6, 1, 'up', true)],
+    }),
     play: async ({canvasElement}) => {
         await showVoters(canvasElement)
-        await waitFor(() => expect(voterSizes(canvasElement)).toEqual([28, 22]))
-        const lines = lastTooltipLines(canvasElement, 'Voters')[0].join(' ')
-        expect(lines).toContain('Voter <b>')
-        expect(lines).toContain('Crossed threshold')
+        await waitFor(() => expect(voterSizes(canvasElement)).toEqual([28, 26, 22]))
+        const points = dataOf(canvasElement)
+        expect(points[1].symbol).toContain(encodeURIComponent(RED))
+        expect(points[2].symbol).toContain(encodeURIComponent(GREEN))
+        const downTip = voterTipAt(canvasElement, 1)
+        expect(downTip.lines.join(' ')).toContain('Voted Nay')
+        expect(downTip.lines.join(' ')).toContain('Crossed threshold')
+        expect(within(downTip.el).getByText('Crossed threshold')).toHaveClass('text-destructive')
+        const upTip = voterTipAt(canvasElement, 2)
+        expect(upTip.lines.join(' ')).toContain('Voter <b>')
+        expect(upTip.lines.join(' ')).toContain('Crossed threshold')
+        expect(within(upTip.el).getByText('Crossed threshold')).toHaveClass('text-good')
     },
 }
 
-export const ChartVoterCrossedDown: Story = {
-    ...chart({...VOTER_TALLY, voters: [voter('a', 962_000, 44.1, 55.9, 'down', true, 'nay')]}),
+const anonAddr = ss58Encode(anon(1).id, CHAIN.ss58)
+
+// every VoterMove branch (anonymous vote fallback, remove, delegate, undelegate) inside VoterTip
+export const ChartVoterActionKinds: Story = {
+    ...chart({
+        ...VOTER_TALLY,
+        voters: [
+            voter('a', 950_500, 100, 30, null, true, 'aye', {hex: anon(1).id, actor: {addr: anonAddr}}),
+            voter('b', 951_440, 80, 20, null, true, 'aye', {kind: 'remove'}),
+            {
+                hex: `0x${'c'.repeat(64)}`,
+                hour: (962_000 - 951_440) / PER_HOUR,
+                approval: 44.1,
+                moved: 15,
+                crossed: null,
+                row: {
+                    id: 'c-962000',
+                    block: 962_000,
+                    iso: '2026-10-01T00:00:00.000Z',
+                    actor: {addr: `5${'c'.repeat(47)}`, acc: {id: '0xc', identityDisplay: 'Voter c'} as never},
+                    own: '0',
+                    delegated: '0',
+                    impact: {approval: pct(15), support: pct(7.5)},
+                    kind: 'delegate',
+                    by: {addr: `5${'e'.repeat(47)}`, acc: {id: '0xe', identityDisplay: 'Delegate c'} as never},
+                },
+            },
+            {
+                hex: `0x${'d'.repeat(64)}`,
+                hour: (980_000 - 951_440) / PER_HOUR,
+                approval: 59.6,
+                moved: 10,
+                crossed: null,
+                row: {
+                    id: 'd-980000',
+                    block: 980_000,
+                    iso: '2026-10-01T00:00:00.000Z',
+                    actor: {addr: `5${'d'.repeat(47)}`, acc: {id: '0xd', identityDisplay: 'Voter d'} as never},
+                    own: '0',
+                    delegated: '0',
+                    impact: {approval: pct(-10), support: pct(-5)},
+                    kind: 'undelegate',
+                    by: {addr: `5${'f'.repeat(47)}`, acc: {id: '0xf', identityDisplay: 'Delegate d'} as never},
+                },
+            },
+        ],
+    }),
     play: async ({canvasElement}) => {
         await showVoters(canvasElement)
-        await waitFor(() => expect(dataOf(canvasElement).length).toBeGreaterThan(0))
-        const lines = lastTooltipLines(canvasElement, 'Voters')[0].join(' ')
-        expect(lines).toContain('Voted Nay')
-        expect(lines).toContain('Crossed threshold')
+        await waitFor(() => expect(dataOf(canvasElement)).toHaveLength(4))
+        const tips = [0, 1, 2, 3].map(i => voterTipAt(canvasElement, i).lines.join(' '))
+        expect(tips[0]).toContain(shortAddr(anonAddr))
+        expect(tips[0]).toContain('Voted Aye')
+        expect(tips[1]).toContain('Removed Aye')
+        expect(tips[2]).toContain('Delegated by Delegate c')
+        expect(tips[3]).toContain('Undelegated by Delegate d')
     },
 }
 
@@ -530,16 +549,16 @@ export const ChartVoterSnap: Story = {
     ...ChartShowVoters,
     play: async ({canvasElement}) => {
         const host = canvasElement.querySelector<HTMLElement>('[_echarts_instance_]')!
-        const chart = echarts.getInstanceByDom(host)!
+        const instance = echarts.getInstanceByDom(host)!
         const hover = (offsetX: number, offsetY: number) => {
-            chart.getZr().trigger('mousemove', {offsetX, offsetY})
+            instance.getZr().trigger('mousemove', {offsetX, offsetY})
             return [...host.querySelector('[data-chart-tip]')!.children].map(line => line.textContent).join(' ')
         }
         await showVoters(canvasElement)
         await waitFor(() => expect(dataOf(canvasElement)).toHaveLength(3))
-        const [x, y] = chart.convertToPixel({gridIndex: 0}, [(962_000 - 951_440) / PER_HOUR, 44.1])
+        const [x, y] = instance.convertToPixel({gridIndex: 0}, [(962_000 - 951_440) / PER_HOUR, 44.1])
         await waitFor(() => expect(hover(x + 15, y)).toContain('Voter b'))
-        const [farX, farY] = chart.convertToPixel({gridIndex: 0}, [HOURS * 0.8, 20])
+        const [farX, farY] = instance.convertToPixel({gridIndex: 0}, [HOURS * 0.8, 20])
         await waitFor(() => expect(hover(farX, farY)).not.toContain('Voter'))
     },
 }

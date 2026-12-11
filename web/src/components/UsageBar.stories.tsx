@@ -4,14 +4,27 @@ import {Card} from '@/components/ui/card'
 import {expectFits} from '../../.storybook/fit'
 import {UsageBar} from './UsageBar'
 
+const CASES: [label: string, used: bigint, limit: bigint][] = [
+    ['Empty', 0n, 1_000n],
+    ['Zero limit', 500n, 0n],
+    ['Zero limit empty', 0n, 0n],
+    ['Negative used', -10n, 1_000n],
+    ['Tiny planck sliver', 1n, 10n ** 13n],
+    ['Sliver', 1n, 10_000_000n],
+    ['Quarter', 250n, 1_000n],
+    ['Full', 1_000n, 1_000n],
+    ['Over limit', 1_500n, 1_000n],
+]
+
 function Bars() {
     return (
-        <Card size="flush" className="w-60 space-y-3 px-4 py-3">
-            <UsageBar label="Empty" used={0n} limit={1_000n} />
-            <UsageBar label="Sliver" used={1n} limit={10_000_000n} />
-            <UsageBar label="Quarter" used={250n} limit={1_000n} />
-            <UsageBar label="Full" used={1_000n} limit={1_000n} />
-            <UsageBar label="Over limit" used={1_500n} limit={1_000n} />
+        <Card size="flush" className="max-w-60 space-y-3 px-4 py-3">
+            {CASES.map(([label, used, limit]) => (
+                <div key={label}>
+                    <div className="text-xs text-muted-foreground">{label}</div>
+                    <UsageBar label={label} used={used} limit={limit} />
+                </div>
+            ))}
         </Card>
     )
 }
@@ -22,13 +35,23 @@ export const EveryFill: StoryObj<typeof Bars> = {
     play: async ({canvas, canvasElement}) => {
         const bar = (name: string) => canvas.getByRole('progressbar', {name})
         const empty = bar('Empty')
+        const zeroLimit = bar('Zero limit')
+        const zeroLimitEmpty = bar('Zero limit empty')
+        const negative = bar('Negative used')
+        const tinySliver = bar('Tiny planck sliver')
         const sliver = bar('Sliver')
         const quarter = bar('Quarter')
         const full = bar('Full')
         const over = bar('Over limit')
 
-        await expect(empty).toHaveAttribute('aria-valuenow', '0')
-        await expect(empty.children).toHaveLength(0)
+        for (const none of [empty, zeroLimit, zeroLimitEmpty, negative]) {
+            await expect(none).toHaveAttribute('aria-valuenow', '0')
+            await expect(none.children).toHaveLength(0)
+        }
+
+        // a sub-1e-12 ratio rounds pct to 0 yet still renders the 4px minimum sliver
+        await expect(tinySliver).toHaveAttribute('aria-valuenow', '0')
+        await expect(tinySliver.firstElementChild!.getBoundingClientRect().width).toBe(4)
 
         await expect(Number(sliver.getAttribute('aria-valuenow'))).toBeGreaterThan(0)
         await expect(sliver.firstElementChild!.getBoundingClientRect().width).toBe(4)
@@ -43,6 +66,6 @@ export const EveryFill: StoryObj<typeof Bars> = {
         await expect(over).toHaveAttribute('aria-valuenow', '100')
         await expect(over.firstElementChild!.getBoundingClientRect().width).toBeCloseTo(trackWidth, 0)
 
-        expectFits(canvasElement.querySelector('[data-slot=card]')!, empty, sliver, quarter, full, over)
+        expectFits(canvasElement.querySelector('[data-slot=card]')!, empty, zeroLimit, zeroLimitEmpty, negative, tinySliver, sliver, quarter, full, over)
     },
 }

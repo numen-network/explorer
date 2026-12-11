@@ -1,5 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, screen, waitFor} from 'storybook/test'
 import {chartBySlug, chartCsv, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
@@ -95,6 +95,31 @@ export const KeyIndicatorsFullHistory = incomeStory(full730, ({canvasElement}) =
         ['90d', '100.8K NUMN', '−49.09%', '90.5K NUMN', '−49.72%', '89.78%', '10.3K NUMN', '−42.77%', '10.21%'],
         ['365d', '502.3K NUMN', '+25.10%', '455.5K NUMN', '+24.79%', '90.68%', '46.8K NUMN', '+28.21%', '9.31%'],
     ])
+})
+
+// short history (<60 completed days) with a zero-income yesterday and truncated multi-day sums
+const shortZeroDays = buildDays(4, back => {
+    if (back === 0) return {rewards: numn(999), minerFees: numn(999)}
+    if (back === 1) return {rewards: '0', minerFees: '0'}
+    if (back === 2) return {rewards: numn(12_345), minerFees: '1234567890000000000'}
+    return {rewards: numn(1_000), minerFees: numn(100)}
+})
+
+export const KeyIndicatorsShortAndZeroIncome = incomeStory(shortZeroDays, async ({canvasElement, userEvent}) => {
+    expect(indicatorRows(canvasElement)).toEqual([
+        ['Yesterday', '0 NUMN', '−100.00%', '0 NUMN', '−100.00%', '—', '0 NUMN', '−100.00%', '—'],
+        ['30d', '≈13.44K NUMN', '—', '≈13.34K NUMN', '—', '99.24%', '≈101.23 NUMN', '—', '0.75%'],
+        ['90d', '≈13.44K NUMN', '—', '≈13.34K NUMN', '—', '99.24%', '≈101.23 NUMN', '—', '0.75%'],
+        ['365d', '≈13.44K NUMN', '—', '≈13.34K NUMN', '—', '99.24%', '≈101.23 NUMN', '—', '0.75%'],
+    ])
+    const box = canvasElement.querySelector<HTMLElement>('[data-slot=key-indicators]')!
+    expect(box.querySelector('tbody tr:nth-child(1) td:nth-child(2) [data-slot=tooltip-trigger]')).toBeNull()
+    const approxTrigger = box.querySelector<HTMLElement>('tbody tr:nth-child(2) td:nth-child(2) [data-slot=tooltip-trigger]')!
+    approxTrigger.scrollIntoView({inline: 'center', block: 'center'})
+    await userEvent.hover(approxTrigger)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('13,446.23456789 NUMN')
+    await userEvent.unhover(approxTrigger)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 })
 
 // covers full decimal precision, sub-0.01% fee sliver truncated without rounding up,

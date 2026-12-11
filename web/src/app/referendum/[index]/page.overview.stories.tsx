@@ -5,49 +5,57 @@ import {expectFits, expectNoHangingDots, expectTimesFit} from '../../../../.stor
 import {pageMeta} from '../../../../.storybook/page'
 import {ss58Encode} from '@/lib/ss58'
 import ReferendumPage from './page'
-import {curated, story, curatedCase, withPlay, markdownPitch, refundTitle, refundPitch} from './page.stories.helpers'
+import {curated, curatedCase, markdownPitch, refundPitch, refundTitle, story, withPlay} from './page.stories.helpers'
 
 export default {title: 'Pages/Referendum/Overview', ...pageMeta(ReferendumPage)}
 
-// the card a referendum's title heads
 const overviewOf = (root: HTMLElement, title: string) => within(within(root).getByText(title).closest<HTMLElement>('[data-slot=card]')!)
 
-export const TimedOutWithoutTitle = curatedCase(3)
-
-// the description reads as markdown
-export const DescriptionMarkdown = withPlay(story({...curated(6), description: markdownPitch}, 'call'), async ({canvasElement}) => {
-    const overview = overviewOf(canvasElement, curated(6).title as string)
-    expect(await overview.findAllByRole('heading', {name: 'Budget'})).toHaveLength(1)
-    expect(overview.getAllByRole('table')).toHaveLength(1)
-    expect(overview.getAllByRole('link', {name: 'forum thread'})).toHaveLength(1)
+export const TimedOutWithoutTitle = withPlay(curatedCase(3), async ({canvasElement}) => {
+    const overview = overviewOf(canvasElement, '[Wish For Change] Referendum #3')
+    await expect(overview.getByText('[Wish For Change] Referendum #3')).toBeVisible()
+    await expect(overview.getByText('No description provided.')).toBeVisible()
+    await expect(overview.queryByRole('button', {name: 'Edited'})).toBeNull()
 })
 
-// the description links an address to its identity, a referendum to its page
 const mentioned = PEOPLE[1]
-export const DescriptionChainRefs = withPlay(story({...curated(6), description: `Paid to ${ss58Encode(mentioned.id, 14240)} after Referendum #2.`}, 'call', {accounts: () => [mentioned]}), async ({canvasElement}) => {
-    const overview = overviewOf(canvasElement, curated(6).title as string)
-    expect((await overview.findByRole('link', {name: /Orbit Labs/})).getAttribute('href')).toBe(`/account/${ss58Encode(mentioned.id, 14240)}`)
-    expect(overview.getByRole('link', {name: 'Referendum #2'})).toHaveAttribute('href', '/referendum/2')
-})
+const refWithMarkdown = {...curated(6), description: `${markdownPitch}\n\nPaid to ${ss58Encode(mentioned.id, 14240)} after Referendum #2.`}
 
-// a title and a description that each carry a 66 character hash break inside the card
-export const LongTokens = withPlay(story({...curated(6), title: refundTitle, description: refundPitch}, 'call'), async ({canvasElement}) => {
-    const overview = overviewOf(canvasElement, refundTitle)
-    expectFits(overview.getByText(refundTitle), overview.getByText(refundPitch))
-})
+export const DescriptionMarkdown = withPlay(
+    story(refWithMarkdown, 'call', {
+        referendums: ({where}: {where?: {index_eq?: number; index_in?: number[]}}) =>
+            where?.index_in ? [curated(2)].filter(r => where.index_in!.includes(r.index)) : [refWithMarkdown],
+    }),
+    async ({canvasElement, userEvent: user}) => {
+        const overview = overviewOf(canvasElement, curated(6).title as string)
+        expect(await overview.findAllByRole('heading', {name: 'Budget'})).toHaveLength(1)
+        expect(overview.getAllByRole('table')).toHaveLength(1)
+        expect(overview.getAllByRole('link', {name: 'forum thread'})).toHaveLength(1)
+        expect((await overview.findByRole('link', {name: /Orbit Labs/})).getAttribute('href')).toBe(`/account/${ss58Encode(mentioned.id, 14240)}`)
+        const refLink = overview.getByRole('link', {name: 'Referendum #2'})
+        expect(refLink).toHaveAttribute('href', '/referendum/2')
+        await user.hover(refLink)
+        const tip = await within(document.body).findByRole('tooltip')
+        await expect(tip).toHaveTextContent(`#2 ${curated(2).title as string}`)
+        await user.unhover(refLink)
+        await waitFor(() => expect(within(document.body).queryByRole('tooltip')).toBeNull())
+    }
+)
 
-// the longest display name, the track and the submission time wrap inside the
-// card, and no line ends on a middle dot
-export const LongByline = withPlay(story({...curated(10), submitter: PEOPLE[7]}, 'call'), async ({canvasElement}) => {
-    const overview = within(canvasElement).getByText(curated(10).title as string).closest<HTMLElement>('[data-slot=card]')!
-    expectTimesFit(overview)
-    expectNoHangingDots(overview)
-})
+export const LongContent = withPlay(
+    story({...curated(10), submitter: PEOPLE[7], title: refundTitle, description: refundPitch}, 'call'),
+    async ({canvasElement}) => {
+        const cardEl = within(canvasElement).getByText(refundTitle).closest<HTMLElement>('[data-slot=card]')!
+        const overview = within(cardEl)
+        expectFits(overview.getByText(refundTitle), overview.getByText(refundPitch))
+        expectTimesFit(cardEl)
+        expectNoHangingDots(cardEl)
+    }
+)
 
 const milestones = (n: number) => Array.from({length: n}, (_, i) => `Milestone ${i + 1} pays the team once the forum report is posted.`).join('\n\n')
 const foldOf = (root: HTMLElement) => overviewOf(root, curated(6).title as string).getByText('Milestone 1 pays', {exact: false}).closest<HTMLElement>('.prose')!.parentElement!.parentElement!
 
-// a description over 2000px folds to 640px and opens with Show More
 export const DescriptionFolded = withPlay(story({...curated(6), description: milestones(60)}, 'call'), async ({canvasElement}) => {
     const fold = foldOf(canvasElement)
     const more = await within(fold).findByRole('button', {name: 'Show More'})
@@ -59,7 +67,6 @@ export const DescriptionFolded = withPlay(story({...curated(6), description: mil
     expect(await within(fold).findByRole('button', {name: 'Show More'})).toBeVisible()
 })
 
-// a description taller than 640px but under 2000px shows in full with no button
 export const DescriptionUnderFold = withPlay(story({...curated(6), description: milestones(20)}, 'call'), async ({canvasElement}) => {
     const fold = foldOf(canvasElement)
     await waitFor(() => expect(fold.getBoundingClientRect().height).toBeGreaterThan(640))
@@ -71,7 +78,6 @@ const budget = (amount: string) => `This referendum proposes allocating ${amount
 
 Every payout is reported in the forum thread.`
 
-// newest first, an unreadable preimage between two texts is no version of its own
 const revisions = [
     metadataAction(990_500, 4, 'MetadataSet', {title: 'Marketing, airdrop, and task budget', description: budget('2,000,000')}),
     metadataAction(990_100, 2, 'MetadataSet', {title: 'Marketing, airdrop, and task budget', description: budget('1,000,000')}),
@@ -81,7 +87,6 @@ const revisions = [
 ]
 const latest = {...curated(6), title: revisions[0].title, description: revisions[0].description}
 
-// the queries bound to a popup once it has faded in
 const shown = async (popup: HTMLElement) => {
     await waitFor(() => expect(popup).toBeVisible())
     return within(popup)
@@ -94,8 +99,20 @@ const openRevision = async (root: HTMLElement, item: RegExp) => {
     await userEvent.click((await openHistory(root)).getByRole('button', {name: item}))
     return shown(await within(document.body).findByRole('dialog', {name: 'Proposal Revision'}))
 }
+const openSelect = async (revision: ReturnType<typeof within>, select: string) => {
+    await userEvent.click(revision.getByRole('combobox', {name: select}))
+    return within(await within(document.body).findByRole('listbox'))
+}
+const pickOption = async (option: HTMLElement) => {
+    await userEvent.click(option)
+    await waitFor(() => expect(within(document.body).queryByRole('listbox')).toBeNull())
+}
+const choose = async (revision: ReturnType<typeof within>, select: string, option: RegExp) => {
+    const list = await openSelect(revision, select)
+    await pickOption(list.getAllByRole('option', {name: option})[0])
+}
+const marks = (root: HTMLElement, tag: string) => [...root.ownerDocument.querySelectorAll(`[role=dialog] ${tag}`)].map(e => e.textContent).join('')
 
-// every readable text is listed, the newest marked most recent and the first one original
 export const Edited = withPlay(story(latest, 'call', {}, revisions), async ({canvasElement}) => {
     const list = await openHistory(canvasElement)
     expect(list.getByText('Edited 2 times')).toBeVisible()
@@ -104,8 +121,7 @@ export const Edited = withPlay(story(latest, 'call', {}, revisions), async ({can
     expect(items[0]).toHaveTextContent(/\(most recent\)$/)
 })
 
-// a version shows its changes against the one before it
-export const EditedChanges = withPlay(story(latest, 'call', {}, revisions), async ({canvasElement}) => {
+export const EditedRevisionDiff = withPlay(story(latest, 'call', {}, revisions), async ({canvasElement}) => {
     const revision = await openRevision(canvasElement, /most recent/)
     expect(revision.getByRole('combobox', {name: 'From'})).toHaveTextContent(/^Edited/)
     expect(revision.getByRole('combobox', {name: 'To'})).toHaveTextContent(/^Edited/)
@@ -115,53 +131,96 @@ export const EditedChanges = withPlay(story(latest, 'call', {}, revisions), asyn
     expect(revision.getByRole('link', {name: /990,500/})).toBeVisible()
     expect(revision.getByRole('link', {name: '990500-1'})).toBeVisible()
     expect(revision.getByRole('link', {name: '990500-4'})).toBeVisible()
-})
 
-// the original version reads as it was, with nothing marked
-export const EditedOriginal = withPlay(story(latest, 'call', {}, revisions), async ({canvasElement}) => {
-    const revision = await openRevision(canvasElement, /^Original/)
-    expect(revision.getByRole('combobox', {name: 'From'})).toHaveTextContent('None')
+    // To omits None and excludes the current From version; picking Original compares backwards
+    let list = await openSelect(revision, 'To')
+    expect(list.queryByRole('option', {name: /^None$/})).toBeNull()
+    expect(list.getAllByRole('option')).toHaveLength(2)
+    await pickOption(list.getByRole('option', {name: /^Original/}))
     expect(revision.getByRole('combobox', {name: 'To'})).toHaveTextContent(/^Original/)
+    expect(marks(canvasElement, 'ins')).toContain('First')
+    expect(revision.getByText(revisions[4].hash)).toBeVisible()
+    expect(revision.getByRole('link', {name: '960020-2'})).toBeVisible()
+
+    // From excludes the current To version; picking None reads Original without marks
+    list = await openSelect(revision, 'From')
+    expect(list.queryByRole('option', {name: /^Original/})).toBeNull()
+    expect(list.getAllByRole('option')).toHaveLength(3)
+    await pickOption(list.getByRole('option', {name: /^None$/}))
+    expect(revision.getByRole('combobox', {name: 'From'})).toHaveTextContent('None')
     expect(revision.getByText('Marketing budget')).toBeVisible()
     expect(revision.getByRole('link', {name: '960020-2'})).toBeVisible()
     expect(canvasElement.ownerDocument.querySelectorAll('[role=dialog] ins, [role=dialog] del')).toHaveLength(0)
-})
 
-const choose = async (revision: ReturnType<typeof within>, select: string, option: RegExp) => {
-    await userEvent.click(revision.getByRole('combobox', {name: select}))
-    await userEvent.click((await within(document.body).findAllByRole('option', {name: option}))[0])
-    await waitFor(() => expect(within(document.body).queryByRole('listbox')).toBeNull())
-}
-const marks = (root: HTMLElement, tag: string) => [...root.ownerDocument.querySelectorAll(`[role=dialog] ${tag}`)].map(e => e.textContent).join('')
+    // switching To back to the latest version keeps None unmarked
+    list = await openSelect(revision, 'To')
+    expect(list.queryByRole('option', {name: /^None$/})).toBeNull()
+    expect(list.getAllByRole('option')).toHaveLength(3)
+    await pickOption(list.getAllByRole('option')[0])
+    expect(canvasElement.ownerDocument.querySelectorAll('[role=dialog] ins, [role=dialog] del')).toHaveLength(0)
+    expect(revision.queryByRole('link', {name: '990100-2'})).toBeNull()
+    expect(revision.getByRole('link', {name: '990500-4'})).toBeVisible()
+    expect(revision.getByText(revisions[0].hash)).toBeVisible()
 
-// any two versions compare, the links following each select
-export const EditedCompareAny = withPlay(story(latest, 'call', {}, revisions), async ({canvasElement}) => {
-    const revision = await openRevision(canvasElement, /most recent/)
+    // cross-version comparison from Original to latest
     await choose(revision, 'From', /^Original/)
     expect(marks(canvasElement, 'del')).toContain('First')
     expect(marks(canvasElement, 'ins')).toContain('airdrop')
     expect(revision.getByRole('link', {name: '960020-2'})).toBeVisible()
     expect(revision.getByRole('link', {name: '990500-4'})).toBeVisible()
     expect(revision.queryByRole('link', {name: '990100-2'})).toBeNull()
+
+    // close button dismisses the dialog, then reopen the default diff for inspection
+    await userEvent.click(revision.getByRole('button', {name: 'Close'}))
+    await waitFor(() => expect(within(document.body).queryByRole('dialog', {name: 'Proposal Revision'})).toBeNull())
+    const reopened = await openRevision(canvasElement, /most recent/)
+    expect(reopened.getByText(revisions[0].hash)).toBeVisible()
+    expect([...canvasElement.ownerDocument.querySelectorAll('[role=dialog] ins')].map(e => e.textContent)).toEqual(['2'])
+    expect([...canvasElement.ownerDocument.querySelectorAll('[role=dialog] del')].map(e => e.textContent)).toEqual(['1'])
 })
 
-// a newer version on the From side marks the change going backwards
-export const EditedCompareBackwards = withPlay(story(latest, 'call', {}, revisions), async ({canvasElement}) => {
-    const revision = await openRevision(canvasElement, /^Original/)
-    await choose(revision, 'From', /^Edited/)
-    expect(marks(canvasElement, 'ins')).toContain('First')
-})
+const titleOnlyRevisions = [
+    metadataAction(990_500, 4, 'MetadataSet', {title: 'Treasury pilot v2', description: 'Added milestone schedule.'}),
+    metadataAction(980_100, 2, 'MetadataSet', {title: 'Treasury pilot v1'}),
+    metadataAction(960_020, 2, 'MetadataSet', {title: 'Treasury pilot'}),
+]
 
-// None reads the To version on its own
-export const EditedCompareNone = withPlay(story(latest, 'call', {}, revisions), async ({canvasElement}) => {
-    const revision = await openRevision(canvasElement, /most recent/)
-    await choose(revision, 'From', /^None/)
-    expect(canvasElement.ownerDocument.querySelectorAll('[role=dialog] ins, [role=dialog] del')).toHaveLength(0)
-    expect(revision.queryByRole('link', {name: '990100-2'})).toBeNull()
-    expect(revision.getByRole('link', {name: '990500-4'})).toBeVisible()
-})
+export const TitleOnlyRevision = withPlay(
+    story({...curated(6), title: titleOnlyRevisions[0].title, description: titleOnlyRevisions[0].description}, 'call', {}, titleOnlyRevisions),
+    async ({canvasElement}) => {
+        const history = await openHistory(canvasElement)
+        await userEvent.click(history.getAllByRole('button')[1])
+        const dialogEl = await within(document.body).findByRole('dialog', {name: 'Proposal Revision'})
+        const revision = await shown(dialogEl)
+        expect(dialogEl.querySelectorAll(':scope > p')).toHaveLength(2)
+        expect([...dialogEl.querySelectorAll('ins')].map(e => e.textContent)).toEqual(['v1'])
+        expect(dialogEl.querySelectorAll('del')).toHaveLength(0)
 
-// a single edit reads in the singular
+        let list = await openSelect(revision, 'To')
+        await pickOption(list.getAllByRole('option')[0])
+        expect(dialogEl.querySelectorAll(':scope > p')).toHaveLength(3)
+        expect(marks(canvasElement, 'ins')).toContain('Added milestone schedule.')
+        expect(marks(canvasElement, 'del')).toBe('')
+
+        list = await openSelect(revision, 'From')
+        await pickOption(list.getByRole('option', {name: /^None$/}))
+        list = await openSelect(revision, 'To')
+        await pickOption(list.getAllByRole('option')[1])
+        list = await openSelect(revision, 'From')
+        await pickOption(list.getAllByRole('option')[1])
+        expect(dialogEl.querySelectorAll(':scope > p')).toHaveLength(3)
+        expect(marks(canvasElement, 'del')).toContain('Added milestone schedule.')
+
+        list = await openSelect(revision, 'From')
+        await pickOption(list.getByRole('option', {name: /^None$/}))
+        list = await openSelect(revision, 'To')
+        await pickOption(list.getAllByRole('option')[0])
+        list = await openSelect(revision, 'From')
+        await pickOption(list.getAllByRole('option')[1])
+        expect(marks(canvasElement, 'ins')).toContain('Added milestone schedule.')
+    }
+)
+
 export const EditedOnce = withPlay(story(latest, 'call', {}, revisions.slice(0, 2)), async ({canvasElement}) => {
     expect((await openHistory(canvasElement)).getByText('Edited 1 time')).toBeVisible()
 })
@@ -171,11 +230,19 @@ export const NotEdited = withPlay(story(latest, 'call', {}, revisions.slice(0, 1
     expect(within(canvasElement).queryByRole('button', {name: 'Edited'})).toBeNull()
 })
 
-// a clear on top leaves the card no text to call edited
 export const ClearedAfterEdits = withPlay(
     story({...curated(6), title: null, description: null}, 'call', {}, [metadataAction(995_000, 3, 'MetadataCleared', {hash: revisions[0].hash}), ...revisions]),
     async ({canvasElement}) => {
         await within(canvasElement).findByText('No description provided.')
         expect(within(canvasElement).queryByRole('button', {name: 'Edited'})).toBeNull()
+    }
+)
+
+export const UnreadableLatestAfterEdits = withPlay(
+    story({...curated(6), title: null, description: null}, 'call', {}, [metadataAction(995_000, 3, 'MetadataSet', {hash: '0x' + 'de'.repeat(32)}), ...revisions]),
+    async ({canvasElement}) => {
+        const overview = overviewOf(canvasElement, '[Medium Spender] Referendum #6')
+        await expect(overview.getByText('No description provided.')).toBeVisible()
+        await expect(overview.queryByRole('button', {name: 'Edited'})).toBeNull()
     }
 )

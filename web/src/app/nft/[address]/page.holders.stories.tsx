@@ -1,6 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import type {NftHolderRow} from '@/lib/gql'
+import {HOLDER_DIST_LIMIT} from '@/lib/holderDistribution'
 import {evmAddress, nftHolder} from '../../../../../mock/fixtures/evm.js'
 import {columnTexts, expectAddressForm, expectFits, expectPagersFit} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
@@ -11,6 +12,11 @@ export default {title: 'Pages/NFT Collection/Holders', ...pageMeta(NftCollection
 
 const TITLE = 'Asset Breakdown by Holders'
 const HOLDERS_TAB = {tab: 'holders'}
+const params = (a: Element) => Object.fromEntries(new URL((a as HTMLAnchorElement).href).searchParams)
+const breakdownLabels = (root: HTMLElement) =>
+    within(within(root).getByRole('list', {name: TITLE}))
+        .getAllByRole('listitem')
+        .map(li => li.children[1].textContent)
 
 export const Empty: StoryObj = {
     ...nftCollectionPage({...stones, holderCount: 0, tokenCount: 0, totalSupply: '0'}, {holders: []}, HOLDERS_TAB),
@@ -48,6 +54,82 @@ export const Erc721Many: StoryObj = {
         expect(headers.slice(0, 4)).toEqual(['#', 'Holders', 'Amount', 'Percentage'])
         expect(columnTexts(table, 'Amount')).toEqual(['612', '306', '204', '153', '122', '102'])
         await expect(canvas.getByPlaceholderText('Search by Token Holder')).toBeVisible()
+    },
+}
+
+const cappedCol = {...stones, holderCount: 10_001, totalSupply: '20000'}
+const cappedTopHolders = Array.from({length: HOLDER_DIST_LIMIT}, (_, i) =>
+    nftHolder(cappedCol, evmAddress(i), i, {balance: i < 10 ? '100' : i < 50 ? '20' : i < 100 ? '10' : '5', tokenTypeCount: 1})
+) as NftHolderRow[]
+
+export const PageTwoCapped: StoryObj = {
+    ...nftCollectionPage(
+        cappedCol,
+        {holders: cappedTopHolders.slice(0, 40), topHolders: cappedTopHolders, holderCount: 10_001},
+        {tab: 'holders', page: '2'}
+    ),
+    play: async ({canvas, canvasElement}) => {
+        const dist = canvas.getByRole('list', {name: TITLE}).closest('[data-slot=card]')!
+        expectFits(dist)
+        expect(breakdownLabels(canvasElement)).toEqual(['Top 10', '11-50', '51-100', '101-500', 'Others'])
+        await expect(canvasElement).toHaveTextContent('A total of 10,001 holders')
+        const table = canvasElement.querySelector('table')!
+        expectAddressForm(table)
+        expect(columnTexts(table, '#')).toEqual(Array.from({length: 20}, (_, i) => String(21 + i)))
+        await expect(canvas.getByRole('link', {name: 'page 2', current: 'page'})).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
+        await expect(canvas.getByText('Latest 10,000')).toBeVisible()
+        const pages = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
+        expect(pages.length).toBeGreaterThan(0)
+        for (const a of pages) expect(params(a)).toMatchObject({tab: 'holders'})
+        expectPagersFit(canvasElement)
+    },
+}
+
+export const AtTenThousandCap: StoryObj = {
+    ...nftCollectionPage(
+        {...cappedCol, holderCount: 10_000},
+        {holders: cappedTopHolders.slice(0, 20), topHolders: cappedTopHolders, holderCount: 10_000},
+        HOLDERS_TAB
+    ),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvasElement).toHaveTextContent('A total of 10,000 holders')
+        expect(canvas.queryByText('Latest 10,000')).toBeNull()
+        await expect(canvas.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
+        expectPagersFit(canvasElement)
+    },
+}
+
+const fallbackSupplyCol = {...stones, totalSupply: null, tokenCount: 1_000, holderCount: 3}
+const fallbackSupplyHolders = [
+    nftHolder(fallbackSupplyCol, evmAddress(20), 0, {balance: '500', tokenTypeCount: 500}),
+    nftHolder(fallbackSupplyCol, evmAddress(21), 1, {balance: '300', tokenTypeCount: 300}),
+    nftHolder(fallbackSupplyCol, evmAddress(22), 2, {balance: '200', tokenTypeCount: 200}),
+] as NftHolderRow[]
+
+export const Erc721SupplyFallbackToTokenCount: StoryObj = {
+    ...nftCollectionPage(fallbackSupplyCol, {holders: fallbackSupplyHolders}, HOLDERS_TAB),
+    play: async ({canvas, canvasElement}) => {
+        const list = canvas.getByRole('list', {name: TITLE})
+        await expect(within(list).getByText('100.00%')).toBeVisible()
+        const table = canvasElement.querySelector('table')!
+        expect(columnTexts(table, 'Percentage')).toEqual(['50.00%', '30.00%', '20.00%'])
+    },
+}
+
+const zeroSupplyCol = {...stones, totalSupply: '0', holderCount: 2}
+const zeroSupplyHolders = [
+    nftHolder(zeroSupplyCol, evmAddress(25), 0, {balance: '5', tokenTypeCount: 5}),
+    nftHolder(zeroSupplyCol, evmAddress(26), 1, {balance: '3', tokenTypeCount: 3}),
+] as NftHolderRow[]
+
+export const Erc721SupplyZero: StoryObj = {
+    ...nftCollectionPage(zeroSupplyCol, {holders: zeroSupplyHolders}, HOLDERS_TAB),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.queryByText(TITLE)).toBeNull()
+        await expect(canvasElement).toHaveTextContent('A total of 2 holders')
+        const table = canvasElement.querySelector('table')!
+        expect(columnTexts(table, 'Percentage')).toEqual(['—', '—'])
     },
 }
 
@@ -107,6 +189,20 @@ const missingHolder = evmAddress(99)
 
 export const LookupNotFound: StoryObj = {
     ...nftCollectionPage({...stones, holderCount: 6}, {holders: holders721}, {tab: 'holders', q: missingHolder}),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvasElement).toHaveTextContent('A total of 0 holders')
+        await expect(canvas.getByRole('textbox', {name: 'Search by Token Holder'})).toHaveValue(missingHolder)
+        expect(canvas.queryByRole('alert')).toBeNull()
+        await expect(canvas.getByText('No Data')).toBeVisible()
+    },
+}
+
+export const LookupZeroBalance: StoryObj = {
+    ...nftCollectionPage(
+        {...stones, holderCount: 6},
+        {holders: holders721, holderLookup: nftHolder(stones, missingHolder, 0, {balance: '0', tokenTypeCount: 0}) as NftHolderRow},
+        {tab: 'holders', q: missingHolder}
+    ),
     play: async ({canvas, canvasElement}) => {
         await expect(canvasElement).toHaveTextContent('A total of 0 holders')
         await expect(canvas.getByRole('textbox', {name: 'Search by Token Holder'})).toHaveValue(missingHolder)

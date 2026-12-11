@@ -42,9 +42,11 @@ export const nftCollectionPage = (
         transfers = [],
         transferCount = transfers.length,
         holders = [],
+        holderCount,
         topHolders = holders,
         holderLookup,
         tokens = [],
+        tokenCount,
         yesterdayTransfers = 0,
         dayBeforeTransfers = 0,
         contractInfo = null,
@@ -58,9 +60,11 @@ export const nftCollectionPage = (
         transfers?: NftTransferRow[]
         transferCount?: number
         holders?: NftHolderRow[]
+        holderCount?: number
         topHolders?: NftHolderRow[]
         holderLookup?: NftHolderRow | null
         tokens?: NftTokenRow[]
+        tokenCount?: number
         yesterdayTransfers?: number
         dayBeforeTransfers?: number
         contractInfo?: TokenContractDeploy | null
@@ -113,7 +117,9 @@ export const nftCollectionPage = (
             nftHolders: (args: {where?: NftHolderWhere; limit: number; offset?: number}) =>
                 args.limit === HOLDER_DIST_LIMIT ? topHolders : paged(matchHolders(args.where))(args),
             nftHolderById: ({id}: {id: string}) => (holderLookup !== undefined ? (holderLookup?.id === id ? holderLookup : null) : (holders.find(h => h.id === id) ?? null)),
-            nftHoldersConnection: ({where}: {where?: NftHolderWhere} = {}) => ({totalCount: matchHolders(where).length}),
+            nftHoldersConnection: ({where}: {where?: NftHolderWhere} = {}) => ({
+                totalCount: holderCount !== undefined && where?.AND?.length === 2 ? holderCount : matchHolders(where).length,
+            }),
             nftTokens: (args: {where?: {owner_eq?: string; tokenId_eq?: string}; orderBy?: string[]; limit: number; offset?: number}) => {
                 const rows = [...matchTokens(args.where)]
                 const asc = args.orderBy?.[0] === 'tokenId_ASC'
@@ -123,7 +129,9 @@ export const nftCollectionPage = (
                 })
                 return paged(rows)(args)
             },
-            nftTokensConnection: ({where}: {where?: {owner_eq?: string; tokenId_eq?: string}} = {}) => ({totalCount: matchTokens(where).length}),
+            nftTokensConnection: ({where}: {where?: {owner_eq?: string; tokenId_eq?: string}} = {}) => ({
+                totalCount: tokenCount !== undefined && where?.owner_eq == null && where?.tokenId_eq == null ? tokenCount : matchTokens(where).length,
+            }),
             evmAddresses: ({where}: {where?: {id_in?: string[]; isContract_eq?: boolean}} = {}) => {
                 if (!where?.isContract_eq) return []
                 const ids = where.id_in ?? [...contractSet]

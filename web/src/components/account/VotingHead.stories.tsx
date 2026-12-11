@@ -98,12 +98,41 @@ export const ThinShare: StoryObj = {
     },
 }
 
-// no referendum open since the window's start leaves no rate to give
-export const NoOpenReferenda: StoryObj = {
-    ...head({account: voting('0'), votes: [vote(0, {removed: true, referendum: poll(6, 'Rejected', HEAD - 100)})], counts: {referenda: 0}}),
+// standing votes cast before the 180d window leave 0.00% participation over
+// open referenda, drawn as a full rest segment
+export const ZeroParticipation: StoryObj = {
+    ...head({
+        account: voting(numn(1_000)),
+        windowBlock: HEAD - 10_000,
+        votes: [vote(0, {block: 500_000, referendum: poll(6, 'Approved', 510_000)})],
+        counts: {referenda: 4},
+    }),
     play: async ({canvasElement}) => {
-        expect(votingTile(canvasElement)['Participation (180d)']).toEqual({total: '—', Direct: ['—'], Delegated: ['—']})
-        expect(bars(canvasElement)['Participation (180d)']).toBe('empty')
+        expect(votingTile(canvasElement)).toEqual({
+            Referenda: {total: '1', Direct: ['1', '100.00%'], Delegated: ['0', '0.00%']},
+            'Participation (180d)': {total: '0.00%', Direct: ['0.00%'], Delegated: ['0.00%']},
+            Votes: {total: '1,000 NUMN', Direct: ['1,000 NUMN', '100.00%'], Received: ['0 NUMN', '0.00%'], Delegated: ['0 NUMN', '0.00%']},
+        })
+        expect(bars(canvasElement)).toEqual({Referenda: ['primary'], 'Participation (180d)': ['border'], Votes: ['primary']})
+    },
+}
+
+// historical votes remain counted in Referenda and Votes while zero open
+// referenda in the window leaves Participation empty
+export const NoOpenReferenda: StoryObj = {
+    ...head({
+        account: voting(numn(1_000)),
+        windowBlock: HEAD - 10_000,
+        votes: [vote(0, {block: 500_000, referendum: poll(6, 'Approved', 510_000)})],
+        counts: {referenda: 0},
+    }),
+    play: async ({canvasElement}) => {
+        expect(votingTile(canvasElement)).toEqual({
+            Referenda: {total: '1', Direct: ['1', '100.00%'], Delegated: ['0', '0.00%']},
+            'Participation (180d)': {total: '—', Direct: ['—'], Delegated: ['—']},
+            Votes: {total: '1,000 NUMN', Direct: ['1,000 NUMN', '100.00%'], Received: ['0 NUMN', '0.00%'], Delegated: ['0 NUMN', '0.00%']},
+        })
+        expect(bars(canvasElement)).toEqual({Referenda: ['primary'], 'Participation (180d)': 'empty', Votes: ['primary']})
     },
 }
 

@@ -66,28 +66,31 @@ export const feeAllRow = (who: object, {treasury, miner, tip = '0'}: {treasury: 
     tipPaid: tip,
 })
 
-export const balanceStory = (rows: object[], {total = rows.length, searchParams}: {total?: number; searchParams?: Record<string, string>} = {}) =>
+export const balanceStory = (
+    rows: object[],
+    {total = rows.length, issuanceTotal = issuance.issuanceTotal, searchParams}: {total?: number; issuanceTotal?: string | null; searchParams?: Record<string, string>} = {}
+) =>
     pageStory(
         {
             accounts: rows,
             accountsConnection: {totalCount: total},
-            dailyStats: [{issuanceTotal: issuance.issuanceTotal}],
+            dailyStats: issuanceTotal == null ? [] : [{issuanceTotal}],
         },
         searchParams ? {searchParams} : undefined
     )
 
 export const lockedStory = (
     rows: object[],
-    {total = rows.length, totalLocked = numn(52_530_589), searchParams = {tab: 'locked'}}: {total?: number; totalLocked?: string; searchParams?: Record<string, string>} = {}
+    {total = rows.length, totalLocked = numn(52_530_589), searchParams = {tab: 'locked'}}: {total?: number; totalLocked?: string | null; searchParams?: Record<string, string>} = {}
 ) => {
     const issuanceTotal = BigInt(issuance.issuanceTotal)
-    const locked = BigInt(totalLocked)
+    const locked = totalLocked == null ? 0n : BigInt(totalLocked)
     const issuanceTransferable = issuanceTotal > locked ? issuanceTotal - locked : 0n
     return pageStory(
         {
             accounts: ({limit = 20, offset = 0}: {limit?: number; offset?: number} = {}) => rows.slice(offset, offset + limit),
             accountsConnection: {totalCount: total},
-            dailyStats: [{issuanceTotal: String(issuanceTotal > locked ? issuanceTotal : locked), issuanceTransferable: String(issuanceTransferable)}],
+            dailyStats: totalLocked == null ? [] : [{issuanceTotal: String(issuanceTotal > locked ? issuanceTotal : locked), issuanceTransferable: String(issuanceTransferable)}],
         },
         {searchParams}
     )

@@ -1,5 +1,6 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect, userEvent, waitFor} from 'storybook/test'
+import type {ReactNode} from 'react'
+import {expect, userEvent, waitFor, within} from 'storybook/test'
 import {identity, PEOPLE} from '../../../mock/fixtures.js'
 import {AVATAR_HOST, avatars} from '../../.storybook/avatar'
 import AccountFace from './AccountFace'
@@ -63,41 +64,41 @@ export const OpensOnStoredOrder: Story = {
     },
 }
 
-export const NoIdentity: Story = {
-    play: async ({canvas, canvasElement}) => {
-        expect(kind(face(canvasElement))).toBe('identicon')
-        expect(canvas.queryByRole('button')).toBeNull()
-    },
+function Case({label, children}: {label: string; children: ReactNode}) {
+    return (
+        <div className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[160px_minmax(0,1fr)]" data-case={label}>
+            <span className="text-xs text-muted-foreground">{label}</span>
+            <div>{children}</div>
+        </div>
+    )
 }
 
-export const NoAvatar: Story = {
-    args: {json: identity('Aurora Labs').identityJson},
-    play: async ({canvas, canvasElement}) => {
-        expect(kind(face(canvasElement))).toBe('identicon')
-        expect(canvas.queryByRole('button')).toBeNull()
-    },
-}
+const FALLBACKS: [label: string, json: unknown][] = [
+    ['no identity', null],
+    ['no avatar', identity('Aurora Labs').identityJson],
+    ['dead link', json(`${AVATAR_HOST}/missing.png`)],
+    ['plain http', json('http://avatar.example/plain.png')],
+    ['ipfs', json('ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi')],
+]
 
-export const DeadLink: Story = {
-    args: {json: json(`${AVATAR_HOST}/missing.png`)},
+// missing, non-https, and broken avatars all fall back to the plain identicon without a swap button
+export const IdenticonFallbacks: Story = {
+    render: args => (
+        <div className="divide-y">
+            {FALLBACKS.map(([label, data]) => (
+                <Case key={label} label={label}>
+                    <AccountFace {...args} json={data} />
+                </Case>
+            ))}
+        </div>
+    ),
     play: async ({canvas, canvasElement}) => {
         await waitFor(() => expect(canvas.queryByRole('button')).toBeNull())
-        expect(kind(face(canvasElement))).toBe('identicon')
-    },
-}
-
-export const PlainHttp: Story = {
-    args: {json: json('http://avatar.example/plain.png')},
-    play: async ({canvas, canvasElement}) => {
-        expect(kind(face(canvasElement))).toBe('identicon')
-        expect(canvas.queryByRole('button')).toBeNull()
-    },
-}
-
-export const Ipfs: Story = {
-    args: {json: json('ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi')},
-    play: async ({canvas, canvasElement}) => {
-        expect(kind(face(canvasElement))).toBe('identicon')
-        expect(canvas.queryByRole('button')).toBeNull()
+        const rows = [...canvasElement.querySelectorAll<HTMLElement>('[data-case]')]
+        expect(rows).toHaveLength(FALLBACKS.length)
+        for (const row of rows) {
+            expect(kind(face(row))).toBe('identicon')
+            expect(within(row).queryByRole('button')).toBeNull()
+        }
     },
 }

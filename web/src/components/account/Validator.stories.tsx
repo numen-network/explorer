@@ -1,48 +1,74 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
-import {CHAIN, JJFU_OFFLINE, MADE_UP_EQUIVOCATION, validatorRow} from '../../../../mock/fixtures/accounts.js'
+import {expect, screen, waitFor, within} from 'storybook/test'
+import {fmtInt} from '@/lib/format'
+import {CHAIN, validatorRow} from '../../../../mock/fixtures/accounts.js'
 import {HEAD} from '../../../../mock/fixtures.js'
-import {columnTexts} from '../../../.storybook/fit'
 import {ValidatorTile} from './Validator'
-import {ValidatorOffencesTable} from './ValidatorOffencesTable'
 
-const meta = {title: 'Pages/Account/Validator | Offences'} satisfies Meta
+const meta = {title: 'Pages/Account/Validator | Timeline'} satisfies Meta
 export default meta
 type Story = StoryObj<typeof meta>
 
-const figure = (root: HTMLElement, label: string) => [...root.querySelectorAll('[data-slot=card-description]')].find(d => d.textContent === label)!.nextElementSibling!.textContent
+const figureEl = (root: HTMLElement, label: string) => [...root.querySelectorAll('[data-slot=card-description]')].find(d => d.textContent === label)!.nextElementSibling as HTMLElement
+const figure = (root: HTMLElement, label: string) => figureEl(root, label).textContent
+const sectionOf = (root: HTMLElement, key: string) => root.querySelector<HTMLElement>(`[data-case="${key}"]`)!
 
-// locked but yet to sit in an active set, so there is no last session
-export const TilePending: Story = {
-    render: () => <ValidatorTile v={validatorRow({active: false, lastActiveSession: null})} offline={0} equivocations={0} chain={CHAIN} head={HEAD} renewEvery="1d" />,
-    play: async ({canvasElement}) => {
-        await expect(figure(canvasElement, 'Status')).toBe('Pending')
-        await expect(figure(canvasElement, 'Last active session')).toBe('—')
-    },
-}
+export const TileStates: Story = {
+    render: () => (
+        <div className="space-y-6">
+            <section data-case="active" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Active validator (auto-renewing lock)</div>
+                <ValidatorTile v={validatorRow()} offline={0} equivocations={0} chain={CHAIN} head={HEAD} renewEvery="1d" />
+            </section>
+            <section data-case="pending" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Pending promotion (no active session yet)</div>
+                <ValidatorTile v={validatorRow({active: false, lastActiveSession: null})} offline={0} equivocations={0} chain={CHAIN} head={HEAD} renewEvery="1d" />
+            </section>
+            <section data-case="exit-requested" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Exit requested (fixed lock expiry block)</div>
+                <ValidatorTile v={validatorRow({active: true, status: 'ExitRequested'})} offline={0} equivocations={0} chain={CHAIN} head={HEAD} renewEvery="1d" />
+            </section>
+            <section data-case="kicked-equivocation" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Kicked for equivocation (cooldown elapsed)</div>
+                <ValidatorTile
+                    v={validatorRow({active: false, status: 'Kicked', kicked: {__kind: 'Equivocation'}, rejoinCooldown: HEAD - 1})}
+                    offline={0}
+                    equivocations={1}
+                    chain={CHAIN}
+                    head={HEAD}
+                    renewEvery="1d"
+                />
+            </section>
+        </div>
+    ),
+    play: async ({canvasElement, userEvent}) => {
+        const active = sectionOf(canvasElement, 'active')
+        expect(figure(active, 'Status')).toBe('Active')
+        expect(figureEl(active, 'Status').querySelector('[data-slot=badge]')!.getAttribute('data-variant')).toBe('pos')
+        expect(figure(active, 'Locked')).toBe('100M NUMN')
+        expect(figure(active, 'Lock expiry')).toBe('Auto-renews')
+        expect(figure(active, 'Rejoin after')).toBe('—')
+        expect(figure(active, 'Last active session')).toBe('#16,666')
+        const autoRenews = within(active).getByText('Auto-renews')
+        await userEvent.hover(autoRenews)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Renews every 1d')
+        await userEvent.unhover(autoRenews)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 
-// the cooldown ran out but the lock has yet to expire
-export const TileKickedEquivocation: Story = {
-    render: () => <ValidatorTile v={validatorRow({active: false, status: 'Kicked', kicked: {__kind: 'Equivocation'}, rejoinCooldown: HEAD - 1})} offline={0} equivocations={1} chain={CHAIN} head={HEAD} renewEvery="1d" />,
-    play: async ({canvasElement}) => {
-        await expect(figure(canvasElement, 'Status')).toBe('Kicked · Equivocation')
-        await expect(figure(canvasElement, 'Rejoin after')).toBe('—')
-    },
-}
+        const pending = sectionOf(canvasElement, 'pending')
+        expect(figure(pending, 'Status')).toBe('Pending')
+        expect(figureEl(pending, 'Status').querySelector('[data-slot=badge]')!.getAttribute('data-variant')).toBe('primary')
+        expect(figure(pending, 'Last active session')).toBe('—')
 
-export const OffencesOffline: Story = {
-    render: () => <ValidatorOffencesTable rows={JJFU_OFFLINE} />,
-    play: async ({canvasElement}) => {
-        await expect(columnTexts(canvasElement, 'Event')).toEqual(['292620-0', '292560-0'])
-        await expect(columnTexts(canvasElement, 'Block')).toEqual(['#292,620', '#292,560'])
-        await expect(columnTexts(canvasElement, 'Extrinsic')).toEqual(['—', '—'])
-    },
-}
+        const exitRequested = sectionOf(canvasElement, 'exit-requested')
+        expect(figure(exitRequested, 'Status')).toBe('Exit requested')
+        expect(figureEl(exitRequested, 'Status').querySelector('[data-slot=badge]')!.getAttribute('data-variant')).toBe('warn')
+        expect(figure(exitRequested, 'Lock expiry')).toBe(`#${fmtInt(HEAD + 120_960)}`)
 
-export const OffencesBothKinds: Story = {
-    render: () => <ValidatorOffencesTable rows={[MADE_UP_EQUIVOCATION, ...JJFU_OFFLINE]} />,
-    play: async ({canvasElement}) => {
-        await expect(columnTexts(canvasElement, 'Kind')).toEqual(['Equivocation', 'Offline', 'Offline'])
-        await expect(columnTexts(canvasElement, 'Extrinsic')).toEqual(['293100-2', '—', '—'])
+        const kicked = sectionOf(canvasElement, 'kicked-equivocation')
+        expect(figure(kicked, 'Status')).toBe('Kicked · Equivocation')
+        expect(figureEl(kicked, 'Status').querySelector('[data-slot=badge]')!.getAttribute('data-variant')).toBe('neg')
+        expect(figure(kicked, 'Rejoin after')).toBe('—')
+        expect(figure(kicked, 'Equivocations (30d)')).toBe('1')
     },
 }

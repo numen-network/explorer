@@ -1,7 +1,8 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import type {ReactNode} from 'react'
-import {expect, screen, within} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
 import {hasTokenLinks, safeWebUrl, type TokenLinks as TokenLinksData} from '@/lib/tokenProfile'
+import {expectFits} from '../../.storybook/fit'
 import TokenLinks from './TokenLinks'
 
 const meta = {title: 'Components/TokenLinks'} satisfies Meta
@@ -10,7 +11,7 @@ type Story = StoryObj<typeof meta>
 
 function Row({label, testId, children}: {label: string; testId: string; children: ReactNode}) {
     return (
-        <div className="grid grid-cols-[180px_minmax(0,1fr)] items-center gap-4 py-2 text-sm">
+        <div className="grid grid-cols-1 items-center gap-x-4 gap-y-1.5 py-2 text-sm sm:grid-cols-[180px_minmax(0,1fr)]">
             <span className="text-xs text-muted-foreground">{label}</span>
             <div data-testid={testId} className="min-w-0">
                 {children}
@@ -69,7 +70,7 @@ export const States: Story = {
             </Row>
         </div>
     ),
-    play: async ({canvas, userEvent}) => {
+    play: async ({canvas, canvasElement, userEvent}) => {
         const all = within(canvas.getByTestId('all')).getAllByRole('link')
         expect(all.map(a => a.getAttribute('aria-label'))).toEqual([
             'Official Website',
@@ -101,10 +102,18 @@ export const States: Story = {
         expect(x.querySelector('svg')!.getBoundingClientRect().width).toBeLessThan(github.querySelector('svg')!.getBoundingClientRect().width)
 
         await userEvent.hover(website)
-        const tip = await screen.findByRole('tooltip')
-        expect(tip).toHaveTextContent('Official Website')
-        expect(tip).toHaveTextContent('numen-network.org')
+        const webTip = await screen.findByRole('tooltip')
+        expect(webTip).toHaveTextContent('Official Website')
+        expect(webTip).toHaveTextContent('numen-network.org')
         await userEvent.unhover(website)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
+        await userEvent.hover(email)
+        const emailTip = await screen.findByRole('tooltip')
+        expect(emailTip).toHaveTextContent('Official Email')
+        expect(emailTip).toHaveTextContent('hello@numen-network.org')
+        await userEvent.unhover(email)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 
         const partial = within(canvas.getByTestId('partial')).getAllByRole('link')
         expect(partial.map(a => a.getAttribute('aria-label'))).toEqual(['Official Website', 'GitHub', 'X'])
@@ -115,6 +124,8 @@ export const States: Story = {
 
         expect(within(canvas.getByTestId('empty')).queryAllByRole('link')).toHaveLength(0)
         expect(within(canvas.getByTestId('undef')).queryAllByRole('link')).toHaveLength(0)
+
+        expectFits(canvasElement.firstElementChild!)
 
         // URL sanitizer boundaries
         expect(safeWebUrl('javascript:alert(1)')).toBeNull()

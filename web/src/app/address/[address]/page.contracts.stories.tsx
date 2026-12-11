@@ -179,14 +179,42 @@ export const EveryCase: StoryObj = {
         expect(tokenCells[5]).toContain('Wrapped WTMR')
         expect(tokenCells[5]).toContain('(wWTMR)')
 
+        const verifiedCells = columnTexts(table, 'Result/Verified At (UTC)')
+        expect(verifiedCells[0]).toContain('Verified')
+        expect(verifiedCells[1]).toBe('Unverified')
+        expect(verifiedCells[2]).toContain('Verified')
+        expect(verifiedCells[3]).toContain('Verified')
+        expect(verifiedCells[4]).toContain('Verified')
+        expect(verifiedCells[5]).toContain('Verified')
+
         const balances = columnTexts(table, 'NUMN Balance')
         expect(balances).toEqual(['0', '≈12.5', '0', '125', '≈6.94M', '0'])
 
-        await userEvent.hover(canvas.getByLabelText('Only contains the number of NUMN within the contract'))
-        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Only contains the number of NUMN within the contract')
+        const bodyRows = [...table.querySelectorAll('tbody tr')] as HTMLElement[]
+        const exactBadge = within(bodyRows[0]).getByRole('link', {name: 'Verified'})
+        await userEvent.hover(exactBadge)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Exact match via Sourcify')
+        await userEvent.unhover(exactBadge)
 
-        await userEvent.hover(within(table).getByText('6.94M'))
+        const partialBadge = within(bodyRows[2]).getByRole('link', {name: 'Verified'})
+        await userEvent.hover(partialBadge)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Match via Sourcify')
+        await userEvent.unhover(partialBadge)
+
+        const fqnLink = within(bodyRows[0]).getByRole('link', {name: 'NumenFungibleFactory'})
+        await userEvent.hover(fqnLink)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('contracts/assets/fungible/NumenFungibleFactory.sol:NumenFungibleFactory')
+        await userEvent.unhover(fqnLink)
+
+        const balHelp = canvas.getByLabelText('Only contains the number of NUMN within the contract')
+        await userEvent.hover(balHelp)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Only contains the number of NUMN within the contract')
+        await userEvent.unhover(balHelp)
+
+        const approxBal = within(table).getByText('6.94M')
+        await userEvent.hover(approxBal)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('6,940,536.307730914544655083 NUMN')
+        await userEvent.unhover(approxBal)
 
         const toggle = canvas.getByRole('button', {name: 'Switch timezone'})
         const verifiedHead = canvas.getByRole('columnheader', {name: /Result\/Verified At/})
@@ -239,6 +267,49 @@ export const SourcifyUnavailable: StoryObj = {
         expect(columnTexts(table, 'Name')).toEqual(['—', '—'])
         expect(columnTexts(table, 'Result/Verified At (UTC)')).toEqual(['Unavailable', 'Unavailable'])
         expect(columnTexts(table, 'Transactions')).toEqual(['1', '7'])
+    },
+}
+
+const DEGRADED_BLOCK_FALLBACK = evmAddress(97)
+const DEGRADED_NO_SUMMARY = evmAddress(98)
+const DEGRADED_NO_DEPLOY_META = evmAddress(99)
+
+// missing deployTimestamp falls back to blocks query or em-dash, verified without summary degrades Name to em-dash, and empty verifiedAt hides the subtitle
+export const DegradedMetadata: StoryObj = {
+    ...addressPage(
+        DEPLOYER,
+        {
+            published: [
+                {id: DEGRADED_BLOCK_FALLBACK, deployBlock: 670_000, deployTimestamp: null, txCount: 5, balance: '0'},
+                {id: DEGRADED_NO_SUMMARY, deployBlock: 650_000, deployTimestamp: '2026-11-20T10:00:00.000Z', txCount: 3, balance: '0'},
+                {id: DEGRADED_NO_DEPLOY_META, deployBlock: null, deployTimestamp: null, txCount: 0, balance: '0'},
+            ],
+            blockTimes: {670_000: '2026-11-25T14:20:00.000Z'},
+            specVersion: REVIVE_SPEC,
+        },
+        CONTRACTS_TAB,
+        [
+            sourcifyContracts([
+                {address: DEGRADED_BLOCK_FALLBACK, match: 'exact_match', verifiedAt: '', matchId: '201'},
+                {address: DEGRADED_NO_SUMMARY, match: 'match', verifiedAt: '2026-11-20T11:00:00Z', matchId: '202'},
+            ]),
+            sourcifyByAddress({
+                [DEGRADED_BLOCK_FALLBACK]: {body: summaryBody('BlockFallbackContract')},
+            }),
+        ]
+    ),
+    play: async ({canvas}) => {
+        const table = canvas.getByRole('columnheader', {name: 'Token Name'}).closest('table')!
+        expect(columnTexts(table, 'Name')).toEqual(['BlockFallbackContract', '—', '—'])
+        const created = columnTexts(table, /^Created At/)
+        expect(created[0]).toContain('2026-11-25 14:20:00')
+        expect(created[1]).toContain('2026-11-20 10:00:00')
+        expect(created[2]).toBe('—')
+        const verified = columnTexts(table, 'Result/Verified At (UTC)')
+        expect(verified[0]).toBe('Verified')
+        expect(verified[1]).toContain('Verified')
+        expect(verified[1]).toContain('2026-11-20 11:00:00')
+        expect(verified[2]).toBe('Unverified')
     },
 }
 

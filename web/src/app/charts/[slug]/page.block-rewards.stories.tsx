@@ -1,19 +1,35 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
+import {expect, waitFor, within} from 'storybook/test'
+import HalvingProgress from '@/components/HalvingProgress'
+import {shiftDay} from '@/lib/charts'
 import {fmtApprox} from '@/lib/format'
-import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
+import {halvingAt} from '@/lib/halving'
+import {BLOCK_TIME, GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {expectFits} from '../../../../.storybook/fit'
+import {columnTexts, expectFits, expectLegibleAxes} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
-import {chart, checked, dailyMock, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
+import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
 
 const HALVING = 12_500_000
 // exact pallet_reward cap for InitialReward = 16e18 and HalvingInterval = 12_500_000
 const EXACT_CAP = '399999983999999999700000000'
-const HEAD_AT = '2026-12-03T00:12:00.000Z'
+const HEAD_DAY = '2026-12-03'
+const HEAD_AT = `${HEAD_DAY}T00:12:00.000Z`
+const TEMPLATE = DAILY[0]
 
 export default {title: 'Pages/Charts/Block Rewards', ...pageMeta(ChartPage)}
+
+function makeDay(id: string, rewards: string): Day {
+    return {
+        ...TEMPLATE,
+        id,
+        date: `${id}T00:00:00.000Z`,
+        tsFirst: `${id}T00:00:05.000Z`,
+        tsLast: `${id}T23:59:55.000Z`,
+        rewards,
+    }
+}
 
 function halvingCells(root: HTMLElement): [value: string, foot: string][] {
     const box = root.querySelector<HTMLElement>('[data-slot=halving-progress]')!
@@ -47,8 +63,6 @@ function halvingStory(height: number, days: Day[], play: Play, searchParams: Rec
     }
 }
 
-const oneDayWith = (rewards: string): Day[] => [{...FIRST[0], rewards}]
-
 export const Empty = checked(chart('block-rewards', NONE), ({canvasElement}) => {
     expect(halvingCells(canvasElement)).toEqual([
         ['16 NUMN', 'Halves to 8 NUMN'],
@@ -72,69 +86,91 @@ export const ManyDays = checked(chart('block-rewards', DAILY), ({canvasElement})
 })
 
 // the latest completed two days end exactly on the last digit a reading shows
-export const TruncationEdge: StoryObj = {
-    ...chart('block-rewards', DAILY.map((d, i) => (i === DAILY.length - 3 ? {...d, rewards: numn(4.35)} : i === DAILY.length - 2 ? {...d, rewards: numn(1.15)} : d))),
-    play: async ({canvasElement}) => {
-        expect(kpiRows(canvasElement)[0]).toEqual(['Yesterday', '1.15 NUMN', '−73.56%'])
-    },
-}
+const truncationDays = [
+    makeDay(shiftDay(HEAD_DAY, -2), numn(4.35)),
+    makeDay(shiftDay(HEAD_DAY, -1), numn(1.15)),
+    makeDay(HEAD_DAY, numn(16)),
+]
 
-// one block mined shows <0.01% while keeping the 4px minimum progress sliver visible
-export const SliverMined = halvingStory(1, oneDayWith(numn(16)), ({canvasElement}) => {
-    expect(halvingCells(canvasElement)).toEqual([
-        ['16 NUMN', 'Halves to 8 NUMN'],
-        ['#12,500,000', 'in 3y 11mo · 12,499,999 blocks'],
-        ['16 NUMN', '<0.01%'],
+export const TruncationEdge = halvingStory(HEAD, truncationDays, async ({canvasElement}) => {
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expectKpisFit(canvasElement)
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '1.15 NUMN', '−73.56%'],
+        ['30d', '5.5 NUMN', '—'],
+        ['90d', '5.5 NUMN', '—'],
+        ['365d', '5.5 NUMN', '—'],
     ])
-    const bar = within(canvasElement).getByRole('progressbar', {name: 'Total mined'})
-    expect(bar.firstElementChild!.getBoundingClientRect().width).toBe(4)
-    expectHalvingFits(canvasElement)
+    const table = canvasElement.querySelector('table')!
+    expect(columnTexts(table, 'Block Rewards (NUMN)')).toEqual(['16', '1.15', '4.35'])
+    expect(columnTexts(table, 'Change')).toEqual(['+1291.30%', '−73.56%', '—'])
 })
 
-// last block before the first halving, singular block count and 49.99% truncated without rounding up
-export const HalvingNextBlock = halvingStory(
-    HALVING - 1,
-    oneDayWith(String(BigInt(HALVING - 1) * 16n * 10n ** 18n)),
-    ({canvasElement}) => {
-        expect(halvingCells(canvasElement)).toEqual([
+const HALVING_ERAS: {label: string; height: number; mined: bigint}[] = [
+    {label: 'Sliver mined (height 1)', height: 1, mined: BigInt(numn(16))},
+    {label: 'Halving next block', height: HALVING - 1, mined: BigInt(HALVING - 1) * 16n * 10n ** 18n},
+    {label: 'Second era', height: HALVING, mined: BigInt(numn(200_000_000))},
+    {label: 'Last paying era (1 planck)', height: 63 * HALVING, mined: BigInt(EXACT_CAP) - BigInt(HALVING)},
+    {label: 'Emission ended', height: 64 * HALVING, mined: BigInt(EXACT_CAP)},
+]
+
+export const HalvingProgressEras: StoryObj = {
+    ...chart('block-rewards', NONE),
+    render: () => (
+        <div className="space-y-6">
+            {HALVING_ERAS.map(era => (
+                <section key={era.label}>
+                    <h2 className="mb-1.5 text-xs font-medium text-muted-foreground">{era.label}</h2>
+                    <HalvingProgress halving={halvingAt(era.height, 10000)} mined={era.mined} blockTime={BLOCK_TIME} decimals={18} symbol="NUMN" />
+                </section>
+            ))}
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        const sections = [...canvasElement.querySelectorAll<HTMLElement>('section')]
+        expect(sections).toHaveLength(5)
+
+        // one block mined shows <0.01% while keeping the 4px minimum progress sliver visible
+        expect(halvingCells(sections[0])).toEqual([
+            ['16 NUMN', 'Halves to 8 NUMN'],
+            ['#12,500,000', 'in 3y 11mo · 12,499,999 blocks'],
+            ['16 NUMN', '<0.01%'],
+        ])
+        const sliverBar = within(sections[0]).getByRole('progressbar', {name: 'Total mined'})
+        expect(sliverBar.firstElementChild!.getBoundingClientRect().width).toBe(4)
+
+        // last block before the first halving, singular block count and 49.99% truncated without rounding up
+        expect(halvingCells(sections[1])).toEqual([
             ['16 NUMN', 'Halves to 8 NUMN'],
             ['#12,500,000', 'in 10s · 1 block'],
             ['≈199.99M NUMN', '49.99%'],
         ])
-        expectHalvingFits(canvasElement)
-    }
-)
 
-export const SecondEra = halvingStory(HALVING, oneDayWith(numn(200_000_000)), ({canvasElement}) => {
-    expect(halvingCells(canvasElement)).toEqual([
-        ['8 NUMN', 'Halves to 4 NUMN'],
-        ['#25,000,000', 'in 3y 11mo · 12,500,000 blocks'],
-        ['200M NUMN', '50.00%'],
-    ])
-    expectHalvingFits(canvasElement)
-})
+        expect(halvingCells(sections[2])).toEqual([
+            ['8 NUMN', 'Halves to 4 NUMN'],
+            ['#25,000,000', 'in 3y 11mo · 12,500,000 blocks'],
+            ['200M NUMN', '50.00%'],
+        ])
 
-// 63rd halving pays 1 planck per block, testing full precision wrapping across narrow columns
-export const LastPayingEra = halvingStory(63 * HALVING, oneDayWith(String(BigInt(EXACT_CAP) - BigInt(HALVING))), ({canvasElement}) => {
-    expect(halvingCells(canvasElement)).toEqual([
-        ['0.000000000000000001 NUMN', 'Halves to 0 NUMN'],
-        ['#800,000,000', 'in 3y 11mo · 12,500,000 blocks'],
-        ['≈399.99M NUMN', '99.99%'],
-    ])
-    expectHalvingFits(canvasElement)
-})
+        // 63rd halving pays 1 planck per block, testing full precision wrapping across narrow columns
+        expect(halvingCells(sections[3])).toEqual([
+            ['0.000000000000000001 NUMN', 'Halves to 0 NUMN'],
+            ['#800,000,000', 'in 3y 11mo · 12,500,000 blocks'],
+            ['≈399.99M NUMN', '99.99%'],
+        ])
 
-// 64th halving shifts InitialReward to zero and full emission reaches 100.00%
-export const RewardRunOut = halvingStory(64 * HALVING, oneDayWith(EXACT_CAP), ({canvasElement}) => {
-    expect(halvingCells(canvasElement)).toEqual([
-        ['0 NUMN', 'Emission ended'],
-        ['—', 'No further halvings'],
-        ['≈399.99M NUMN', '100.00%'],
-    ])
-    const bar = within(canvasElement).getByRole('progressbar', {name: 'Total mined'})
-    expect(bar).toHaveAttribute('aria-valuenow', '100')
-    expectHalvingFits(canvasElement)
-})
+        // 64th halving shifts InitialReward to zero and full emission reaches 100.00%
+        expect(halvingCells(sections[4])).toEqual([
+            ['0 NUMN', 'Emission ended'],
+            ['—', 'No further halvings'],
+            ['≈399.99M NUMN', '100.00%'],
+        ])
+        const fullBar = within(sections[4]).getByRole('progressbar', {name: 'Total mined'})
+        expect(fullBar).toHaveAttribute('aria-valuenow', '100')
+
+        for (const section of sections) expectHalvingFits(section)
+    },
+}
 
 // a custom range outside history empties the chart without changing cumulative mined progress
 export const RangeIndependent = halvingStory(

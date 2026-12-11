@@ -120,6 +120,23 @@ export const StockShortHistoryBoundary = kpiStory('accounts', stock90, {}, async
     ])
 })
 
+// missing days on Yesterday (back=2) and 30d (back=31) baselines fall back to the preceding completed close
+const stockGap = buildDays(41, back => {
+    if (back === 2 || back === 31) return null
+    return {
+        treasuryPot: numn(back === 0 ? 999_000_000 : back === 1 ? 600_000_000 : back === 3 ? 500_000_000 : back === 32 ? 400_000_000 : 450_000_000),
+    }
+})
+
+export const StockWithGapDay = kpiStory('treasury', stockGap, {}, async ({canvasElement}) => {
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '600M NUMN', '+20.00%'],
+        ['30d', '+200M NUMN', '+50.00%'],
+        ['90d', '—', '—'],
+        ['365d', '—', '—'],
+    ])
+})
+
 // block-weighted mean across varying daily block counts, skipping a 1-block day
 const pacedDay = (id: string, blocks: number, msPerBlock: number): Partial<Day> => ({
     blocks,
@@ -145,6 +162,23 @@ export const BlockTimeWeightedAverage = kpiStory('block-time', blockTime60, {}, 
     ])
 })
 
+// a 1-block yesterday yields no interval for Yesterday while 30d avg weights the remaining multi-block days
+const blockTimeSingleYesterday = buildDays(61, (back, id) => {
+    if (back === 0) return pacedDay(id, 50, 20_000)
+    if (back === 1) return pacedDay(id, 1, 0)
+    if (back <= 30) return pacedDay(id, 101, 12_000)
+    return pacedDay(id, 101, 10_000)
+})
+
+export const BlockTimeSingleBlockYesterday = kpiStory('block-time', blockTimeSingleYesterday, {}, async ({canvasElement}) => {
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '—', '—'],
+        ['30d avg', '12.00s', '+20.00%'],
+        ['90d avg', '10.98s', '—'],
+        ['365d avg', '10.98s', '—'],
+    ])
+})
+
 // daily average active miners with one zero-block calendar gap day inside 30d
 const miners61 = buildDays(62, back => (back === 15 ? null : {minersActive: back === 1 ? 30 : 20}))
 
@@ -166,6 +200,19 @@ export const RangeIndependent = kpiStory('blocks', flow59, {after: '2025-01-01',
         ['90d', '5,910', '—'],
         ['365d', '5,910', '—'],
     ])
+})
+
+// single completed UTC day has no prior day for Yesterday or longer stock windows
+const oneCompletedStock = buildDays(2, back => ({accountsTotal: back === 0 ? 999 : 120}))
+
+export const OneCompletedDay = kpiStory('accounts', oneCompletedStock, {}, async ({canvasElement}) => {
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '120', '—'],
+        ['30d', '—', '—'],
+        ['90d', '—', '—'],
+        ['365d', '—', '—'],
+    ])
+    expectKpisFit(canvasElement)
 })
 
 // only the in-progress head day exists, so no completed UTC day KPI tiles show

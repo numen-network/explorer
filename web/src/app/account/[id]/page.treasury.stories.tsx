@@ -1,5 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import {EVERY_PAYOUT, payout, payouts} from '../../../../../mock/fixtures/accounts.js'
 import {numn} from '../../../../../mock/fixtures.js'
 import {columnTexts, filterChips} from '../../../../.storybook/fit'
@@ -26,12 +26,23 @@ export const Bounties: StoryObj = {
     },
 }
 
-// a curator fee alone fills the tab, and the totals file it under Curator fees
+// a curator fee alone fills the tab, zero-count source chips drop, and a null bounty referendum falls back to —
 export const CuratorOnly: StoryObj = {
     ...story({account: voting(numn(1_000)), payouts: [payout(0, 'Bounty', 'Curator', 380, {bounty: {index: 3, description: 'Wallet audit', referendum: null}})]}, {tab: 'treasury'}),
     play: async ({canvasElement}) => {
         expect(columnTexts(canvasElement, 'Role')).toEqual(['Curator'])
+        expect(columnTexts(canvasElement, 'Referendum')).toEqual(['—'])
+        expect(filterChips(canvasElement, 'Source')).toEqual(['[All 1]', 'Bounties 1'])
         expect(summaries(canvasElement)).toEqual([{'Total received': '380 NUMN', Spends: '0 NUMN', Bounties: '0 NUMN', 'Child bounties': '0 NUMN', 'Curator fees': '380 NUMN'}])
+    },
+}
+
+// an active zero-count source chip stays visible while inactive zero-count chips drop and the table shows the filtered empty message
+export const SourceFilteredEmpty: StoryObj = {
+    ...story({account: voting(numn(1_000)), payouts: payouts(2)}, {tab: 'treasury', source: 'ChildBounty'}),
+    play: async ({canvasElement}) => {
+        expect(filterChips(canvasElement, 'Source')).toEqual(['All 2', 'Spends 2', '[Child bounties 0]'])
+        expect(within(canvasElement).getByRole('table').querySelector('tbody td')!.textContent).toBe('No matching payments.')
     },
 }
 

@@ -112,6 +112,12 @@ export const WellKnown: Story = {
             </Case>
         </>
     ),
+    play: async ({canvas}) => {
+        const [treasury, prime, plain] = canvas.getAllByRole('link')
+        expect([treasury.textContent, treasury.querySelector('[aria-hidden]')?.textContent ?? null, treasury.querySelector('svg')]).toEqual(['\u{1F3DB}\u{FE0F}Treasury', '\u{1F3DB}\u{FE0F}', null])
+        expect([prime.textContent, prime.querySelector('[aria-hidden]')?.textContent ?? null, prime.querySelector('svg')]).toEqual(['\u{1F511}Prime', '\u{1F511}', null])
+        expect([plain.innerText, plain.querySelector('[aria-hidden]'), plain.querySelector('svg')]).toEqual([addr(TREASURY), null, null])
+    },
 }
 
 export const AddressOnly: Story = {
@@ -131,6 +137,16 @@ export const AddressOnly: Story = {
             </Case>
         </>
     ),
+    play: async ({canvas}) => {
+        const links = canvas.getAllByRole('link')
+        const badge = (l: HTMLElement) => [...(l.querySelector('svg')?.classList ?? [])].find(c => c.startsWith('lucide-')) ?? null
+        expect(links.map(l => [l.innerText, badge(l)])).toEqual([
+            [short(bare), null],
+            [addr(bare), null],
+            [addr(anon), 'lucide-circle-check'],
+            [short(polaris), null],
+        ])
+    },
 }
 
 // a label truncates in a column too narrow for it, a full address wraps with

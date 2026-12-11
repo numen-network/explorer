@@ -1,11 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
 import * as echarts from 'echarts'
-import {expect, waitFor, within} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
 import {acct, HEAD, identity, numn, PEOPLE, squidId} from '../../../../mock/fixtures.js'
 import {counted, listed, split, splitAbstain, standard} from '../../../../mock/fixtures/governance.js'
-import {all, axesLegible, cardsFit, columnTexts, expectArrowsWalkToEnd, expectFits, filterOptions, progressIn, tileText, tooltipsInView} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, columnTexts, expectArrowsWalkToEnd, expectFits, expectPagersFit, filterOptions, progressIn, tileText, tooltipsInView} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import {trackLabel} from '@/lib/format'
 import {DELEGATE_MATRIX_LIMIT} from '@/lib/gql'
@@ -280,6 +280,16 @@ export const ExtremeAmounts: StoryObj = {
     }),
 }
 
+export const ZeroVotes: StoryObj = {
+    ...delegatesTab([delegate(PEOPLE[2], [trackTotal('30', 1, '5', '0')])]),
+    play: all(cardsFit, axesLegible, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Capital')).toEqual(['≈0 NUMN'])
+        expect(columnTexts(canvasElement, 'Max Delegated (7d)')).toEqual(['0 NUMN0'])
+        expect(columnTexts(canvasElement, 'Vote Share')).toEqual(['—'])
+        expect(progressIn(canvasElement)).toEqual([0])
+    }),
+}
+
 // delegators overlapping across delegates count once in the chain summary, and
 // Max delegations takes Small Spender's 2,800,100 over Medium Spender's 2,400,000
 export const Summary: StoryObj = {
@@ -301,50 +311,65 @@ export const Summary: StoryObj = {
     }),
 }
 
+const matrixOf = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-slot=delegate-votes-matrix]')!
+const matrixHeaders = (matrix: HTMLElement) => [...matrix.querySelectorAll('[data-slot=matrix-column] a')].map(a => a.textContent)
+const matrixRowStances = (matrix: HTMLElement, rowIndex: number) =>
+    [...matrix.querySelectorAll('[data-slot=matrix-column]')].map(col => col.querySelectorAll('[role=img]')[rowIndex].getAttribute('aria-label'))
+const matrixLegend = (matrix: HTMLElement) => [...within(matrix).getByRole('group', {name: 'Votes legend'}).children].map(el => el.textContent)
+
 export const TrackCharts: StoryObj = {
     ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS}),
-    play: all(cardsFit, axesLegible, async ({canvasElement}) => {
-        await expect(within(canvasElement).getByText('Track Delegation')).toBeInTheDocument()
-        await expect(within(canvasElement).getByText('Delegation Accounts')).toBeInTheDocument()
-        const [delegationChart, accountsChart] = [...canvasElement.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
-        const expectedLabels = data.tracks.map(t => trackLabel(t.name))
-        const opt1 = delegationChart.getOption() as {yAxis: {data: string[]; inverse: boolean}[]; series: {name: string; data: number[]}[]}
-        const opt2 = accountsChart.getOption() as {yAxis: {data: string[]; inverse: boolean}[]; series: {name: string; data: number[]}[]}
-        expect(opt1.yAxis[0].data).toEqual(expectedLabels)
-        expect(opt1.yAxis[0].inverse).toBe(true)
-        expect(opt2.yAxis[0].data).toEqual(expectedLabels)
-        // Small Spender is index 6, Medium Spender is index 7, the rest hold zero
-        const zeros = (v6: number, v7: number) => [0, 0, 0, 0, 0, 0, v6, v7, 0]
-        expect(opt1.series.map(s => ({name: s.name, data: s.data}))).toEqual([
-            {name: 'Capital', data: zeros(1_200_101.25, 1_140_000.25)},
-            {name: 'Votes', data: zeros(2_800_100, 2_400_000)},
-        ])
-        expect(opt2.series.map(s => ({name: s.name, data: s.data}))).toEqual([
-            {name: 'Delegator', data: zeros(81, 40)},
-            {name: 'Delegate', data: zeros(3, 2)},
-        ])
-    }),
-}
-
-export const TrackChartsTooltip: StoryObj = {
-    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS}),
-    play: all(tooltipsInView, async ({canvasElement}) => {
-        const [delegationChart, accountsChart] = [...canvasElement.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
-        const tipLinesAt = (chart: echarts.ECharts, dataIndex: number) => {
-            chart.setOption({tooltip: {transitionDuration: 0}})
-            chart.dispatchAction({type: 'showTip', seriesIndex: 0, dataIndex})
-            const tip = chart.getDom().querySelector('[data-chart-tip]')!
-            return [...tip.children].map(el => el.textContent)
+    play: all(
+        cardsFit,
+        axesLegible,
+        async ({canvasElement}) => {
+            await expect(within(canvasElement).getByText('Track Delegation')).toBeInTheDocument()
+            await expect(within(canvasElement).getByText('Delegation Accounts')).toBeInTheDocument()
+            const [delegationChart, accountsChart] = [...canvasElement.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
+            const expectedLabels = data.tracks.map(t => trackLabel(t.name))
+            const opt1 = delegationChart.getOption() as {yAxis: {data: string[]; inverse: boolean}[]; series: {name: string; data: number[]}[]}
+            const opt2 = accountsChart.getOption() as {yAxis: {data: string[]; inverse: boolean}[]; series: {name: string; data: number[]}[]}
+            expect(opt1.yAxis[0].data).toEqual(expectedLabels)
+            expect(opt1.yAxis[0].inverse).toBe(true)
+            expect(opt2.yAxis[0].data).toEqual(expectedLabels)
+            // Small Spender is index 6, Medium Spender is index 7, the rest hold zero
+            const zeros = (v6: number, v7: number) => [0, 0, 0, 0, 0, 0, v6, v7, 0]
+            expect(opt1.series.map(s => ({name: s.name, data: s.data}))).toEqual([
+                {name: 'Capital', data: zeros(1_200_101.25, 1_140_000.25)},
+                {name: 'Votes', data: zeros(2_800_100, 2_400_000)},
+            ])
+            expect(opt2.series.map(s => ({name: s.name, data: s.data}))).toEqual([
+                {name: 'Delegator', data: zeros(81, 40)},
+                {name: 'Delegate', data: zeros(3, 2)},
+            ])
+        },
+        tooltipsInView,
+        async ({canvasElement}) => {
+            const [delegationChart, accountsChart] = [...canvasElement.querySelectorAll<HTMLElement>('[_echarts_instance_]')].map(el => echarts.getInstanceByDom(el)!)
+            const tipLinesAt = (chart: echarts.ECharts, dataIndex: number) => {
+                chart.setOption({tooltip: {transitionDuration: 0}})
+                chart.dispatchAction({type: 'showTip', seriesIndex: 0, dataIndex})
+                const tip = chart.getDom().querySelector('[data-chart-tip]')!
+                return [...tip.children].map(el => el.textContent)
+            }
+            // Small Spender is index 6 in data.tracks
+            expect(tipLinesAt(delegationChart, 6)).toEqual(['Small Spender', ' Capital≈1.2M NUMN', ' Votes≈2.8M NUMN'])
+            expect(tipLinesAt(accountsChart, 6)).toEqual(['Small Spender', ' Delegator81', ' Delegate3'])
         }
-        // Small Spender is index 6 in data.tracks
-        expect(tipLinesAt(delegationChart, 6)).toEqual(['Small Spender', ' Capital≈1.2M NUMN', ' Votes≈2.8M NUMN'])
-        expect(tipLinesAt(accountsChart, 6)).toEqual(['Small Spender', ' Delegator81', ' Delegate3'])
-    }),
+    ),
 }
 
-export const Many = delegatesTab(
-    Array.from({length: 40}, (_, i) => delegate(acct(100 + i, identity(`Delegate ${i}`)), [trackTotal('30', 40 - i, numn((40 - i) * 1_000), numn((40 - i) * 2_000))]))
-)
+export const Many: StoryObj = {
+    ...delegatesTab(
+        Array.from({length: 40}, (_, i) => delegate(acct(100 + i, identity(`Delegate ${i}`)), [trackTotal('30', 40 - i, numn((40 - i) * 1_000), numn((40 - i) * 2_000))]))
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(canvasElement.querySelectorAll('[data-slot=table-body] tr')).toHaveLength(20)
+        expect(matrixOf(canvasElement).querySelectorAll('a[href^="/account/"]')).toHaveLength(20)
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-label$="page 2"]')).toHaveAttribute('href', '/delegation?page=2&size=20')
+    }),
+}
 
 export const FilterCounts: StoryObj = {
     ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS}),
@@ -378,6 +403,18 @@ export const SelectedTrack: StoryObj = {
         expect(columnTexts(canvasElement, 'Participation (180d)')).toEqual(['100.00%', '100.00%', '0.00%'])
         // Orbit has 2 wins out of 5 decided on track 30 (40.00%), Polaris has 4 wins out of 5 decided (80.00%)
         expect(columnTexts(canvasElement, 'Win Rate')).toEqual(['40.00%', '80.00%', '—'])
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-label$="page 1"]')).toHaveAttribute('href', '/delegation?track=30&page=1&size=20')
+
+        const matrix = matrixOf(canvasElement)
+        expect([...matrix.querySelectorAll('a[href^="/account/"]')].map(a => a.textContent)).toEqual([
+            'Orbit Labs',
+            'Polaris Guild',
+            expect.stringMatching(/^nu\w{5}…\w{4}$/),
+        ])
+        expect(matrixHeaders(matrix)).toEqual(['#14', '#13', '#12', '#10', '#7', '#0'])
+        expect(matrixRowStances(matrix, 0)).toEqual(['Split', 'Nay', 'Nay', 'Aye', 'Aye', 'Aye'])
+        expect(matrixRowStances(matrix, 1)).toEqual(['Nay', 'Aye', 'Aye', 'Aye', 'Aye', 'Aye'])
+        expect(matrixRowStances(matrix, 2)).toEqual(Array(6).fill('No Vote'))
     }),
 }
 
@@ -386,6 +423,8 @@ export const FilteredEmpty: StoryObj = {
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('No matching delegates.')).toBeInTheDocument()
         expect(tileText(canvasElement, 'Delegates')[1]).toBe('4')
+        expect(within(canvasElement).queryByText('Votes', {selector: '[data-slot=card-title]'})).toBeNull()
+        expect(canvasElement.querySelector('[data-slot=delegate-votes-matrix]')).toBeNull()
         expect(await filterOptions(canvasElement, 'Track')).toEqual([
             'All 4',
             '[Root 0]',
@@ -413,12 +452,6 @@ export const ResetPageOnFilter: StoryObj = {
         await expect(getRouter().push).toHaveBeenCalledWith('/delegation?track=30', {scroll: false})
     },
 }
-
-const matrixOf = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-slot=delegate-votes-matrix]')!
-const matrixHeaders = (matrix: HTMLElement) => [...matrix.querySelectorAll('[data-slot=matrix-column] a')].map(a => a.textContent)
-const matrixRowStances = (matrix: HTMLElement, rowIndex: number) =>
-    [...matrix.querySelectorAll('[data-slot=matrix-column]')].map(col => col.querySelectorAll('[role=img]')[rowIndex].getAttribute('aria-label'))
-const matrixLegend = (matrix: HTMLElement) => [...within(matrix).getByRole('group', {name: 'Votes legend'}).children].map(el => el.textContent)
 
 export const VotesMatrix: StoryObj = {
     ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS, actions: EVERY_ACTIONS, votes: EVERY_VOTES}),
@@ -461,22 +494,6 @@ export const VotesMatrixHeaderTip: StoryObj = {
         // #3 in mock/data.js has title: null on Wish For Change
         await checkTip('#3', '[Wish For Change] Referendum #3')
     },
-}
-
-export const VotesMatrixSelectedTrack: StoryObj = {
-    ...delegatesTab(EVERY_ROWS, {refs: EVERY_REFS, actions: EVERY_ACTIONS, votes: EVERY_VOTES, filters: {track: '30'}}),
-    play: all(cardsFit, async ({canvasElement}) => {
-        const matrix = matrixOf(canvasElement)
-        expect([...matrix.querySelectorAll('a[href^="/account/"]')].map(a => a.textContent)).toEqual([
-            'Orbit Labs',
-            'Polaris Guild',
-            expect.stringMatching(/^nu\w{5}…\w{4}$/),
-        ])
-        expect(matrixHeaders(matrix)).toEqual(['#14', '#13', '#12', '#10', '#7', '#0'])
-        expect(matrixRowStances(matrix, 0)).toEqual(['Split', 'Nay', 'Nay', 'Aye', 'Aye', 'Aye'])
-        expect(matrixRowStances(matrix, 1)).toEqual(['Nay', 'Aye', 'Aye', 'Aye', 'Aye', 'Aye'])
-        expect(matrixRowStances(matrix, 2)).toEqual(Array(6).fill('No Vote'))
-    }),
 }
 
 export const VotesMatrixNoReferenda: StoryObj = {

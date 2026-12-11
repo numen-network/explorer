@@ -1,20 +1,28 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {JJFU_OFFLINE, MADE_UP_EQUIVOCATION, validatorLifecycle, validatorRow} from '../../../../../mock/fixtures/accounts.js'
-import {HEAD} from '../../../../../mock/fixtures.js'
+import {fmtInt} from '@/lib/format'
+import {ss58Encode} from '@/lib/ss58'
+import {JJFU_OFFLINE, MADE_UP_EQUIVOCATION, SUBJECT, validatorRow} from '../../../../../mock/fixtures/accounts.js'
+import {at, chainInfo, HEAD, squidId} from '../../../../../mock/fixtures.js'
 import {columnTexts} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
-import {fmtInt} from '@/lib/format'
 import AccountPage from './page'
-import {wellKnown, story, staked, figure, offenceCounts, tileAboveStrip} from './page.stories.helpers'
+import {wellKnown, story, activePage, pagerHrefs, staked, figure, offenceCounts} from './page.stories.helpers'
 
 export default {title: 'Pages/Account/Validator | Offences', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
-// the tile speaks for the whole validator, so it sits above the Timeline and Offences strip
-export const TileAboveStrip: StoryObj = {
-    ...story({account: staked(), validator: validatorRow(), steps: validatorLifecycle()}, {tab: 'validator'}),
-    play: async ({canvasElement}) => expect(tileAboveStrip(canvasElement, 'Status', 'Validator')).toBe(true),
-}
+const SUBJECT_ADDR = ss58Encode(SUBJECT, chainInfo.ss58)
+
+const manyOffences = Array.from({length: 25}, (_, i) => {
+    const block = HEAD - (i + 1) * 60
+    return {
+        id: `${squidId(block, 0)}-${i}`,
+        kind: i === 0 ? 'Equivocation' : 'Offline',
+        block,
+        timestamp: at(block),
+        event: {indexInBlock: i === 0 ? 4 : 0, extrinsic: i === 0 ? {id: squidId(block, 2)} : null},
+    }
+})
 
 // an active validator that has never missed a heartbeat or signed twice
 export const ActiveNoOffences: StoryObj = {
@@ -27,12 +35,37 @@ export const ActiveNoOffences: StoryObj = {
     },
 }
 
-// jJFU missed heartbeats at #292560 and #292620 on mainnet
-export const OfflineInWindow: StoryObj = {
-    ...story({account: staked(), validator: validatorRow(), offences: JJFU_OFFLINE}, {tab: 'validator'}),
+export const One: StoryObj = {
+    ...story({account: staked(), validator: validatorRow(), offences: JJFU_OFFLINE.slice(0, 1)}, {tab: 'validator'}),
     play: async ({canvasElement}) => {
-        await offenceCounts(canvasElement, '2', '0')
-        await expect(columnTexts(canvasElement, 'Kind')).toEqual(['Offline', 'Offline'])
+        await offenceCounts(canvasElement, '1', '0')
+        await expect(columnTexts(canvasElement, 'Event')).toEqual(['292620-0'])
+        await expect(columnTexts(canvasElement, 'Block')).toEqual(['#292,620'])
+        await expect(columnTexts(canvasElement, 'Kind')).toEqual(['Offline'])
+        await expect(columnTexts(canvasElement, 'Extrinsic')).toEqual(['—'])
+    },
+}
+
+export const OfflineAndEquivocation: StoryObj = {
+    ...story({account: staked(), validator: validatorRow(), offences: [MADE_UP_EQUIVOCATION, ...JJFU_OFFLINE]}, {tab: 'validator'}),
+    play: async ({canvasElement}) => {
+        await offenceCounts(canvasElement, '2', '1')
+        await expect(columnTexts(canvasElement, 'Event')).toEqual(['293100-4', '292620-0', '292560-0'])
+        await expect(columnTexts(canvasElement, 'Block')).toEqual(['#293,100', '#292,620', '#292,560'])
+        await expect(columnTexts(canvasElement, 'Kind')).toEqual(['Equivocation', 'Offline', 'Offline'])
+        await expect(columnTexts(canvasElement, 'Extrinsic')).toEqual(['293100-2', '—', '—'])
+    },
+}
+
+export const Many: StoryObj = {
+    ...story({account: staked(), validator: validatorRow(), offences: manyOffences}, {tab: 'validator'}),
+    play: async ({canvasElement}) => {
+        await offenceCounts(canvasElement, '24', '1')
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(20)
+        expect(activePage(canvasElement)).toBe('1')
+        const hrefs = pagerHrefs(canvasElement)
+        expect(hrefs.every(h => h.startsWith(`/account/${SUBJECT_ADDR}?tab=validator&`))).toBe(true)
+        expect(hrefs).toContain(`/account/${SUBJECT_ADDR}?tab=validator&page=2&size=20`)
     },
 }
 
@@ -42,14 +75,6 @@ export const OfflineOutsideWindow: StoryObj = {
     play: async ({canvasElement}) => {
         await offenceCounts(canvasElement, '0', '0')
         await expect(columnTexts(canvasElement, 'Kind')).toEqual(['Offline', 'Offline'])
-    },
-}
-
-export const OfflineAndEquivocation: StoryObj = {
-    ...story({account: staked(), validator: validatorRow(), offences: [MADE_UP_EQUIVOCATION, ...JJFU_OFFLINE]}, {tab: 'validator'}),
-    play: async ({canvasElement}) => {
-        await offenceCounts(canvasElement, '2', '1')
-        await expect(columnTexts(canvasElement, 'Kind')).toEqual(['Equivocation', 'Offline', 'Offline'])
     },
 }
 

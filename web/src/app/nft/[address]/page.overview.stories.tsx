@@ -69,6 +69,55 @@ export const Erc1155WithProxy: StoryObj = {
     }),
 }
 
+const proxied = (kind: string, ...implementations: string[]) =>
+    nftCollectionPage({...deployedStones, ...proxy(kind, ...implementations)}, {yesterdayTransfers: 12, dayBeforeTransfers: 10})
+
+export const ProxyFixed: StoryObj = {
+    ...proxied('Eip1167', evmAddress(41)),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('Proxy')).toBeVisible()
+        const impl = rowValue(canvasElement, 'Basic Info', 'Implementation')
+        expect(within(impl).getByRole('link', {name: shortHash(evmAddress(41))})).toHaveAttribute('href', `/address/${evmAddress(41)}`)
+        expect(impl.textContent).toContain('EIP-1167 · fixed')
+    }),
+}
+
+export const ProxyDiamond: StoryObj = {
+    ...proxied('Eip2535Diamond', evmAddress(42), evmAddress(43), evmAddress(44)),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const header = within(canvas.getByRole('heading', {level: 1}).parentElement!)
+        await expect(header.getByText('Proxy')).toBeVisible()
+        const impl = rowValue(canvasElement, 'Basic Info', 'Implementation')
+        expect(within(impl).queryByRole('link')).toBeNull()
+        expect(impl.textContent).toContain('3 facets')
+        expect(impl.textContent).toContain('EIP-2535 · upgradeable')
+    }),
+}
+
+export const ProxyNamedKind: StoryObj = {
+    ...proxied('OpenZeppelin', evmAddress(45)),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(rowValue(canvasElement, 'Basic Info', 'Implementation').textContent).toContain('OpenZeppelin · upgradeable')
+    }),
+}
+
+export const YesterdayNoPrior: StoryObj = {
+    ...nftCollectionPage(deployedStones, {yesterdayTransfers: 5, dayBeforeTransfers: 0}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)').textContent).toBe('5')
+    }),
+}
+
+export const YesterdayFlat: StoryObj = {
+    ...nftCollectionPage(deployedStones, {yesterdayTransfers: 10, dayBeforeTransfers: 10}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const cell = rowValue(canvasElement, 'Overview', 'Transfers (Yesterday)')
+        expect(cell.textContent).toBe('10 (0.00%)')
+        expect(within(cell).getByText('(0.00%)')).toHaveClass('text-muted-foreground')
+    }),
+}
+
 export const NoMetadataAndFirstSeen: StoryObj = {
     ...nftCollectionPage(bare721, {blockTimes: {[bare721.firstBlock]: FIXED_FIRST_TS}, headTimestamp: null}),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
@@ -94,6 +143,23 @@ export const FactoryDeployed: StoryObj = {
         expect(within(rowValue(canvasElement, 'Basic Info', 'Issuer')).getByRole('link', {name: shortHash(evmAddress(9))})).toHaveAttribute('href', `/address/${evmAddress(9)}`)
         expect(rowValue(canvasElement, 'Basic Info', 'Issuing Time').textContent).toContain('#512,000')
         expect(within(basic).queryByText('Creation Tx')).toBeNull()
+        expectTimesFit(basic)
+    }),
+}
+
+export const FactoryDeployedWithoutIssuer: StoryObj = {
+    ...nftCollectionPage(
+        {...stones, deployTx: null},
+        {contractInfo: {deployer: null, deployBlock: 512_000, deployTimestamp: FIXED_DEPLOY_TS, deployTx: null}}
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const basic = card(canvasElement, 'Basic Info')
+        expect(within(basic).queryByText('Issuer')).toBeNull()
+        expect(within(basic).queryByText('Creation Tx')).toBeNull()
+        expect(within(basic).queryByText('First Seen')).toBeNull()
+        const issuingTime = rowValue(canvasElement, 'Basic Info', 'Issuing Time')
+        expect(within(issuingTime).getByRole('link', {name: '#512,000'})).toHaveAttribute('href', '/block/512000')
+        expect(issuingTime.textContent).toContain('2026-09-20 08:35:06 (UTC)')
         expectTimesFit(basic)
     }),
 }

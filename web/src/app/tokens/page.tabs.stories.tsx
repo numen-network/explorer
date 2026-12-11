@@ -21,7 +21,17 @@ const counts =
 // each tab counts its own kind, digits grouped
 export const EveryTab: StoryObj = {
     ...tokensTracker({tokens: [WTMR, ...Array.from({length: 19}, (_, n) => token(n))], plain: 1_234_567, pairs: 42, erc721: 2_793, erc1155: 34}),
-    play: counts('1,234,567', '42', '2,793', '34'),
+    play: async context => {
+        await counts('1,234,567', '42', '2,793', '34')!(context)
+        const nav = within(context.canvas.getByRole('navigation', {name: 'Tokens'}))
+        expect(nav.getByRole('link', {current: 'page'})).toHaveAccessibleName(/^ERC20/)
+        expect(nav.getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
+            '/tokens?tab=erc20',
+            '/tokens?tab=lp',
+            '/tokens?tab=erc721',
+            '/tokens?tab=erc1155',
+        ])
+    },
 }
 
 export const NoCollections: StoryObj = {
@@ -42,4 +52,9 @@ export const Erc721Open: StoryObj = {
 export const Erc1155Open: StoryObj = {
     ...tokensTracker({nftCollections: [nftCollection(3, 'ERC1155')], plain: 10, pairs: 2, erc721: 9, erc1155: 3, tab: 'erc1155'}),
     play: async ({canvas}) => expect(within(canvas.getByRole('navigation', {name: 'Tokens'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^ERC1155/),
+}
+
+export const UnknownTab: StoryObj = {
+    ...tokensTracker({tokens: [WTMR], plain: 10, pairs: 2, erc721: 9, erc1155: 3, tab: 'bogus'}),
+    play: async ({canvas}) => expect(within(canvas.getByRole('navigation', {name: 'Tokens'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^ERC20/),
 }

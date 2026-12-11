@@ -122,22 +122,23 @@ export const KpisAndCapacityWeighting = fullnessStory(weighted366, async ({canva
     expectKpisFit(canvasElement)
 })
 
-// covers zero usage, sub-0.01% sliver (<0.01%), sub-0.01 pp move (<+0.01 pp), and unclamped >100% mandatory migration spike
+// covers zero usage, sub-0.01% sliver (<0.01%), sub-0.01 pp rise (<+0.01 pp) and drop (<−0.01 pp), and unclamped >100% mandatory migration spike
 const precisionDays: Day[] = [
-    makeDay('2026-11-30', weightDay(0, 0, 0, 1_000_000)),
-    makeDay('2026-12-01', weightDay(1, 0, 2_400, 1_000_000)),
-    makeDay('2026-12-02', weightDay(2, 0, 2_400, 1_000_000)),
+    makeDay('2026-11-29', weightDay(0, 0, 0, 1_000_000)),
+    makeDay('2026-11-30', weightDay(1, 0, 2_400, 1_000_000)),
+    makeDay('2026-12-01', weightDay(2, 0, 2_400, 1_000_000)),
+    makeDay('2026-12-02', weightDay(1, 0, 2_400, 1_000_000)),
     makeDay('2026-12-03', weightDay(50_000, 10_000, 1_100_000, 1_000_000)),
 ]
 
 export const PrecisionAndOverflow = fullnessStory(precisionDays, async ({canvasElement}) => {
     await waitFor(() => expectLegibleAxes(canvasElement))
     const table = canvasElement.querySelector('table')!
-    expect(columnTexts(table, 'Block Fullness (%)')).toEqual(['116.00%', '0.24%', '0.24%', '0.00%'])
-    expect(columnTexts(table, 'Normal (%)')).toEqual(['5.00%', '<0.01%', '<0.01%', '0.00%'])
-    expect(columnTexts(table, 'Operational (%)')).toEqual(['1.00%', '0.00%', '0.00%', '0.00%'])
-    expect(columnTexts(table, 'Mandatory (%)')).toEqual(['110.00%', '0.24%', '0.24%', '0.00%'])
-    expect(columnTexts(table, 'Change')).toEqual(['+115.75 pp', '<+0.01 pp', '+0.24 pp', '—'])
+    expect(columnTexts(table, 'Block Fullness (%)')).toEqual(['116.00%', '0.24%', '0.24%', '0.24%', '0.00%'])
+    expect(columnTexts(table, 'Normal (%)')).toEqual(['5.00%', '<0.01%', '<0.01%', '<0.01%', '0.00%'])
+    expect(columnTexts(table, 'Operational (%)')).toEqual(['1.00%', '0.00%', '0.00%', '0.00%', '0.00%'])
+    expect(columnTexts(table, 'Mandatory (%)')).toEqual(['110.00%', '0.24%', '0.24%', '0.24%', '0.00%'])
+    expect(columnTexts(table, 'Change')).toEqual(['+115.75 pp', '<−0.01 pp', '<+0.01 pp', '+0.24 pp', '—'])
 
     expect(lastTooltipLines(canvasElement)[0][0]).toBe(
         '2026-12-03 (UTC)Block Fullness116.00%Normal5.00%Operational1.00%Mandatory110.00%'
@@ -148,9 +149,10 @@ export const PrecisionAndOverflow = fullnessStory(precisionDays, async ({canvasE
         [
             'Date (UTC),Block Fullness (%),Normal (%),Operational (%),Mandatory (%),Change',
             '2026-12-03,116.00%,5.00%,1.00%,110.00%,+115.75 pp',
-            '2026-12-02,0.24%,<0.01%,0.00%,0.24%,<+0.01 pp',
-            '2026-12-01,0.24%,<0.01%,0.00%,0.24%,+0.24 pp',
-            '2026-11-30,0.00%,0.00%,0.00%,0.00%,',
+            '2026-12-02,0.24%,<0.01%,0.00%,0.24%,<-0.01 pp',
+            '2026-12-01,0.24%,<0.01%,0.00%,0.24%,<+0.01 pp',
+            '2026-11-30,0.24%,<0.01%,0.00%,0.24%,+0.24 pp',
+            '2026-11-29,0.00%,0.00%,0.00%,0.00%,',
             '',
         ].join('\r\n')
     )
@@ -167,13 +169,47 @@ const sizeWeeks: Day[] = [
 
 export const BlockSizeAndWeekly = fullnessStory(
     sizeWeeks,
-    async ({canvas, canvasElement}) => {
+    async context => {
+        const {canvas, canvasElement} = context
         await waitFor(() => expectLegibleAxes(canvasElement))
         expect(dimensionLinks(canvasElement)).toEqual([
             ['Weight', '/charts/block-fullness?g=week', null],
             ['Block Size', '/charts/block-fullness?g=week&by=size', 'page'],
         ])
+        expect(kpiRows(canvasElement)).toEqual([
+            ['Yesterday', '1.99%', '—'],
+            ['30d avg', '1.13%', '—'],
+            ['90d avg', '1.13%', '—'],
+            ['365d avg', '1.13%', '—'],
+        ])
+        expectKpisFit(canvasElement)
         expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week48', '2026-Week49'])
+        expect(lastTooltipLines(canvasElement)[0]).toEqual(['2026-Week49', '(2026-11-30~2026-12-06 UTC)', 'Block Fullness 1.00%'])
+        await tooltipsInView(context)
+
+        // granularity, range, custom date form, CSV, and pager all preserve by=size
+        const granLinks = within(canvas.getByRole('navigation', {name: 'Granularity'})).getAllByRole('link')
+        expect(granLinks.map(a => a.getAttribute('href'))).toEqual([
+            '/charts/block-fullness?by=size',
+            '/charts/block-fullness?g=week&by=size',
+            '/charts/block-fullness?g=month&by=size',
+        ])
+        const rangeLinks = within(canvas.getByRole('navigation', {name: 'Range'})).getAllByRole('link')
+        expect(rangeLinks.map(a => a.getAttribute('href'))).toEqual([
+            '/charts/block-fullness?r=30&g=week&by=size',
+            '/charts/block-fullness?r=90&g=week&by=size',
+            '/charts/block-fullness?g=week&by=size',
+            '/charts/block-fullness?r=all&g=week&by=size',
+        ])
+        const hiddenInputs = [...canvasElement.querySelectorAll<HTMLInputElement>('form input[type=hidden]')].map(i => [i.name, i.value])
+        expect(hiddenInputs).toEqual([
+            ['g', 'week'],
+            ['by', 'size'],
+            ['after', ''],
+            ['before', ''],
+        ])
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        expect(pager.getByRole('link', {current: 'page'}).getAttribute('href')).toBe('/charts/block-fullness?g=week&by=size&page=1&size=20')
 
         const table = canvasElement.querySelector('table')!
         const headers = [...table.querySelectorAll('thead th')].map(th => th.textContent!.trim())
@@ -181,7 +217,9 @@ export const BlockSizeAndWeekly = fullnessStory(
         expect(columnTexts(table, 'Date (UTC)')).toEqual(['2026-11-30~2026-12-06', '2026-11-23~2026-11-29'])
         expect(columnTexts(table, 'Block Fullness (%)')).toEqual(['1.00%', '7.75%'])
         expect(columnTexts(table, 'Change')).toEqual(['−6.75 pp', '—'])
-        expect(canvas.getByRole('link', {name: 'Download CSV File'}).getAttribute('href')).toBe('/api/charts/block-fullness/csv?g=week&by=size')
+        const csvLink = canvas.getByRole('link', {name: 'Download CSV File'})
+        expect(csvLink.getAttribute('href')).toBe('/api/charts/block-fullness/csv?g=week&by=size')
+        expect(csvLink.getAttribute('download')).toBe('block-fullness-size-week.csv')
 
         const def = chartView(chartBySlug('block-fullness')!, 'size').def
         expect(chartCsv(def, sizeWeeks, [], 18, 'NUMN', 'week')).toBe(

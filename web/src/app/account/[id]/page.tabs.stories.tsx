@@ -1,12 +1,12 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {accountTransfers, delegatedFrom, delegatedVoteActionRows, delegatedVoteOut, delegationAction, delegationActionRows, delegationActionsOf, EVERY_PAYOUT, EVERY_REFUND, funds, HOLDING, identitySet, JJFU_OFFLINE, membership, MULTISIG_ENDS, multisigOp, NOT_HELD, proxyFor, seatEntries, seatTimeline, seatVerdicts, SIGNATORIES, subject, SUBJECT_EVM, subRows, subUnder, tokenTransferRows, validatorLifecycle, validatorRow, vote, voteActionRows} from '../../../../../mock/fixtures/accounts.js'
+import {accountTransfers, delegatedFrom, delegatedVoteActionRows, delegatedVoteOut, delegationAction, delegationActionRows, EVERY_PAYOUT, EVERY_REFUND, funds, HOLDING, identitySet, JJFU_OFFLINE, ME, membership, MULTISIG_ENDS, multisigOp, NOT_HELD, proxyFor, seatEntries, seatTimeline, seatVerdicts, SIGNATORIES, subject, SUBJECT_EVM, subRows, subUnder, tokenTransferRows, validatorLifecycle, validatorRow, vote, voteAction, voteActionRows} from '../../../../../mock/fixtures/accounts.js'
 import {HEAD, identity, numn, PEOPLE} from '../../../../../mock/fixtures.js'
 import {evmAddress, tokenApproval, tokenApprovalEvent, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {tabCount} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
-import {wellKnown, story, voting, named, mapped, staked, subTabs, strip, governanceTabs, asAddress, lock, PARTIAL} from './page.stories.helpers'
+import {wellKnown, story, voting, named, mapped, staked, subTabs, strip, asAddress, lock, PARTIAL} from './page.stories.helpers'
 
 export default {title: 'Pages/Account/Tabs', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
@@ -114,37 +114,65 @@ export const EveryMultisigTab: StoryObj = {
     },
 }
 
-// governance collapses into five 2nd-level tabs with in-panel view switches; legacy slugs open the matching view
+// governance shows all five 2nd-level tabs with their counts
 export const EveryGovernanceTab: StoryObj = {
     ...story(
         {account: voting(numn(3_000.5)), votes: [vote(0)], voteActions: voteActionRows(), delegatedVotesOut: [delegatedVoteOut(0, 'Approved'), delegatedVoteOut(1, 'Ongoing')], delegatedVoteActions: delegatedVoteActionRows(), delegationsIn: delegatedFrom(2), delegationActions: delegationActionRows(), proposed: EVERY_REFUND, payouts: EVERY_PAYOUT},
-        {tab: 'direct-vote-history'}
+        {tab: 'votes'}
     ),
-    play: async ({canvas}) => {
-        expect(within(canvas.getByRole('navigation', {name: 'Account'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Governance/)
-        const nav = canvas.getByRole('navigation', {name: 'Governance'})
-        const slugs = within(nav).getAllByRole('link').map(a => new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab')!)
-        expect(slugs).toEqual(['votes', 'delegators', 'delegations', 'proposed', 'treasury'])
-        expect(slugs.map(slug => tabCount(nav, slug))).toEqual(['3', '2', '1', '5', '7'])
-        const views = within(canvas.getByRole('navigation', {name: 'Votes view'}))
-        expect(views.getByRole('link', {current: 'page'})).toHaveAccessibleName('Direct history')
+    play: async ({canvasElement}) => {
+        expect(openTab(canvasElement, 'Account')).toHaveAccessibleName(/^Governance/)
+        expect(strip(canvasElement, 'Governance', 'tab')).toEqual([
+            ['votes', '3', 'page'],
+            ['delegators', '2', null],
+            ['delegations', '1', null],
+            ['proposed', '5', null],
+            ['treasury', '7', null],
+        ])
     },
 }
 
-// an account with no history has only the two tabs every account gets, both at zero
+// an account with no history has only the two tabs every account gets, and Native alone under Transfers
 export const BareAccountTabs: StoryObj = {
     ...story({}),
-    play: async ({canvasElement}) =>
+    play: async ({canvasElement}) => {
         expect(strip(canvasElement, 'Account', 'tab')).toEqual([
             ['transfers', '0', 'page'],
             ['extrinsics', '0', null],
+        ])
+        expect(subTabs(canvasElement, 'Transfers')).toEqual(['transfers'])
+    },
+}
+
+// a mapped EVM account with no transfers shows Native and ERC20 at zero without Counterparties
+export const TransfersMappedEmpty: StoryObj = {
+    ...story({account: mapped()}),
+    play: async ({canvasElement}) =>
+        expect(strip(canvasElement, 'Transfers', 'tab')).toEqual([
+            ['transfers', '0', 'page'],
+            ['tokens', '0', null],
         ]),
 }
 
-// no transfer either way leaves the Counterparties tab out
-export const NoCounterpartiesTab: StoryObj = {
-    ...story({}),
-    play: async ({canvasElement}) => expect(subTabs(canvasElement, 'Transfers')).toEqual(['transfers']),
+// a non-mapped account with native transfers shows Native and Counterparties without ERC20
+export const TransfersNativeOnlyWithCounterparties: StoryObj = {
+    ...story({transfers: accountTransfers(3)}),
+    play: async ({canvasElement}) =>
+        expect(strip(canvasElement, 'Transfers', 'tab')).toEqual([
+            ['transfers', '3', 'page'],
+            ['counterparties', null, null],
+        ]),
+}
+
+// a mapped account with only ERC20 transfers still shows Counterparties
+export const TransfersErc20OnlyWithCounterparties: StoryObj = {
+    ...story({account: mapped(), tokenTransfers: tokenTransferRows(2)}),
+    play: async ({canvasElement}) =>
+        expect(strip(canvasElement, 'Transfers', 'tab')).toEqual([
+            ['transfers', '0', 'page'],
+            ['tokens', '2', null],
+            ['counterparties', null, null],
+        ]),
 }
 
 // with nothing held there is no Tokens tab, and a link to it opens the first tab
@@ -203,6 +231,15 @@ export const IdentitySubOnly: StoryObj = {
     play: async ({canvasElement}) => expect(subTabs(canvasElement, 'Identity')).toEqual(['direct']),
 }
 
+// an account that cleared its identity still shows Identity linked to its Timeline tab
+export const IdentityClearedTimelineOnly: StoryObj = {
+    ...story({timeline: [identitySet(HEAD - 10_000)]}, {tab: 'timeline'}),
+    play: async ({canvasElement}) => {
+        expect(strip(canvasElement, 'Account', 'tab')).toContainEqual(['timeline', '1', 'page'])
+        expect(strip(canvasElement, 'Identity', 'tab')).toEqual([['timeline', '1', 'page']])
+    },
+}
+
 // a username alone opens no Identity tab
 export const UsernameOnlyNoIdentityTab: StoryObj = {
     ...story({account: subject({username: 'aurora.numen'}), transfers: accountTransfers(3)}),
@@ -235,29 +272,55 @@ export const MultisigLinkOpensSignatory: StoryObj = {
         ]),
 }
 
-// an account that only ever delegated has no vote tabs, so its Governance group opens on Delegations
+// legacy mtab=signatories opens the Signatories sub-tab on a multisig account
+export const MultisigLegacySignatoriesParam: StoryObj = {
+    ...story({multisigOps: asAddress(2)}, {tab: 'multisig', mtab: 'signatories'}),
+    play: async ({canvasElement}) =>
+        expect(strip(canvasElement, 'Multisig', 'tab')).toEqual([
+            ['multisig', '2', null],
+            ['multisig-signatories', String(SIGNATORIES.length), 'page'],
+        ]),
+}
+
+// legacy mtab=memberships opens the Memberships sub-tab on a signatory account
+export const MultisigLegacyMembershipsParam: StoryObj = {
+    ...story({multisigOps: [multisigOp(0)], memberships: [membership(0)]}, {tab: 'multisig-signatory', mtab: 'memberships'}),
+    play: async ({canvasElement}) =>
+        expect(strip(canvasElement, 'Multisig', 'tab')).toEqual([
+            ['multisig-signatory', '1', null],
+            ['multisig-memberships', '1', 'page'],
+        ]),
+}
+
+// an account that only ever delegated has no vote or delegator tabs, so Governance opens on Delegations
 export const GovernanceOpensOnDelegations: StoryObj = {
     ...story({account: voting(numn(1_000.5)), delegationActions: [delegationAction(0)]}, {tab: 'delegations'}),
-    play: async ({canvas, canvasElement}) => {
+    play: async ({canvasElement}) => {
         const group = accountTabs(canvasElement).getByRole('link', {name: /^Governance/})
         expect(new URL(group.getAttribute('href')!, 'http://x').searchParams.get('tab')).toBe('delegations')
-        expect(subTabs(canvasElement, 'Governance')).toEqual(['delegations'])
-        expect(within(canvas.getByRole('navigation', {name: 'Delegations view'})).getByRole('link', {current: 'page'})).toHaveAccessibleName('Active')
+        expect(strip(canvasElement, 'Governance', 'tab')).toEqual([['delegations', '1', 'page']])
     },
 }
 
-// nobody delegates to this account, so there is no Delegators tab
-export const NoDelegatorTabs: StoryObj = {
-    ...story({account: voting(numn(3_000.5)), delegationActions: delegationActionsOf(3, 'out')}, {tab: 'delegations'}),
-    play: async ({canvasElement}) => expect(governanceTabs(canvasElement)).toEqual({delegations: true}),
-}
-
-// legacy tab=delegation-history opens Delegations switched to History
-export const NoDelegatorHistoryTab: StoryObj = {
-    ...story({account: voting(numn(1_000.5)), delegationActions: delegationActionsOf(3, 'out')}, {tab: 'delegation-history'}),
-    play: async ({canvas, canvasElement}) => {
-        expect(governanceTabs(canvasElement)).toEqual({delegations: true})
-        expect(within(canvas.getByRole('navigation', {name: 'Delegations view'})).getByRole('link', {current: 'page'})).toHaveAccessibleName('History')
+// governance tabs with history only remain visible with zero active counts
+export const GovernanceHistoryOnlyShowsZeroTabs: StoryObj = {
+    ...story(
+        {
+            voteActions: [voteAction(0)],
+            delegationActions: [
+                delegationAction(0, {who: PEOPLE[1], target: ME}),
+                delegationAction(1, {target: PEOPLE[2], conviction: null, balance: null}),
+            ],
+        },
+        {tab: 'votes'}
+    ),
+    play: async ({canvasElement}) => {
+        expect(strip(canvasElement, 'Account', 'tab')).toContainEqual(['votes', '0', 'page'])
+        expect(strip(canvasElement, 'Governance', 'tab')).toEqual([
+            ['votes', '0', 'page'],
+            ['delegators', '0', null],
+            ['delegations', '0', null],
+        ])
     },
 }
 

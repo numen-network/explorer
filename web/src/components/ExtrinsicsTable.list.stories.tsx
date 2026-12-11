@@ -1,7 +1,7 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {http, HttpResponse} from 'msw'
 import {expect, screen, waitFor, within} from 'storybook/test'
-import {extrinsicPath} from '@/lib/format'
+import {extrinsicPath, shortHash} from '@/lib/format'
 import type {ExtrinsicRow} from '@/lib/gql'
 import {HEAD} from '../../../mock/fixtures.js'
 import {evmTransact, mined, timestampSet} from '../../../mock/fixtures/blocks.js'
@@ -21,8 +21,6 @@ export const EveryShape: StoryObj = {
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('Click to see additional extrinsic information')
     },
 }
-
-export const OneRow = table('list', ROWS.slice(2, 3))
 
 export const ExpandedTransferWithTip: StoryObj = {
     ...(() => {
@@ -110,14 +108,30 @@ export const ExpandedFailed: StoryObj = {
 
 export const ExpandedUnsigned: StoryObj = {
     ...(() => {
-        const row = BUSY.extrinsics[0] as ExtrinsicRow
+        const mandatoryRow = BUSY.extrinsics[0] as ExtrinsicRow
+        const operationalRow = BUSY.extrinsics[1] as ExtrinsicRow
+        const previews = {
+            [extrinsicPath(mandatoryRow.id)]: previewFromBlock(BUSY, 0),
+            [extrinsicPath(operationalRow.id)]: previewFromBlock(BUSY, 1, {dispatchClass: 'Operational'}),
+        }
         return {
-            ...table('list', [row]),
-            play: async ({canvas, userEvent}) => {
-                await userEvent.click(canvas.getByRole('button', {name: 'expand'}))
-                await expect(await canvas.findByText('Mandatory')).toBeVisible()
-                await expect(canvas.getByText('Pays no fee')).toBeVisible()
+            ...table('list', [mandatoryRow, operationalRow], [previewHandler(previews)]),
+            play: async ({canvas, canvasElement, userEvent}) => {
+                const buttons = canvas.getAllByRole('button', {name: 'expand'})
+                await userEvent.click(buttons[0])
+                await userEvent.click(buttons[1])
+                const mandatory = await canvas.findByText('Mandatory')
+                const operational = await canvas.findByText('Operational')
+                await expect(mandatory).toBeVisible()
+                await expect(mandatory).toHaveAttribute('data-variant', 'muted')
+                await expect(operational).toBeVisible()
+                await expect(operational).toHaveAttribute('data-variant', 'primary')
+                await expect(canvas.getAllByText('Pays no fee')).toHaveLength(2)
                 await expect(canvas.getByText('now')).toBeVisible()
+                await userEvent.hover(operational)
+                await expect(await screen.findByRole('tooltip')).toHaveTextContent('System operation allowed to use the full block limits including reserved capacity')
+                await userEvent.unhover(operational)
+                expectFits(canvasElement.querySelector('[data-slot=card]')!)
             },
         }
     })(),
@@ -126,20 +140,67 @@ export const ExpandedUnsigned: StoryObj = {
 export const ExpandedEvm: StoryObj = {
     ...(() => {
         const okRow = BUSY.extrinsics[6] as ExtrinsicRow
+        const deployBlock = mined(HEAD - 124, [timestampSet, evmTransact])
+        const deployRow = deployBlock.extrinsics[1] as ExtrinsicRow
+        const deployedAddr = evmAddress(42)
         const revertedBlock = mined(HEAD - 125, [timestampSet, evmTransact])
         const revRow = revertedBlock.extrinsics[1] as ExtrinsicRow
         const okPreview = previewFromBlock(BUSY, 6)
+        const baseTransfer = okPreview.tokenTransfers[0]
         const decoy = {
-            ...okPreview.tokenTransfers[0],
-            id: `${okPreview.tokenTransfers[0].id}-poison`,
+            ...baseTransfer,
+            id: `${baseTransfer.id}-poison`,
             from: evmAddress(9),
             to: evmAddress(10),
             amount: '0',
             thirdParty: true,
             token: {id: token(2).id, symbol: token(2).symbol, decimals: token(2).decimals},
         }
+        const bare = {
+            ...baseTransfer,
+            id: `${baseTransfer.id}-bare`,
+            from: evmAddress(3),
+            to: evmAddress(4),
+            amount: '12345',
+            thirdParty: false,
+            token: {id: token(9).id, symbol: null, decimals: null},
+        }
+        const extra1 = {
+            ...baseTransfer,
+            id: `${baseTransfer.id}-extra-1`,
+            from: evmAddress(5),
+            to: evmAddress(6),
+            amount: '25000000',
+            thirdParty: false,
+            token: {id: token(0).id, symbol: token(0).symbol, decimals: token(0).decimals},
+        }
+        const extra2 = {
+            ...baseTransfer,
+            id: `${baseTransfer.id}-extra-2`,
+            from: evmAddress(7),
+            to: evmAddress(8),
+            amount: '50000000',
+            thirdParty: false,
+            token: {id: token(0).id, symbol: token(0).symbol, decimals: token(0).decimals},
+        }
         const previews = {
-            [extrinsicPath(okRow.id)]: {...okPreview, tokenTransfers: [...okPreview.tokenTransfers, decoy], tokenTransferCount: 2},
+            [extrinsicPath(okRow.id)]: {
+                ...okPreview,
+                tokenTransfers: [baseTransfer, decoy, bare, extra1, extra2],
+                tokenTransferCount: 6,
+            },
+            [extrinsicPath(deployRow.id)]: previewFromBlock(deployBlock, 1, {
+                evm: {
+                    ...previewFromBlock(deployBlock, 1).evm!,
+                    to: null,
+                    contractAddress: deployedAddr,
+                    value: '0',
+                    success: true,
+                    error: null,
+                },
+                tokenTransfers: [],
+                tokenTransferCount: 0,
+            }),
             [extrinsicPath(revRow.id)]: previewFromBlock(revertedBlock, 1, {
                 evm: {
                     ...previewFromBlock(revertedBlock, 1).evm!,
@@ -154,14 +215,19 @@ export const ExpandedEvm: StoryObj = {
             }),
         }
         return {
-            ...table('list', [okRow, revRow], [previewHandler(previews)]),
+            ...table('list', [okRow, deployRow, revRow], [previewHandler(previews)]),
             play: async ({canvas, canvasElement, userEvent}) => {
                 const buttons = canvas.getAllByRole('button', {name: 'expand'})
                 await userEvent.click(buttons[0])
                 await userEvent.click(buttons[1])
+                await userEvent.click(buttons[2])
                 await expect(await canvas.findByText('Token transfers')).toBeVisible()
-                await expect(await canvas.findByText('EVM failed')).toBeVisible()
                 await expect(canvas.getByRole('img', {name: 'Suspected address poisoning'})).toBeVisible()
+                await expect(canvas.getByText('12,345')).toBeVisible()
+                await expect(canvas.getByRole('link', {name: /1 more transfer on the tx page/})).toHaveAttribute('href', `/tx/${okPreview.evm!.id}?tab=transfers`)
+                const deployPanel = (await canvas.findByText('Created')).closest('td')!
+                await expect(within(deployPanel).getByRole('link', {name: shortHash(deployedAddr)})).toHaveAttribute('href', `/address/${deployedAddr}`)
+                await expect(await canvas.findByText('EVM failed')).toBeVisible()
                 await expect(canvas.getByText('Insufficient balance')).toBeVisible()
                 await expect(canvas.getByText('Contract creation')).toBeVisible()
                 await expect(canvas.getByText(/1 NUMN/)).toBeVisible()
@@ -171,46 +237,49 @@ export const ExpandedEvm: StoryObj = {
     })(),
 }
 
-export const ExpandedLoading: StoryObj = {
-    ...table('list', [BUSY.extrinsics[2] as ExtrinsicRow], [http.get('*/api/extrinsic/:id', () => new Promise(() => {}))]),
-    play: async ({canvas, userEvent}) => {
-        await userEvent.click(canvas.getByRole('button', {name: 'expand'}))
-        await expect(await canvas.findByText('Loading extrinsic…')).toBeVisible()
-        // row-level fee split renders immediately without waiting for the network
-        await expect(canvas.getByText(/^to miner 0\./)).toBeVisible()
-        await expect(canvas.getByText(/^to treasury 0\./)).toBeVisible()
-    },
-}
-
-export const ExpandedNotFound: StoryObj = {
-    ...table('list', [BUSY.extrinsics[2] as ExtrinsicRow], [http.get('*/api/extrinsic/:id', () => HttpResponse.json({error: 'not_found'}, {status: 404}))]),
-    play: async ({canvas, userEvent}) => {
-        await userEvent.click(canvas.getByRole('button', {name: 'expand'}))
-        await expect(await canvas.findByText('Extrinsic not found')).toBeVisible()
-    },
-}
-
-export const ExpandedErrorRetry: StoryObj = {
+// loading, not found, and error-to-retry transitions on one table
+export const ExpandedLoadStates: StoryObj = {
     ...(() => {
-        const row = BUSY.extrinsics[2] as ExtrinsicRow
-        const preview = previewFromBlock(BUSY, 2)
-        let calls = 0
+        const loadingRow = BUSY.extrinsics[2] as ExtrinsicRow
+        const notFoundRow = BUSY.extrinsics[3] as ExtrinsicRow
+        const retryRow = BUSY.extrinsics[5] as ExtrinsicRow
+        const loadingId = extrinsicPath(loadingRow.id)
+        const notFoundId = extrinsicPath(notFoundRow.id)
+        const retryId = extrinsicPath(retryRow.id)
+        const retryPreview = previewFromBlock(BUSY, 5)
+        let retryCalls = 0
         return {
-            ...table('list', [row], [
-                http.get('*/api/extrinsic/:id', () => {
-                    calls++
-                    if (calls === 1) return HttpResponse.json({error: 'boom'}, {status: 500})
-                    return HttpResponse.json(preview)
+            ...table('list', [loadingRow, notFoundRow, retryRow], [
+                http.get('*/api/extrinsic/:id', ({params}) => {
+                    const id = String(params.id)
+                    if (id === loadingId) return new Promise(() => {})
+                    if (id === notFoundId) return HttpResponse.json({error: 'not_found'}, {status: 404})
+                    if (id === retryId) {
+                        retryCalls++
+                        if (retryCalls === 1) return HttpResponse.json({error: 'boom'}, {status: 500})
+                        return HttpResponse.json(retryPreview)
+                    }
+                    return HttpResponse.json({error: 'not_found'}, {status: 404})
                 }),
             ]),
-            play: async ({canvas, userEvent}) => {
-                calls = 0
-                await userEvent.click(canvas.getByRole('button', {name: 'expand'}))
-                await expect(await canvas.findByText('Could not load extrinsic details.')).toBeVisible()
-                await userEvent.click(canvas.getByRole('button', {name: 'Retry'}))
-                await expect(await canvas.findByText('291,005,000')).toBeVisible()
-                const panel = canvas.getByText('Additional Information').closest('td')!
-                await expect(within(panel).getByText('Transfers')).toBeVisible()
+            play: async ({canvas, canvasElement, userEvent}) => {
+                retryCalls = 0
+                const buttons = canvas.getAllByRole('button', {name: 'expand'})
+                await userEvent.click(buttons[0])
+                await userEvent.click(buttons[1])
+                await userEvent.click(buttons[2])
+
+                const loadingPanel = (await canvas.findByText('Loading extrinsic…')).closest('td')!
+                await expect(within(loadingPanel).getByText(/^to miner 0\./)).toBeVisible()
+                await expect(within(loadingPanel).getByText(/^to treasury 0\./)).toBeVisible()
+
+                await expect(await canvas.findByText('Extrinsic not found')).toBeVisible()
+
+                const errorPanel = (await canvas.findByText('Could not load extrinsic details.')).closest('td')!
+                await userEvent.click(within(errorPanel).getByRole('button', {name: 'Retry'}))
+                await expect(await within(errorPanel).findByText(/payroll for september, approved by the board on the 28th/)).toBeVisible()
+                await expect(within(errorPanel).getByText('Transfers')).toBeVisible()
+                expectFits(canvasElement.querySelector('[data-slot=card]')!)
             },
         }
     })(),

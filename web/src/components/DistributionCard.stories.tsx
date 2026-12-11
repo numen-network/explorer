@@ -1,5 +1,6 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
+import * as echarts from 'echarts'
+import {expect, waitFor, within} from 'storybook/test'
 import {ACCENT, GREEN, SUPPORT, WARN} from '@/lib/chartColors'
 import {expectFits} from '../../.storybook/fit'
 import DistributionCard from './DistributionCard'
@@ -18,6 +19,8 @@ const ITEMS = [
     {key: 'erc721', label: 'ERC721 Transfers', count: 128, share: '0.07%', color: SUPPORT},
     {key: 'erc1155', label: 'ERC1155 Transfers', count: 42, share: '0.02%', color: WARN},
 ]
+
+const SINGLE = [{key: 'native', label: 'NUMN Transfers', count: 1_250, share: '100.00%', color: ACCENT}]
 
 export const States: Story = {
     args: {
@@ -50,6 +53,15 @@ export const States: Story = {
                 slot="tx-distribution"
             />
             <DistributionCard
+                title="Single Category"
+                typeLabel="Transfer Type"
+                countLabel="Transfers"
+                unit="Transfers"
+                total={1_250}
+                items={SINGLE}
+                slot="single-distribution"
+            />
+            <DistributionCard
                 title="Empty Distribution"
                 typeLabel="Transfer Type"
                 countLabel="Transfers"
@@ -63,16 +75,46 @@ export const States: Story = {
     play: async ({canvasElement, userEvent}) => {
         const first = canvasElement.querySelector<HTMLElement>('[data-slot="transfer-distribution"]')!
         const second = canvasElement.querySelector<HTMLElement>('[data-slot="tx-distribution"]')!
+        const single = canvasElement.querySelector<HTMLElement>('[data-slot="single-distribution"]')!
         const empty = canvasElement.querySelector<HTMLElement>('[data-slot="empty-distribution"]')!
-        expectFits(first, second, empty)
+        expectFits(first, second, single, empty)
+
+        expect(within(first).getByText('168K')).toBeVisible()
+        expect(within(second).getByText('38')).toBeVisible()
+        expect(within(single).getByText('1,250', {selector: 'span.font-semibold'})).toBeVisible()
+        expect(within(within(single).getByRole('list', {name: 'Single Category'})).getAllByRole('listitem')).toHaveLength(1)
 
         const rows = within(within(first).getByRole('list', {name: 'Transfer Type Distribution'})).getAllByRole('listitem')
         expect(rows).toHaveLength(4)
         await userEvent.hover(rows[0])
         expect(rows[0].dataset.active).toBe('true')
         await userEvent.unhover(rows[0])
+        expect(rows[0].dataset.active).toBeUndefined()
+
+        const host = first.querySelector<HTMLElement>('[_echarts_instance_]')!
+        const chart = await waitFor(() => {
+            const instance = echarts.getInstanceByDom(host)
+            expect(instance).toBeDefined()
+            return instance!
+        })
+        const targetSector = await waitFor(() => {
+            const list = chart
+                .getZr()
+                .storage.getDisplayList(true)
+                .filter(el => el instanceof echarts.graphic.Sector)
+            expect(list).toHaveLength(4)
+            const green = echarts.color.toHex(ITEMS[1].color)
+            const match = list.find(el => echarts.color.toHex(String(el.style?.fill ?? '')) === green)
+            expect(match).toBeDefined()
+            return match!
+        })
+        chart.getZr().trigger('mouseover', {target: targetSector})
+        await waitFor(() => expect(rows[1].dataset.active).toBe('true'))
+        chart.getZr().trigger('globalout', {})
+        await waitFor(() => expect(rows[1].dataset.active).toBeUndefined())
 
         expect(within(second).getByRole('link', {name: 'More'})).toHaveAttribute('href', '/charts/evm-transactions')
         expect(within(empty).getByText('No Data')).toBeVisible()
+        expect(empty.querySelector('[_echarts_instance_]')).toBeNull()
     },
 }

@@ -1,5 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, waitFor, within} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
 import {chartBySlug, chartCsv, chartView, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
@@ -105,22 +105,34 @@ export const ManyDays = checked(chart('fee-split', DAILY), async context => {
 })
 
 // 730 completed UTC days plus a partial head day excluded from Key Indicators;
-// yesterday has an exact 80/20 base split plus tips to verify every recipient column
+// yesterday includes a fractional tip (50.125 NUMN) to exercise both exact cells and truncated '≈' Tip cells
 const full730 = buildDays(731, back => {
     if (back === 0) return feeDay(numn(999_999), numn(999_999), numn(999_999), numn(2_000_000), numn(999_997))
-    if (back === 1) return feeDay(numn(160), numn(40), numn(50), numn(150), numn(100))
+    if (back === 1) return feeDay(numn(160), numn(40), '50125000000000000000', numn(150), '100125000000000000000')
     if (back === 2) return feeDay(numn(80), numn(20), numn(100), numn(120), numn(80))
     if (back >= 91 && back <= 180) return feeDay(numn(160), numn(40), numn(20), numn(180), numn(40))
     return feeDay(numn(80), numn(20), numn(10), numn(80), numn(30))
 })
 
-export const KeyIndicatorsByRecipient = feeSplitStory(full730, ({canvasElement}) => {
+export const KeyIndicatorsByRecipient = feeSplitStory(full730, async ({canvasElement, userEvent}) => {
     expect(indicatorRows(canvasElement)).toEqual([
-        ['Yesterday', '250 NUMN', '+25.00%', '160 NUMN', '+100.00%', '64.00%', '40 NUMN', '+100.00%', '16.00%', '50 NUMN', '−50.00%', '20.00%'],
-        ['30d', '3,530 NUMN', '+6.96%', '2,480 NUMN', '+3.33%', '70.25%', '620 NUMN', '+3.33%', '17.56%', '430 NUMN', '+43.33%', '12.18%'],
-        ['90d', '10.13K NUMN', '−48.83%', '7,280 NUMN', '−49.44%', '71.86%', '1,820 NUMN', '−49.44%', '17.96%', '1,030 NUMN', '−42.77%', '10.16%'],
-        ['365d', '50.28K NUMN', '+25.23%', '36.48K NUMN', '+24.93%', '72.55%', '9,120 NUMN', '+24.93%', '18.13%', '4,680 NUMN', '+28.21%', '9.30%'],
+        ['Yesterday', '≈250.12 NUMN', '+25.06%', '160 NUMN', '+100.00%', '63.96%', '40 NUMN', '+100.00%', '15.99%', '≈50.12 NUMN', '−49.87%', '20.03%'],
+        ['30d', '≈3,530.12 NUMN', '+6.97%', '2,480 NUMN', '+3.33%', '70.25%', '620 NUMN', '+3.33%', '17.56%', '≈430.12 NUMN', '+43.37%', '12.18%'],
+        ['90d', '≈10.13K NUMN', '−48.83%', '7,280 NUMN', '−49.44%', '71.86%', '1,820 NUMN', '−49.44%', '17.96%', '≈1,030.12 NUMN', '−42.77%', '10.16%'],
+        ['365d', '≈50.28K NUMN', '+25.23%', '36.48K NUMN', '+24.93%', '72.55%', '9,120 NUMN', '+24.93%', '18.13%', '≈4,680.12 NUMN', '+28.22%', '9.30%'],
     ])
+
+    const ki = canvasElement.querySelector<HTMLElement>('[data-slot=key-indicators]')!
+    const yesterdayCells = ki.querySelectorAll<HTMLTableRowElement>('tbody tr')[0].cells
+    const approxTrigger = yesterdayCells[1].querySelector<HTMLElement>('[data-slot=tooltip-trigger]')!
+    expect(approxTrigger).not.toBeNull()
+    expect(approxTrigger.textContent).toBe('≈250.12 NUMN')
+    expect(yesterdayCells[2].querySelector('[data-slot=tooltip-trigger]')).toBeNull()
+    approxTrigger.scrollIntoView({block: 'center', inline: 'center'})
+    await userEvent.hover(approxTrigger)
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('250.125 NUMN')
+    await userEvent.unhover(approxTrigger)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 })
 
 // covers full precision, sub-0.01% tip sliver truncated without rounding, zero-tip day, and zero-fee day
@@ -132,7 +144,14 @@ const precisionDays = buildDays(5, back => {
     return feeDay(numn(80), numn(20), '0', numn(100), '0')
 })
 
-export const RecipientTableAndCsvPrecision = feeSplitStory(precisionDays, ({canvasElement}) => {
+export const RecipientTableAndCsvPrecision = feeSplitStory(precisionDays, async context => {
+    const {canvasElement} = context
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(lastTooltipLines(canvasElement)[0][0]).toBe(
+        `${HEAD_DAY} (UTC)Total Fees1,000.01 NUMNTo Treasury800 NUMN (79.99%)To Miner200 NUMN (19.99%)Tips0.01 NUMN (<0.01%)`
+    )
+    await tooltipsInView(context)
+
     const dataTable = [...canvasElement.querySelectorAll<HTMLElement>('table')].at(-1)!
     expect(columnTexts(dataTable, 'Date (UTC)')).toEqual([
         HEAD_DAY,
@@ -197,6 +216,23 @@ export const BySourceWeeklyAndLinks = feeSplitStory(
         ])
         expect(legendsIn(canvasElement)[0]).toEqual(['Substrate', 'EVM'])
         expect(categoriesIn(canvasElement)[0]).toEqual(['2026-Week48', '2026-Week49'])
+
+        const ki = canvasElement.querySelector<HTMLElement>('[data-slot=key-indicators]')!
+        expect([...ki.querySelectorAll('thead th')].map(th => th.textContent!.trim())).toEqual([
+            'Time',
+            'Total Fees/Change',
+            'Substrate/Change',
+            'Percentage',
+            'EVM/Change',
+            'Percentage',
+        ])
+        expect(within(ki).getByLabelText('Total Fees includes fees and tips paid by Substrate extrinsics and EVM transactions.')).toBeVisible()
+        expect(indicatorRows(canvasElement)).toEqual([
+            ['Yesterday', '1,000 NUMN', '—', '600 NUMN', '—', '60.00%', '400 NUMN', '—', '40.00%'],
+            ['30d', '1,500 NUMN', '—', '950 NUMN', '—', '63.33%', '550 NUMN', '—', '36.66%'],
+            ['90d', '1,500 NUMN', '—', '950 NUMN', '—', '63.33%', '550 NUMN', '—', '36.66%'],
+            ['365d', '1,500 NUMN', '—', '950 NUMN', '—', '63.33%', '550 NUMN', '—', '36.66%'],
+        ])
 
         // granularity, range, custom date form, CSV, and pager all preserve by=source
         const granLinks = within(canvas.getByRole('navigation', {name: 'Granularity'})).getAllByRole('link')

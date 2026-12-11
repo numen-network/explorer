@@ -88,6 +88,7 @@ const DEFAULT_BOUNTIES = [bounty(0, 'Active')]
 const DEFAULT_SPENDS = [
     spend(0, 'SpendApproved', {referendum: null}),
     spend(2, 'AssetSpendApproved', {referendum: {index: 10, title: (referenda.find(r => r.index === 10) as {title?: string | null})?.title ?? null}}),
+    spend(3, 'AssetSpendApproved', {referendum: {index: 3, title: null}}),
 ]
 const DEFAULT_REGISTRARS = [
     {index: 0, account: PEOPLE[1]},

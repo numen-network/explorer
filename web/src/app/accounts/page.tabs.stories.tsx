@@ -11,9 +11,20 @@ const expectTabs =
     (active: string): StoryObj['play'] =>
     async ({canvas}) => {
         const nav = within(canvas.getByRole('navigation', {name: 'Accounts'}))
-        const expected = ['Balance', 'Locked', 'Sent', 'Received', 'Fees']
-        await expect(nav.getAllByRole('link')).toHaveLength(expected.length)
-        for (const label of expected) await expect(nav.getByRole('link', {name: label})).toBeVisible()
+        const links = nav.getAllByRole('link')
+        const expected = [
+            ['Balance', '/accounts'],
+            ['Locked', '/accounts?tab=locked'],
+            ['Sent', '/accounts?tab=sent'],
+            ['Received', '/accounts?tab=received'],
+            ['Fees', '/accounts?tab=fees'],
+        ] as const
+        expect(links).toHaveLength(expected.length)
+        for (const [i, [name, href]] of expected.entries()) {
+            await expect(links[i]).toHaveAccessibleName(name)
+            await expect(links[i]).toHaveAttribute('href', href)
+            await expect(links[i]).toBeVisible()
+        }
         await expect(nav.getByRole('link', {current: 'page'})).toHaveAccessibleName(active)
     }
 
@@ -40,4 +51,9 @@ export const ReceivedOpen: StoryObj = {
 export const FeesOpen: StoryObj = {
     ...dayWindowStory([feeDay(PEOPLE[0], '2026-11-20', {treasury: numn(8), miner: numn(2)})], {tab: 'fees'}),
     play: expectTabs('Fees'),
+}
+
+export const UnknownTabFallsBack: StoryObj = {
+    ...balanceStory([balanceRow(PEOPLE[0], numn(2_400_000), 0)], {searchParams: {tab: 'unknown'}}),
+    play: expectTabs('Balance'),
 }

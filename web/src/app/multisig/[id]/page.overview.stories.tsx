@@ -1,13 +1,19 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
+import {fmtInt} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
-import {chainInfo} from '../../../../../mock/fixtures.js'
+import {at, chainInfo, HEAD, squidId} from '../../../../../mock/fixtures.js'
 import {cardsFit, expectDotsBetweenFacts, expectNoHangingDots, expectTimesFit} from '../../../../.storybook/fit'
 import MultisigOpPage from './page'
 import {pageMeta} from '../../../../.storybook/page'
-import {defaultBatch, detail, extraSignatories, FAILED_RESULT, makeOp, OP_SIGNATORIES} from './page.stories.helpers'
+import {BAD_ORIGIN_RESULT, defaultBatch, detail, extraSignatories, FAILED_RESULT, makeOp, OP_SIGNATORIES, SPEC_VERSION} from './page.stories.helpers'
 
 export default {title: 'Pages/Multisig/Overview', ...pageMeta(MultisigOpPage)}
+
+const detailValue = (card: HTMLElement, label: string) =>
+    [...card.children].find(row => row.firstElementChild?.textContent === label)?.lastElementChild as HTMLElement
+
+const signatoryRows = (card: HTMLElement) => [...card.querySelectorAll<HTMLElement>('.divide-y > div')]
 
 const batch = defaultBatch()
 
@@ -22,6 +28,7 @@ export const Pending: StoryObj = {
     ...detail(pendingOp, {calls: batch.calls}),
     play: async ctx => {
         const {canvas, canvasElement} = ctx
+        const [, approvalsCard] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
         await expect(canvas.getByText('Pending')).toBeVisible()
         await expect(canvas.getByText('2/3')).toBeVisible()
         await expect(canvas.getByText('2 of 3 required')).toBeVisible()
@@ -30,6 +37,7 @@ export const Pending: StoryObj = {
         const segs = [...canvasElement.querySelectorAll('[data-slot=approval-segment]')]
         expect(segs).toHaveLength(3)
         expect(segs.filter(s => s.getAttribute('data-filled') === 'true')).toHaveLength(2)
+        expect(signatoryRows(approvalsCard).map(r => r.lastElementChild!.textContent)).toEqual(['Approved', 'Approved', 'Not yet', 'Not yet', 'Not yet'])
         const checkAll = canvas.getByRole('link', {name: /Check all signatories/})
         expect(checkAll).toHaveAttribute('href', `/account/${ss58Encode(pendingOp.multisig.id, chainInfo.ss58)}?tab=multisig&mtab=signatories`)
         expectDotsBetweenFacts(canvasElement)
@@ -49,8 +57,10 @@ const readyOp = makeOp({
 export const ThresholdReached: StoryObj = {
     ...detail(readyOp),
     play: async ctx => {
+        const [overviewCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
         await expect(ctx.canvas.getByText('Pending')).toBeVisible()
         await expect(ctx.canvas.getByText('Threshold reached')).toBeVisible()
+        expect(detailValue(overviewCard, 'Call').textContent).toBe('—')
         await cardsFit(ctx)
     },
 }
@@ -98,6 +108,50 @@ export const ExecFailed: StoryObj = {
     },
 }
 
+const failedWithoutCallOp = makeOp({
+    status: 'MultisigExecuted',
+    threshold: 3,
+    approvals: OP_SIGNATORIES.slice(0, 3),
+    result: BAD_ORIGIN_RESULT,
+    call: null,
+})
+
+export const ExecFailedWithoutCall: StoryObj = {
+    ...detail(failedWithoutCallOp, {blockSpec: SPEC_VERSION}),
+    play: async ctx => {
+        const [overviewCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        expect(detailValue(overviewCard, 'Call').textContent).toBe('—')
+        const resultCell = detailValue(overviewCard, 'Result')
+        await expect(within(resultCell).getByText('BadOrigin')).toBeVisible()
+        const badge = within(resultCell).getByText('Exec failed')
+        await ctx.userEvent.hover(badge)
+        const tip = await screen.findByRole('tooltip')
+        await expect(tip).toHaveTextContent(/^BadOrigin$/)
+        await ctx.userEvent.unhover(badge)
+        await cardsFit(ctx)
+    },
+}
+
+const failedUnknownErrorOp = makeOp({
+    status: 'MultisigExecuted',
+    threshold: 3,
+    approvals: OP_SIGNATORIES.slice(0, 3),
+    result: FAILED_RESULT,
+    call: null,
+})
+
+export const ExecFailedUnknownError: StoryObj = {
+    ...detail(failedUnknownErrorOp, {blockSpec: null}),
+    play: async ctx => {
+        const [overviewCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        expect(detailValue(overviewCard, 'Call').textContent).toBe('—')
+        const resultCell = detailValue(overviewCard, 'Result')
+        expect(resultCell.textContent).toBe('Exec failed')
+        expect(within(resultCell).getByText('Exec failed').closest('[data-slot=tooltip-trigger]')).toBeNull()
+        await cardsFit(ctx)
+    },
+}
+
 const cancelledOp = makeOp({
     status: 'MultisigCancelled',
     threshold: 3,
@@ -108,19 +162,71 @@ const cancelledOp = makeOp({
 export const Cancelled: StoryObj = {
     ...detail(cancelledOp),
     play: async ctx => {
+        const [overviewCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
         await expect(ctx.canvas.getAllByText('Cancelled').length).toBeGreaterThanOrEqual(2)
         await expect(ctx.canvas.getAllByText('Not signed')).toHaveLength(4)
         expect(ctx.canvas.queryByText('Not yet')).toBeNull()
+        expect(detailValue(overviewCard, 'Call').textContent).toBe('—')
         await cardsFit(ctx)
     },
 }
 
-const manySigners = extraSignatories(16)
+const blockTimepointOp = makeOp({
+    status: 'NewMultisig',
+    threshold: 3,
+    approvals: OP_SIGNATORIES.slice(0, 1),
+    call: null,
+    timeline: [
+        {
+            event: squidId(HEAD - 1200, 3),
+            name: 'Multisig.NewMultisig',
+            account: OP_SIGNATORIES[0],
+            block: HEAD - 1200,
+            timestamp: at(HEAD - 1200),
+            extrinsic: null,
+        },
+    ],
+})
+
+export const BlockTimepoint: StoryObj = {
+    ...detail(blockTimepointOp),
+    play: async ctx => {
+        const [overviewCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        const link = within(detailValue(overviewCard, 'Timepoint')).getByRole('link')
+        expect(link).toHaveAttribute('href', `/block/${blockTimepointOp.createdBlock}`)
+        expect(link).toHaveTextContent(`#${fmtInt(blockTimepointOp.createdBlock)}`)
+        await cardsFit(ctx)
+    },
+}
+
+const twelveSigners = extraSignatories(12)
+const twelveSignatoriesOp = makeOp({
+    status: 'MultisigApproval',
+    threshold: 12,
+    signatories: twelveSigners,
+    approvals: twelveSigners.slice(0, 7),
+    call: batch.call,
+})
+
+export const TwelveSignatories: StoryObj = {
+    ...detail(twelveSignatoriesOp, {calls: batch.calls}),
+    play: async ctx => {
+        const [, approvalsCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        expect(signatoryRows(approvalsCard)).toHaveLength(12)
+        expect(within(approvalsCard).queryByRole('button', {name: /Show/})).toBeNull()
+        const segments = approvalsCard.querySelector('[data-slot=approval-segments]')!
+        expect(segments).toHaveClass('gap-1')
+        expect(approvalsCard.querySelectorAll('[data-slot=approval-segment]')).toHaveLength(12)
+        await cardsFit(ctx)
+    },
+}
+
+const thirteenSigners = extraSignatories(13)
 const manySignatoriesOp = makeOp({
     status: 'MultisigApproval',
     threshold: 5,
-    signatories: manySigners,
-    approvals: manySigners.slice(0, 3),
+    signatories: thirteenSigners,
+    approvals: thirteenSigners.slice(0, 3),
     call: batch.call,
 })
 
@@ -128,27 +234,57 @@ export const ManySignatories: StoryObj = {
     ...detail(manySignatoriesOp, {calls: batch.calls}),
     play: async ctx => {
         const [, approvalsCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        const btn = within(approvalsCard).getByRole('button', {name: 'Show all 16 signatories'})
-        await expect(btn).toBeVisible()
-        await ctx.userEvent.click(btn)
-        await expect(within(approvalsCard).getByRole('button', {name: 'Show fewer signatories'})).toBeVisible()
+        expect(signatoryRows(approvalsCard)).toHaveLength(12)
+        const expand = within(approvalsCard).getByRole('button', {name: 'Show all 13 signatories'})
+        await expect(expand).toBeVisible()
+        await ctx.userEvent.click(expand)
+        expect(signatoryRows(approvalsCard)).toHaveLength(13)
+        const collapse = within(approvalsCard).getByRole('button', {name: 'Show fewer signatories'})
+        await expect(collapse).toBeVisible()
+        await ctx.userEvent.click(collapse)
+        expect(signatoryRows(approvalsCard)).toHaveLength(12)
+        await expect(within(approvalsCard).getByRole('button', {name: 'Show all 13 signatories'})).toBeVisible()
         await cardsFit(ctx)
     },
 }
 
-const hugeSigners = extraSignatories(40)
+const maxSegmentSigners = extraSignatories(24)
+const maxSegmentsThresholdOp = makeOp({
+    status: 'MultisigApproval',
+    threshold: 24,
+    signatories: maxSegmentSigners,
+    approvals: maxSegmentSigners.slice(0, 18),
+    call: null,
+})
+
+export const MaxSegmentsThreshold: StoryObj = {
+    ...detail(maxSegmentsThresholdOp),
+    play: async ctx => {
+        const [, approvalsCard] = ctx.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        await expect(within(approvalsCard).getByText('18/24')).toBeVisible()
+        const segments = approvalsCard.querySelector('[data-slot=approval-segments]')!
+        expect(segments).toHaveClass('gap-0.5')
+        const cells = [...approvalsCard.querySelectorAll('[data-slot=approval-segment]')]
+        expect(cells).toHaveLength(24)
+        expect(cells.filter(s => s.getAttribute('data-filled') === 'true')).toHaveLength(18)
+        expect(approvalsCard.querySelector('[data-slot=approval-bar]')).toBeNull()
+        await cardsFit(ctx)
+    },
+}
+
+const continuousSigners = extraSignatories(25)
 const largeThresholdOp = makeOp({
     status: 'MultisigApproval',
-    threshold: 30,
-    signatories: hugeSigners,
-    approvals: hugeSigners.slice(0, 18),
+    threshold: 25,
+    signatories: continuousSigners,
+    approvals: continuousSigners.slice(0, 18),
     call: null,
 })
 
 export const LargeThreshold: StoryObj = {
     ...detail(largeThresholdOp),
     play: async ctx => {
-        await expect(ctx.canvas.getByText('18/30')).toBeVisible()
+        await expect(ctx.canvas.getByText('18/25')).toBeVisible()
         expect(ctx.canvasElement.querySelector('[data-slot=approval-bar]')).not.toBeNull()
         expect(ctx.canvasElement.querySelectorAll('[data-slot=approval-segment]')).toHaveLength(0)
         await cardsFit(ctx)

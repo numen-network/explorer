@@ -1,6 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import * as echarts from 'echarts'
-import {expect, waitFor, within} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
+import {fmtBalance} from '@/lib/format'
 import {at, HEAD} from '../../../../../mock/fixtures.js'
 import {tokenDayRows} from '../../../../../mock/fixtures/evm.js'
 import {all, axesLegible, categoriesIn, lastTooltipLines, lonePointsPainted, plotLefts, tooltipsInView} from '../../../../.storybook/fit'
@@ -14,6 +15,8 @@ const HEAD_ISO = at(HEAD)
 const DAYS = tokenDayRows(orbit, 30)
 const NULL_SUPPLY_DAYS = tokenDayRows(orbit, 14, {nullSupply: true})
 const BARE_DAYS = tokenDayRows(bare, 14)
+const FIXED_SUPPLY_DAYS = DAYS.slice(-10).map(r => ({...r, mintCount: 0, mintVolume: '0', burnCount: 0, burnVolume: '0'}))
+const PARTIAL_NULL_DAYS = DAYS.map((r, i) => (i < 5 ? {...r, totalSupply: null} : r))
 
 const analyzed = (
     spec: Parameters<typeof tokenPage>[1] = {},
@@ -24,6 +27,16 @@ const analyzed = (
 const chartOption = (root: HTMLElement) => {
     const el = root.querySelector<HTMLElement>('[_echarts_instance_]')!
     return echarts.getInstanceByDom(el)!.getOption() as {series: {name: string; type: string; data: number[]}[]}
+}
+
+function tooltipAt(root: HTMLElement, dataIndex: number) {
+    const el = root.querySelector<HTMLElement>('[_echarts_instance_]')!
+    const chart = echarts.getInstanceByDom(el)!
+    chart.setOption({tooltip: {transitionDuration: 0}})
+    chart.dispatchAction({type: 'showTip', seriesIndex: 0, dataIndex})
+    const viewport = chart.getZr().painter.getViewportRoot()
+    const tip = [...chart.getDom().children].find(node => node !== viewport)!
+    return tip.querySelector<HTMLElement>('[data-chart-tip]') ?? (tip as HTMLElement)
 }
 
 const noteAligned = async (root: HTMLElement, note: string) => {
@@ -39,11 +52,13 @@ const noteAligned = async (root: HTMLElement, note: string) => {
 }
 
 const chartViews = (root: HTMLElement) => within(within(root).getByRole('navigation', {name: 'Chart'})).getAllByRole('link')
+const rangeViews = (root: HTMLElement) => within(within(root).getByRole('navigation', {name: 'Range'})).getAllByRole('link')
 
 export const TransferVolume: StoryObj = {
     ...analyzed(),
-    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
-        expect(chartViews(canvasElement).map(l => [l.textContent, l.dataset.active])).toEqual([
+    play: all(axesLegible, tooltipsInView, async ({canvas, canvasElement, userEvent}) => {
+        const views = chartViews(canvasElement)
+        expect(views.map(l => [l.textContent, l.dataset.active])).toEqual([
             ['Transfer Volume', 'true'],
             ['Transfers', 'false'],
             ['Transfer Accounts', 'false'],
@@ -51,6 +66,13 @@ export const TransferVolume: StoryObj = {
             ['Total Supply', 'false'],
             ['Holders', 'false'],
         ])
+        expect(views[0]).toHaveAttribute('href', `/token/${orbit.id}?tab=analysis`)
+        expect(views[1]).toHaveAttribute('href', `/token/${orbit.id}?tab=analysis&chart=transfers`)
+        const ranges = rangeViews(canvasElement)
+        expect(ranges.find(l => l.textContent === '365D')).toHaveAttribute('data-active', 'true')
+        expect(ranges.find(l => l.textContent === '365D')).toHaveAttribute('href', `/token/${orbit.id}?tab=analysis`)
+        expect(canvas.getByRole('button', {name: 'Chart menu'})).toBeVisible()
+
         const [days] = categoriesIn(canvasElement)
         expect(days).toHaveLength(30)
         expect(days[0]).toBe(DAYS[0].day)
@@ -66,8 +88,19 @@ export const TransferVolume: StoryObj = {
         expect(summary).not.toBeNull()
         const expectedTransfers = DAYS.reduce((n, r) => n + r.transfers, 0).toLocaleString('en-US')
         expect(within(summary).getByText(expectedTransfers)).toBeVisible()
-        expect(within(summary).getByText('Minted')).toBeVisible()
-        expect(within(summary).getByText('Burned')).toBeVisible()
+        const mintedVal = summary.children[2].children[1] as HTMLElement
+        const burnedVal = summary.children[3].children[1] as HTMLElement
+        expect(mintedVal).toHaveClass('text-good')
+        expect(mintedVal.textContent).toMatch(/^\+/)
+        expect(burnedVal).toHaveClass('text-destructive')
+        expect(burnedVal.textContent).toMatch(/^−/)
+
+        const totalVol = DAYS.reduce((sum, r) => sum + BigInt(r.transferVolume), 0n)
+        const volTrigger = summary.children[0].querySelector<HTMLElement>('[data-slot=tooltip-trigger]')!
+        await userEvent.hover(volTrigger)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(fmtBalance(totalVol, orbit.decimals!, orbit.symbol!))
+        await userEvent.unhover(volTrigger)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 
         await noteAligned(canvasElement, 'summed over each UTC day')
         expect(lastTooltipLines(canvasElement)[0][0]).toBe(`${DAYS.at(-1)!.day} (UTC)`)
@@ -106,12 +139,52 @@ export const MintedBurned: StoryObj = {
         expect(series[0].data.some(v => v > 0)).toBe(true)
         expect(series[1].data.some(v => v < 0)).toBe(true)
         // at least one day has both mint and burn simultaneously
-        expect(series[0].data.some((v, i) => v > 0 && series[1].data[i] < 0)).toBe(true)
+        const bothIdx = series[0].data.findIndex((v, i) => v > 0 && series[1].data[i] < 0)
+        expect(bothIdx).toBeGreaterThan(-1)
+        const posNetIdx = series[0].data.findIndex((v, i) => v + series[1].data[i] > 0)
+        const quietIdx = series[0].data.findIndex((v, i) => v === 0 && series[1].data[i] === 0)
+        expect(posNetIdx).toBeGreaterThan(-1)
+        expect(quietIdx).toBeGreaterThan(-1)
         await noteAligned(canvasElement, 'summed over each UTC day · transfers from or to the zero address')
-        const [lines] = lastTooltipLines(canvasElement)
-        expect(lines.some(l => l.includes('Minted'))).toBe(true)
-        expect(lines.some(l => l.includes('Burned'))).toBe(true)
-        expect(lines.some(l => l.includes('Net'))).toBe(true)
+
+        const posTip = tooltipAt(canvasElement, posNetIdx)
+        const posNet = within(posTip).getByText('Net').nextElementSibling as HTMLElement
+        expect(posNet).toHaveClass('text-good')
+        expect(posNet.textContent).toMatch(/^\+/)
+
+        const zeroTip = tooltipAt(canvasElement, quietIdx)
+        const zeroNet = within(zeroTip).getByText('Net').nextElementSibling as HTMLElement
+        expect(zeroNet.textContent).toBe('0 oUSD')
+        expect(zeroNet).not.toHaveClass('text-good')
+        expect(zeroNet).not.toHaveClass('text-destructive')
+
+        const negTip = tooltipAt(canvasElement, series[0].data.length - 1)
+        const negNet = within(negTip).getByText('Net').nextElementSibling as HTMLElement
+        expect(negNet).toHaveClass('text-destructive')
+        expect(negNet.textContent).toMatch(/^−/)
+    }),
+}
+
+export const FixedSupplyFlow: StoryObj = {
+    ...analyzed({tokenDays: FIXED_SUPPLY_DAYS}, {chart: 'mint-burn'}),
+    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const {series} = chartOption(canvasElement)
+        expect(series[0].data.every(v => v === 0)).toBe(true)
+        expect(series[1].data.every(v => v === 0)).toBe(true)
+
+        const summary = canvasElement.querySelector<HTMLElement>('[data-slot="token-analysis-summary"]')!
+        const mintedVal = summary.children[2].children[1] as HTMLElement
+        const burnedVal = summary.children[3].children[1] as HTMLElement
+        expect(mintedVal.textContent).toBe('0 oUSD')
+        expect(mintedVal).toHaveClass('text-foreground')
+        expect(burnedVal.textContent).toBe('0 oUSD')
+        expect(burnedVal).toHaveClass('text-foreground')
+
+        const tip = tooltipAt(canvasElement, 0)
+        const net = within(tip).getByText('Net').nextElementSibling as HTMLElement
+        expect(net.textContent).toBe('0 oUSD')
+        expect(net).not.toHaveClass('text-good')
+        expect(net).not.toHaveClass('text-destructive')
     }),
 }
 
@@ -124,6 +197,23 @@ export const TotalSupply: StoryObj = {
         const quiet = days.findIndex(d => !DAYS.some(r => r.day === d))
         expect(series[0].data[quiet]).toBe(series[0].data[quiet - 1])
         await noteAligned(canvasElement, 'at the last block of each UTC day')
+
+        const bothIdx = days.findIndex(d => {
+            const row = DAYS.find(r => r.day === d)
+            return row != null && BigInt(row.mintVolume) > 0n && BigInt(row.burnVolume) > 0n
+        })
+        expect(bothIdx).toBeGreaterThan(-1)
+        const bothTip = tooltipAt(canvasElement, bothIdx)
+        const minted = within(bothTip).getByText('Minted').nextElementSibling as HTMLElement
+        const burned = within(bothTip).getByText('Burned').nextElementSibling as HTMLElement
+        expect(minted).toHaveClass('text-good')
+        expect(minted.textContent).toMatch(/^\+/)
+        expect(burned).toHaveClass('text-destructive')
+        expect(burned.textContent).toMatch(/^−/)
+
+        const quietTip = tooltipAt(canvasElement, quiet)
+        expect(within(quietTip).queryByText('Minted')).toBeNull()
+        expect(within(quietTip).queryByText('Burned')).toBeNull()
     }),
 }
 
@@ -136,8 +226,59 @@ export const Holders: StoryObj = {
         const quiet = days.findIndex(d => !DAYS.some(r => r.day === d))
         expect(series[0].data[quiet]).toBe(series[0].data[quiet - 1])
         await noteAligned(canvasElement, 'at the last block of each UTC day')
-        const [lines] = lastTooltipLines(canvasElement)
-        expect(lines.some(l => l.includes('Holders'))).toBe(true)
+
+        const posIdx = series[0].data.findIndex((v, i) => i > 0 && v > series[0].data[i - 1])
+        const negIdx = series[0].data.findIndex((v, i) => i > 0 && v < series[0].data[i - 1])
+        expect(posIdx).toBeGreaterThan(0)
+        expect(negIdx).toBeGreaterThan(0)
+
+        const posChange = within(tooltipAt(canvasElement, posIdx)).getByText('Change').nextElementSibling as HTMLElement
+        expect(posChange).toHaveClass('text-good')
+        expect(posChange.textContent).toMatch(/^\+/)
+
+        const negChange = within(tooltipAt(canvasElement, negIdx)).getByText('Change').nextElementSibling as HTMLElement
+        expect(negChange).toHaveClass('text-destructive')
+        expect(negChange.textContent).toMatch(/^−/)
+
+        expect(within(tooltipAt(canvasElement, quiet)).queryByText('Change')).toBeNull()
+    }),
+}
+
+// r=all drops the lower bound and preserves range across chart links and chart across range controls
+export const AllRange: StoryObj = {
+    ...analyzed({}, {chart: 'transfers', r: 'all'}),
+    play: all(axesLegible, tooltipsInView, async ({canvas, canvasElement}) => {
+        const views = chartViews(canvasElement)
+        expect(views[0]).toHaveAttribute('href', `/token/${orbit.id}?tab=analysis&r=all`)
+        expect(views[5]).toHaveAttribute('href', `/token/${orbit.id}?tab=analysis&r=all&chart=holders`)
+        const ranges = rangeViews(canvasElement)
+        expect(ranges.find(l => l.textContent === 'ALL')).toHaveAttribute('data-active', 'true')
+        expect(ranges.find(l => l.textContent === '30D')).toHaveAttribute('href', `/token/${orbit.id}?tab=analysis&chart=transfers&r=30`)
+        expect(ranges.find(l => l.textContent === '365D')).toHaveAttribute('href', `/token/${orbit.id}?tab=analysis&chart=transfers`)
+        const form = canvasElement.querySelector('form')!
+        expect(form.querySelector<HTMLInputElement>('input[type=hidden][name=tab]')?.value).toBe('analysis')
+        expect(form.querySelector<HTMLInputElement>('input[type=hidden][name=chart]')?.value).toBe('transfers')
+        expect(canvas.getByRole('button', {name: 'Chart menu'})).toBeVisible()
+    }),
+}
+
+// a populated custom date window preserves after/before across chart links and computes day-0 Holders delta from prior
+export const CustomRange: StoryObj = {
+    ...analyzed({}, {chart: 'holders', after: DAYS[5].day, before: DAYS[20].day}),
+    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const [days] = categoriesIn(canvasElement)
+        expect(days[0]).toBe(DAYS[5].day)
+        expect(days.at(-1)).toBe(DAYS[20].day)
+        const views = chartViews(canvasElement)
+        expect(views[0]).toHaveAttribute('href', `/token/${orbit.id}?tab=analysis&after=${DAYS[5].day}&before=${DAYS[20].day}`)
+        expect(views[1]).toHaveAttribute('href', `/token/${orbit.id}?tab=analysis&after=${DAYS[5].day}&before=${DAYS[20].day}&chart=transfers`)
+        for (const r of rangeViews(canvasElement)) {
+            expect(r).toHaveAttribute('data-active', 'false')
+            expect(r.getAttribute('href')).toContain('chart=holders')
+        }
+        const day0Delta = DAYS[5].holderCount - DAYS[4].holderCount
+        const day0Change = within(tooltipAt(canvasElement, 0)).getByText('Change').nextElementSibling as HTMLElement
+        expect(day0Change.textContent).toBe(`${day0Delta > 0 ? '+' : '−'}${Math.abs(day0Delta)}`)
     }),
 }
 
@@ -155,7 +296,7 @@ export const OneDay: StoryObj = {
     play: lonePointsPainted,
 }
 
-// no activity inside 30D carries prior Total Supply flat across the whole window
+// no activity inside 30D carries prior Total Supply flat across the whole window with neutral zero summary values
 export const QuietWindow: StoryObj = {
     ...analyzed({tokenDays: [], priorDay: {...DAYS[0], day: '2020-01-01'}}, {chart: 'supply', r: '30'}),
     play: async ({canvasElement}) => {
@@ -164,24 +305,68 @@ export const QuietWindow: StoryObj = {
         expect(days).toHaveLength(31)
         expect(new Set(chartOption(canvasElement).series[0].data).size).toBe(1)
         const summary = canvasElement.querySelector<HTMLElement>('[data-slot="token-analysis-summary"]')!
-        expect(within(summary).getByText('0')).toBeVisible()
+        expect((summary.children[0].children[1] as HTMLElement).textContent).toBe('0 oUSD')
+        expect((summary.children[1].children[1] as HTMLElement).textContent).toBe('0')
+        const mintedVal = summary.children[2].children[1] as HTMLElement
+        const burnedVal = summary.children[3].children[1] as HTMLElement
+        expect(mintedVal.textContent).toBe('0 oUSD')
+        expect(mintedVal).toHaveClass('text-foreground')
+        expect(mintedVal).not.toHaveClass('text-good')
+        expect(burnedVal.textContent).toBe('0 oUSD')
+        expect(burnedVal).toHaveClass('text-foreground')
+        expect(burnedVal).not.toHaveClass('text-destructive')
     },
 }
 
-// a token reverting on totalSupply shows No data available for Total Supply while keeping flow summary
+// early days with null totalSupply are skipped from the supply series while summary spans the full window
+export const PartialNullSupply: StoryObj = {
+    ...analyzed({tokenDays: PARTIAL_NULL_DAYS}, {chart: 'supply'}),
+    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const [days] = categoriesIn(canvasElement)
+        expect(days[0]).toBe(PARTIAL_NULL_DAYS[5].day)
+        expect(days.at(-1)).toBe(PARTIAL_NULL_DAYS.at(-1)!.day)
+        const summary = canvasElement.querySelector<HTMLElement>('[data-slot="token-analysis-summary"]')!
+        const allTransfers = PARTIAL_NULL_DAYS.reduce((n, r) => n + r.transfers, 0).toLocaleString('en-US')
+        expect(within(summary).getByText(allTransfers)).toBeVisible()
+    }),
+}
+
+// a token reverting on totalSupply shows No data available for Total Supply while keeping flow summary and hiding ChartMenu
 export const NullSupply: StoryObj = {
     ...analyzed({tokenDays: NULL_SUPPLY_DAYS}, {chart: 'supply'}),
-    play: async ({canvasElement}) => {
+    play: async ({canvas, canvasElement}) => {
         expect(canvasElement.querySelector('[data-slot="token-analysis-summary"]')).not.toBeNull()
+        expect(canvas.queryByRole('button', {name: 'Chart menu'})).toBeNull()
         await within(canvasElement).findByText('No data available')
     },
 }
 
-// a date range entirely before the token existed hides summary and shows No data available
+// a date range entirely before the token existed hides summary, hides ChartMenu, and shows No data available
 export const EmptyRange: StoryObj = {
     ...analyzed({tokenDays: [], priorDay: null}, {after: '2020-01-01', before: '2020-01-31'}),
-    play: async ({canvasElement}) => {
+    play: async ({canvas, canvasElement}) => {
         expect(canvasElement.querySelector('[data-slot="token-analysis-summary"]')).toBeNull()
+        expect(canvas.queryByRole('button', {name: 'Chart menu'})).toBeNull()
+        await within(canvasElement).findByText('No data available')
+    },
+}
+
+// an inverted after > before range returns an empty view with hidden summary and ChartMenu
+export const InvertedRange: StoryObj = {
+    ...analyzed({}, {after: DAYS[20].day, before: DAYS[5].day}),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvasElement.querySelector('[data-slot="token-analysis-summary"]')).toBeNull()
+        expect(canvas.queryByRole('button', {name: 'Chart menu'})).toBeNull()
+        await within(canvasElement).findByText('No data available')
+    },
+}
+
+// a genesis-only head with no timestamp yields an empty view with hidden summary and ChartMenu
+export const NullHead: StoryObj = {
+    ...analyzed({headTimestamp: null}),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvasElement.querySelector('[data-slot="token-analysis-summary"]')).toBeNull()
+        expect(canvas.queryByRole('button', {name: 'Chart menu'})).toBeNull()
         await within(canvasElement).findByText('No data available')
     },
 }

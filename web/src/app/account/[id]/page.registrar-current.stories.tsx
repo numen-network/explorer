@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {seatEntries, seatTimeline, seatVerdicts} from '../../../../../mock/fixtures/accounts.js'
-import {PEOPLE} from '../../../../../mock/fixtures.js'
+import {judgementEntry, seatEntries, seatTimeline, seatVerdicts} from '../../../../../mock/fixtures/accounts.js'
+import {HEAD, PEOPLE} from '../../../../../mock/fixtures.js'
 import {pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {figure, named, story, tileAboveStrip, wellKnown} from './page.stories.helpers'
@@ -11,6 +11,14 @@ export default {title: 'Pages/Account/Registrar | Current', ...pageMeta(AccountP
 const seat = (spec = {}) => story({account: named(), registrar: 2, refs: PEOPLE, seatEvents: seatTimeline(), verdicts: seatVerdicts(), ...spec}, {tab: 'registrar-current'})
 
 const cells = (root: HTMLElement, col: number) => within(root).getAllByRole('row').slice(1).map(r => r.children[col].textContent)
+
+const allCurrentEntries = () => [
+    ...seatEntries(),
+    {...judgementEntry(PEOPLE[2], 2, HEAD - 3_500, 'FeePaid'), fee: '0'},
+    judgementEntry(PEOPLE[3], 2, HEAD - 4_000, 'OutOfDate'),
+    judgementEntry(PEOPLE[5], 2, HEAD - 4_500, 'LowQuality'),
+    judgementEntry(PEOPLE[6], 2, HEAD - 5_000, 'Verified'),
+]
 
 // the tile speaks for the whole seat, so it sits above the Current and History strip
 export const TileAboveStrip: StoryObj = {
@@ -34,12 +42,23 @@ export const One: StoryObj = {
     },
 }
 
-// a waiting request beside verdicts, the seat judging its own holder through a dispatch with no extrinsic
+// waiting requests (including zero fee), every judgement tone, unknown verdict fallback, and the seat judging its own holder with no extrinsic
 export const Many: StoryObj = {
-    ...seat({entries: seatEntries(), counts: {current: 45}}),
+    ...seat({entries: allCurrentEntries(), counts: {current: 45}}),
     play: async ({canvasElement}) => {
-        expect(cells(canvasElement, 3)).toEqual(['FeePaid', 'KnownGood', 'Reasonable', 'Erroneous'])
-        expect(cells(canvasElement, 4)).toEqual(['12 NUMN', '—', '—', '—'])
+        expect(cells(canvasElement, 3)).toEqual(['FeePaid', 'KnownGood', 'Reasonable', 'Erroneous', 'FeePaid', 'OutOfDate', 'LowQuality', 'Verified'])
+        const rows = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')]
+        expect(rows.map(r => r.cells[3].querySelector('[data-slot=badge]')!.getAttribute('data-variant'))).toEqual([
+            'idle',
+            'pos',
+            'pos',
+            'neg',
+            'idle',
+            'warn',
+            'neg',
+            'idle',
+        ])
+        expect(cells(canvasElement, 4)).toEqual(['12 NUMN', '—', '—', '—', '0 NUMN', '—', '—', '—'])
         expect(cells(canvasElement, 2)[1]).toBe('self')
         expect(cells(canvasElement, 0)[1]).toBe('—')
         expect(within(canvasElement).getByRole('link', {name: /page 3$/})).toBeVisible()

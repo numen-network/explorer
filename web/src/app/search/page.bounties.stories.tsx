@@ -1,10 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
-import {PEOPLE, numn} from '../../../../mock/fixtures.js'
+import {PEOPLE, numn, paged} from '../../../../mock/fixtures.js'
 import {all, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import SearchPage from './page'
-import {AUDIT_BOUNTY, NOVA, SCANNERS, SCAN_BOUNTIES, SCAN_REFERENDA, SCAN_TOKENS, bountyAt, pagesTab, results} from './page.stories.helpers'
+import {AUDIT_BOUNTY, NOVA, SCANNERS, SCAN_BOUNTIES, SCAN_REFERENDA, SCAN_TOKENS, bountyAt, childBountyAt, pagesTab, results} from './page.stories.helpers'
 
 export default {title: 'Pages/Search/Bounties', ...pageMeta(SearchPage)}
 
@@ -66,5 +66,60 @@ export const LongAndMissingDescriptions: StoryObj = {
         const marks = [...canvasElement.querySelectorAll('mark')]
         expect(marks.map(m => m.textContent?.toLowerCase())).toEqual(['treasury', 'treasury'])
         expectFits(...bountyRows(canvasElement))
+    },
+}
+
+export const WithChildBounties: StoryObj = {
+    ...results('audit', [], [], {tab: 'bounties'}, [], [], [AUDIT_BOUNTY], {
+        childBounties: [
+            childBountyAt(5, 1, 'Runtime pallet audit milestone', {value: numn(30_000), status: 'Active', parent: {index: 5, description: AUDIT_BOUNTY.description}}),
+            childBountyAt(5, 2, null, {value: numn(12_000), status: 'PendingPayout', parent: {index: 5, description: AUDIT_BOUNTY.description}}),
+            childBountyAt(5, 3, 'superlongcontinuouschildbountydescriptionwithoutanyspacestotesthowchildauditbadgeswrap', {
+                value: numn(8_000),
+                status: 'Claimed',
+                parent: {index: 5, description: AUDIT_BOUNTY.description},
+            }),
+        ],
+        childBountiesConnection: {totalCount: 3},
+    }),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getAllByText('Child')).toHaveLength(3)
+        expect(canvas.getByText('Child bounty #5-2')).toBeVisible()
+        const links = bountyRows(canvasElement)
+        expect(links.map(a => a.getAttribute('href'))).toEqual(['/bounty/5', '/bounty/5?tab=children', '/bounty/5?tab=children', '/bounty/5?tab=children'])
+        const marks = [...canvasElement.querySelectorAll('mark')]
+        expect(marks.map(m => m.textContent?.toLowerCase())).toEqual(['audit', 'audit', 'audit'])
+        expectFits(...links)
+    },
+}
+
+const SCAN_CHILD_BOUNTIES = Array.from({length: 20}, (_, i) => childBountyAt(60 - i, 1, `Scan Child Bounty ${String(i + 1).padStart(2, '0')}`))
+
+export const ChildBountySplicePageTwo: StoryObj = {
+    ...results('scan', [], [], {tab: 'bounties', page: '2'}, [], [], SCAN_BOUNTIES.slice(0, 25), {
+        childBounties: paged(SCAN_CHILD_BOUNTIES),
+        childBountiesConnection: {totalCount: SCAN_CHILD_BOUNTIES.length},
+    }),
+    play: all(pagesTab('bounties', 3), async ({canvasElement}) => {
+        const links = bountyRows(canvasElement)
+        expect(links.map(a => a.getAttribute('href'))).toEqual([
+            ...hrefs(SCAN_BOUNTIES.slice(20, 25)),
+            ...SCAN_CHILD_BOUNTIES.slice(0, 15).map(c => `/bounty/${c.parent.index}?tab=children`),
+        ])
+        expect(canvasElement.querySelector('nav[aria-label="Search"] a[href*="tab=bounties"] [data-slot=badge]')!.textContent).toBe('45')
+        expectPagersFit(canvasElement)
+        expectFits(...links)
+    }),
+}
+
+export const ChildBountySpliceLastPage: StoryObj = {
+    ...results('scan', [], [], {tab: 'bounties', page: '3'}, [], [], SCAN_BOUNTIES.slice(0, 25), {
+        childBounties: paged(SCAN_CHILD_BOUNTIES),
+        childBountiesConnection: {totalCount: SCAN_CHILD_BOUNTIES.length},
+    }),
+    play: async ({canvasElement}) => {
+        const links = bountyRows(canvasElement)
+        expect(links.map(a => a.getAttribute('href'))).toEqual(SCAN_CHILD_BOUNTIES.slice(15).map(c => `/bounty/${c.parent.index}?tab=children`))
+        expectFits(...links)
     },
 }

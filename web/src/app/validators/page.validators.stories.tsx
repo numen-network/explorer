@@ -1,11 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {acct, HEAD, identity} from '../../../../mock/fixtures.js'
-import {columnTexts, expectAddressForm, expectFits, filterOptions} from '../../../.storybook/fit'
+import {columnTexts, expectAddressForm, expectFits, expectPagersFit, filterOptions} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import {fmtInt} from '@/lib/format'
 import ValidatorsPage from './page'
-import {DAY, exempt, genesis, GENESIS, INT_MAX, kicked, inactive, many, offences, released, U128_MAX, validator, validators} from './page.stories.helpers'
+import {DAY, exempt, genesis, INT_MAX, kicked, inactive, many, offences, released, U128_MAX, validator, validators} from './page.stories.helpers'
 
 export default {title: 'Pages/Validators/Validators', ...pageMeta(ValidatorsPage)}
 
@@ -43,29 +43,21 @@ export const EveryStatus: StoryObj = {
     },
 }
 
+const OFFENCE_COUNTS: [number, number][] = [
+    [0, 0],
+    [2, 0],
+    [1, 1],
+    [0, 1],
+]
+
 // from xl up a full address breaks onto a second line so every column stays in
 // view, narrower screens scroll the table
-export const OfflineInWindow: StoryObj = {
-    ...validators(genesis(g => offences(g.offline))),
+export const OffenceCounts: StoryObj = {
+    ...validators(genesis((_, i) => offences(...OFFENCE_COUNTS[i]))),
     play: async ({canvasElement}) => {
         if (matchMedia('(width >= 80rem)').matches) expectFits(canvasElement.querySelector('[data-slot=table-container]')!)
-        await expect(columnTexts(canvasElement, 'Offline (30d)')).toEqual(['1', '2', '1', '2'])
-        await expect(columnTexts(canvasElement, 'Equivocations (30d)')).toEqual(['0', '0', '0', '0'])
-    },
-}
-
-// thirty days on, the misses have left the window and only each account page still lists them
-export const OfflineOutsideWindow: StoryObj = {
-    ...validators(genesis(() => ({}))),
-    play: async ({canvasElement}) => expect(columnTexts(canvasElement, 'Offline (30d)')).toEqual(['0', '0', '0', '0']),
-}
-
-// mainnet has never reported an equivocation, so the last row's one is made up
-export const OfflineAndEquivocation: StoryObj = {
-    ...validators(genesis(g => offences(g.offline, g === GENESIS[2] ? 1 : 0))),
-    play: async ({canvasElement}) => {
-        await expect(columnTexts(canvasElement, 'Offline (30d)')).toEqual(['1', '2', '1', '2'])
-        await expect(columnTexts(canvasElement, 'Equivocations (30d)')).toEqual(['0', '0', '1', '0'])
+        await expect(columnTexts(canvasElement, 'Offline (30d)')).toEqual(['0', '2', '1', '0'])
+        await expect(columnTexts(canvasElement, 'Equivocations (30d)')).toEqual(['0', '0', '1', '1'])
     },
 }
 
@@ -104,13 +96,15 @@ const everyStatus = [
     validator(7, {active: false, lastActiveSession: null}),
 ]
 
-// every option stays listed with its count, Pending being an Active lock
+const statusCounts = everyStatus.filter(v => v.status !== 'ExitRequested')
+
+// every option stays listed with its count even at zero, Pending being an Active lock
 // outside the session set
 export const StatusFilter: StoryObj = {
-    ...validators(everyStatus.filter(v => v.status === 'Kicked'), {status: 'Kicked'}, everyStatus),
+    ...validators(statusCounts.filter(v => v.status === 'Kicked'), {status: 'Kicked'}, statusCounts),
     play: async ({canvasElement}) => {
         await expect(within(canvasElement).getByRole('combobox', {name: 'Status'})).toHaveTextContent('Kicked')
-        await expect(await filterOptions(canvasElement, 'Status')).toEqual(['All 7', 'Active 2', 'Pending 1', 'Exit requested 1', '[Kicked 2]', 'Released 1'])
+        await expect(await filterOptions(canvasElement, 'Status')).toEqual(['All 6', 'Active 2', 'Pending 1', 'Exit requested 0', '[Kicked 2]', 'Released 1'])
         await expect(columnTexts(canvasElement, 'Status')).toEqual(['Kicked · Offline', 'Kicked · Equivocation'])
     },
 }
@@ -154,5 +148,18 @@ export const SortedByLockedAscending: StoryObj = {
     play: async ({canvasElement}) => {
         await expect(lockedHead(canvasElement)).toEqual([null, null, 'locked', 'desc', 'up'])
         await expect(columnTexts(canvasElement, 'Locked')).toEqual(['0 NUMN', '0 NUMN', '100,000,000 NUMN'])
+    },
+}
+
+// pager links preserve active status, search query and sort order across pages
+export const FilteredSortedPager: StoryObj = {
+    ...validators(many.filter(v => v.active), {status: 'Active', q: 'nu', sort: 'locked', order: 'desc'}, many),
+    play: async ({canvasElement}) => {
+        await expect(lockedHead(canvasElement)).toEqual(['Active', 'nu', 'locked', 'asc', 'down'])
+        const page2 = canvasElement.querySelector<HTMLAnchorElement>('[data-slot=pagination] a[href*="page=2"]')!
+        expect(page2).not.toBeNull()
+        const q = new URL(page2.getAttribute('href')!, 'http://x').searchParams
+        expect([q.get('status'), q.get('q'), q.get('sort'), q.get('order'), q.get('page')]).toEqual(['Active', 'nu', 'locked', 'desc', '2'])
+        expectPagersFit(canvasElement)
     },
 }

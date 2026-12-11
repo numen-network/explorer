@@ -1,7 +1,10 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
 import {http, HttpResponse} from 'msw'
-import {expect, screen, waitFor} from 'storybook/test'
+import {useState} from 'react'
+import {expect, screen, spyOn, waitFor} from 'storybook/test'
+import {shortAddr} from '@/components/AddressText'
+import {shortHash} from '@/lib/format'
 import type {SearchSuggestResponse} from '@/lib/searchSuggest'
 import {ss58Encode} from '@/lib/ss58'
 import {PEOPLE, chainInfo, numn} from '../../../mock/fixtures.js'
@@ -288,14 +291,38 @@ export const ExactLookups: Story = {
     },
 }
 
-export const KeyboardNavigation: Story = {
+export const SuggestionSelection: Story = {
     parameters: {msw: suggestApi(NOVA_RESPONSE)},
+    beforeEach: () => {
+        const open = spyOn(window, 'open').mockImplementation(() => null)
+        return () => open.mockRestore()
+    },
     play: async ({canvas, userEvent}) => {
         const input = canvas.getByRole('combobox')
         await userEvent.type(input, 'nova')
         await screen.findAllByRole('option')
         await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}{Enter}')
         await expect(getRouter().push).toHaveBeenCalledWith(`/account/${NOVA_ADDR_1}`)
+        await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
+
+        await userEvent.click(input)
+        const options = await screen.findAllByRole('option')
+        await userEvent.click(options[1])
+        await expect(getRouter().push).toHaveBeenCalledTimes(2)
+        await expect(getRouter().push).toHaveBeenLastCalledWith(`/account/${NOVA_ADDR_2}`)
+        await expect(window.open).not.toHaveBeenCalled()
+        await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
+
+        await userEvent.click(input)
+        const reopened = await screen.findAllByRole('option')
+        await userEvent.keyboard('{Control>}')
+        try {
+            await userEvent.click(reopened[2])
+        } finally {
+            await userEvent.keyboard('{/Control}')
+        }
+        await expect(window.open).toHaveBeenCalledWith(`/token/${TOKEN_ADDR}`, '_blank', 'noopener')
+        await expect(getRouter().push).toHaveBeenCalledTimes(2)
         await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
     },
 }
@@ -325,20 +352,34 @@ export const EscapeClosesPopup: Story = {
     },
 }
 
-export const SlashShortcutFocuses: Story = {
-    render: () => (
+function SlashFixture() {
+    const [dialogOpen, setDialogOpen] = useState(false)
+    return (
         <div className="space-y-4">
             <SearchBar />
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
                 <button type="button" className="rounded-md border px-3 py-1.5 text-sm">
                     Outside button
                 </button>
                 <input aria-label="Other input" className="rounded-md border px-3 py-1.5 text-sm" />
+                <button type="button" onClick={() => setDialogOpen(v => !v)} className="rounded-md border px-3 py-1.5 text-sm">
+                    {dialogOpen ? 'Close dialog' : 'Open dialog'}
+                </button>
             </div>
+            {dialogOpen && (
+                <div role="dialog" aria-label="Test dialog" className="rounded-md border bg-card p-3 text-sm">
+                    Dialog open
+                </div>
+            )}
         </div>
-    ),
+    )
+}
+
+export const SlashShortcutFocuses: Story = {
+    parameters: {msw: suggestApi(NOVA_RESPONSE)},
+    render: () => <SlashFixture />,
     play: async ({canvas, userEvent}) => {
-        const search = canvas.getByRole('combobox')
+        const search = canvas.getByRole<HTMLInputElement>('combobox')
         const outside = canvas.getByRole('button', {name: 'Outside button'})
         const other = canvas.getByLabelText('Other input')
 
@@ -357,6 +398,28 @@ export const SlashShortcutFocuses: Story = {
         await userEvent.keyboard('/')
         expect(other).toHaveFocus()
         expect(other).toHaveValue('/')
+
+        // pressing / with an existing closed query selects all text and reopens suggestions
+        await userEvent.clear(search)
+        await userEvent.type(search, 'nova')
+        await screen.findAllByRole('option')
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
+        outside.focus()
+        await userEvent.keyboard('/')
+        expect(search).toHaveFocus()
+        expect(search.selectionStart).toBe(0)
+        expect(search.selectionEnd).toBe(4)
+        await screen.findAllByRole('option')
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
+
+        // pressing / while a dialog is mounted does not steal focus or reopen suggestions
+        await userEvent.click(canvas.getByRole('button', {name: 'Open dialog'}))
+        await userEvent.keyboard('/')
+        expect(search).not.toHaveFocus()
+        expect(screen.queryByRole('option')).toBeNull()
+        await userEvent.click(canvas.getByRole('button', {name: 'Close dialog'}))
     },
 }
 
@@ -378,6 +441,8 @@ export const Loading: Story = {
     play: async ({canvas, userEvent}) => {
         await userEvent.type(canvas.getByRole('combobox'), 'nova')
         await expect(await screen.findByText('Searching…')).toBeVisible()
+        expect(canvas.getByLabelText('Searching')).toBeVisible()
+        expect(document.querySelector('[aria-busy="true"]')).not.toBeNull()
     },
 }
 
@@ -397,6 +462,78 @@ export const ErrorState: Story = {
     },
 }
 
+let releaseSlowSearch: (() => void) | null = null
+let slowSearchStarted = false
+let searchSignals: Record<string, AbortSignal | undefined> = {}
+
+export const ErrorRecoveryAndStaleAbort: Story = {
+    parameters: {
+        msw: [
+            http.get('*/api/search', async ({request}) => {
+                const q = new URL(request.url).searchParams.get('q')
+                if (q === 'fail') return HttpResponse.json({error: 'failed'}, {status: 500})
+                if (q === 'fail2') return HttpResponse.json({...NOVA_RESPONSE, query: 'fail2', highlight: ''})
+                if (q === 'fail2s') {
+                    slowSearchStarted = true
+                    await new Promise<void>(resolve => {
+                        releaseSlowSearch = resolve
+                    })
+                    return HttpResponse.json({...LONG_RESPONSE, query: 'fail2s'})
+                }
+                return HttpResponse.json({...EXACT_RESPONSE, query: q ?? ''})
+            }),
+        ],
+    },
+    beforeEach: () => {
+        releaseSlowSearch = null
+        slowSearchStarted = false
+        searchSignals = {}
+        const realFetch = globalThis.fetch.bind(globalThis)
+        const spy = spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+            const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+            if (url.includes('/api/search?')) {
+                const q = new URL(url, window.location.origin).searchParams.get('q')
+                if (q) searchSignals[q] = init?.signal ?? undefined
+            }
+            return realFetch(input, init)
+        })
+        return () => {
+            releaseSlowSearch?.()
+            releaseSlowSearch = null
+            spy.mockRestore()
+        }
+    },
+    play: async ({canvas, userEvent}) => {
+        const input = canvas.getByRole('combobox')
+        await userEvent.type(input, 'fail')
+        await expect(await screen.findByText('Failed to load suggestions.')).toBeVisible()
+
+        // typing a new query clears the error state and loads fresh suggestions
+        await userEvent.type(input, '2')
+        await waitFor(() => expect(screen.queryByText('Failed to load suggestions.')).toBeNull())
+        await expect(await screen.findByText('Nova Foundation')).toBeVisible()
+
+        // while a follow-up request is in flight, the inline spinner shows and prior groups remain visible
+        await userEvent.type(input, 's')
+        await waitFor(() => expect(slowSearchStarted).toBe(true))
+        await expect(await canvas.findByLabelText('Searching')).toBeVisible()
+        expect(document.querySelector('[aria-busy="true"]')).not.toBeNull()
+        expect(screen.getByText('Nova Foundation')).toBeVisible()
+        expect(screen.queryByText('Searching…')).toBeNull()
+
+        // a newer query aborts the slower request and ignores its late response
+        await userEvent.type(input, 'x')
+        await expect(await screen.findByText('Block #69,254')).toBeVisible()
+        await waitFor(() => expect(canvas.queryByLabelText('Searching')).toBeNull())
+        expect(searchSignals.fail2s?.aborted).toBe(true)
+
+        releaseSlowSearch?.()
+        await new Promise(resolve => setTimeout(resolve, 60))
+        expect(screen.getByText('Block #69,254')).toBeVisible()
+        expect(screen.queryByText('thirtytwobytedisplaywithnospacesandmoretext')).toBeNull()
+    },
+}
+
 export const LongValues: Story = {
     parameters: {msw: suggestApi(LONG_RESPONSE)},
     play: async ({canvas, userEvent}) => {
@@ -407,19 +544,19 @@ export const LongValues: Story = {
     },
 }
 
-export const Submitted: Story = {
+export const FormSubmission: Story = {
     play: async ({canvas, userEvent}) => {
-        await userEvent.type(canvas.getByRole('combobox'), '  Polaris Guild  ')
-        await userEvent.click(canvas.getByRole('button', {name: 'Search'}))
-        await expect(getRouter().push).toHaveBeenCalledWith('/search?q=Polaris%20Guild')
-    },
-}
-
-export const BlankNotSubmitted: Story = {
-    play: async ({canvas, userEvent}) => {
-        await userEvent.type(canvas.getByRole('combobox'), '   ')
-        await userEvent.click(canvas.getByRole('button', {name: 'Search'}))
+        const input = canvas.getByRole('combobox')
+        const submit = canvas.getByRole('button', {name: 'Search'})
+        await userEvent.type(input, '   ')
+        await userEvent.click(submit)
         await expect(getRouter().push).not.toHaveBeenCalled()
+
+        await userEvent.clear(input)
+        await userEvent.type(input, '  Polaris Guild  ')
+        await userEvent.click(submit)
+        await expect(getRouter().push).toHaveBeenCalledTimes(1)
+        await expect(getRouter().push).toHaveBeenCalledWith('/search?q=Polaris%20Guild')
     },
 }
 
@@ -546,6 +683,108 @@ export const ExpandedSuggestions: Story = {
         expect(texts.some(t => t.includes('TreasuryVault'))).toBe(true)
         expect(texts.some(t => t.includes('Treasury.SpendPeriod'))).toBe(true)
         expect(texts.some(t => t.includes('Decode hex in Tools'))).toBe(true)
+        expectFits(...options)
+    },
+}
+
+const FALLBACK_RESPONSE: SearchSuggestResponse = {
+    ...CHAIN,
+    query: 'fallback',
+    highlight: '',
+    total: 18,
+    allHref: null,
+    groups: [
+        {
+            key: 'transactions',
+            label: 'Transactions',
+            total: 2,
+            moreHref: null,
+            items: [
+                {kind: 'extrinsic', id: 'ext:69254-2', href: '/extrinsic/69254-2', height: 69254, indexInBlock: 2, pallet: 'Balances', method: 'transfer_keep_alive', success: true},
+                {kind: 'evmTx', id: `tx:${HASH_B}:fail`, href: `/tx/${HASH_B}`, hash: HASH_B, height: 69253, success: false, method: null},
+            ],
+        },
+        {
+            key: 'assets',
+            label: 'Contracts & Assets',
+            total: 5,
+            moreHref: null,
+            items: [
+                {kind: 'evmAddress', id: `ctr:${CONTRACT_ADDR}:emoji`, href: `/address/${CONTRACT_ADDR}`, address: CONTRACT_ADDR, isContract: true, label: 'Bridge Gateway', emoji: '🌉', verified: false},
+                {kind: 'evmAddress', id: `evm:${EOA_ADDR}:note`, href: `/address/${EOA_ADDR}`, address: EOA_ADDR, isContract: false, label: null, note: 'Known relayer'},
+                {kind: 'token', id: `tok:${TOKEN_ADDR}:null`, href: `/token/${TOKEN_ADDR}`, address: TOKEN_ADDR, name: null, symbol: null, pairLabel: null},
+                {kind: 'nft', id: `nft:${NFT_ADDR}:null`, href: `/nft/${NFT_ADDR}`, address: NFT_ADDR, name: null, symbol: null, standard: 'ERC1155'},
+                {kind: 'nftItem', id: `nfti:${NFT_ADDR}:7`, href: `/nft/${NFT_ADDR}/7`, address: NFT_ADDR, tokenId: '7', collectionName: null, standard: 'ERC721'},
+            ],
+        },
+        {
+            key: 'governance',
+            label: 'Governance',
+            total: 8,
+            moreHref: null,
+            items: [
+                {kind: 'referendum', id: 'ref:21:noexcerpt', href: '/referendum/21', index: 21, title: 'Adjust track cap', excerpt: null, track: 'Root', phase: 'Deciding'},
+                {kind: 'spend', id: 'spd:spend-9', href: '/treasury', spendId: 'spend-9', amount: numn(12_000), status: 'Pending', referendumIndex: null},
+                {kind: 'preimage', id: `pre:${HASH_C}:req`, href: `/preimages?q=${HASH_C}`, hash: HASH_C, title: null, status: 'Requested'},
+                {kind: 'scheduledTask', id: 'tsk:ref', href: '/scheduler', when: 740_001, index: 0, status: 'Scheduled', call: null, referendumIndex: 18},
+                {kind: 'scheduledTask', id: 'tsk:bare', href: '/scheduler', when: 740_002, index: 1, status: 'Scheduled', call: null, referendumIndex: null},
+                {kind: 'multisigOp', id: 'msig:bare', href: '/multisig/op-2', opId: HASH_A, status: 'NewMultisig', threshold: 2, approvals: 1, call: null},
+                {kind: 'track', id: 'trk:0', href: '/governance?track=0', index: 0, name: 'Root', maxSpend: null},
+                {kind: 'session', id: 'ses:43', href: '/validators?tab=sessions', index: 43, startBlock: 2520, endBlock: null, validatorCount: 4},
+            ],
+        },
+        {
+            key: 'chain',
+            label: 'Chain',
+            total: 3,
+            moreHref: null,
+            items: [
+                {kind: 'registrar', id: 'reg:1', href: '/identity?tab=registrars', index: 1, accountLabel: null, addr: BARE_ADDR, retired: true},
+                {kind: 'registrar', id: 'reg:2', href: '/identity?tab=registrars', index: 2, accountLabel: null, addr: null, retired: true},
+                {kind: 'runtimeVersion', id: 'rtv:10000', href: '/runtime?tab=upgrades', specVersion: 10000, specName: 'numen-runtime', firstBlock: null},
+            ],
+        },
+    ],
+}
+
+export const SuggestionFallbacks: Story = {
+    parameters: {msw: suggestApi(FALLBACK_RESPONSE)},
+    play: async ({canvas, userEvent}) => {
+        await userEvent.type(canvas.getByRole('combobox'), 'fallback')
+        const options = await screen.findAllByRole('option')
+        expect(options).toHaveLength(18)
+        const text = (i: number) => options[i].textContent ?? ''
+
+        expect(text(0)).toContain('69254-2')
+        expect(text(0)).not.toContain('Failed')
+        expect(text(1)).toContain('Failed')
+        expect(text(2)).toContain('🌉')
+        expect(text(2)).toContain('Bridge Gateway')
+        expect(text(3)).toContain(shortHash(EOA_ADDR))
+        expect(text(3)).toContain('Known relayer')
+        expect(text(4)).toContain('Unknown')
+        expect(text(5)).toContain('Unknown')
+        expect(text(5)).toContain('ERC1155')
+        expect(text(6)).toContain('NFT Collection')
+        expect(text(6)).toContain('#7')
+        expect(text(7)).toContain('Adjust track cap')
+        expect(options[7].querySelector('p')).toBeNull()
+        expect(text(8)).toContain('spend-9')
+        expect(text(8)).not.toContain('Ref #')
+        expect(text(9)).toContain(shortHash(HASH_C))
+        expect(text(9)).toContain('Requested')
+        expect(text(10)).toContain('Referendum #18')
+        expect(text(11)).toContain('Scheduled task')
+        expect(text(12)).toContain(shortHash(HASH_A))
+        expect(text(13)).toContain('Root')
+        expect(text(13)).not.toContain('NUMN')
+        expect(text(14)).toContain('#2,520+')
+        expect(text(15)).toContain(shortAddr(BARE_ADDR))
+        expect(text(15)).toContain('Retired')
+        expect(text(16)).toContain('Registrar #2')
+        expect(text(16)).toContain('Retired')
+        expect(text(17)).toContain('numen-runtime v10000')
+        expect(text(17)).not.toContain('Block #')
         expectFits(...options)
     },
 }

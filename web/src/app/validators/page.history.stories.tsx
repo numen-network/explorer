@@ -1,5 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
+import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
+import {expect, screen, waitFor, within} from 'storybook/test'
+import {account, chainInfo} from '../../../../mock/fixtures.js'
 import {validatorEveryStep} from '../../../../mock/fixtures/accounts.js'
 import {filterOptions} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
@@ -8,7 +10,8 @@ import {GENESIS, history, withAccount} from './page.stories.helpers'
 
 export default {title: 'Pages/Validators/History', ...pageMeta(ValidatorsPage)}
 
-const titles = (root: HTMLElement) => [...root.querySelectorAll('[data-slot=card] > ol > li')].map(li => li.querySelector('.font-medium')!.textContent)
+const timelineItems = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-slot=card] > ol > li')]
+const titles = (root: HTMLElement) => timelineItems(root).map(li => li.querySelector('.font-medium')!.textContent)
 const labels = (root: HTMLElement) => titles(root).map(t => t!.split(' · ').at(-1))
 
 const at = (id: string, method: string, args: object, timestamp: string, extrinsic: string | null) => {
@@ -32,9 +35,17 @@ const MAINNET = [
     ...[d, c, b, a].map(id => by(id, {id: `0000000000-${id}`, renewals: 0, event: null, lastEvent: null, genesisLock: {amount: '0', expiryBlock: 1_555_200}, genesisExempt: true})),
 ]
 
-const everyStep = validatorEveryStep()
-    .filter(s => s.renewals === 0)
-    .map((s, i) => withAccount(i + 1, s))
+const unknownEvent = withAccount(12, at('0000310000-11111-000001', 'ValidatorSlashed', {who: account(12)}, '2026-10-20T00:00:00.000Z', null))
+const bareGenesis = by(d, {id: `0000000000-bare-${d}`, renewals: 0, event: null, lastEvent: null, genesisLock: null, genesisExempt: false})
+
+const everyStep = [
+    unknownEvent,
+    MAINNET[4],
+    ...validatorEveryStep()
+        .filter(s => s.renewals === 0)
+        .map((s, i) => withAccount(i + 1, s)),
+    bareGenesis,
+]
 
 const many = Array.from({length: 45}, (_, i) => everyStep[i % everyStep.length])
 
@@ -48,20 +59,13 @@ export const One: StoryObj = {
     play: async ({canvasElement}) => expect(labels(canvasElement)).toEqual(['Kicked']),
 }
 
-export const Mainnet: StoryObj = {
-    ...history(MAINNET),
-    play: async ({canvasElement}) => {
-        await expect(labels(canvasElement)).toEqual(['Locked', 'Locked', 'Locked', 'Locked', 'Kicked', 'Kicked', 'Kicked', 'Kicked', 'Genesis', 'Genesis', 'Genesis', 'Genesis'])
-        const first = canvasElement.querySelector<HTMLElement>('[data-slot=card] > ol > li')!
-        await expect(within(first).getAllByRole('link')[0]).toHaveAttribute('href', expect.stringMatching(/^\/account\/nu/))
-    },
-}
-
-// every Validator event and genesis, each on its own validator
+// every Validator event, unknown-method fallback, both kick reasons, named and bare accounts, and both genesis shapes
 export const EveryStep: StoryObj = {
     ...history(everyStep),
-    play: async ({canvasElement}) =>
-        expect(labels(canvasElement)).toEqual([
+    play: async ({canvasElement}) => {
+        await expect(labels(canvasElement)).toEqual([
+            'Validator slashed',
+            'Kicked',
             'Exit requested',
             'Exemption granted',
             'Dropped',
@@ -72,7 +76,32 @@ export const EveryStep: StoryObj = {
             'Locked',
             'Exemption revoked',
             'Genesis',
-        ]),
+            'Genesis',
+        ])
+        const items = timelineItems(canvasElement)
+        await expect(within(items[1]).getAllByRole('link')[0]).toHaveAttribute('href', expect.stringMatching(/^\/account\/nu/))
+        await expect(within(items[1]).getByText('Offline')).toBeVisible()
+        await expect(within(items[7]).getByText('Equivocation')).toBeVisible()
+        await expect(within(items[11]).getByText('Amount')).toBeVisible()
+        await expect(within(items[11]).getByText('Lock expiry')).toBeVisible()
+        await expect(within(items[11]).getByText('Yes')).toBeVisible()
+        await expect(within(items[12]).getByText('No')).toBeVisible()
+        expect(within(items[12]).queryByText('Amount')).toBeNull()
+        expect(within(items[12]).queryByText('Lock expiry')).toBeNull()
+    },
+}
+
+// a network with no genesis time in the config omits the genesis step timestamp
+export const GenesisUnconfigured: StoryObj = {
+    ...history([bareGenesis], {}, {chainInfos: [{...chainInfo, evmChainId: 320261}]}),
+    play: async ({canvasElement}) => {
+        await expect(labels(canvasElement)).toEqual(['Genesis'])
+        const item = timelineItems(canvasElement)[0]
+        await expect(within(item).getByText('No')).toBeVisible()
+        expect(within(item).queryByText('Amount')).toBeNull()
+        expect(item.textContent).not.toContain('2026-09-14')
+        expect(item.textContent).not.toMatch(/\d+[smhd] ago/)
+    },
 }
 
 // the options are the events the runtime's metadata declares for the pallet
@@ -93,9 +122,37 @@ export const EventFilter: StoryObj = {
     },
 }
 
+export const InvalidEventFallback: StoryObj = {
+    ...history(MAINNET.slice(0, 2), {event: 'NotAnEvent'}),
+    play: async ({canvasElement}) => {
+        await expect(within(canvasElement).getByRole('combobox', {name: 'Event'})).toHaveTextContent('All')
+        const pagerLink = canvasElement.querySelector<HTMLAnchorElement>('[data-slot=pagination] a[href*="page=1"]')!
+        const qs = new URL(pagerLink.getAttribute('href')!, 'http://x').searchParams
+        expect(qs.get('tab')).toBe('history')
+        expect(qs.get('event')).toBeNull()
+    },
+}
+
 export const Search: StoryObj = {
     ...history(MAINNET.filter(s => s.account.id === a), {q: 'nu2vadtr'}),
     play: async ({canvas}) => expect(canvas.getByPlaceholderText('Search identity, address')).toHaveValue('nu2vadtr'),
+}
+
+export const NoMatch: StoryObj = {
+    ...history([], {event: 'EquivocationReported', q: 'Orbit'}),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        await expect(within(canvasElement).getByRole('combobox', {name: 'Event'})).toHaveTextContent('EquivocationReported')
+        expect(canvas.getByPlaceholderText('Search identity, address')).toHaveValue('Orbit')
+        await expect(canvas.getByText('None')).toBeVisible()
+        const pagerLink = canvasElement.querySelector<HTMLAnchorElement>('[data-slot=pagination] a[href*="page=1"]')!
+        const qs = new URL(pagerLink.getAttribute('href')!, 'http://x').searchParams
+        expect([qs.get('tab'), qs.get('event'), qs.get('q')]).toEqual(['history', 'EquivocationReported', 'Orbit'])
+        const router = getRouter()
+        await userEvent.click(within(canvasElement).getByRole('combobox', {name: 'Event'}))
+        await userEvent.click(await screen.findByRole('option', {name: 'ValidatorKicked'}))
+        await expect(router.push).toHaveBeenLastCalledWith('/validators?tab=history&event=ValidatorKicked&q=Orbit', {scroll: false})
+        await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+    },
 }
 
 export const Many = history(many)

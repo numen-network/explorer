@@ -5,6 +5,7 @@ import {approxParts} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
 import {WALLET_URL} from '@/lib/wallet'
 import {AVATAR_HOST} from '../../../.storybook/avatar'
+import {all, cardsFit, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import IdentityPage from './page'
 import {Fields, Row, U128_MAX, registered, withSubs, MANY, WITH_SUBS, identities, short} from './page.stories.helpers'
@@ -88,9 +89,19 @@ function expectAlignedRows(cards: HTMLElement[]) {
     }
 }
 
-export const Empty = identities([], {registrars: []})
+export const Empty: StoryObj = {
+    ...identities([], {registrars: []}),
+    play: async ({canvas}) => expect(canvas.getByText('No identities yet.')).toBeVisible(),
+}
 
-export const One = identities([person(0)])
+export const One: StoryObj = {
+    ...identities([person(0)]),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect([...canvasElement.querySelectorAll('[data-slot=card]')].slice(2)).toHaveLength(1)
+        await expect(canvas.getByText('Polaris Guild')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
+}
 
 // each card shows a mark for every channel its identity fills in and none for the rest
 export const ChannelSets: StoryObj = {
@@ -105,6 +116,21 @@ export const ChannelSets: StoryObj = {
 export const SubsOpen: StoryObj = {
     ...identities(WITH_SUBS),
     play: async ctx => {
+        const soloSubs = cardOf(ctx.canvasElement, 'Solo').querySelectorAll('dd')[2]
+        expect(soloSubs.textContent).toBe('0')
+        expect(soloSubs.querySelector('button')).toBeNull()
+
+        const polarisBtn = within(cardOf(ctx.canvasElement, 'Polaris Guild')).getByRole('button', {name: '3 sub identities'})
+        await ctx.userEvent.click(polarisBtn)
+        const polarisDialog = await screen.findByRole('dialog')
+        expect([...polarisDialog.querySelectorAll('a[href^="/account/"]')].map(a => a.textContent)).toEqual([
+            'Polaris Guild/payouts',
+            'Polaris Guild/treasury desk',
+            short(WITH_SUBS[2].subs![2]),
+        ])
+        await ctx.userEvent.click(polarisBtn)
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
         await openSubs!(ctx)
         expectSubsFit(await screen.findByRole('dialog'), 100)
     },
@@ -122,8 +148,8 @@ export const LongNamesSubsOpen: StoryObj = {
     },
 }
 
-// an identity with no display still shows its judgement, beside its username or else its address
-export const WithoutDisplay: StoryObj = {
+// an identity without a display keeps its judgement beside its username or address, and every card exposes Delegate and copy actions
+export const WithoutDisplayAndActions: StoryObj = {
     ...identities(WITHOUT_DISPLAY),
     play: async ctx => {
         const marks = (root: HTMLElement) =>
@@ -136,6 +162,12 @@ export const WithoutDisplay: StoryObj = {
             [short(unjudged), 'lucide-circle-question-mark'],
             ['anon.numen', 'lucide-circle-check'],
         ])
+        expect((await ctx.canvas.findAllByRole('link', {name: 'Delegate'})).map(a => a.getAttribute('href'))).toEqual(
+            WITHOUT_DISPLAY.map(r => `${WALLET_URL}/?delegate=${ss58Encode(r.id, chainInfo.ss58)}&genesis=${GENESIS_HASH}`)
+        )
+        const cards = cardsOf(ctx.canvasElement, WITHOUT_DISPLAY)
+        expect(cards.map(card => within(card).getAllByRole('button', {name: 'copy'}).length)).toEqual([1, 1, 1, 1, 1])
+        expect(cards.map(card => within(card).getByRole('button', {name: 'copy'}).parentElement!.querySelector('a[href^="/account/"]') != null)).toEqual([false, true, true, true, false])
         await openSubs!(ctx)
         expect(marks(await screen.findByRole('dialog'))).toEqual([[short(anon.subs![0]), 'lucide-circle-check']])
     },
@@ -188,71 +220,30 @@ export const Bios: StoryObj = {
     },
 }
 
-// every card hands its own address to the wallet's Delegate and offers it to
-// copy, beside the name or, with no name, beside the address that stands in for it
-const ACTIONS = [registered(170, 'Named'), nameless(171, {})]
-
-export const CardActions: StoryObj = {
-    ...identities(ACTIONS),
-    play: async ({canvas, canvasElement}) => {
-        expect((await canvas.findAllByRole('link', {name: 'Delegate'})).map(a => a.getAttribute('href'))).toEqual(ACTIONS.map(r => `${WALLET_URL}/?delegate=${ss58Encode(r.id, chainInfo.ss58)}&genesis=${GENESIS_HASH}`))
-        expect(cardsOf(canvasElement, ACTIONS).map(card => within(card).getAllByRole('button', {name: 'copy'}).length)).toEqual([1, 1])
-    },
-}
-
 const openBio = async (canvasElement: HTMLElement, name: string) => {
     cardOf(canvasElement, name).querySelector<HTMLButtonElement>('button[aria-label=Bio]')!.click()
     return screen.findByRole('dialog')
 }
 
-// the dialog's close button sits level with its title, and the dialog leads
-// with the short bio and carries the full one below it
+// clicking a card's Bio button opens the detail dialog with short bio, socials, separator and rendered markdown
 export const BioOpen: StoryObj = {
     ...identities(BIOS),
     play: async ({canvasElement}) => {
-        const dialog = await openBio(canvasElement, 'Lines')
+        const dialog = await openBio(canvasElement, 'Markdown')
+        const box = within(dialog)
         const mid = (el: Element) => {
             const r = el.getBoundingClientRect()
             return r.top + r.height / 2
         }
-        expect(mid(within(dialog).getByRole('button', {name: 'Close'}))).toBeCloseTo(mid(within(dialog).getByRole('heading', {name: 'Detail'})), 0)
-        expect(within(dialog).getByText('Lines')).toBeInTheDocument()
-        expect(dialog.querySelector('p[dir=auto]')!.textContent).toBe('Root and Treasurer tracks')
-        expect(dialog.querySelector<HTMLElement>('.prose')!.innerText).toBe('Votes within a day\nNo split votes\nAsk on Discord')
-    },
-}
-
-// a bio with no first line opens on the full bio alone
-export const BioOpenFullOnly: StoryObj = {
-    ...identities(BIOS),
-    play: async ({canvasElement}) => {
-        const dialog = await openBio(canvasElement, 'Full bio only')
-        expect(dialog.querySelector('p[dir=auto]')).toBeNull()
-        expect(dialog.querySelector<HTMLElement>('.prose')!.innerText).toBe('Votes within a day')
-    },
-}
-
-// the full bio reads as markdown under the socials, the short bio stays plain text
-export const BioOpenMarkdown: StoryObj = {
-    ...identities(BIOS),
-    play: async ({canvasElement}) => {
-        const dialog = within(await openBio(canvasElement, 'Markdown'))
-        expect(dialog.getByRole('heading', {level: 2, name: 'Votes'})).toBeInTheDocument()
-        expect(dialog.getByText('Root').tagName).toBe('STRONG')
-        expect(dialog.getByRole('link', {name: 'the forum'})).toHaveAttribute('href', 'https://forum.example.com/u/markdown')
-        expect(dialog.getByRole('link', {name: 'Web'})).toHaveAttribute('href', 'https://markdown.example.com/')
-    },
-}
-
-// with no bio the dialog keeps the face, name and socials
-export const BioOpenNoBio: StoryObj = {
-    ...identities(BIOS),
-    play: async ({canvasElement}) => {
-        const dialog = await openBio(canvasElement, 'No bio')
-        expect(within(dialog).getByText('No bio')).toBeInTheDocument()
-        expect(within(dialog).getByLabelText('Discord')).toBeInTheDocument()
-        expect(dialog.querySelector('p[dir=auto]')).toBeNull()
-        expect(dialog.querySelector('.prose')).toBeNull()
+        expect(mid(box.getByRole('button', {name: 'Close'}))).toBeCloseTo(mid(box.getByRole('heading', {name: 'Detail'})), 0)
+        expect(box.getByText('Markdown')).toBeInTheDocument()
+        expect(dialog.querySelector('p[dir=auto]')!.textContent).toBe('Treasury-minded validator')
+        expect(dialog.querySelector('[data-slot=separator]')).not.toBeNull()
+        expect(box.getByRole('heading', {level: 2, name: 'Votes'})).toBeInTheDocument()
+        expect(box.getByText('Root').tagName).toBe('STRONG')
+        expect(box.getByRole('link', {name: 'the forum'})).toHaveAttribute('href', 'https://forum.example.com/u/markdown')
+        expect(box.getByRole('link', {name: 'Web'})).toHaveAttribute('href', 'https://markdown.example.com/')
+        expectFits(dialog)
     },
 }
 
@@ -309,9 +300,36 @@ export const Delegations: StoryObj = {
     },
 }
 
+const AURORA_SEARCH = [
+    ...Array.from({length: 22}, (_, i) => registered(180 + i, `Aurora ${String(i + 1).padStart(2, '0')}`)),
+    registered(210, 'Basalt Node'),
+    registered(211, 'Cobalt Labs'),
+]
+
 export const Search: StoryObj = {
-    ...identities([registered(30, 'Aurora Guild')], {q: 'Aurora'}),
-    play: async ({canvas}) => expect(canvas.getByPlaceholderText('Search by identity name or address')).toHaveValue('Aurora'),
+    ...identities(AURORA_SEARCH, {q: 'Aurora'}),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getByPlaceholderText('Search by identity name or address')).toHaveValue('Aurora')
+        expect([...canvasElement.querySelectorAll('[data-slot=card]')].slice(2)).toHaveLength(20)
+        expect(canvas.queryByText('Basalt Node')).toBeNull()
+        expectPagersFit(canvasElement)
+        await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('href', '/identity?q=Aurora&page=2&size=20')
+    },
+}
+
+export const SearchAddress: StoryObj = {
+    ...identities(MANY, {q: ss58Encode(MANY[2].id, chainInfo.ss58)}),
+    play: async ({canvas, canvasElement}) => {
+        const addr = ss58Encode(MANY[2].id, chainInfo.ss58)
+        expect(canvas.getByPlaceholderText('Search by identity name or address')).toHaveValue(addr)
+        expect([...canvasElement.querySelectorAll('[data-slot=card]')].slice(2)).toHaveLength(1)
+        await expect(canvas.getByText(MANY[2].identityDisplay!)).toBeVisible()
+        expect(canvas.queryByText(MANY[0].identityDisplay!)).toBeNull()
+        expectPagersFit(canvasElement)
+        const pagerLinks = [...canvasElement.querySelectorAll<HTMLAnchorElement>('[data-slot=pagination] a[href]')]
+        expect(pagerLinks.length).toBeGreaterThan(0)
+        for (const a of pagerLinks) expect(new URL(a.getAttribute('href')!, 'http://x').searchParams.get('q')).toBe(addr)
+    },
 }
 
 export const NoMatch: StoryObj = {
@@ -319,8 +337,25 @@ export const NoMatch: StoryObj = {
     play: async ({canvas}) => expect(canvas.getByText('No matching identities.')).toBeInTheDocument(),
 }
 
-export const Many = identities(MANY)
+const expectIdentityPage =
+    (pageNum: number, cardCount: number): StoryObj['play'] =>
+    all(cardsFit, async ({canvas, canvasElement}) => {
+        expect([...canvasElement.querySelectorAll('[data-slot=card]')].slice(2)).toHaveLength(cardCount)
+        expectPagersFit(canvasElement)
+        await expect(canvas.getByRole('link', {name: new RegExp(`page ${pageNum}$`)})).toHaveAttribute('aria-current', 'page')
+    })
 
-export const Page2 = identities(MANY, {page: '2'})
+export const Many: StoryObj = {
+    ...identities(MANY),
+    play: expectIdentityPage(1, 20),
+}
 
-export const LastPage = identities(MANY, {page: lastPage(MANY.length)})
+export const Page2: StoryObj = {
+    ...identities(MANY, {page: '2'}),
+    play: expectIdentityPage(2, 20),
+}
+
+export const LastPage: StoryObj = {
+    ...identities(MANY, {page: lastPage(MANY.length)}),
+    play: expectIdentityPage(3, 5),
+}

@@ -1,18 +1,25 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
-import {expectArrowsWalkToEnd} from '../../.storybook/fit'
+import {expect, waitFor, within} from 'storybook/test'
+import {expectArrowsWalkToEnd, expectFits} from '../../.storybook/fit'
 import ScrollStrip from './ScrollStrip'
 
 const meta = {title: 'Components/ScrollStrip'} satisfies Meta
 export default meta
 type Story = StoryObj<typeof meta>
 
-function Strip({count}: {count: number}) {
+function Strip({count, look = 'disc', compact = false}: {count: number; look?: 'line' | 'bar' | 'disc'; compact?: boolean}) {
     return (
         <div className="max-w-80">
-            <ScrollStrip look="disc" stripClassName="gap-4">
+            <ScrollStrip look={look} stripClassName={compact ? 'gap-2' : 'gap-4'}>
                 {Array.from({length: count}, (_, i) => (
-                    <div key={i} className="grid h-40 w-24 shrink-0 place-items-center rounded-lg border bg-card">
+                    <div
+                        key={i}
+                        className={
+                            compact
+                                ? 'grid h-10 w-24 shrink-0 place-items-center rounded-md border bg-card text-sm'
+                                : 'grid h-40 w-24 shrink-0 place-items-center rounded-lg border bg-card'
+                        }
+                    >
                         Item {i + 1}
                     </div>
                 ))}
@@ -28,7 +35,61 @@ export const Fits: Story = {
     play: async ({canvas}) => expect(canvas.queryAllByRole('button')).toHaveLength(0),
 }
 
-export const WalksToEnd: Story = {
+export const Looks: Story = {
+    render: () => (
+        <div className="space-y-4">
+            {(['line', 'bar', 'disc'] as const).map(look => (
+                <div key={look} data-look={look} className="space-y-1">
+                    <div className="text-xs text-muted-foreground">{look}</div>
+                    <Strip count={6} look={look} compact={look !== 'disc'} />
+                </div>
+            ))}
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        const boxes = (['line', 'bar', 'disc'] as const).map(look => ({
+            look,
+            box: canvasElement.querySelector<HTMLElement>(`[data-look=${look}]`)!,
+        }))
+        expectFits(...boxes.map(({box}) => box))
+        for (const {look, box} of boxes) {
+            const right = await within(box).findByRole('button', {name: 'Scroll right'})
+            const face = right.firstElementChild!
+            const icon = right.querySelector('svg')!
+            if (look === 'line') {
+                expect(right).toHaveClass('pb-3', 'pl-6')
+                expect(face).not.toHaveClass('rounded-full')
+                expect(icon).toHaveClass('size-4')
+            } else if (look === 'bar') {
+                expect(right).not.toHaveClass('pb-3')
+                expect(right).toHaveClass('pl-6')
+                expect(face).not.toHaveClass('rounded-full')
+                expect(icon).toHaveClass('size-4')
+            } else {
+                expect(right).toHaveClass('w-10.5', 'justify-end')
+                expect(face).toHaveClass('rounded-full')
+                expect(icon).toHaveClass('size-5')
+            }
+        }
+    },
+}
+
+export const WalksBothWays: Story = {
     render: () => <Strip count={6} />,
-    play: async ({canvasElement}) => expectArrowsWalkToEnd(canvasElement, scroller(canvasElement), 3),
+    play: async ({canvasElement, userEvent}) => {
+        const strip = scroller(canvasElement)
+        await expectArrowsWalkToEnd(canvasElement, strip, 3)
+        const arrows = within(canvasElement)
+        for (let n = 0; arrows.queryByRole('button', {name: 'Scroll left'}); n++) {
+            await expect(n).toBeLessThan(4)
+            const settled = new Promise(resolve => strip.addEventListener('scrollend', resolve, {once: true}))
+            await userEvent.click(arrows.getByRole('button', {name: 'Scroll left'}))
+            await settled
+            await arrows.findByRole('button', {name: 'Scroll right'})
+            if (strip.scrollLeft <= 1) await waitFor(() => expect(arrows.queryByRole('button', {name: 'Scroll left'})).toBeNull())
+        }
+        await expect(strip.scrollLeft).toBeCloseTo(0, 0)
+        await expect(arrows.queryByRole('button', {name: 'Scroll left'})).toBeNull()
+        await expect(arrows.getByRole('button', {name: 'Scroll right'})).toBeVisible()
+    },
 }

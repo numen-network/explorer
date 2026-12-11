@@ -1,10 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, screen, waitFor} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
 import {MAX_TRACK_SLOTS} from '@/lib/referendum'
 import data, {referenda, referendaCount} from '../../../../mock/data.js'
 import {numn, person} from '../../../../mock/fixtures.js'
 import {linear, listed, reciprocal, stepped, track} from '../../../../mock/fixtures/governance.js'
-import {all, axesLegible, cardsFit, columnTexts, expectLegibleAxes} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, columnTexts, expectLegibleAxes, expectPagersFit} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
 
@@ -17,9 +17,24 @@ const tracksTab = (rows: object[], extra: object = {}): StoryObj => ({
 
 const CURVES = [linear(5e8, 5e8, 1e9), reciprocal('222222224', '333333335', '333333332'), stepped(1e9, 5e8, 1e8, 2e8)]
 
-export const Empty = tracksTab([])
+export const Empty: StoryObj = {
+    ...tracksTab([]),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByRole('cell', {name: 'None'})).toBeInTheDocument()
+        expect(canvasElement.querySelectorAll('[_echarts_instance_]')).toHaveLength(0)
+    }),
+}
 
-export const One = tracksTab(data.tracks.slice(6, 7))
+export const One: StoryObj = {
+    ...tracksTab(data.tracks.slice(6, 7)),
+    play: all(axesLegible, cardsFit, async ({canvas, userEvent}) => {
+        await userEvent.click(canvas.getByRole('button', {name: 'Atom feed for Small Spender'}))
+        const popover = (await within(document.body).findByText('Referenda lifecycle events in Small Spender')).closest('[data-slot="popover-content"]') as HTMLElement
+        expect(within(popover).getAllByRole('link', {name: /Open XML/}).map(a => a.getAttribute('href'))).toEqual(['/governance/track/30/atom.xml'])
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(document.querySelector('[data-slot="popover-content"]')).toBeNull())
+    }),
+}
 
 export const EveryCurve = tracksTab([
     ...data.tracks,
@@ -36,20 +51,30 @@ const extremeTracks = tracksTab([
     }),
 ])
 
-// the widest values keep their separators, slot dots cap at MAX_TRACK_SLOTS, 1 block uses singular
+// the widest values keep their separators, slot dots cap at MAX_TRACK_SLOTS, 1 block uses singular and 0 uses plural
 export const Extremes: StoryObj = {
     ...extremeTracks,
-    play: async context => {
-        await extremeTracks.play!(context)
-        const {canvas, canvasElement, userEvent} = context
+    play: all(axesLegible, cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        expect(columnTexts(canvasElement, 'Max spend')).toEqual(['—', '340,282,366,920,938,463,463.374607431768211455 NUMN'])
         expect(columnTexts(canvasElement, 'Deciding')).toEqual(['0 / 10', '0 / 2,147,483,647'])
+        expect(columnTexts(canvasElement, 'Submission deposit')).toEqual(['5 NUMN', '5 NUMN'])
+        expect(columnTexts(canvasElement, 'Decision deposit')).toEqual(['0.000000000000000001 NUMN', '1,000 NUMN'])
+        expect(columnTexts(canvasElement, 'Min enactment')).toEqual(['0s', '10m'])
         expect(canvasElement.querySelectorAll('tbody tr')[1].querySelectorAll('[data-slot=track-slot-idle]')).toHaveLength(MAX_TRACK_SLOTS)
         const headers = [...canvasElement.querySelectorAll('thead th')].map(th => th.textContent)
-        const prepare = canvas.getByRole('cell', {name: 'Fast Track'}).closest('tr')!.children[headers.indexOf('Prepare')]
-        await userEvent.hover(prepare.querySelector('[data-slot=tooltip-trigger]')!)
+        const fastRow = canvas.getByRole('cell', {name: 'Fast Track'}).closest('tr')!
+        const prepareTrigger = fastRow.children[headers.indexOf('Prepare')].querySelector('[data-slot=tooltip-trigger]')!
+        prepareTrigger.scrollIntoView({block: 'nearest', inline: 'center'})
+        await userEvent.hover(prepareTrigger)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent(/^1 block$/)
-        await userEvent.unhover(prepare.querySelector('[data-slot=tooltip-trigger]')!)
-    },
+        await userEvent.unhover(prepareTrigger)
+
+        const enactmentTrigger = fastRow.children[headers.indexOf('Min enactment')].querySelector('[data-slot=tooltip-trigger]')!
+        enactmentTrigger.scrollIntoView({block: 'nearest', inline: 'center'})
+        await userEvent.hover(enactmentTrigger)
+        await waitFor(() => expect(document.getElementById(enactmentTrigger.getAttribute('aria-describedby')!)!).toHaveTextContent(/^0 blocks$/))
+        await userEvent.unhover(enactmentTrigger)
+    }),
 }
 
 const byIndex = (index: number) => referenda.find(r => r.index === index)!
@@ -131,8 +156,9 @@ const manyTracks = tracksTab(Array.from({length: 24}, (_, i) => track(String(i),
 // two-digit ids come after the single digits
 export const Many: StoryObj = {
     ...manyTracks,
-    play: async context => {
-        await manyTracks.play!(context)
-        await expect(columnTexts(context.canvasElement, 'Track')).toEqual(Array.from({length: 20}, (_, i) => `Track ${i}`))
-    },
+    play: all(axesLegible, cardsFit, async ({canvasElement}) => {
+        expectPagersFit(canvasElement)
+        await expect(columnTexts(canvasElement, 'Track')).toEqual(Array.from({length: 20}, (_, i) => `Track ${i}`))
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-label$="page 2"]')).toHaveAttribute('href', '/governance?tab=tracks&page=2&size=20')
+    }),
 }

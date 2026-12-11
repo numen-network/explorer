@@ -1,5 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
+import {expect, waitFor, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
 import {counted, listed} from '../../../../mock/fixtures/governance.js'
 import {all, cardsFit, expectOneLine, tileText} from '../../../.storybook/fit'
@@ -12,24 +12,22 @@ const byIndex = (index: number) => referenda.find(r => r.index === index)!
 const withReferenda = (rows: object[], extra: object = {}) => pageStory({...data, referendums: listed(rows), referendumsConnection: counted(rows), ...extra})
 const U128_MAX = (2n ** 128n - 1n).toString()
 
-// the referendum counts, each ongoing phase, the ongoing treasury total and its confirming part, and the pot and active issuance of the newest daily stats
+const cardOf = (root: HTMLElement, label: string) =>
+    [...root.querySelectorAll<HTMLElement>('[data-slot=card]')].find(c => c.querySelector('[data-slot=card-description]')?.textContent === label)!
+
+const chipTones = (root: HTMLElement, label: string) =>
+    [...cardOf(root, label).querySelectorAll('[data-slot=card-content] > *')].map(el => el.firstElementChild!.className)
+
+// the referendum counts, every ongoing phase link and tone, the ongoing treasury total and its confirming part, the pot and active issuance, and the default header Atom feeds
 export const Totals: StoryObj = {
-    ...pageStory(data),
-    play: all(cardsFit, async ({canvasElement}) => {
-        expect(tileText(canvasElement, 'Referenda')).toEqual(['Referenda', '12'])
-        expect(tileText(canvasElement, 'Ongoing')).toEqual(['Ongoing', '5', '1 · confirming1 · deciding1 · preparing0 · queueing2 · awaiting deposit'])
+    ...withReferenda([{...byIndex(9), id: '23', index: 23, inQueue: true}, ...referenda]),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        expect(tileText(canvasElement, 'Referenda')).toEqual(['Referenda', '13'])
+        expect(tileText(canvasElement, 'Ongoing')).toEqual(['Ongoing', '6', '1 · confirming1 · deciding1 · preparing1 · queueing2 · awaiting deposit'])
         expect(tileText(canvasElement, 'Treasury pot')).toEqual(['Treasury pot', '≈550M NUMN', '≈3.4M · requesting600K · confirming'])
         expect(tileText(canvasElement, 'Active issuance')).toEqual(['Active issuance', '≈52.51M NUMN'])
-    }),
-}
 
-// every ongoing phase counts its referenda and links to its status filter
-export const OngoingPhaseLinks: StoryObj = {
-    ...withReferenda([{...byIndex(9), id: '23', index: 23, inQueue: true}, ...referenda]),
-    play: all(cardsFit, async ({canvasElement}) => {
-        expect(tileText(canvasElement, 'Ongoing')).toEqual(['Ongoing', '6', '1 · confirming1 · deciding1 · preparing1 · queueing2 · awaiting deposit'])
-        const ongoing = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')].find(c => c.querySelector('[data-slot=card-description]')?.textContent === 'Ongoing')!
-        const links = within(ongoing).getAllByRole('link')
+        const links = within(cardOf(canvasElement, 'Ongoing')).getAllByRole('link')
         expect(links.map(a => [a.textContent, a.getAttribute('href')])).toEqual([
             ['1 · confirming', '/governance?status=Confirming'],
             ['1 · deciding', '/governance?status=Deciding'],
@@ -38,6 +36,29 @@ export const OngoingPhaseLinks: StoryObj = {
             ['2 · awaiting deposit', '/governance?status=WaitingForDeposit'],
         ])
         expectOneLine(...links)
+        expect(chipTones(canvasElement, 'Ongoing')).toEqual(['text-primary', 'text-primary', 'text-warn', 'text-warn', 'text-warn'])
+        expect(chipTones(canvasElement, 'Treasury pot')).toEqual(['text-foreground', 'text-primary'])
+
+        await userEvent.click(canvas.getByRole('button', {name: 'Atom feed'}))
+        const popover = (await within(document.body).findByText('Treasury & Bounties')).closest('[data-slot="popover-content"]') as HTMLElement
+        expect(within(popover).getAllByRole('link', {name: /Open XML/}).map(a => a.getAttribute('href'))).toEqual([
+            '/governance/atom.xml',
+            '/treasury/atom.xml',
+        ])
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(document.querySelector('[data-slot="popover-content"]')).toBeNull())
+    }),
+}
+
+// deciding spend proposals without any confirming proposal keep requesting highlighted while confirming stays dim
+export const RequestingWithoutConfirming: StoryObj = {
+    ...withReferenda([byIndex(5)]),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(tileText(canvasElement, 'Referenda')).toEqual(['Referenda', '1'])
+        expect(tileText(canvasElement, 'Ongoing')).toEqual(['Ongoing', '1', '0 · confirming1 · deciding0 · preparing0 · queueing0 · awaiting deposit'])
+        expect(tileText(canvasElement, 'Treasury pot')).toEqual(['Treasury pot', '≈550M NUMN', '2.5M · requesting0 · confirming'])
+        expect(chipTones(canvasElement, 'Ongoing')).toEqual(['text-dim', 'text-primary', 'text-dim', 'text-dim', 'text-dim'])
+        expect(chipTones(canvasElement, 'Treasury pot')).toEqual(['text-foreground', 'text-dim'])
     }),
 }
 
@@ -48,6 +69,8 @@ export const NoOngoing: StoryObj = {
         expect(tileText(canvasElement, 'Referenda')).toEqual(['Referenda', '7'])
         expect(tileText(canvasElement, 'Ongoing')).toEqual(['Ongoing', '0', '0 · confirming0 · deciding0 · preparing0 · queueing0 · awaiting deposit'])
         expect(tileText(canvasElement, 'Treasury pot')).toEqual(['Treasury pot', '≈550M NUMN', '0 · requesting0 · confirming'])
+        expect(chipTones(canvasElement, 'Ongoing')).toEqual(['text-dim', 'text-dim', 'text-dim', 'text-dim', 'text-dim'])
+        expect(chipTones(canvasElement, 'Treasury pot')).toEqual(['text-dim', 'text-dim'])
     }),
 }
 

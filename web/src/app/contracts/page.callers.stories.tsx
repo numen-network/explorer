@@ -1,9 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, within} from 'storybook/test'
 import {WTMR} from '../../../../mock/fixtures/evm.js'
 import {numn} from '../../../../mock/fixtures.js'
 import {columnTexts, expectFits, expectPagersFit} from '../../../.storybook/fit'
-import {pageMeta} from '../../../.storybook/page'
+import {lastPage, pageMeta} from '../../../.storybook/page'
 import ContractsPage from './page'
 import {
     allTimeStory,
@@ -26,6 +26,17 @@ export const Empty: StoryObj = {
     play: async ({canvas}) => {
         await expect(canvas.getByText('No calling accounts in this window.')).toBeVisible()
         await expect(canvas.getByText('window boundaries are UTC days')).toBeVisible()
+    },
+}
+
+export const AllTimeEmpty: StoryObj = {
+    ...allTimeStory([], {searchParams: {tab: 'callers', w: 'all'}}),
+    play: async ({canvas, canvasElement}) => {
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+        await expect(canvasElement.querySelector('nav[aria-label="Window"] [aria-current="page"]')?.textContent).toBe('All')
+        await expect(canvas.getByText('No calling accounts yet.')).toBeVisible()
+        expect(canvas.queryByText('Top Contracts by Calling Accounts')).toBeNull()
+        expect(canvas.queryByText('window boundaries are UTC days')).toBeNull()
     },
 }
 
@@ -102,5 +113,50 @@ export const AllTime: StoryObj = {
         await expect(canvas.queryByText('window boundaries are UTC days')).not.toBeInTheDocument()
         expect(columnTexts(canvasElement, 'Percentage')[0]).toBe('62.50%')
         expectPagersFit(canvasElement)
+    },
+}
+
+const PAGED_CALLERS = [
+    ...ALL_CALLERS,
+    ...Array.from({length: 19}, (_, i) =>
+        contractAllRow(plainContract(10 + i), {calls: 200 - i * 8, callers: 40 - i * 2, gasUsed: '2000000', fees: numn(1)})
+    ),
+]
+
+export const LastPage: StoryObj = {
+    ...allTimeStory(PAGED_CALLERS, {
+        total: PAGED_CALLERS.length,
+        cumContractCallers: 500,
+        searchParams: {tab: 'callers', w: 'all', page: lastPage(PAGED_CALLERS.length)},
+    }),
+    play: async ({canvas, canvasElement}) => {
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const table = cards.at(-1)!
+        expectFits(...cards)
+        expectPagersFit(canvasElement)
+        expect(columnTexts(table, '#')).toEqual(['21', '22', '23', '24'])
+        expect(columnTexts(table, 'Calling Accounts')).toEqual(['10', '8', '6', '4'])
+        await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')
+    },
+}
+
+export const ExtremeNumbers: StoryObj = {
+    ...allTimeStory(
+        [
+            contractAllRow(HYPERLANE_BRIDGE, {calls: 999_999, callers: 999_999, gasUsed: '999999999999', fees: numn(1000)}),
+            contractAllRow(plainContract(1), {calls: 1, callers: 1, gasUsed: '21000', fees: numn(0.001)}),
+        ],
+        {total: 2, cumContractCallers: 1_000_000, searchParams: {tab: 'callers', w: 'all'}}
+    ),
+    play: async ({canvasElement}) => {
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const [barCard, table] = cards.slice(-2)
+        expectFits(...cards)
+        expect(barCard).toHaveTextContent('1,000,000')
+        const items = within(barCard).getAllByRole('listitem')
+        expect(items[0]).toHaveTextContent('999,999 (99.99%)')
+        expect(items[1]).toHaveTextContent('1 (<0.01%)')
+        expect(items[1].querySelector<HTMLElement>('div > div')?.style.minWidth).toBe('2px')
+        expect(columnTexts(table, 'Percentage')).toEqual(['99.99%', '<0.01%'])
     },
 }

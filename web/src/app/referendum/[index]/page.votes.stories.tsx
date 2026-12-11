@@ -1,8 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor, within} from 'storybook/test'
 import {numn, PEOPLE} from '../../../../../mock/fixtures.js'
-import {anon, castVotes, CHAIN, delegation, delegationData, split, standard, voteData} from '../../../../../mock/fixtures/governance.js'
+import {anon, castVotes, CHAIN, delegation, delegationData, split, splitAbstain, standard, voteData} from '../../../../../mock/fixtures/governance.js'
 import {ss58Encode} from '@/lib/ss58'
+import {expectPagersFit, tabPanel} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import ReferendumPage from './page'
 import {Referendum, Play, curated, story, curatedCase, cast, withPlay, deciding, single, singleVote, everyAction, convictionVotes, manyVotes, many, anons, delegators, delegatedVotes, delegatedRef, fewAndMany} from './page.stories.helpers'
@@ -21,27 +22,70 @@ const expandAll: Play = async ({canvas, userEvent}) => {
     for (const button of await canvas.findAllByRole('button', {name: 'expand'})) await userEvent.click(button)
 }
 
-export const Empty = curatedCase(7, 'votes')
+type Canvas = Parameters<NonNullable<Play>>[0]['canvas']
 
-export const One = cast(single, singleVote, 'votes')
+// the account cells of the list on screen, one per row
+const accounts = async (canvas: Canvas) => {
+    const rows = (await canvas.findAllByRole('row')).slice(1)
+    return rows.map(row => row.querySelector('td')!.textContent)
+}
 
-export const NayEmpty = castAt(single, singleVote, {group: 'nay'})
+const chipLinks = (canvas: Canvas) =>
+    canvas.getAllByRole('link').filter(link => link.getAttribute('href')?.includes('group=') && !link.closest('[data-slot=card], [data-slot=pagination]'))
 
-export const AbstainEmpty = castAt(single, singleVote, {group: 'abstain'})
+const chips = (canvas: Canvas) => chipLinks(canvas).map(link => `${link.textContent}|${link.getAttribute('href')}`)
+
+// each row names the block of its latest vote
+const castWhen: Play = async ({canvas}) => {
+    const row = (await canvas.findAllByRole('row'))[1]
+    await expect(within(row).getByRole('link', {name: /^#[\d,]+$/})).toBeVisible()
+    await expect(within(row.closest('table')!).getByRole('columnheader', {name: 'Block'})).toBeVisible()
+}
+
+export const Empty = withPlay(curatedCase(7, 'votes'), async ({canvas}) => {
+    await expect(await accounts(canvas)).toEqual(['No aye votes.'])
+    await expect(chipLinks(canvas).map(link => link.textContent)).toEqual(['Aye0', 'Nay0', 'Abstain0'])
+})
+
+export const One = withPlay(cast(single, singleVote, 'votes'), async context => {
+    await expect(await accounts(context.canvas)).toEqual(['Polaris GuildPivotal'])
+    await castWhen!(context)
+})
+
+export const NayEmpty = withPlay(castAt(single, singleVote, {group: 'nay'}), async ({canvas}) => {
+    await expect(await accounts(canvas)).toEqual(['No nay votes.'])
+})
+
+export const AbstainEmpty = withPlay(castAt(single, singleVote, {group: 'abstain'}), async ({canvas}) => {
+    await expect(await accounts(canvas)).toEqual(['No abstain votes.'])
+})
 
 // a referendum without split votes has no split list, asking for it opens the first list holding votes
-export const SplitAbsent = castAt(single, singleVote, {group: 'split'})
+export const SplitAbsent = withPlay(castAt(single, singleVote, {group: 'split'}), async ({canvas}) => {
+    const groupChips = chipLinks(canvas)
+    await expect(groupChips.map(link => link.textContent)).toEqual(['Aye1', 'Nay0', 'Abstain0'])
+    await expect(groupChips[0].dataset.variant).toBe('solid')
+    await expect(await accounts(canvas)).toEqual(['Polaris GuildPivotal'])
+})
 
 export const EveryKind = story(everyAction.referendum, 'votes', everyAction.data)
 
 // the every kind referendum holds one vote in each list
 export const NayOne = story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'nay'})
 
-export const SplitOne = story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'split'})
+export const SplitOne = withPlay(story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'split'}), async context => {
+    await expect(await accounts(context.canvas)).toHaveLength(1)
+    await castWhen!(context)
+})
 
 export const AbstainOne = story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'abstain'})
 
-export const EveryConviction = withPlay(cast(deciding(20, 'Votes at every conviction from 0x to 6x'), convictionVotes, 'votes'), expandAll)
+export const EveryConviction = withPlay(cast(deciding(20, 'Votes at every conviction from 0x to 6x'), convictionVotes, 'votes'), async context => {
+    await expandAll!(context)
+    const panel = tabPanel(context.canvasElement, 'Referendum')
+    const levels = [...panel.querySelectorAll('span')].filter(s => s.textContent === 'Conviction').map(s => s.nextElementSibling!.textContent)
+    await expect(levels).toEqual(['0.1x', '1x', '2x', '3x', '4x', '5x', '6x'])
+})
 
 const listSize = (kind: string, aye: boolean | null = null) => manyVotes.filter(v => v.kind === kind && (aye === null || v.aye === aye)).length
 
@@ -71,22 +115,57 @@ export const AbstainPage2 = manyAt('abstain', '2')
 
 export const AbstainLastPage = manyAt('abstain', lastPage(listSize('SplitAbstain')))
 
+export const EmptyPastLastPage = withPlay(castAt(single, singleVote, {group: 'aye', page: '99'}), async ({canvas, canvasElement}) => {
+    await expect(await accounts(canvas)).toEqual(['No aye votes.'])
+    const panel = tabPanel(canvasElement, 'Referendum')
+    await expect(within(panel).queryByRole('link', {current: 'page'})).toBeNull()
+    expectPagersFit(panel)
+})
+
 const withDelegators = (list: object[]) => cast(delegatedRef, delegatedVotes, 'votes', {}, list)
 
-export const DelegatorsNone = withPlay(withDelegators(fewAndMany), expandRow('Nova Fund'))
+// fixtures hold 52.5M active issuance. Once the decision period is over,
+// support needs about 1% on big_spender, 0.75% on medium_spender and 0.5% on
+// small_spender. Approval needs half the votes cast
+const row = async (canvas: Canvas, name: string) => (await canvas.findAllByText(name)).map(el => el.closest('tr')).find(tr => tr != null)!
 
-export const DelegatorsFew = withPlay(withDelegators(fewAndMany), expandRow('Redshift'))
+const inlineLimitVotes = [PEOPLE[5], PEOPLE[3], PEOPLE[1], PEOPLE[6], PEOPLE[0]].map((voter, i) => ({
+    ...standard(voter, true, 'Locked2x', numn(900_000 - i * 100_000)),
+    block: 962_000 + i * 1_000,
+}))
+const inlineLimitDelegators = [
+    ...delegators(PEOPLE[3], anons(60, 3)),
+    ...delegators(PEOPLE[1], anons(70, 10)),
+    ...delegators(PEOPLE[6], anons(90, 11)),
+    ...delegators(PEOPLE[0], anons(110, 13)),
+]
 
-// the delegators past the inline ten are counted under the list
-const hiddenNote = (list: object[], note: string) =>
-    withPlay(withDelegators(list), async context => {
-        await expandRow('Polaris Guild')!(context)
-        await expect(await context.canvas.findByRole('link', {name: note})).toBeVisible()
-    })
-
-export const DelegatorsOverInlineLimit = hiddenNote(fewAndMany, '3 more delegators on the account page')
-
-export const DelegatorsOneOverInlineLimit = hiddenNote(delegators(PEOPLE[0], anons(80, 11)), '1 more delegator on the account page')
+// covers the full INLINE_DELEGATORS = 10 boundary: 0, 3, exact 10 (no link), 11 (singular), and 13 (plural)
+export const DelegatorsInlineLimits = withPlay(cast(delegatedRef, inlineLimitVotes, 'votes', {}, inlineLimitDelegators), async context => {
+    await expandAll!(context)
+    const checks: [string, string, number, string | null][] = [
+        ['Nova Fund', '0', 0, null],
+        ['Redshift', '3', 3, null],
+        ['Orbit Labs', '10', 10, null],
+        ['Muddy Waters', '11', 10, '1 more delegator on the account page'],
+        ['Polaris Guild', '13', 10, '3 more delegators on the account page'],
+    ]
+    for (const [name, total, inlineCount, moreLink] of checks) {
+        const detail = (await row(context.canvas, name)).nextElementSibling as HTMLElement
+        const received = within(detail).getByRole('heading', {name: 'Received votes'}).parentElement!
+        await expect(within(received).getByText('Delegators').nextElementSibling).toHaveTextContent(new RegExp(`^${total}$`))
+        if (inlineCount === 0) {
+            await expect(within(detail).queryByRole('heading', {name: 'Delegation list'})).toBeNull()
+        } else {
+            await expect(within(detail).getAllByRole('row').slice(1)).toHaveLength(inlineCount)
+        }
+        if (moreLink == null) {
+            await expect(within(detail).queryByRole('link', {name: /more delegator/})).toBeNull()
+        } else {
+            await expect(within(detail).getByRole('link', {name: moreLink})).toBeVisible()
+        }
+    }
+})
 
 // five thousand delegations behind one vote, every one counted and ten listed
 export const DelegatorsThousands = withPlay(withDelegators(delegators(PEOPLE[0], anons(1000, 5000), 1_000)), async context => {
@@ -98,8 +177,8 @@ export const DelegatorsThousands = withPlay(withDelegators(delegators(PEOPLE[0],
 
 // two delegations of 0.3 and 0.15 behind one standing vote
 export const DelegatorsAddUp = withPlay(withDelegators([delegation(anon(80), PEOPLE[3], 'Locked1x', numn(0.3), '31'), delegation(anon(81), PEOPLE[3], 'Locked1x', numn(0.15), '31')]), async ({canvas}) => {
-    const row = (await canvas.findAllByText('Redshift')).map(el => el.closest('tr')).find(tr => tr != null)!
-    await expect(within(row).getByText('0.45 NUMN')).toBeInTheDocument()
+    const r = await row(canvas, 'Redshift')
+    await expect(within(r).getByText('0.45 NUMN')).toBeInTheDocument()
 })
 
 // the delegation made once the referendum had ended is not one it counted, so
@@ -133,7 +212,7 @@ export const ShareCountsDelegations = withPlay(
         [delegation(anon(80), PEOPLE[3], 'Locked1x', numn(2_000), '31')]
     ),
     async ({canvas}) => {
-        const share = async (name: string) => within((await canvas.findAllByText(name)).map(el => el.closest('tr')).find(tr => tr != null)!).getByText(/%$/).textContent
+        const share = async (name: string) => within(await row(canvas, name)).getByText(/%$/).textContent
         await expect(await share('Nova Fund')).toBe('25.00%')
         await expect(await share('Redshift')).toBe('75.00%')
     }
@@ -164,16 +243,6 @@ const searchAt = (query: Record<string, string>, keep: Carried, named: object[] 
     )
 }
 
-type Canvas = Parameters<NonNullable<Play>>[0]['canvas']
-
-// the account cells of the list on screen, one per row
-const accounts = async (canvas: Canvas) => {
-    const rows = (await canvas.findAllByRole('row')).slice(1)
-    return rows.map(row => row.querySelector('td')!.textContent)
-}
-
-const chips = (canvas: Canvas) => canvas.getAllByRole('link').filter(link => link.getAttribute('href')?.includes('group=') && !link.closest('[data-slot=card]')).map(link => `${link.textContent}|${link.getAttribute('href')}`)
-
 // a name finds the vote it belongs to, every list counts what it finds and
 // the list links keep the search
 export const SearchVoter = withPlay(searchAt({q: 'Redshift'}, voterIs(PEOPLE[3])), async ({canvas}) => {
@@ -192,6 +261,35 @@ export const SearchDelegator = withPlay(
         await expect(await accounts(canvas)).toEqual(['Redshift'])
     }
 )
+
+// a delegator's identity name queries delegatedVotes with nameMatch and surfaces the carrying vote
+export const SearchDelegatorByName: StoryObj = (() => {
+    const {referendum, ...all} = castVotes(delegatedRef, searchVotes, fewAndMany)
+    type DelegatorWhere = {OR?: {identityDisplay_containsInsensitive?: string}[]}
+    type Where = {AND?: {OR: [object, {voter: {id_in: string[]}}]}[]; delegator?: DelegatorWhere}
+    const hits = (where: Where) => voteData(referendum.index, searchVotes.filter(v => where.AND![0].OR[1].voter.id_in.includes(v.voter.id)))
+    const matchedDelegator = (d: DelegatorWhere) =>
+        d.OR?.[0]?.identityDisplay_containsInsensitive?.toLowerCase() === 'longest display' ? [{voter: {id: PEOPLE[0].id}, delegator: {id: PEOPLE[7].id}}] : []
+    return withPlay(
+        story(
+            referendum,
+            'votes',
+            {
+                ...all,
+                votes: (args: {where: Where}) => (args.where.AND ? hits(args.where) : all).votes(args),
+                votesConnection: (args: {where: Where}) => (args.where.AND ? hits(args.where) : all).votesConnection(args),
+                delegatedVotes: (args: {where: Where; limit: number; offset?: number}) => (args.where.delegator ? matchedDelegator(args.where.delegator) : all.delegatedVotes(args)),
+            },
+            [],
+            {q: 'Longest display'}
+        ),
+        async context => {
+            await expect(await accounts(context.canvas)).toEqual(['Polaris Guild'])
+            await expandRow('Polaris Guild')!(context)
+            await expect(await context.canvas.findByText(PEOPLE[7].identityDisplay!)).toBeVisible()
+        }
+    )
+})()
 
 // a searched delegator past the inline ten still shows in the panel
 const polarisDelegators = delegators(PEOPLE[0], anons(80, 13)).sort((a, b) => Number(BigInt(b.balance) - BigInt(a.balance)))
@@ -221,8 +319,8 @@ export const SearchNoMatch = withPlay(searchAt({q: 'nobody by this name'}, () =>
     await expect(await accounts(canvas)).toEqual(['No matching aye votes.'])
 })
 
-// a foreign-prefix 32-byte ss58 search decodes to the account id rather than falling back to name search
-export const SearchVoterForeignSs58: StoryObj = (() => {
+// verifies accountSearch decodes address / H256 hex into voter.id_eq rather than falling back to name search
+const searchVoterById = (q: string): StoryObj => {
     const {referendum, ...all} = castVotes(delegatedRef, searchVotes, fewAndMany)
     type Where = {AND?: {OR: [{voter?: {id_eq?: string}}, {voter: {id_in: string[]}}]}[]; delegator?: {id_eq?: string}}
     const hits = (where: Where) => {
@@ -240,29 +338,17 @@ export const SearchVoterForeignSs58: StoryObj = (() => {
                 delegatedVotes: (args: {where: Where; limit: number; offset?: number}) => (args.where.delegator ? [] : all.delegatedVotes(args)),
             },
             [],
-            {q: ss58Encode(PEOPLE[3].id, 0)}
+            {q}
         ),
         async ({canvas}) => {
             await expect(await accounts(canvas)).toEqual(['Redshift'])
         }
     )
-})()
-
-// each row names the block of its latest vote
-const castWhen: Play = async ({canvas}) => {
-    const row = (await canvas.findAllByRole('row'))[1]
-    await expect(within(row).getByRole('link', {name: /^#[\d,]+$/})).toBeVisible()
-    await expect(within(row.closest('table')!).getByRole('columnheader', {name: 'Block'})).toBeVisible()
 }
 
-export const StandardCastAt = withPlay(cast(single, singleVote, 'votes'), castWhen)
+export const SearchVoterForeignSs58 = searchVoterById(ss58Encode(PEOPLE[3].id, 0))
 
-export const SplitCastAt = withPlay(story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'split'}), castWhen)
-
-// fixtures hold 52.5M active issuance. Once the decision period is over,
-// support needs about 1% on big_spender, 0.75% on medium_spender and 0.5% on
-// small_spender. Approval needs half the votes cast
-const row = async (canvas: Canvas, name: string) => (await canvas.findAllByText(name)).map(el => el.closest('tr')).find(tr => tr != null)!
+export const SearchVoterH256 = searchVoterById(`0x${PEOPLE[3].id.slice(2).toUpperCase()}`)
 
 const pivotalTip =
     (name: string, tip: string): Play =>
@@ -298,6 +384,25 @@ export const PivotalSplit = withPlay(
     cast(deciding(33, 'A split vote holds all the support'), [{...split(PEOPLE[1], numn(1_000_000), numn(0)), block: 962_000}], 'votes', {}, [], {group: 'split'}),
     pivotalTip('Orbit Labs', 'Stops passing without this vote')
 )
+
+// a split abstain contributes capital to support alone, lifting support past the 525K floor
+export const PivotalAbstain = withPlay(
+    cast(
+        deciding(39, 'An abstain vote supplies the support the tally needs'),
+        [
+            {...standard(PEOPLE[0], true, 'Locked1x', numn(100_000)), block: 962_000},
+            {...splitAbstain(PEOPLE[3], '0', '0', numn(500_000)), block: 963_000},
+        ],
+        'votes',
+        {},
+        [],
+        {group: 'abstain'}
+    ),
+    pivotalTip('Redshift', 'Stops passing without this vote')
+)
+
+// ongoing before decidingSince is not live yet, so votes cast during prepare stay unmarked
+export const PivotalWhilePreparing = withPlay(curatedCase(9, 'votes'), noPivotal)
 
 // two votes of 600K each, either one alone still clears the 525K support curve
 export const PivotalNone = withPlay(

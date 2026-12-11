@@ -54,6 +54,7 @@ export const SubmitAndClear: Story = {
     ),
     play: async ({canvas, userEvent}) => {
         const input = canvas.getByRole('textbox', {name: 'Search Address'})
+        const wrap = input.closest('[data-slot=input-group]')! as HTMLElement
 
         // invalid input shows inline error on Enter without pushing a URL update
         await userEvent.type(input, '0xdeadbeef{Enter}')
@@ -67,8 +68,22 @@ export const SubmitAndClear: Story = {
         await userEvent.click(canvas.getByRole('button', {name: 'Blur target'}))
         await expect(canvas.getByRole('alert')).toHaveTextContent('Please enter a valid address.')
 
+        // clicking Clear on an unsubmitted invalid draft emits no URL update and avoids blur error
+        await userEvent.click(input)
+        await userEvent.type(input, '2')
+        expect(canvas.queryByRole('alert')).toBeNull()
+        await userEvent.click(within(wrap).getByRole('button', {name: 'Clear address'}))
+        await expect(input).toHaveValue('')
+        expect(canvas.queryByRole('alert')).toBeNull()
+        expect(urlUpdates).not.toHaveBeenCalled()
+
+        // submitting whitespace while q is empty clears text without error or URL update
+        await userEvent.type(input, '   {Enter}')
+        await expect(input).toHaveValue('')
+        expect(canvas.queryByRole('alert')).toBeNull()
+        expect(urlUpdates).not.toHaveBeenCalled()
+
         // valid checksummed address with surrounding whitespace normalizes and resets page/size
-        await userEvent.clear(input)
         await userEvent.type(input, `  ${MIXED_CASE_ADDR}  `)
         await userEvent.click(canvas.getByRole('button', {name: 'Submit address'}))
         await waitFor(() => expect(urlUpdates).toHaveBeenCalledTimes(1))
@@ -78,9 +93,17 @@ export const SubmitAndClear: Story = {
         expect(canvas.queryByRole('alert')).toBeNull()
 
         // clear button removes q and returns to the full holder list
-        const wrap = input.closest('[data-slot=input-group]')! as HTMLElement
         await userEvent.click(within(wrap).getByRole('button', {name: 'Clear address'}))
         await waitFor(() => expect(urlUpdates).toHaveBeenCalledTimes(2))
+        expect(lastUpdate().queryString).toBe('?tab=holders')
+        await expect(input).toHaveValue('')
+
+        // erasing the input text while q is active auto-clears the URL without clicking Clear
+        await userEvent.type(input, `${SAMPLE_ADDR}{Enter}`)
+        await waitFor(() => expect(urlUpdates).toHaveBeenCalledTimes(3))
+        expect(lastUpdate().queryString).toBe(`?tab=holders&q=${SAMPLE_ADDR}`)
+        await userEvent.clear(input)
+        await waitFor(() => expect(urlUpdates).toHaveBeenCalledTimes(4))
         expect(lastUpdate().queryString).toBe('?tab=holders')
         await expect(input).toHaveValue('')
     },

@@ -2,6 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor, within} from 'storybook/test'
 import type {AbiFunction} from 'viem'
 import {extractReadFunctions} from '@/lib/evmRead'
+import {SOURCIFY_VERIFY_GUIDE} from '@/lib/sourcify'
 import {bytecode, evmAddress, evmTx, exit, EXIT, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {NOT_VERIFIED, NST} from '../../../../../mock/fixtures/sourcify.js'
 import {expectFits, tabPanel} from '../../../../.storybook/fit'
@@ -32,6 +33,24 @@ export const Verified: StoryObj = {
         expect(within(panel).getByText('Constructor Arguments')).toBeVisible()
         expect(within(panel).getByText('Decoded View')).toBeVisible()
         expect(within(panel).getByText('1000000000000000000000000')).toBeVisible()
+        expectFits(...panel.querySelectorAll('[data-slot=card]'))
+    },
+}
+
+// plain unverified token shows status and guide link with no sub-tab strip or verified mark
+export const Unverified: StoryObj = {
+    ...tokenPage(WTMR, {created: [wtmrDeploy]}, {tab: 'contract'}),
+    play: async ({canvasElement}) => {
+        const nav = within(canvasElement).getByRole('navigation', {name: 'Token'})
+        const contractTab = within(nav).getByRole('link', {name: 'Contract'})
+        expect(contractTab).toHaveAttribute('aria-current', 'page')
+        expect(contractTab.querySelector('[data-slot=verified]')).toBeNull()
+        const panel = tabPanel(canvasElement, 'Token')
+        expect(within(panel).getByText('Not verified')).toBeVisible()
+        expect(within(panel).getByRole('link', {name: /How to verify/})).toHaveAttribute('href', SOURCIFY_VERIFY_GUIDE)
+        expect(within(panel).getByText('Creation code', {selector: 'div'}).nextElementSibling).toHaveTextContent('3,072 bytes')
+        expect(within(panel).queryByRole('tablist')).toBeNull()
+        expect(within(panel).queryAllByRole('tab')).toEqual([])
         expectFits(...panel.querySelectorAll('[data-slot=card]'))
     },
 }
@@ -78,6 +97,8 @@ export const ReadAsProxyUnverifiedProxy: StoryObj = {
     ),
     play: async ({canvasElement, userEvent}) => {
         proxyTargets.length = 0
+        const nav = within(canvasElement).getByRole('navigation', {name: 'Token'})
+        expect(within(nav).getByRole('link', {name: 'Contract'}).querySelector('[data-slot=verified]')).toBeNull()
         const panel = tabPanel(canvasElement, 'Token')
         expect(within(panel).queryByRole('tab', {name: 'Read Contract'})).toBeNull()
         expect(within(panel).getByRole('tab', {name: 'Read as proxy'})).toHaveAttribute('aria-selected', 'true')

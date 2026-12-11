@@ -1,14 +1,14 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
-import {expect, screen} from 'storybook/test'
+import {expect, screen, within} from 'storybook/test'
 import {Card} from '@/components/ui/card'
 import DateRange from './DateRange'
 
-const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10)
+const LAST_DAY = '2026-10-15'
 
 const meta = {
     title: 'Components/DateRange',
     component: DateRange,
-    args: {after: '', before: '', lastDay: day(0)},
+    args: {after: '', before: '', lastDay: LAST_DAY},
     // the chart and extrinsics pages set it in a small form row on a card
     decorators: [
         Story => (
@@ -23,44 +23,94 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const AnyDate: Story = {}
+const TRIGGER_CASES: {label: string; after: string; before: string; active?: boolean; text: string}[] = [
+    {label: 'any date', after: '', before: '', text: 'Any date'},
+    {label: 'full range', after: '2026-09-01', before: '2026-09-30', text: '2026-09-01 to 2026-09-30'},
+    {label: 'from only', after: '2026-09-25', before: '', text: '2026-09-25 to …'},
+    {label: 'to only', after: '', before: '2026-08-15', text: '… to 2026-08-15'},
+    {label: 'active range', after: '2026-09-01', before: '2026-09-30', active: true, text: '2026-09-01 to 2026-09-30'},
+]
 
-// a range set without the chart page's pick keeps the plain look
-export const FullRangeInactive: Story = {
-    args: {after: day(45), before: day(15)},
-    play: async ({args, canvas}) => {
-        const trigger = canvas.getByRole('button')
-        await expect(trigger).toHaveTextContent(`${args.after} to ${args.before}`)
-        await expect(trigger).toHaveAttribute('data-active', 'false')
+export const TriggerStates: Story = {
+    render: () => (
+        <div className="divide-y">
+            {TRIGGER_CASES.map(({label, after, before, active}) => (
+                <div key={label} data-case={label} className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[120px_auto]">
+                    <span className="text-xs text-muted-foreground">{label}</span>
+                    <div>
+                        <DateRange after={after} before={before} lastDay={LAST_DAY} active={active} />
+                    </div>
+                </div>
+            ))}
+        </div>
+    ),
+    play: async ({canvasElement}) => {
+        for (const {label, after, before, active = false, text} of TRIGGER_CASES) {
+            const row = canvasElement.querySelector<HTMLElement>(`[data-case="${label}"]`)!
+            const trigger = within(row).getByRole('button')
+            expect(trigger).toHaveTextContent(text)
+            expect(trigger).toHaveAttribute('data-active', String(active))
+            expect(row.querySelector<HTMLInputElement>('input[name=after]')!.value).toBe(after)
+            expect(row.querySelector<HTMLInputElement>('input[name=before]')!.value).toBe(before)
+        }
     },
 }
 
-export const FromOnly: Story = {args: {after: day(20)}}
-
-export const ToOnly: Story = {args: {before: day(60)}}
-
-// the chart page picks a custom range over its presets
-export const Active: Story = {
-    args: {after: day(45), before: day(15), active: true},
-    play: async ({canvas}) => {
-        await expect(canvas.getByRole('button')).toHaveAttribute('data-active', 'true')
-    },
-}
-
+// opens on the month of range.from (September) rather than lastDay's month (October)
 export const CalendarOpen: Story = {
-    args: {after: day(12), before: day(4)},
+    args: {after: '2026-09-10', before: '2026-09-20'},
     play: async ({canvas, userEvent}) => {
-        await userEvent.click(canvas.getByRole('button'))
-        await expect(await screen.findByRole('grid')).toBeInTheDocument()
+        const trigger = canvas.getByRole('button')
+        await userEvent.click(trigger)
+        expect(trigger).toHaveAttribute('data-active', 'false')
+        expect(trigger).toHaveAttribute('aria-expanded', 'true')
+        const popover = (await screen.findByRole('grid')).closest('[data-slot=calendar]')! as HTMLElement
+        expect(within(popover).getByLabelText('Choose the Month')).toHaveValue('8')
+        expect(within(popover).getByLabelText('Choose the Year')).toHaveValue('2026')
     },
 }
 
-export const ActiveCalendarOpen: Story = {...CalendarOpen, args: {...CalendarOpen.args, active: true}}
+export const ActiveCalendarOpen: Story = {
+    args: {after: '2026-09-10', before: '2026-09-20', active: true},
+    play: async ({canvas, userEvent}) => {
+        const trigger = canvas.getByRole('button')
+        await userEvent.click(trigger)
+        expect(trigger).toHaveAttribute('data-active', 'true')
+        expect(trigger).toHaveAttribute('aria-expanded', 'true')
+        const popover = (await screen.findByRole('grid')).closest('[data-slot=calendar]')! as HTMLElement
+        expect(within(popover).getByLabelText('Choose the Month')).toHaveValue('8')
+    },
+}
 
+// empty range opens on lastDay's month (October), with lastDay selectable and lastDay + 1 disabled
 export const AnyDateCalendarOpen: Story = {
     play: async ({canvas, userEvent}) => {
         await userEvent.click(canvas.getByRole('button'))
-        await expect(await screen.findByRole('grid')).toBeInTheDocument()
+        const grid = await screen.findByRole('grid')
+        const calendar = grid.closest('[data-slot=calendar]')! as HTMLElement
+        expect(within(calendar).getByLabelText('Choose the Month')).toHaveValue('9')
+        expect(within(calendar).getByLabelText('Choose the Year')).toHaveValue('2026')
+        expect(within(grid).getByRole('button', {name: /October 15th, 2026/})).toBeEnabled()
+        expect(within(grid).getByRole('button', {name: /October 16th, 2026/})).toBeDisabled()
+    },
+}
+
+// picking two dates updates both the trigger label and hidden after/before inputs
+export const SelectRange: Story = {
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const trigger = canvas.getByRole('button')
+        await userEvent.click(trigger)
+        await screen.findByRole('grid')
+
+        await userEvent.click(within(screen.getByRole('grid')).getByRole('button', {name: /October 5th, 2026/}))
+        expect(trigger).toHaveTextContent('2026-10-05 to 2026-10-05')
+        expect(canvasElement.querySelector<HTMLInputElement>('input[name=after]')!.value).toBe('2026-10-05')
+        expect(canvasElement.querySelector<HTMLInputElement>('input[name=before]')!.value).toBe('2026-10-05')
+
+        await userEvent.click(within(screen.getByRole('grid')).getByRole('button', {name: /October 12th, 2026/}))
+        expect(trigger).toHaveTextContent('2026-10-05 to 2026-10-12')
+        expect(canvasElement.querySelector<HTMLInputElement>('input[name=after]')!.value).toBe('2026-10-05')
+        expect(canvasElement.querySelector<HTMLInputElement>('input[name=before]')!.value).toBe('2026-10-12')
     },
 }
 

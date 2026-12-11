@@ -1,9 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
-import {columnTexts} from '../../../.storybook/fit'
+import {columnTexts, expectPagersFit, progressIn} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import ValidatorsPage from './page'
-import {chainInfo} from '../../../../mock/fixtures.js'
+import {at, chainInfo, HEAD} from '../../../../mock/fixtures.js'
 import {running, session, sessions} from './page.stories.helpers'
 
 export default {title: 'Pages/Validators/Sessions', ...pageMeta(ValidatorsPage)}
@@ -20,20 +20,36 @@ export const One: StoryObj = {
     },
 }
 
-// a batch past the head the page renders at already closed the running session,
-// which still shows how far it had got at the head
-export const EndPastHead: StoryObj = {
-    ...sessions([running({endBlock: 1_000_019})]),
+// endBlock switches from progress bar to block link at head, and progress clamps at 100%
+export const SessionEndBoundaries: StoryObj = {
+    ...sessions([
+        session(16_669, {startBlock: HEAD, endBlock: null, timestamp: at(HEAD)}),
+        session(16_668, {startBlock: HEAD - 39, endBlock: HEAD + 1, timestamp: at(HEAD - 39)}),
+        session(16_667, {startBlock: HEAD - 59, endBlock: null, timestamp: at(HEAD - 59)}),
+        session(16_666, {startBlock: HEAD - 74, endBlock: null, timestamp: at(HEAD - 74)}),
+        session(16_665, {startBlock: HEAD - 59, endBlock: HEAD, timestamp: at(HEAD - 59)}),
+    ]),
     play: async ({canvasElement}) => {
-        await expect(columnTexts(canvasElement, 'Block End')).toEqual([expect.stringMatching(/41 \/ 60$/)])
+        await expect(columnTexts(canvasElement, 'Block End')).toEqual([
+            expect.stringMatching(/1 \/ 60$/),
+            expect.stringMatching(/40 \/ 60$/),
+            expect.stringMatching(/60 \/ 60$/),
+            expect.stringMatching(/75 \/ 60$/),
+            '#1,000,000',
+        ])
+        const bars = progressIn(canvasElement)
+        expect(bars).toHaveLength(4)
+        expect(bars[0]).toBeCloseTo(100 / 60, 2)
+        expect(bars[1]).toBeCloseTo(4000 / 60, 2)
+        expect(bars[2]).toBe(100)
+        expect(bars[3]).toBe(100)
     },
 }
 
-// mainnet around the first kicks, a heartbeat missed in 4875 and two in 4876,
-// each session kicking one validator as it ended
-export const Mainnet: StoryObj = {
+// mid-session equivocation awaiting session end alongside ended offline kicks and a clean session
+export const SessionOffences: StoryObj = {
     ...sessions([
-        running(),
+        running({equivocations: 1}),
         session(4_876, {timestamp: '2026-10-17T18:01:32.081Z', offline: 2, kicked: 1}),
         session(4_875, {timestamp: '2026-10-17T17:51:48.920Z', offline: 1, kicked: 1}),
         session(4_874, {timestamp: '2026-10-17T17:42:30.795Z'}),
@@ -41,17 +57,8 @@ export const Mainnet: StoryObj = {
     play: async ({canvasElement}) => {
         await expect(columnTexts(canvasElement, 'Block End')).toEqual([expect.stringMatching(/41 \/ 60$/), '#292,619', '#292,559', '#292,499'])
         await expect(columnTexts(canvasElement, /^Offline/)).toEqual(['0', '2', '1', '0'])
-        await expect(columnTexts(canvasElement, /^Equivocations/)).toEqual(['0', '0', '0', '0'])
+        await expect(columnTexts(canvasElement, /^Equivocations/)).toEqual(['1', '0', '0', '0'])
         await expect(columnTexts(canvasElement, /^Kicked/)).toEqual(['0', '1', '1', '0'])
-    },
-}
-
-// an equivocation is reported mid-session, the kick waits for the session to end
-export const EquivocationReported: StoryObj = {
-    ...sessions([running({equivocations: 1}), session(16_665)]),
-    play: async ({canvasElement}) => {
-        await expect(columnTexts(canvasElement, /^Equivocations/)).toEqual(['1', '0'])
-        await expect(columnTexts(canvasElement, /^Kicked/)).toEqual(['0', '0'])
     },
 }
 
@@ -76,4 +83,31 @@ const many = [running(), ...Array.from({length: 44}, (_, i) => session(16_665 - 
 
 export const Many = sessions(many)
 
+export const Page2: StoryObj = {
+    ...sessions(many, {page: '2'}),
+    play: async ({canvasElement}) => {
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-current="page"]')?.textContent).toBe('2')
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(20)
+    },
+}
+
 export const LastPage = sessions(many, {page: lastPage(many.length)})
+
+export const AtListCap: StoryObj = {
+    ...sessions(many.slice(0, 20), {}, {sessionsConnection: {totalCount: 10_000}}),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.queryByText('Latest 10,000')).toBeNull()
+        expect(canvasElement.querySelector('[data-slot=pagination] a[href*="page=500"]')).not.toBeNull()
+        expectPagersFit(canvasElement)
+    },
+}
+
+export const CappedAt10k: StoryObj = {
+    ...sessions([], {page: '999'}, {sessions: many.slice(0, 20), sessionsConnection: {totalCount: 10_001}}),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('Latest 10,000')).toBeVisible()
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-current="page"]')?.textContent).toBe('500')
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(20)
+        expectPagersFit(canvasElement)
+    },
+}

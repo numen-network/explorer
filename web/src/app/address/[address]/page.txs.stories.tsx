@@ -1,37 +1,127 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import {encodeFunctionData, parseAbi, toFunctionSelector} from 'viem'
-import {HEAD, rows} from '../../../../../mock/fixtures.js'
-import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, SELECTOR, token, units, word, WTMR} from '../../../../../mock/fixtures/evm.js'
+import {chainInfo, HEAD, rows} from '../../../../../mock/fixtures.js'
+import {bytecode, calldata, evmAddress, evmTx, exit, EXIT, REVERT, reviveTx, SELECTOR, token, UINT256_MAX, units, word, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {VAULT} from '../../../../../mock/fixtures/sourcify.js'
-import {columnTexts, expectShortHashes} from '../../../../.storybook/fit'
+import {fmtBalance, shortHash} from '@/lib/format'
+import {columnTexts, expectPagersFit, expectShortHashes, tabCount} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import {sourcifyByAddress} from '../../../../.storybook/sourcify'
 import EvmAddressPage from './page'
-import {addressPage, alice, bob, everyTx} from './page.stories.helpers'
+import {addressPage, alice, bob, contract, deploy, everyTx} from './page.stories.helpers'
 
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
 export default {title: 'Pages/EVM Address/Transactions', ...pageMeta(EvmAddressPage)}
 
-export const EoaEmpty = addressPage(alice)
+const activePage = (root: Element) => within(root.querySelector<HTMLElement>('[data-slot=pagination]')!).getByRole('link', {current: 'page'}).textContent
 
-export const EoaOne = addressPage(alice, {txs: [evmTx(999_990, 0, everyTx[0])]})
+export const EoaEmpty: StoryObj = {
+    ...addressPage(alice),
+    play: async ({canvas, canvasElement}) => {
+        expect(tabCount(canvasElement, 'txs')).toBe('0')
+        await expect(canvas.getByText('No transactions.')).toBeVisible()
+    },
+}
 
-export const EoaEveryCase = addressPage(alice, {txs: rows(everyTx.length, (h: number, i: number) => evmTx(h, 0, everyTx[i]))})
+export const EoaOne: StoryObj = {
+    ...addressPage(alice, {txs: [evmTx(999_990, 0, everyTx[0])]}),
+    play: async ({canvasElement}) => {
+        expect(tabCount(canvasElement, 'txs')).toBe('1')
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(1)
+        const pager = canvasElement.querySelector<HTMLElement>('[data-slot=pagination]')!
+        expect(within(pager).getByRole('link', {current: 'page'}).textContent).toBe('1')
+        expect(pager.querySelector('[aria-label="previous page"]')).toHaveAttribute('aria-disabled', 'true')
+        expect(pager.querySelector('[aria-label="next page"]')).toHaveAttribute('aria-disabled', 'true')
+        expectPagersFit(canvasElement)
+    },
+}
+
+const everyCaseTxs = [
+    ...rows(everyTx.length, (h: number, i: number) => evmTx(h, 0, everyTx[i])),
+    evmTx(HEAD - everyTx.length * 7, 0, {
+        from: alice,
+        to: null,
+        contractAddress: null,
+        input: bytecode(1_024),
+        gasLimit: '3000000',
+        gasUsed: '3000000',
+        ...exit(EXIT.reverted),
+    }),
+    reviveTx(HEAD - (everyTx.length + 1) * 7, 0, {
+        from: alice,
+        to: WTMR.id,
+        input: calldata(SELECTOR.transfer, bob, units(5, 1)),
+        dispatchError: REVERT.contractReverted,
+    }),
+]
+
+export const EoaEveryCase: StoryObj = {
+    ...addressPage(alice, {txs: everyCaseTxs}),
+    play: async ({canvasElement}) => {
+        const table = canvasElement.querySelector('table')!
+        const txLinks = [...table.querySelectorAll('a[href^="/tx/"]')]
+        expect(txLinks).toHaveLength(everyCaseTxs.length)
+        expectShortHashes(...txLinks.map(link => link.textContent!))
+        expect(columnTexts(table, 'Type')).toEqual([
+            'Legacy',
+            'EIP-1559',
+            'EIP-2930',
+            'EIP-1559',
+            'EIP-1559',
+            'EIP-1559',
+            'EIP-7702',
+            'EIP-1559',
+            'EIP-1559',
+            'EIP-1559',
+            'EIP-1559',
+        ])
+        expect(columnTexts(table, 'Result')).toEqual(['OK', 'OK', 'OK', 'OK', 'Revert', 'Error', 'Fatal', 'OK', 'OK', 'Revert', 'Revert'])
+        const froms = columnTexts(table, 'From')
+        const tos = columnTexts(table, 'To')
+        expect(froms[0]).toBe('self')
+        expect(tos[1]).toBe('self')
+        expect(tos[3]).toBe(`create → ${shortHash(evmAddress(40))}`)
+        expect(froms[7]).toBe('self')
+        expect(tos[7]).toBe('self')
+        expect(tos[9]).toBe('create')
+        expect(columnTexts(table, 'Value')[8]).toBe(fmtBalance(UINT256_MAX, chainInfo.decimals))
+        const bodyRows = [...table.querySelectorAll<HTMLElement>('tbody tr')]
+        expect(within(bodyRows[3]).getByRole('link', {name: shortHash(evmAddress(40))})).toHaveAttribute('href', `/address/${evmAddress(40)}`)
+        const toIndex = [...table.querySelectorAll('thead th')].findIndex(th => th.textContent === 'To')
+        expect(within(bodyRows[9].children[toIndex] as HTMLElement).queryByRole('link')).toBeNull()
+    },
+}
 
 const manyTxs = rows(63, (h: number, i: number) => evmTx(h, i % 3, i % 2 ? {from: bob, to: alice, value: units(i * 1.5, 18)} : {from: alice, to: evmAddress(2 + (i % 5)), value: units(i, 18)}))
 
-export const EoaMany = addressPage(alice, {txs: manyTxs})
+export const EoaMany: StoryObj = {
+    ...addressPage(alice, {txs: manyTxs}),
+    play: async ({canvasElement}) => {
+        expect(tabCount(canvasElement, 'txs')).toBe('63')
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(20)
+        expect(activePage(canvasElement)).toBe('1')
+        expectPagersFit(canvasElement)
+    },
+}
 
-export const EoaPage2 = addressPage(alice, {txs: manyTxs}, {page: '2'})
+export const EoaPage2: StoryObj = {
+    ...addressPage(alice, {txs: manyTxs}, {page: '2'}),
+    play: async ({canvasElement}) => {
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(20)
+        expect(activePage(canvasElement)).toBe('2')
+        expectPagersFit(canvasElement)
+    },
+}
 
-export const EoaLastPage = addressPage(alice, {txs: manyTxs}, {page: lastPage(manyTxs.length)})
-
-// each transaction hash shortens to 0x4…4
-export const EoaShortHashes: StoryObj = {
-    ...addressPage(alice, {txs: rows(3, (h: number, i: number) => evmTx(h, i, {from: alice, to: bob, value: units(i + 1, 18)}))}),
-    play: async ({canvasElement}) => expectShortHashes(...[...canvasElement.querySelectorAll('a[href^="/tx/"]')].map(link => link.textContent!)),
+export const EoaLastPage: StoryObj = {
+    ...addressPage(alice, {txs: manyTxs}, {page: lastPage(manyTxs.length)}),
+    play: async ({canvasElement}) => {
+        expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(3)
+        expect(activePage(canvasElement)).toBe('4')
+        expectPagersFit(canvasElement)
+    },
 }
 
 const vaultAddr = evmAddress(60)
@@ -77,5 +167,23 @@ export const MethodColumnEveryState: StoryObj = {
         ])
         await userEvent.hover(within(table).getByText('Transfer'))
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('Transfer NUMN')
+    },
+}
+
+// a verified contract's Transactions tab renders create -> self for its deployment and decodes incoming calls from its own ABI
+export const ContractTxs: StoryObj = {
+    ...addressPage(
+        contract,
+        {
+            created: [deploy],
+            txs: [evmTx(HEAD - 1, 0, {from: bob, to: contract, input: depositInput, ...exit(EXIT.returned)}), deploy],
+        },
+        {},
+        [sourcifyByAddress({[contract]: {body: VAULT}}), fourbyte()]
+    ),
+    play: async ({canvasElement}) => {
+        const table = canvasElement.querySelector('table')!
+        expect(columnTexts(table, 'Method')).toEqual(['deposit', 'Create Contract'])
+        expect(columnTexts(table, 'To')).toEqual(['self', 'create → self'])
     },
 }

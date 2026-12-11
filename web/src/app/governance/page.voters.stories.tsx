@@ -3,7 +3,7 @@ import {expect} from 'storybook/test'
 import data from '../../../../mock/data.js'
 import {acct, chainInfo, HEAD, identity, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {listed} from '../../../../mock/fixtures/governance.js'
-import {all, cardsFit, columnTexts} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import {fmtApprox} from '@/lib/format'
 import GovernancePage from './page'
@@ -150,6 +150,15 @@ const EVERY_CASE = [
         delegatedVoted: 2,
         lastVote: {index: 7, status: 'Approved'},
     }),
+    voter(PEOPLE[3], {
+        firstSeenBlock: 0,
+        maxVoted: numn(50_000),
+        directVotes: numn(50_000),
+        aye: 1,
+        directVoted: 0,
+        delegatedVoted: 0,
+        lastVote: {index: 3, status: 'TimedOut'},
+    }),
     voter(PEOPLE[2], {
         firstSeenBlock: HEAD,
         maxVoted: numn(0.001),
@@ -164,18 +173,26 @@ export const EveryCase: StoryObj = {
     ...votersTab(EVERY_CASE),
     play: all(cardsFit, async ({canvasElement}) => {
         const approx = (v: string) => fmtApprox(v, chainInfo.decimals, chainInfo.symbol)
-        expect(columnTexts(canvasElement, 'Last Vote')).toEqual(['#41', '#7', '#7', '#9'])
+        expect(columnTexts(canvasElement, 'Last Vote')).toEqual(['#41', '#7', '#7', '#3', '#9'])
         expect(columnTexts(canvasElement, 'Vote Counts')).toEqual([
             'Total 47·Aye 34·Nay 10·Split 2·Abstain 1',
             'Total 15·Aye 12·Nay 3·Abstain 0',
             'Total 2·Aye 2·Nay 0·Abstain 0',
+            'Total 1·Aye 1·Nay 0·Abstain 0',
             'Total 1·Aye 0·Nay 0·Abstain 1',
         ])
-        expect(columnTexts(canvasElement, 'Participation (180d)')).toEqual(['83.33%', '100.00%', '33.33%', '—'])
+        expect(columnTexts(canvasElement, 'Participation (180d)')).toEqual(['83.33%', '100.00%', '33.33%', '0.00%', '—'])
         expect(columnTexts(canvasElement, 'Direct Votes')).toEqual(EVERY_CASE.map(v => approx(v.directVotes)))
         expect(columnTexts(canvasElement, 'Received Votes')).toEqual(EVERY_CASE.map(v => approx(v.account.delegate?.maxTrackVotes ?? '0')))
         expect(columnTexts(canvasElement, 'Delegated Votes')).toEqual(EVERY_CASE.map(v => approx(v.account.delegator?.maxTrackVotes ?? '0')))
     }),
 }
 
-export const Many = votersTab(Array.from({length: 40}, (_, i) => voter(acct(100 + i, identity(`Voter ${i}`)), {directVotes: numn((40 - i) * 1000)})))
+export const Many: StoryObj = {
+    ...votersTab(Array.from({length: 40}, (_, i) => voter(acct(100 + i, identity(`Voter ${i}`)), {directVotes: numn((40 - i) * 1000)}))),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(canvasElement.querySelectorAll('[data-slot=table-body] tr')).toHaveLength(20)
+        expect(canvasElement.querySelector('[data-slot=pagination] a[aria-label$="page 2"]')).toHaveAttribute('href', '/governance?tab=voters&page=2&size=20')
+    }),
+}

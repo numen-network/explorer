@@ -1,8 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import * as echarts from 'echarts'
 import {expect, screen, waitFor, within} from 'storybook/test'
-import {at, HEAD} from '../../../../../mock/fixtures.js'
+import {at, chainInfo, HEAD} from '../../../../../mock/fixtures.js'
 import {contractCallerDayRows, contractDayRows, contractMethodDayRows, evmAddress} from '../../../../../mock/fixtures/evm.js'
+import {fmtBalance} from '@/lib/format'
 import {all, axesLegible, categoriesIn, expectPagersFit, lastTooltipLines, lonePointsPainted, plotLefts, tabPanel, tooltipsInView} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
 import {pageMeta} from '../../../../.storybook/page'
@@ -69,7 +70,7 @@ const chartViews = (root: HTMLElement) => within(within(root).getByRole('navigat
 
 export const ContractCalling: StoryObj = {
     ...analyzed(),
-    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
+    play: all(axesLegible, tooltipsInView, async ({canvasElement, userEvent}) => {
         expectPagersFit(canvasElement)
         expect(chartViews(canvasElement).map(l => [l.textContent, l.dataset.active])).toEqual([
             ['Contract Calling', 'true'],
@@ -97,15 +98,25 @@ export const ContractCalling: StoryObj = {
         expect(summary).not.toBeNull()
         const expectedCalls = DAYS.reduce((n, r) => n + r.calls, 0).toLocaleString('en-US')
         const expectedFailed = DAYS.reduce((n, r) => n + r.failedCalls, 0).toLocaleString('en-US')
+        const totalFees = DAYS.reduce((n, r) => n + BigInt(r.fees), 0n)
         expect(within(summary).getByText(expectedCalls)).toBeVisible()
         expect(within(summary).getByText(`${expectedFailed} failed`)).toBeVisible()
         expect(within(summary).getByText(String(DAYS.length))).toBeVisible()
+
+        // truncated SummaryAmount shows ≈ and reveals exact fees on hover
+        const feesCell = within(summary).getByText('Fees').nextElementSibling as HTMLElement
+        expect(feesCell.textContent).toContain('≈')
+        const feesTrigger = feesCell.firstElementChild as HTMLElement
+        await userEvent.hover(feesTrigger)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(fmtBalance(totalFees, chainInfo.decimals, chainInfo.symbol))
+        await userEvent.unhover(feesTrigger)
 
         await noteAligned(canvasElement, 'summed over each UTC day · calling accounts are distinct per day')
         const [tipLines] = lastTooltipLines(panel)
         expect(tipLines[0]).toBe(`${DAYS.at(-1)!.day} (UTC)`)
         expect(tipLines.some(l => l.includes('Calls'))).toBe(true)
         expect(tipLines.some(l => l.includes('Calling Accounts'))).toBe(true)
+        expect(tipLines.some(l => l.includes('Failed'))).toBe(true)
 
         const details = canvasElement.querySelector<HTMLElement>('[data-slot="contract-calling-details"]')!
         expect(details).not.toBeNull()
@@ -149,15 +160,70 @@ export const UnknownView: StoryObj = {
     },
 }
 
-// a single indexed active day paints both the bar and the lone line point cleanly
+// a single active day with zero failures, exact fees, and a self-caller paints the lone line point and omits failed suffixes
 export const OneDay: StoryObj = {
     ...analyzed({
-        contractDays: DAYS.slice(-1),
-        contractCallerDays: CALLERS.filter(c => c.day === DAYS.at(-1)!.day),
+        contractDays: [{...DAYS.at(-1)!, calls: 120, failedCalls: 0, callers: 2, gasUsed: '2500000', fees: '2500000000000000000'}],
+        contractCallerDays: [
+            {day: DAYS.at(-1)!.day, caller: contract, calls: 80},
+            {day: DAYS.at(-1)!.day, caller: evmAddress(201), calls: 40},
+        ],
     }),
     play: async ({canvasElement}) => {
-        await lonePointsPainted({canvasElement: analysisPanel(canvasElement)})
+        const panel = analysisPanel(canvasElement)
+        await lonePointsPainted({canvasElement: panel})
+
+        const summary = canvasElement.querySelector<HTMLElement>('[data-slot="contract-analysis-summary"]')!
+        expect(within(summary).getByText('120')).toBeVisible()
+        expect(within(summary).queryByText(/failed/)).toBeNull()
+        const feesCell = within(summary).getByText('Fees').nextElementSibling as HTMLElement
+        expect(feesCell.textContent).toBe('2.5 NUMN')
+        expect(feesCell.textContent).not.toContain('≈')
+
+        const [tipLines] = lastTooltipLines(panel)
+        expect(tipLines.some(l => l.includes('Failed'))).toBe(false)
+
+        const details = canvasElement.querySelector<HTMLElement>('[data-slot="contract-calling-details"]')!
+        const bodyRows = [...details.querySelectorAll('tbody tr')] as HTMLElement[]
+        expect(bodyRows).toHaveLength(2)
+        expect(within(bodyRows[0]).getByText('self')).toHaveClass('text-dim')
+        expect(within(bodyRows[0]).queryByRole('link')).toBeNull()
+        expect(within(bodyRows[1]).getByRole('link')).toHaveAttribute('href', `/address/${evmAddress(201)}`)
     },
+}
+
+// custom non-empty date range filters chart/summary and propagates range and day params across switchers
+export const CustomDateRange: StoryObj = {
+    ...analyzed({}, {after: DAYS[5].day, before: DAYS[15].day, day: DAYS[10].day}),
+    play: all(axesLegible, tooltipsInView, async ({canvasElement}) => {
+        const panel = analysisPanel(canvasElement)
+        const [days] = categoriesIn(panel)
+        expect(days[0]).toBe(DAYS[5].day)
+        expect(days.at(-1)).toBe(DAYS[15].day)
+
+        const inRange = DAYS.filter(d => d.day >= DAYS[5].day && d.day <= DAYS[15].day)
+        const expectedCalls = inRange.reduce((n, r) => n + r.calls, 0).toLocaleString('en-US')
+        const summary = canvasElement.querySelector<HTMLElement>('[data-slot="contract-analysis-summary"]')!
+        expect(within(summary).getByText(expectedCalls)).toBeVisible()
+
+        const rangeBtn = within(panel).getByRole('button', {name: `${DAYS[5].day} to ${DAYS[15].day}`})
+        expect(rangeBtn).toHaveAttribute('data-active', 'true')
+
+        const gasLink = chartViews(canvasElement).find(l => l.textContent === 'Gas Used')!
+        const gasParams = new URL(gasLink.getAttribute('href')!, 'http://x').searchParams
+        expect(gasParams.get('after')).toBe(DAYS[5].day)
+        expect(gasParams.get('before')).toBe(DAYS[15].day)
+        expect(gasParams.get('chart')).toBe('gas')
+
+        const rangeLinks = within(within(panel).getByRole('navigation', {name: 'Range'})).getAllByRole('link')
+        expect(rangeLinks.length).toBeGreaterThan(0)
+        for (const link of rangeLinks) {
+            expect(new URL(link.getAttribute('href')!, 'http://x').searchParams.get('day')).toBe(DAYS[10].day)
+        }
+
+        const details = canvasElement.querySelector<HTMLElement>('[data-slot="contract-calling-details"]')!
+        expect(within(details).getByRole('button', {name: 'Select UTC day'})).toHaveTextContent(DAYS[10].day)
+    }),
 }
 
 // no activity inside 30D with prior history renders a zero series and falls back Details to the latest active day
@@ -250,5 +316,32 @@ export const QuietDayDetails: StoryObj = {
         expect(within(details).getByText('No Data')).toBeVisible()
         expect(within(details).queryByRole('navigation', {name: 'pagination'})).toBeNull()
         expect(analysisChartEl(canvasElement)).not.toBeNull()
+    },
+}
+
+// a ?day= past the latest indexed UTC day clamps back to headDay
+export const FutureDayClamped: StoryObj = {
+    ...analyzed({}, {day: '2099-12-31'}),
+    play: async ({canvasElement}) => {
+        const details = canvasElement.querySelector<HTMLElement>('[data-slot="contract-calling-details"]')!
+        expect(within(details).getByRole('button', {name: 'Select UTC day'})).toHaveTextContent(DAYS.at(-1)!.day)
+        expect(details.querySelectorAll('tbody tr').length).toBeGreaterThan(0)
+    },
+}
+
+// a malformed ?day= value falls back to the latest active day
+export const MalformedDayFallback: StoryObj = {
+    ...analyzed(
+        {
+            contractDays: [],
+            priorContractDay: {...DAYS[0], day: '2026-01-15'},
+            contractCallerDays: [{day: '2026-01-15', caller: evmAddress(201), calls: 12}],
+        },
+        {r: '30', day: 'not-a-day'}
+    ),
+    play: async ({canvasElement}) => {
+        const details = canvasElement.querySelector<HTMLElement>('[data-slot="contract-calling-details"]')!
+        expect(within(details).getByRole('button', {name: 'Select UTC day'})).toHaveTextContent('2026-01-15')
+        expect(details.querySelectorAll('tbody tr')).toHaveLength(1)
     },
 }

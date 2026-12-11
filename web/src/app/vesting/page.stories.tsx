@@ -2,8 +2,9 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, userEvent, within} from 'storybook/test'
 import {shortAddr} from '@/components/AddressText'
 import {ss58Encode} from '@/lib/ss58'
-import {acct, chainInfo, HEAD, numn, paged, person} from '../../../../mock/fixtures.js'
-import {all, cardsFit, columnTexts, expectPagersFit} from '../../../.storybook/fit'
+import {MAX_U128, PLANCK} from '../../../../mock/fixtures/accounts.js'
+import {acct, chainInfo, HEAD, identity, numn, paged, PEOPLE, person} from '../../../../mock/fixtures.js'
+import {all, cardsFit, columnTexts, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta, pageStory} from '../../../.storybook/page'
 import VestingPage from './page'
 
@@ -33,11 +34,11 @@ const sched = (locked: number, perBlock: number, startingBlock: number): MockSch
 
 const vestingAccount = (
     acc: {id: string; identityDisplay?: string | null; identityJson?: unknown},
-    vestingLocked: number,
+    vestingLocked: number | string,
     schedules: MockSchedule[]
 ): MockVestingAccount => ({
     ...acc,
-    vestingLocked: numn(vestingLocked),
+    vestingLocked: typeof vestingLocked === 'string' ? vestingLocked : numn(vestingLocked),
     vestingJson: schedules,
 })
 
@@ -55,6 +56,19 @@ const EVERY_STATE: MockVestingAccount[] = [
     vestingAccount(ANON_MULTI, 700_000, [sched(120_000, 0.5, HEAD + 10_000), PARTIAL, sched(50_000, 0.25, HEAD - 200_000)]),
     // already caught up with vest(): 400,000 in lock, 400,000 still vesting -> 0 unlockable
     vestingAccount(person(1), 400_000, [PARTIAL]),
+]
+
+const EXTREME_AND_EDGE: MockVestingAccount[] = [
+    // u128 max with non-divisible perBlock (1,000 full blocks + 455 planck remainder -> 1,001 blocks)
+    vestingAccount(PEOPLE[7], MAX_U128, [{locked: MAX_U128, perBlock: String(BigInt(MAX_U128) / 1_000n), startingBlock: HEAD - 500}]),
+    // inexact truncated amount + ceiling division (12,345.678 / 3 = 4,115.226 -> 4,116 blocks)
+    vestingAccount(person(0), 12_345.678, [sched(12_345.678, 3, HEAD - 100)]),
+    // 100% vested schedule still in lock (stillVesting = 0)
+    vestingAccount(person(1), 5_000, [sched(5_000, 1, HEAD - 10_000)]),
+    // future-only schedule (start > HEAD -> unlockable = 0)
+    vestingAccount(bare(231), 2_000, [sched(2_000, 1, HEAD + 5_000)]),
+    // single planck in lock
+    vestingAccount(bare(232), PLANCK, [{locked: PLANCK, perBlock: PLANCK, startingBlock: HEAD + 10}]),
 ]
 
 const matchAccount = (row: MockVestingAccount, where?: Record<string, unknown>): boolean => {
@@ -107,6 +121,14 @@ const MANY_VESTING: MockVestingAccount[] = Array.from({length: 45}, (_, i) =>
     vestingAccount(bare(300 + i), (50 - i) * 10_000, [sched((50 - i) * 10_000, 0.5, HEAD - 10_000)])
 )
 
+const AURORA_VESTING: MockVestingAccount[] = [
+    ...Array.from({length: 22}, (_, i) =>
+        vestingAccount(acct(400 + i, identity(`Aurora ${String(i + 1).padStart(2, '0')}`)), (25 - i) * 10_000, [sched((25 - i) * 10_000, 0.5, HEAD - 10_000)])
+    ),
+    EVERY_STATE[0],
+    EVERY_STATE[2],
+]
+
 export const Empty: StoryObj = {
     ...vestingStory([]),
     play: async ({canvas}) => {
@@ -150,11 +172,30 @@ export const EveryState: StoryObj = {
     }),
 }
 
-export const SortedAscending: StoryObj = {
-    ...vestingStory(EVERY_STATE, {order: 'asc'}),
+export const ExtremeAndEdgeStates: StoryObj = {
+    ...vestingStory(EXTREME_AND_EDGE),
     play: all(cardsFit, async ({canvas, canvasElement}) => {
-        expect(columnTexts(canvasElement, 'In lock')).toEqual(['400K NUMN', '700K NUMN', '1M NUMN'])
+        expectPagersFit(canvasElement)
+        expect(columnTexts(canvasElement, 'In lock')).toEqual(['≈340.28E NUMN', '≈12.34K NUMN', '5,000 NUMN', '2,000 NUMN', '≈0 NUMN'])
+        expect(columnTexts(canvasElement, 'Total')).toEqual(['≈340.28E NUMN', '≈12.34K NUMN', '5,000 NUMN', '2,000 NUMN', '≈0 NUMN'])
+        expect(columnTexts(canvasElement, 'Unlockable *')).toEqual(['≈170.14E NUMN', '300 NUMN', '5,000 NUMN', '0 NUMN', '0 NUMN'])
+        expect(columnTexts(canvasElement, 'Still vesting *')).toEqual(['≈170.14E NUMN', '≈12.04K NUMN', '0 NUMN', '2,000 NUMN', '≈0 NUMN'])
+
+        await userEvent.click((await canvas.findAllByRole('button', {name: 'expand'}))[1])
+        const nested = canvasElement.querySelector('tbody table') as HTMLElement
+        expect(columnTexts(nested, 'Starting block')).toEqual(['#999,900'])
+        expect(columnTexts(nested, 'Fully vested at')).toEqual(['#1,004,016'])
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+    }),
+}
+
+export const SortedAscending: StoryObj = {
+    ...vestingStory(MANY_VESTING, {order: 'asc'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(columnTexts(canvasElement, 'In lock').slice(0, 3)).toEqual(['60K NUMN', '70K NUMN', '80K NUMN'])
         expect(canvas.getByRole('link', {name: 'In lock'})).toHaveAttribute('href', '/vesting')
+        expect(within(canvasElement).getByRole('link', {name: /page 2$/})).toHaveAttribute('href', '/vesting?order=asc&page=2&size=20')
     }),
 }
 
@@ -167,17 +208,36 @@ export const ExpandedSchedules: StoryObj = {
         expect(canvas.getByRole('link', {name: /View vesting tab/})).toHaveAttribute('href', `/account/${addr}?tab=vesting`)
         const nested = canvasElement.querySelector('tbody table') as HTMLElement
         expect(columnTexts(nested, 'Total')).toEqual(['120K NUMN', '1M NUMN', '50K NUMN'])
+        expect(columnTexts(nested, 'Per block')).toEqual(['0.5 NUMN', '1 NUMN', '0.25 NUMN'])
+        expect(columnTexts(nested, 'Starting block')).toEqual(['#1,010,000', '#400,000', '#800,000'])
+        expect(columnTexts(nested, 'Fully vested at')).toEqual(['#1,250,000', '#1,400,000', '#1,000,000'])
         expect(columnTexts(nested, 'Still vesting *')).toEqual(['120K NUMN', '400K NUMN', '0 NUMN'])
         expect(columnTexts(nested, 'Unlockable *')).toEqual(['0 NUMN', '144K NUMN', '36K NUMN'])
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
     },
 }
 
 export const SearchAccount: StoryObj = {
-    ...vestingStory(EVERY_STATE, {q: person(1).identityDisplay!}),
-    play: async ({canvas, canvasElement}) => {
-        expect(canvas.getByPlaceholderText('Search by identity name or address')).toHaveValue(person(1).identityDisplay!)
-        expect(columnTexts(canvasElement, 'Account')).toEqual([person(1).identityDisplay])
-    },
+    ...vestingStory(AURORA_VESTING, {q: 'Aurora'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(canvas.getByPlaceholderText('Search by identity name or address')).toHaveValue('Aurora')
+        expect(columnTexts(canvasElement, 'Account')).toHaveLength(20)
+        expect(canvas.queryByText(person(0).identityDisplay!)).toBeNull()
+        expect(canvas.getByRole('link', {name: 'In lock'})).toHaveAttribute('href', '/vesting?q=Aurora&order=asc')
+        expect(within(canvasElement).getByRole('link', {name: /page 2$/})).toHaveAttribute('href', '/vesting?q=Aurora&page=2&size=20')
+    }),
+}
+
+export const SearchSortedAscending: StoryObj = {
+    ...vestingStory(AURORA_VESTING, {q: 'Aurora', order: 'asc'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(canvas.getByPlaceholderText('Search by identity name or address')).toHaveValue('Aurora')
+        expect(columnTexts(canvasElement, 'In lock').slice(0, 2)).toEqual(['40K NUMN', '50K NUMN'])
+        expect(canvas.getByRole('link', {name: 'In lock'})).toHaveAttribute('href', '/vesting?q=Aurora')
+        expect(within(canvasElement).getByRole('link', {name: /page 2$/})).toHaveAttribute('href', '/vesting?q=Aurora&order=asc&page=2&size=20')
+    }),
 }
 
 export const SearchAddress: StoryObj = {
@@ -191,6 +251,8 @@ export const NoMatch: StoryObj = {
     ...vestingStory(EVERY_STATE, {q: 'nobody-matches-this'}),
     play: async ({canvas}) => {
         expect(canvas.getByText('No matching vesting accounts.')).toBeInTheDocument()
+        await expect(canvas.getByPlaceholderText('Search by identity name or address')).toBeVisible()
+        expect(canvas.getByPlaceholderText('Search by identity name or address')).toHaveValue('nobody-matches-this')
         expect(canvas.queryByText('* computed from on-chain data, not raw on-chain data')).not.toBeInTheDocument()
     },
 }

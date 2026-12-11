@@ -38,33 +38,52 @@ const when = (
     </span>
 )
 
-export const ThreeFacts: Story = {
+export const FactCounts: Story = {
     render: () => (
-        <DotRow className="text-xs">
-            {who}
-            {track}
-            {when}
-        </DotRow>
-    ),
-}
-
-export const OneFact: Story = {
-    render: () => <DotRow className="text-xs">{who}</DotRow>,
-    play: async ({canvasElement}) => expectDotsBetweenFacts(canvasElement),
-}
-
-export const MissingFactsLeaveNoDot: Story = {
-    render: () => (
-        <DotRow className="text-xs">
-            {who}
-            {null}
-            {false}
-            {when}
-        </DotRow>
+        <div className="divide-y">
+            <div className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[120px_minmax(0,1fr)]" data-case="three">
+                <span className="text-xs text-muted-foreground">three facts</span>
+                <div className="min-w-0">
+                    <DotRow className="text-xs">
+                        {who}
+                        {track}
+                        {when}
+                    </DotRow>
+                </div>
+            </div>
+            <div className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[120px_minmax(0,1fr)]" data-case="one">
+                <span className="text-xs text-muted-foreground">one fact</span>
+                <div className="min-w-0">
+                    <DotRow className="text-xs">{who}</DotRow>
+                </div>
+            </div>
+            <div className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[120px_minmax(0,1fr)]" data-case="missing">
+                <span className="text-xs text-muted-foreground">falsy skipped</span>
+                <div className="min-w-0">
+                    <DotRow className="text-xs">
+                        {who}
+                        {null}
+                        {false}
+                        {when}
+                    </DotRow>
+                </div>
+            </div>
+            <div className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[120px_minmax(0,1fr)]" data-case="zero">
+                <span className="text-xs text-muted-foreground">zero facts</span>
+                <div className="min-w-0">
+                    <DotRow className="text-xs">
+                        {null}
+                        {false}
+                    </DotRow>
+                </div>
+            </div>
+        </div>
     ),
     play: async ({canvasElement}) => {
-        await expect(canvasElement.querySelector('[data-slot=dot-row]')!.children).toHaveLength(2)
+        const rows = [...canvasElement.querySelectorAll('[data-slot=dot-row]')]
+        expect(rows.map(r => r.children.length)).toEqual([3, 1, 2, 0])
         expectDotsBetweenFacts(canvasElement)
+        expectFits(canvasElement.querySelector('[data-slot=card]')!)
     },
 }
 
@@ -106,6 +125,33 @@ export const LongFactWrapsUnderItsDot: Story = {
         expectDotsBetweenFacts(canvasElement)
         expectTimesFit(canvasElement)
         expectFits(canvasElement.querySelector('.max-w-56')!)
+    },
+}
+
+// end-aligned facts on one line show the separator dot between them and clip the rightmost trailing dot
+export const EndAlignedSingleLine: Story = {
+    render: () => (
+        <div className="text-right text-xs">
+            <DotRow align="end">
+                <span>#12,500,000</span>
+                <span>in 3y 7mo</span>
+            </DotRow>
+        </div>
+    ),
+    play: async ({canvas, canvasElement}) => {
+        const row = canvasElement.querySelector('[data-slot=dot-row]')!
+        const [first, second] = [...row.children]
+        expect(Math.abs(second.getBoundingClientRect().top - first.getBoundingClientRect().top)).toBeLessThan(2)
+        const box = row.getBoundingClientRect()
+        const shown = (dot: Element) => {
+            const r = dot.getBoundingClientRect()
+            return r.left >= box.left && r.right <= box.right
+        }
+        expect(shown(first.firstElementChild!)).toBe(true)
+        expect(shown(second.firstElementChild!)).toBe(false)
+        expect(canvas.getByText('#12,500,000')).toBeVisible()
+        expectNoHangingDots(canvasElement)
+        expectFits(canvasElement.querySelector('[data-slot=card]')!)
     },
 }
 

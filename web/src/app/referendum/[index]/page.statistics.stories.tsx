@@ -4,7 +4,7 @@ import {standard} from '../../../../../mock/fixtures/governance.js'
 import {axisTexts, barWidthsIn, expectFits, expectLegibleAxes, stacksIn, tabPanel} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ReferendumPage from './page'
-import {story, curatedCase, cast, withPlay, deciding, single, singleVote, everyAction, convictionVotes, manyVotes, many, delegatedVotes, delegatedRef, fewAndMany, extremeAmounts} from './page.stories.helpers'
+import {story, curatedCase, cast, withPlay, deciding, single, singleVote, everyAction, convictionVotes, manyVotes, many, anons, delegators, delegatedVotes, delegatedRef, fewAndMany, extremeAmounts} from './page.stories.helpers'
 
 export default {title: 'Pages/Referendum/Statistics', ...pageMeta(ReferendumPage)}
 
@@ -116,12 +116,37 @@ export const Many = withPlay(cast(many, manyVotes, 'statistics'), async ({canvas
     for (const stack of [ways, levels, ranges]) await expect(stack.totals.reduce((n, t) => n + Number(t), 0)).toBe(312)
 })
 
-// sixteen delegators behind two of three aye voters
-export const Delegated = withPlay(cast(delegatedRef, delegatedVotes, 'statistics', {}, fewAndMany), async ({canvasElement}) => {
-    const {totals, ways} = await statistics(canvasElement)
-    await expect(totals[0]).toEqual(['Accounts', '19'])
-    await expect(ways).toEqual({labels: WAYS, series: {Aye: [16, 3], Nay: [0, 0], Abstain: [0, 0]}, totals: ['16', '3']})
-})
+const nayDelegatedVote = {...standard(PEOPLE[4], false, 'Locked2x', numn(300_000)), block: 965_000}
+const nayDelegators = delegators(PEOPLE[4], anons(90, 2))
+
+// delegators inherit the side of the standard vote they ride, aye and nay alike
+export const Delegated = withPlay(
+    cast(delegatedRef, [...delegatedVotes, nayDelegatedVote], 'statistics', {}, [...fewAndMany, ...nayDelegators]),
+    async ({canvasElement}) => {
+        const {totals, ways} = await statistics(canvasElement)
+        await expect(totals[0]).toEqual(['Accounts', '22'])
+        await expect(ways).toEqual({labels: WAYS, series: {Aye: [16, 3], Nay: [2, 1], Abstain: [0, 0]}, totals: ['18', '4']})
+    }
+)
+
+const NUMN = 10n ** 18n
+
+// exact VOTE_JOINTS boundaries (10K, 500K, 1M, 5M) stay in the lower bucket while +1 planck enters the next
+export const VoteRangeBoundaries = withPlay(
+    cast(
+        deciding(26, 'Votes landing on exact range thresholds and one planck past them'),
+        [10_000n * NUMN, 10_000n * NUMN + 1n, 500_000n * NUMN, 500_000n * NUMN + 1n, 1_000_000n * NUMN, 1_000_000n * NUMN + 1n, 5_000_000n * NUMN, 5_000_000n * NUMN + 1n].map(
+            (amount, i) => ({...standard(PEOPLE[i], i % 2 === 0, 'Locked1x', String(amount)), block: 952_000 + i * 1_000})
+        ),
+        'statistics'
+    ),
+    async ({canvasElement}) => {
+        const {totals, ranges, rangeShares} = await statistics(canvasElement)
+        await expect(totals[0]).toEqual(['Accounts', '8'])
+        await expect(ranges.totals).toEqual(['1', '2', '2', '2', '1'])
+        await expect(rangeShares).toEqual(shares(RANGES, ['12.50%', '25.00%', '25.00%', '25.00%', '12.50%']))
+    }
+)
 
 // votes of nothing still count as accounts and sit in the lowest range
 export const ZeroBalance = withPlay(
@@ -145,8 +170,32 @@ export const ZeroBalance = withPlay(
     }
 )
 
+// every ballot carries zero capital and zero votes
+export const AllZeroBalances = withPlay(
+    cast(
+        deciding(27, 'Every vote carries zero capital and zero votes'),
+        [
+            {...standard(PEOPLE[0], true, 'Locked1x', '0'), block: 952_000},
+            {...standard(PEOPLE[1], false, 'None', '0'), block: 953_000},
+        ],
+        'statistics'
+    ),
+    async ({canvasElement}) => {
+        const {totals, capital, votes, ranges} = await statistics(canvasElement)
+        await expect(totals).toEqual([
+            ['Accounts', '2'],
+            ['Capital', '0 NUMN'],
+            ['Votes', '0 NUMN'],
+        ])
+        await expect(capital).toEqual(['0', '0'])
+        await expect(votes).toEqual(['0', '0'])
+        await expect(ranges.totals).toEqual(['2', '0', '0', '0', '0'])
+        expectLegibleAxes(tabPanel(canvasElement, 'Referendum'))
+    }
+)
+
 // 52M of aye against ten planck of nay, the tab fits every width
-export const ExtremeAmounts = withPlay(extremeAmounts('statistics'), async ({canvas, canvasElement}) => {
+export const ExtremeAmounts = withPlay(extremeAmounts('statistics'), async ({canvasElement}) => {
     const {totals, ranges} = await statistics(canvasElement)
     await expect(totals).toEqual([
         ['Accounts', '2'],

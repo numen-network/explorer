@@ -3,7 +3,7 @@ import {expect, waitFor, within} from 'storybook/test'
 import {chartBySlug, chartCsv, chartView, shiftDay} from '@/lib/charts'
 import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
-import {categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, tooltipsInView} from '../../../../.storybook/fit'
+import {axisTexts, categoriesIn, columnTexts, expectLegibleAxes, expectPagersFit, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import ChartPage from './page'
 import {chart, checked, dailyMock, expectKpisFit, FIRST, kpiRows, NONE, type Day, type Play} from './page.stories.helpers'
@@ -150,6 +150,12 @@ export const TableAndCsvPrecision = lockedShareStory(precisionDays, async ({canv
         ].join('\r\n')
     )
     await waitFor(() => expectLegibleAxes(canvasElement))
+    expect(lastTooltipLines(canvasElement)[0]).toEqual([
+        '2026-12-03 (UTC)',
+        'Locked Share 25.00%',
+        'Locked & Reserved≈25K NUMN',
+        'Active Issuance100K NUMN',
+    ])
 })
 
 // Of Total Issuance basis + weekly granularity: total = active (100K) + inactive (400K) = 500K,
@@ -184,6 +190,70 @@ export const OfTotalIssuanceWeekly = lockedShareStory(
             ].join('\r\n')
         )
         await waitFor(() => expectLegibleAxes(canvasElement))
+        expect(lastTooltipLines(canvasElement)[0]).toEqual([
+            '2026-Week49',
+            '(2026-11-30~2026-12-06 UTC)',
+            'Locked Share 15.00%',
+            'Locked & Reserved75K NUMN',
+            'Total Issuance500K NUMN',
+        ])
     },
     {by: 'total', g: 'week'}
 )
+
+// covers Active Issuance = 0n (table '—', empty CSV cell, Yesterday/30d KPI '—'), short-history 90d/365d '—', and 1-planck drop '<−0.01 pp'
+const zeroActiveDays = buildDays(32, back => {
+    if (back === 31 || back === 1) return lockShareDay('0', '0')
+    if (back === 3) return lockShareDay(String(BigInt(numn(25_000)) + 1n), numn(100_000))
+    return lockShareDay(numn(25_000), numn(100_000))
+})
+
+export const ZeroActiveAndShortHistory = lockedShareStory(zeroActiveDays, async ({canvasElement}) => {
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '—', '—'],
+        ['30d', '—', '—'],
+        ['90d', '—', '—'],
+        ['365d', '—', '—'],
+    ])
+    expectKpisFit(canvasElement)
+    expect(columnTexts(canvasElement, 'Date (UTC)').slice(0, 4)).toEqual(['2026-12-03', '2026-12-02', '2026-12-01', '2026-11-30'])
+    expect(columnTexts(canvasElement, 'Locked Share (%)').slice(0, 4)).toEqual(['25.00%', '—', '25.00%', '25.00%'])
+    expect(columnTexts(canvasElement, 'Locked & Reserved (NUMN)').slice(0, 4)).toEqual([
+        '25,000',
+        '0',
+        '25,000',
+        '25,000.000000000000000001',
+    ])
+    expect(columnTexts(canvasElement, 'Active Issuance (NUMN)').slice(0, 4)).toEqual(['100,000', '0', '100,000', '100,000'])
+    expect(columnTexts(canvasElement, 'Change').slice(0, 4)).toEqual(['—', '—', '<−0.01 pp', '<+0.01 pp'])
+    const def = chartView(chartBySlug('locked-share')!, 'active').def
+    expect(chartCsv(def, zeroActiveDays.slice(-4).reverse(), zeroActiveDays.slice(-5, -4), 18, 'NUMN')).toBe(
+        [
+            'Date (UTC),Locked Share (%),Locked & Reserved (NUMN),Active Issuance (NUMN),Change',
+            '2026-12-03,25.00%,25000,100000,',
+            '2026-12-02,,0,0,',
+            '2026-12-01,25.00%,25000,100000,<-0.01 pp',
+            '2026-11-30,25.00%,25000.000000000000000001,100000,<+0.01 pp',
+            '',
+        ].join('\r\n')
+    )
+    await waitFor(() => expectLegibleAxes(canvasElement))
+})
+
+// flat 100% locked share verifies percentAxis upper clamping at 100% and short-history (<30d) KPI fallbacks
+const flatFullDays = buildDays(4, () => lockShareDay(numn(100_000), numn(100_000)))
+
+export const FlatFullLocked = lockedShareStory(flatFullDays, async ({canvasElement}) => {
+    expect(kpiRows(canvasElement)).toEqual([
+        ['Yesterday', '100.00%', '0.00 pp'],
+        ['30d', '—', '—'],
+        ['90d', '—', '—'],
+        ['365d', '—', '—'],
+    ])
+    expectKpisFit(canvasElement)
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    const pctTicks = axisTexts(canvasElement)[0].find(labels => labels.length > 0 && labels.every(t => t.endsWith('%')))
+    expect(pctTicks).toBeDefined()
+    expect(pctTicks).toContain('100%')
+    expect(pctTicks!.every(t => parseFloat(t) >= 0 && parseFloat(t) <= 100)).toBe(true)
+})

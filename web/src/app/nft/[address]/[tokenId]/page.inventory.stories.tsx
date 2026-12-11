@@ -10,6 +10,7 @@ import {badgeLong, badges, nftItemPage, stone42, stones} from './page.stories.he
 export default {title: 'Pages/NFT Item/Inventory', ...pageMeta(NftItemPage)}
 
 const INV_TAB = {tab: 'inventory'}
+const params = (a: Element) => Object.fromEntries(new URL((a as HTMLAnchorElement).href).searchParams)
 
 export const Empty: StoryObj = {
     ...nftItemPage(stones, {...stone42, owner: null, holderCount: 0}, {balances: []}, INV_TAB),
@@ -48,5 +49,49 @@ export const Erc1155Holders: StoryObj = {
         const headers = within(table).getAllByRole('columnheader').map(h => h.textContent)
         expect(headers.slice(0, 3)).toEqual(['#', 'Holder', 'Amount'])
         expect(columnTexts(table, 'Amount')).toEqual(['400', '250', '100'])
+    },
+}
+
+const pagedHolders1155 = Array.from({length: 40}, (_, i) =>
+    nftBalance(badges, NFT_LONG_ID, evmAddress(i + 1), String(500 - i * 10), i)
+) as NftBalanceRow[]
+
+export const Erc1155PageTwoCapped: StoryObj = {
+    ...nftItemPage(
+        badges,
+        {...badgeLong, holderCount: 10_001},
+        {balances: pagedHolders1155, balanceCount: 10_001},
+        {tab: 'inventory', page: '2'}
+    ),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvasElement).toHaveTextContent('A total of 10,001 holders')
+        const table = canvasElement.querySelector('table')!
+        expectAddressForm(table)
+        expect(columnTexts(table, '#')).toEqual(Array.from({length: 20}, (_, i) => String(21 + i)))
+        await expect(canvas.getByRole('link', {name: 'page 2', current: 'page'})).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
+        await expect(canvas.getByText('Latest 10,000')).toBeVisible()
+        const pages = [...canvasElement.querySelectorAll<HTMLAnchorElement>('[data-slot=pagination] a[href]')]
+        expect(pages.length).toBeGreaterThan(0)
+        for (const a of pages) {
+            expect(new URL(a.href).pathname).toBe(`/nft/${badges.id}/${NFT_LONG_ID}`)
+            expect(params(a)).toMatchObject({tab: 'inventory'})
+        }
+        expectPagersFit(canvasElement)
+    },
+}
+
+export const Erc1155AtTenThousandCap: StoryObj = {
+    ...nftItemPage(
+        badges,
+        {...badgeLong, holderCount: 10_000},
+        {balances: pagedHolders1155.slice(0, 20), balanceCount: 10_000},
+        INV_TAB
+    ),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvasElement).toHaveTextContent('A total of 10,000 holders')
+        expect(canvas.queryByText('Latest 10,000')).toBeNull()
+        await expect(canvas.getByRole('link', {name: 'last page, page 500'})).toBeVisible()
+        expectPagersFit(canvasElement)
     },
 }

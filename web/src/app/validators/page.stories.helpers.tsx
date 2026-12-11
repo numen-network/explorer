@@ -35,8 +35,8 @@ export const GENESIS = [
     {id: '0x0c75ace1f34508360008ad6b21df5f69412786019ce84847c8609f239e4d6123', offline: 1},
     {id: '0x0c75ace277b402399cf8fb811b871169e5d675f9f7c5c9a72a72c4bb8044d917', offline: 2},
 ]
-export const genesis = (traits: (g: (typeof GENESIS)[number]) => object) =>
-    GENESIS.map(g => validator(0, {...exempt, id: g.id, account: {id: g.id}, ...traits(g)}))
+export const genesis = (traits: (g: (typeof GENESIS)[number], i: number) => object) =>
+    GENESIS.map((g, i) => validator(0, {...exempt, id: g.id, account: {id: g.id}, ...traits(g, i)}))
 export const inactive = (status: string, sessionsAgo: number) => ({active: false, status, lastActiveSession: SESSION - sessionsAgo})
 export const kicked = (reason: string, sessionsAgo: number, rejoinCooldown = HEAD + DAY) => ({...inactive('Kicked', sessionsAgo), kicked: {__kind: reason}, rejoinCooldown})
 export const released = (sessionsAgo: number) => ({...inactive('Released', sessionsAgo), lockedAmount: '0', lockExpiry: null})
@@ -69,13 +69,14 @@ export const many = Array.from({length: 46}, (_, i) => {
 // a step as the history reads it, with the validator it belongs to
 export const withAccount = (n: number, step: object) => ({...step, account: {...person(n), id: account(n)}})
 
-export const history = (steps: object[], searchParams: Record<string, string> = {}) =>
+export const history = (steps: object[], searchParams: Record<string, string> = {}, data: object = {}) =>
     pageStory(
         {
             validators: [],
             validatorsConnection: {totalCount: 0},
             validatorSteps: paged(steps),
             validatorStepsConnection: {totalCount: steps.length},
+            ...data,
         },
         {searchParams: {tab: 'history', ...searchParams}}
     )

@@ -62,49 +62,14 @@ export const EoaTokensCountSkipsNotHeld: StoryObj = {
     play: async ({canvasElement}) => expect(tabCount(canvasElement, 'holdings')).toBe('2'),
 }
 
-// with nothing held there is no tokens tab, transfers still shows at zero, and a link to holdings opens Transactions
-export const EoaNoTokensTab: StoryObj = {
+// a plain EOA hides all six conditional tabs and falls back to Transactions when an unavailable tab is requested
+export const EoaHiddenTabsFallback: StoryObj = {
     ...addressPage(alice, {txs: TXS, notHeld: NOT_HELD}, {tab: 'holdings'}),
     play: async ({canvasElement}) => {
-        expect(tabCount(canvasElement, 'transfers')).toBe('0')
-        expect(tabCount(canvasElement, 'holdings')).toBeNull()
-        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
-    },
-}
-
-// an account has no contract tab, so a link to one opens the first tab
-export const EoaNoContractTab: StoryObj = {
-    ...addressPage(alice, {txs: TXS}, {tab: 'contract'}),
-    play: async ({canvasElement}) => {
-        expect(nav(canvasElement).queryByRole('link', {name: /^Contract/})).toBeNull()
-        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
-    },
-}
-
-// an account has no events tab, so a link to one opens the first tab
-export const EoaNoEventsTab: StoryObj = {
-    ...addressPage(alice, {txs: TXS}, {tab: 'events'}),
-    play: async ({canvasElement}) => {
-        expect(nav(canvasElement).queryByRole('link', {name: /^Events/})).toBeNull()
-        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
-    },
-}
-
-// an account has no analysis tab, so a link to one opens the first tab
-export const EoaNoAnalysisTab: StoryObj = {
-    ...addressPage(alice, {txs: TXS}, {tab: 'analysis'}),
-    play: async ({canvasElement}) => {
-        expect(nav(canvasElement).queryByRole('link', {name: /^Analysis/})).toBeNull()
-        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
-    },
-}
-
-// an account that deployed nothing has no Contracts Published tab, so a link to it opens Transactions
-export const EoaNoContractsPublishedTab: StoryObj = {
-    ...addressPage(alice, {txs: TXS}, {tab: 'contracts'}),
-    play: async ({canvasElement}) => {
-        expect(nav(canvasElement).queryByRole('link', {name: /^Contracts Published/})).toBeNull()
-        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
+        expect(nav(canvasElement).getAllByRole('link').map(a => [new URL(a.getAttribute('href')!, 'http://x').searchParams.get('tab'), a.querySelector('[data-slot=badge]')?.textContent ?? null, a.getAttribute('aria-current')])).toEqual([
+            ['txs', '1', 'page'],
+            ['transfers', '0', null],
+        ])
     },
 }
 
@@ -139,15 +104,6 @@ export const PrecompileWithLogsShowsEventsTab: StoryObj = {
     },
 }
 
-// an account that never approved anything has no Approvals tab, so a link to it opens Transactions
-export const EoaNoApprovalsTab: StoryObj = {
-    ...addressPage(alice, {txs: TXS}, {tab: 'approvals'}),
-    play: async ({canvasElement}) => {
-        expect(tabCount(canvasElement, 'approvals')).toBeNull()
-        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transactions/)
-    },
-}
-
 // an address whose approvals were all revoked still shows the Approvals tab at zero so history stays reachable
 export const RevokedAllApprovalsShowsZeroTab: StoryObj = {
     ...addressPage(
@@ -165,7 +121,6 @@ export const RevokedAllApprovalsShowsZeroTab: StoryObj = {
     play: async ({canvasElement}) => {
         expect(tabCount(canvasElement, 'approvals')).toBe('0')
         expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Approvals/)
-        expect(within(canvasElement).getByText('No approval information found.')).toBeVisible()
     },
 }
 

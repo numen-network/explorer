@@ -1,4 +1,5 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
+import type {ReactNode} from 'react'
 import Link from '@/components/Link'
 import {expect, screen, waitFor} from 'storybook/test'
 import {ss58Encode} from '@/lib/ss58'
@@ -8,107 +9,133 @@ import {Tip} from './Tip'
 const meta = {title: 'Components/Tip'} satisfies Meta
 export default meta
 type Story = StoryObj<typeof meta>
+type PlayContext = Parameters<NonNullable<Story['play']>>[0]
 
 const HASH = '0x568b1433558b12a0588b1759578b15c65a8b1a7f598b18ec5c8b1da55b8b1c12'
+const SENTENCE = 'Accounts the chain has ever seen. An account joins the count on the day a block first touched it, and nothing removes it again.'
+const ACCOUNT_ADDR = ss58Encode(account(1), chainInfo.ss58)
 
-const hovered: Story = {
-    play: async ({canvas, userEvent}) => {
-        await userEvent.hover(canvas.getByText('hover me'))
-        await expect(await screen.findByRole('tooltip')).toBeInTheDocument()
-    },
+// room above the triggers so the open tip stays in frame
+const Stage = ({children}: {children: ReactNode}) => <div className="divide-y pt-24 pb-6 text-sm">{children}</div>
+
+function Row({label, children}: {label: string; children: ReactNode}) {
+    return (
+        <div className="grid grid-cols-1 items-center gap-x-6 gap-y-1 py-2 sm:grid-cols-[160px_minmax(0,1fr)]">
+            <span className="text-xs text-muted-foreground">{label}</span>
+            <div className="min-w-0">{children}</div>
+        </div>
+    )
 }
 
-// opens the tip, then reads its line count and whether it stays on screen
-async function openTip({canvas, userEvent}: Parameters<NonNullable<Story['play']>>[0]) {
-    await userEvent.hover(canvas.getByText('hover me'))
-    await screen.findByRole('tooltip')
-    const tip = document.querySelector('[data-slot=tooltip-content]')!
-    const range = document.createRange()
-    range.selectNodeContents(tip.firstChild!)
+async function openTip(trigger: HTMLElement, userEvent: PlayContext['userEvent']) {
+    await userEvent.hover(trigger)
+    const tip = await screen.findByRole('tooltip')
     const box = tip.getBoundingClientRect()
-    return {lines: new Set([...range.getClientRects()].map(r => Math.round(r.top))).size, onScreen: box.left >= -0.5 && box.right <= document.documentElement.clientWidth + 0.5}
+    const onScreen = box.left >= -0.5 && box.right <= document.documentElement.clientWidth + 0.5
+    const textLines = () => {
+        const range = document.createRange()
+        range.selectNodeContents(tip.firstChild!)
+        return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size
+    }
+    return {tip, onScreen, textLines}
 }
 
-// room above and beside the trigger so the open tip is in the shot
-const Stage = ({children}: {children: React.ReactNode}) => <div className="px-6 pt-24 pb-6 text-sm">{children}</div>
-
-export const ShortText: Story = {
-    ...hovered,
-    render: () => (
-        <Stage>
-            <Tip text="Download OBJ">
-                <span className="text-primary underline">hover me</span>
-            </Tip>
-        </Stage>
-    ),
+async function closeTip(trigger: HTMLElement, userEvent: PlayContext['userEvent']) {
+    await userEvent.unhover(trigger)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 }
 
-// a hash keeps to one line from sm up, the tip widening to hold it, and breaks anywhere below sm
-export const UnbrokenHash: Story = {
+// short text, unbroken hashes (single line from sm up, breaking below sm),
+// wrapping prose, rich content, empty text, and empty children guards
+export const HoverStates: Story = {
     render: () => (
         <Stage>
-            <Tip text={HASH}>
-                <span className="font-mono text-primary underline">hover me</span>
-            </Tip>
-        </Stage>
-    ),
-    play: async context => {
-        const {lines, onScreen} = await openTip(context)
-        await expect({oneLine: lines === 1, onScreen}).toEqual({oneLine: matchMedia('(width >= 40rem)').matches, onScreen: true})
-    },
-}
-
-// a sentence wraps to the width of the tip
-export const LongSentence: Story = {
-    render: () => (
-        <Stage>
-            <Tip text="Accounts the chain has ever seen. An account joins the count on the day a block first touched it, and nothing removes it again.">
-                <span className="text-primary underline">hover me</span>
-            </Tip>
-        </Stage>
-    ),
-    play: async context => {
-        const {lines, onScreen} = await openTip(context)
-        await expect({wraps: lines > 1, onScreen}).toEqual({wraps: true, onScreen: true})
-    },
-}
-
-export const RichContent: Story = {
-    ...hovered,
-    render: () => (
-        <Stage>
-            <Tip
-                align="start"
-                className="flex-col items-start sm:max-w-md"
-                text={
-                    <>
-                        <span className="font-mono">{ss58Encode(account(1), chainInfo.ss58)}</span>
-                        <span className="grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 border-t border-current/25 pt-1.5">
-                            <span className="opacity-60">Web</span>
-                            <span className="truncate">polaris.example</span>
-                            <span className="opacity-60">X</span>
-                            <span className="truncate">@polaris_guild</span>
-                        </span>
-                    </>
-                }
-            >
-                <span className="font-medium text-primary underline">hover me</span>
-            </Tip>
-        </Stage>
-    ),
-}
-
-export const NoText: Story = {
-    render: () => (
-        <Stage>
-            <Tip text="">
-                <span className="text-primary underline">hover me</span>
-            </Tip>
+            <Row label="short text">
+                <Tip text="Download OBJ">
+                    <span className="text-primary underline">Download</span>
+                </Tip>
+            </Row>
+            <Row label="unbroken hash">
+                <Tip text={HASH}>
+                    <span className="font-mono text-primary underline">Hash</span>
+                </Tip>
+            </Row>
+            <Row label="long sentence">
+                <Tip text={SENTENCE}>
+                    <span className="text-primary underline">Sentence</span>
+                </Tip>
+            </Row>
+            <Row label="rich content">
+                <Tip
+                    align="start"
+                    className="flex-col items-start sm:max-w-md"
+                    text={
+                        <>
+                            <span className="font-mono">{ACCOUNT_ADDR}</span>
+                            <span className="grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 border-t border-current/25 pt-1.5">
+                                <span className="opacity-60">Web</span>
+                                <span className="truncate">polaris.example</span>
+                                <span className="opacity-60">X</span>
+                                <span className="truncate">@polaris_guild</span>
+                            </span>
+                        </>
+                    }
+                >
+                    <span className="font-medium text-primary underline">Identity</span>
+                </Tip>
+            </Row>
+            <Row label="empty text">
+                <Tip text="">
+                    <span className="text-primary underline">No tip</span>
+                </Tip>
+            </Row>
+            <Row label="null child">
+                <span data-testid="null-child">
+                    <Tip text="Hidden">{null}</Tip>
+                </span>
+            </Row>
+            <Row label="false child">
+                <span data-testid="false-child">
+                    <Tip text="Hidden">{false as const}</Tip>
+                </span>
+            </Row>
         </Stage>
     ),
     play: async ({canvas, userEvent}) => {
-        await userEvent.hover(canvas.getByText('hover me'))
+        const shortTrigger = canvas.getByText('Download')
+        const shortRes = await openTip(shortTrigger, userEvent)
+        await expect(shortRes.tip).toHaveTextContent('Download OBJ')
+        await expect(shortRes.onScreen).toBe(true)
+        await closeTip(shortTrigger, userEvent)
+
+        const hashTrigger = canvas.getByText('Hash')
+        const hashRes = await openTip(hashTrigger, userEvent)
+        await expect(hashRes.tip).toHaveTextContent(HASH)
+        await expect({oneLine: hashRes.textLines() === 1, onScreen: hashRes.onScreen}).toEqual({
+            oneLine: matchMedia('(width >= 40rem)').matches,
+            onScreen: true,
+        })
+        await closeTip(hashTrigger, userEvent)
+
+        const sentenceTrigger = canvas.getByText('Sentence')
+        const sentenceRes = await openTip(sentenceTrigger, userEvent)
+        await expect({wraps: sentenceRes.textLines() > 1, onScreen: sentenceRes.onScreen}).toEqual({wraps: true, onScreen: true})
+        await closeTip(sentenceTrigger, userEvent)
+
+        const richTrigger = canvas.getByText('Identity')
+        const richRes = await openTip(richTrigger, userEvent)
+        for (const text of [ACCOUNT_ADDR, 'Web', 'polaris.example', 'X', '@polaris_guild']) {
+            await expect(richRes.tip).toHaveTextContent(text)
+        }
+        await closeTip(richTrigger, userEvent)
+
+        const emptyTrigger = canvas.getByText('No tip')
+        await userEvent.hover(emptyTrigger)
         await expect(screen.queryByRole('tooltip')).toBeNull()
+        await userEvent.unhover(emptyTrigger)
+
+        await expect(canvas.getByTestId('null-child')).toBeEmptyDOMElement()
+        await expect(canvas.getByTestId('false-child')).toBeEmptyDOMElement()
     },
 }
 
@@ -124,39 +151,45 @@ const touchScreen = () => {
     }
 }
 
-// on a touch screen a tap opens the text, and a tap anywhere else closes it
-export const TapOnTouch: Story = {
+// on a touch screen a tap opens a popover on plain triggers, while interactive
+// elements keep their tap action and never open a popover
+export const TouchTap: Story = {
     beforeEach: touchScreen,
     render: () => (
         <Stage>
-            <Tip text={HASH}>
-                <span>tap me</span>
-            </Tip>
+            <Row label="plain element">
+                <Tip text={HASH}>
+                    <span>tap plain</span>
+                </Tip>
+            </Row>
+            <Row label="interactive link">
+                <Tip text={HASH}>
+                    <Link href="/blocks" className="text-primary underline">
+                        tap link
+                    </Link>
+                </Tip>
+            </Row>
+            <Row label="interactive button">
+                <Tip text={HASH}>
+                    <button type="button" className="text-primary underline">
+                        tap button
+                    </button>
+                </Tip>
+            </Row>
         </Stage>
     ),
     play: async ({canvas, userEvent}) => {
-        await userEvent.click(canvas.getByText('tap me'))
+        await userEvent.click(canvas.getByText('tap plain'))
         await expect(await screen.findByRole('dialog')).toHaveTextContent(HASH)
         await userEvent.click(document.body)
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    },
-}
 
-// a link keeps its tap for where it goes
-export const TapOnTouchLink: Story = {
-    beforeEach: touchScreen,
-    render: () => (
-        <Stage>
-            <Tip text={HASH}>
-                <Link href="/blocks" className="text-primary underline">
-                    tap me
-                </Link>
-            </Tip>
-        </Stage>
-    ),
-    play: async ({canvas, userEvent}) => {
-        await userEvent.click(canvas.getByText('tap me'))
+        await userEvent.click(canvas.getByText('tap link'))
         await new Promise(r => setTimeout(r, 300))
+        await expect(screen.queryByRole('dialog')).toBeNull()
+
+        await userEvent.click(canvas.getByRole('button', {name: 'tap button'}))
+        await new Promise(r => setTimeout(r, 100))
         await expect(screen.queryByRole('dialog')).toBeNull()
     },
 }

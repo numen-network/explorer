@@ -61,9 +61,13 @@ export const DescriptionMatch: StoryObj = {
         ]
     ),
     play: async ({canvasElement}) => {
+        const rows = refRows(canvasElement)
         const marks = [...canvasElement.querySelectorAll('mark')]
         expect(marks.map(m => m.textContent?.toLowerCase())).toEqual(['revive', 'revive', 'revive'])
-        expectFits(...refRows(canvasElement))
+        const excerpts = rows.map(r => r.querySelector('p')?.textContent ?? '')
+        expect(excerpts[0].startsWith('…')).toBe(true)
+        expect(excerpts[1].startsWith('…')).toBe(false)
+        expectFits(...rows)
     },
 }
 
@@ -93,6 +97,36 @@ export const MissingMetadata: StoryObj = {
         const rows = refRows(canvasElement)
         expect(rows[0].querySelector('p')).not.toBeNull()
         expect(rows[1].querySelector('p')).toBeNull()
+        expectFits(...rows)
+    },
+}
+
+export const EnactmentFailureStatus: StoryObj = {
+    ...results(
+        'upgrade',
+        [],
+        [],
+        {tab: 'referenda'},
+        [],
+        [
+            referendumAt(22, 'Enactment upgrade failed', {
+                track: {id: '0', name: 'root'},
+                status: 'Approved',
+                timeline: [{name: 'Scheduler.Dispatched', error: 'Module(0, 2)'}],
+            }),
+            referendumAt(21, 'Upgrade call unavailable', {
+                track: {id: '0', name: 'root'},
+                status: 'Approved',
+                timeline: [{name: 'Scheduler.CallUnavailable'}],
+            }),
+        ]
+    ),
+    play: async ({canvasElement}) => {
+        const rows = refRows(canvasElement)
+        expect(rows).toHaveLength(2)
+        const splits = [...canvasElement.querySelectorAll('[data-slot="status-tag-split"]')]
+        expect(splits).toHaveLength(2)
+        expect(splits.map(s => s.textContent)).toEqual(['ApprovedExec failed', 'ApprovedCall unavailable'])
         expectFits(...rows)
     },
 }

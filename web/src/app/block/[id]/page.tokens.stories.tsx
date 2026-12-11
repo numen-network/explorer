@@ -1,8 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
+import {shortHash} from '@/lib/format'
 import {tokenTransferCases, tokenTransferPoisoning, tokenTransferSources} from '../../../../../mock/fixtures/accounts.js'
 import {token, tokenTransfer, WTMR} from '../../../../../mock/fixtures/evm.js'
-import {columnTexts, expectPagersFit, poisonedRows} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit, poisonedRows} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import BlockPage from './page'
 import {BUSY, detail} from './page.stories.helpers'
@@ -12,6 +13,9 @@ export default {title: 'Pages/Block/Transfers | ERC20', ...pageMeta(BlockPage)}
 const H = BUSY.block.height
 const TOKENS = [WTMR, token(0), token(1), token(4)]
 const CROWD = Array.from({length: 45}, (_, i) => tokenTransfer(TOKENS[i % TOKENS.length], H, i))
+const EDGE_ROWS = tokenTransferCases(H).map(t => ({...t, block: {height: H}}))
+const LABELED_TO = EDGE_ROWS[0].to
+const CONTRACT_FROM = EDGE_ROWS[1].from
 
 export const One: StoryObj = {
     ...detail(BUSY, {tab: 'tokens'}),
@@ -28,12 +32,30 @@ export const Many = detail(BUSY, {tab: 'tokens', tokenTransfers: CROWD})
 
 export const ManyPage2 = detail(BUSY, {tab: 'tokens', page: 2, tokenTransfers: CROWD})
 
-export const ManyLastPage = detail(BUSY, {tab: 'tokens', page: Number(lastPage(CROWD.length)), tokenTransfers: CROWD})
+export const ManyLastPage: StoryObj = {
+    ...detail(BUSY, {tab: 'tokens', page: Number(lastPage(CROWD.length)), tokenTransfers: CROWD}),
+    play: async ({canvas, canvasElement}) => {
+        const table = canvas.getByRole('columnheader', {name: 'Transaction'}).closest('table')!
+        expect(columnTexts(table, 'Token')).toHaveLength(5)
+        expectPagersFit(canvasElement)
+    },
+}
 
-export const EdgeCases = detail(BUSY, {
-    tab: 'tokens',
-    tokenTransfers: tokenTransferCases(H).map(t => ({...t, block: {height: H}})),
-})
+export const EdgeCases: StoryObj = {
+    ...detail(BUSY, {
+        tab: 'tokens',
+        tokenTransfers: EDGE_ROWS,
+        tokens: [token(0, {id: LABELED_TO})],
+        evmAddresses: [{id: CONTRACT_FROM}],
+    }),
+    play: all(cardsFit, async ({canvas}) => {
+        const table = canvas.getByRole('columnheader', {name: 'Transaction'}).closest('table')!
+        expect(columnTexts(table, 'Token')).toEqual([shortHash(EDGE_ROWS[0].token.id), 'LONGNAME'])
+        expect(columnTexts(table, 'Amount')).toEqual(['42', '340,282,366,920,938,463,463.374607431768211455'])
+        await expect(within(table).getByRole('link', {name: 'oUSD'})).toHaveAttribute('href', `/address/${LABELED_TO}`)
+        await expect(within(table).getByText('SC')).toBeVisible()
+    }),
+}
 
 // a transfer with neither an Ethereum transaction nor an extrinsic prints no self-link to this block
 export const Sources: StoryObj = {

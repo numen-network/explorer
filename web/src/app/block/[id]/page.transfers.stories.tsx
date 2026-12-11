@@ -5,7 +5,7 @@ import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, HEAD, squidId, transfer as transferRow} from '../../../../../mock/fixtures.js'
 import {PRIME_KEY, transferCases} from '../../../../../mock/fixtures/accounts.js'
 import {mined, timestampSet, transfer} from '../../../../../mock/fixtures/blocks.js'
-import {columnTexts, expectPagersFit} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectPagersFit} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import BlockPage from './page'
 import {AIRDROP, BUSY, detail} from './page.stories.helpers'
@@ -60,9 +60,14 @@ export const EdgeCases: StoryObj = {
             transferRow(BUSY.block.height, 7, {from: PRIME_KEY}),
         ],
     }),
-    play: async ({canvas}) => {
+    play: all(cardsFit, async ({canvas}) => {
         const table = canvas.getByRole('columnheader', {name: 'Extrinsic'}).closest('table')!
         expect(columnTexts(table, 'Extrinsic')[0]).toBe('—')
         expect(columnTexts(table, 'Call')[0]).toBe('—')
-    },
+        await expect(within(table).getByRole('link', {name: 'Treasury'})).toBeVisible()
+        await expect(within(table).getByRole('link', {name: 'Prime'})).toBeVisible()
+        const amounts = columnTexts(table, 'Amount')
+        expect(amounts[4]).toBe('0.000000000000000001 NUMN')
+        expect(amounts[5]).toBe('340,282,366,920,938,463,463.374607431768211455 NUMN')
+    }),
 }

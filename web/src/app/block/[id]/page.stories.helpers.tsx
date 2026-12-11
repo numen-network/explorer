@@ -20,13 +20,26 @@ export const AIRDROP = mined(HEAD - 500, [timestampSet, heartbeat, vestingPayout
 export function detail(
     b: Mined,
     {
+        id = String(b.block.height),
         tab = '',
         page = 1,
         protocols = ['poscan-v1'],
         transfers = b.transfers as TransferRow[],
         tokenTransfers = b.tokenTransfers as TokenTransferRow[],
         nftTransfers = [] as NftTransferRow[],
-    }: {tab?: string; page?: number; protocols?: string[]; transfers?: TransferRow[]; tokenTransfers?: TokenTransferRow[]; nftTransfers?: NftTransferRow[]} = {}
+        tokens = [] as object[],
+        evmAddresses = [] as object[],
+    }: {
+        id?: string
+        tab?: string
+        page?: number
+        protocols?: string[]
+        transfers?: TransferRow[]
+        tokenTransfers?: TokenTransferRow[]
+        nftTransfers?: NftTransferRow[]
+        tokens?: object[]
+        evmAddresses?: object[]
+    } = {}
 ) {
     const slice = <T,>(rows: T[]) => rows.slice((page - 1) * PAGE, page * PAGE)
     const blockCalls = b.calls as {pallet: string; method: string}[]
@@ -36,7 +49,8 @@ export function detail(
         return {id, pallet, method}
     })
     const data = {
-        blocks: [b.block],
+        blocks: ({where}: {where?: {OR?: {hash_eq?: string; evmHash_eq?: string}[]}}) =>
+            where?.OR ? (where.OR.some(w => w.hash_eq === b.block.hash.toLowerCase()) ? [b.block] : []) : [b.block],
         calls: blockCalls,
         callKinds,
         callsConnection: ({where}: {where?: {pallet_eq?: string}}) => ({
@@ -55,8 +69,10 @@ export function detail(
         events: slice(b.events),
         minedObjects: [minedObject(b.block.height, protocols.at(-1))],
         meshTopologies: protocols.map(topology),
+        ...(tokens.length > 0 && {tokens}),
+        ...(evmAddresses.length > 0 && {evmAddresses}),
     }
-    return pageStory(data, {params: {id: String(b.block.height)}, searchParams: {...(tab && {tab}), ...(page > 1 && {page: String(page)})}})
+    return pageStory(data, {params: {id}, searchParams: {...(tab && {tab}), ...(page > 1 && {page: String(page)})}})
 }
 
 // genesis carries no extrinsic, event or log, so whichever tab it opens lists none

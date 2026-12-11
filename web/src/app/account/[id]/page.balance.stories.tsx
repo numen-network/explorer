@@ -64,6 +64,15 @@ export const AllTransferable: StoryObj = {
     },
 }
 
+export const AllLocked: StoryObj = {
+    ...story({account: subject(funds('0', numn(500))), transfers: accountTransfers(3)}),
+    play: ({canvasElement}) => {
+        expectSplit(canvasElement, '500.000000000000000000', '0.000000000000000000', '500.000000000000000000')
+        expect(barParts(canvasElement)).toEqual(['bg-dim'])
+        expect(shares(canvasElement)).toEqual(['0.00%', '100.00%'])
+    },
+}
+
 // the widest amounts the chain can hold still split the bar and line up on their decimal points
 export const Extremes: StoryObj = {
     ...story({
@@ -105,6 +114,18 @@ export const LocksOverReserve: StoryObj = {
         expectSplit(canvasElement, '2,124,000.258102383578190096', '0.258102383578190096', '2,124,000.000000000000000000')
         expect(shares(canvasElement)).toEqual(['<0.01%', '99.99%'])
         const sliver = canvasElement.querySelector('[data-slot=balance-bar] > .bg-good')!
+        expect(sliver.getBoundingClientRect().width).toBeGreaterThanOrEqual(4)
+    },
+}
+
+// a locked sliver under 0.01% of the bar still renders at minimum width
+export const TinyLockedSliver: StoryObj = {
+    ...story({account: subject(funds(numn(2_000_000), numn(1))), transfers: accountTransfers(3)}),
+    play: ({canvasElement}) => {
+        expectSplit(canvasElement, '2,000,001.000000000000000000', '2,000,000.000000000000000000', '1.000000000000000000')
+        expect(barParts(canvasElement)).toEqual(['bg-good', 'bg-dim'])
+        expect(shares(canvasElement)).toEqual(['99.99%', '<0.01%'])
+        const sliver = canvasElement.querySelector('[data-slot=balance-bar] > .bg-dim')!
         expect(sliver.getBoundingClientRect().width).toBeGreaterThanOrEqual(4)
     },
 }

@@ -1,19 +1,20 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, screen, within} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
 import {encodeFunctionData, parseAbi, toFunctionSelector} from 'viem'
 import {HEAD} from '../../../../../mock/fixtures.js'
 import {bytecode, calldata, erc20Transfer, evmAddress, evmLog, evmTx, exit, EXIT, REVERT, reviveTx, SELECTOR, token, TOPIC, topicOf, UINT256_MAX, units, word, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
 import {NST, PROXIED, VAULT} from '../../../../../mock/fixtures/sourcify.js'
+import {MethodCalling} from '@/components/MethodCalling'
 import {evmRevertReason} from '@/lib/evm'
 import {decodeCallWithFourByte} from '@/lib/evmAbi'
-import {callDataToUtf8, splitCallData} from '@/lib/evmCallData'
+import {callDataToUtf8, splitCallData, type DecodedCall} from '@/lib/evmCallData'
 import {fmtBalance} from '@/lib/format'
 import {expectAddressForm, expectFits, expectNamedNavs, expectTimesFit} from '../../../../.storybook/fit'
 import {fourbyte, fourbyteDown} from '../../../../.storybook/fourbyte'
 import {pageMeta} from '../../../../.storybook/page'
 import {sourcify, sourcifyByAddress, sourcifyDown} from '../../../../.storybook/sourcify'
 import EvmTxPage from './page'
-import {txPage, alice, bob, call, callTransfer, swap, wrap, wrapped, payout, swapLogs} from './page.stories.helpers'
+import {txPage, alice, bob, call, callTransfer, swap, wrap, payout, swapLogs} from './page.stories.helpers'
 
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
 export default {title: 'Pages/EVM Transaction/Overview', ...pageMeta(EvmTxPage)}
@@ -100,23 +101,31 @@ const ownership = evmLog(creation, 0, {topics: [TOPIC.ownershipTransferred, topi
 // a create names the contract it made where a call names its recipient, and its input is the init code
 export const ContractCreation: StoryObj = {
     ...txPage(creation, {logs: [ownership, mint.log], transfers: [mint.transfer]}),
-    play: async ({canvas}) => {
+    play: async ({canvas, canvasElement, userEvent}) => {
         await expect(within(canvas.getByText('Contract created').nextElementSibling as HTMLElement).getByRole('link')).toHaveAttribute('href', `/address/${dust.id}`)
         await expect(canvas.queryByText('To')).toBeNull()
-        await expect(canvas.getByRole('button', {name: '0x60806040 · 4,321 bytes'})).toBeVisible()
-    },
-}
+        const toggle = canvas.getByRole('button', {name: '0x60806040 · 4,321 bytes'})
+        await expect(toggle).toBeVisible()
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+        expect(canvasElement.querySelector('[data-slot=collapsible-content]')).toBeNull()
 
-export const ContractCreationInputOpen: StoryObj = {
-    ...txPage(creation, {logs: [ownership, mint.log], transfers: [mint.transfer]}),
-    play: async ({canvas, userEvent}) => {
-        await userEvent.click(canvas.getByText(/bytes$/))
+        await userEvent.click(toggle)
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+        await waitFor(() => expect(canvas.getByText(creation.input)).toBeVisible())
+        expectFits(canvasElement.querySelector('[data-slot=card]')!)
     },
 }
 
 export const ExtremeNumbers: StoryObj = {
     ...txPage(evmTx(HEAD - 70, 0, {value: UINT256_MAX, gasLimit: '30000000', gasUsed: '29999999', gasPrice: (10n ** 18n).toString(), nonce: 2_147_483_647, txType: 'Legacy'})),
-    play: async ({canvas}) => expect(canvas.getByText('Legacy · nonce 2,147,483,647')).toBeVisible(),
+    play: async ({canvasElement}) => {
+        await expect(rowText(canvasElement, 'Value')).toBe(fmtBalance(UINT256_MAX, 18, 'NUMN'))
+        await expect(rowText(canvasElement, 'Fee')).toBe('29,999,999 NUMN')
+        await expect(rowText(canvasElement, 'Gas')).toBe('29,999,999 used / 30,000,000 limit · 1,000,000,000,000,000,000 wei')
+        await expect(rowText(canvasElement, 'Type')).toBe('Legacy · nonce 2,147,483,647')
+        await expect(rowText(canvasElement, 'Input')).toBe('0x')
+        expectFits(canvasElement.querySelector('[data-slot=card]')!)
+    },
 }
 
 // from and to keep their full form and wrap inside their rows, the timestamp
@@ -133,13 +142,14 @@ export const AddressesAndTimeFit: StoryObj = {
 
 const rowText = (root: HTMLElement, label: string) => (within(root).getByText(label).nextElementSibling as HTMLElement).textContent
 
-// revive charges the fee apart from the storage deposit its gas also pays, so the row reads the extrinsic's fee
+// revive charges the fee apart from the storage deposit its gas also pays, so the row sums the extrinsic's fee and tip
 const reviveFee = '92349936800000000'
+const reviveTip = '5000000000000000'
 export const ReviveCallSucceeded: StoryObj = {
-    ...txPage(reviveTx(HEAD - 8, 0, {from: alice, to: WTMR.id, input: calldata(SELECTOR.transfer, bob, units(1, WTMR.decimals)), gasLimit: '65000', gasUsed: '31462', extrinsic: {fee: reviveFee}})),
+    ...txPage(reviveTx(HEAD - 8, 0, {from: alice, to: WTMR.id, input: calldata(SELECTOR.transfer, bob, units(1, WTMR.decimals)), gasLimit: '65000', gasUsed: '31462', extrinsic: {fee: reviveFee, tip: reviveTip}})),
     play: async ({canvas, canvasElement}) => {
         await expect(canvas.getByText('Success')).toBeVisible()
-        await expect(rowText(canvasElement, 'Fee')).toBe(fmtBalance(reviveFee, 18, 'NUMN'))
+        await expect(rowText(canvasElement, 'Fee')).toBe(fmtBalance(BigInt(reviveFee) + BigInt(reviveTip), 18, 'NUMN'))
     },
 }
 
@@ -149,6 +159,15 @@ export const ReviveReverted: StoryObj = {
     play: async ({canvasElement}) => {
         await expect(headerBadge(canvasElement)).toHaveTextContent('Failed')
         await expect(rowText(canvasElement, 'Error')).toBe('Revert · Revive.ContractReverted')
+    },
+}
+
+// failed revive call without a dispatchError renders the bare failure label without a separator
+export const ReviveRevertedWithoutDetail: StoryObj = {
+    ...txPage(reviveTx(HEAD - 10, 0, {success: false, dispatchError: null, from: alice, to: WTMR.id, input: calldata(SELECTOR.transfer, bob, units(1, WTMR.decimals)), gasLimit: '200000', gasUsed: '21787'})),
+    play: async ({canvasElement}) => {
+        await expect(headerBadge(canvasElement)).toHaveTextContent('Failed')
+        await expect(rowText(canvasElement, 'Error')).toBe('Revert')
     },
 }
 
@@ -181,31 +200,23 @@ export const AdjacentBySender: StoryObj = {
     },
 }
 
-export const EarliestBySender: StoryObj = {
-    ...txPage(call, {next: nextTxHash}),
+export const OnlyBySender: StoryObj = {
+    ...txPage(call),
     play: async ({canvas, userEvent}) => {
         const nav = within(canvas.getByRole('navigation', {name: 'Sender transactions'}))
         const prev = nav.getByRole('link', {name: 'No previous txn found by sender'})
-        const next = nav.getByRole('link', {name: 'View next txn by sender'})
+        const next = nav.getByRole('link', {name: 'No new txn found by sender'})
         await expect(prev).toHaveAttribute('aria-disabled', 'true')
         await expect(prev).not.toHaveAttribute('href')
-        await expect(next).toHaveAttribute('href', `/tx/${nextTxHash}`)
-        await userEvent.hover(prev)
-        await expect(await screen.findByRole('tooltip')).toHaveTextContent('No previous txn found by sender')
-    },
-}
-
-export const LatestBySender: StoryObj = {
-    ...txPage(call, {prev: prevTxHash}),
-    play: async ({canvas, userEvent}) => {
-        const nav = within(canvas.getByRole('navigation', {name: 'Sender transactions'}))
-        const prev = nav.getByRole('link', {name: 'View previous txn by sender'})
-        const next = nav.getByRole('link', {name: 'No new txn found by sender'})
-        await expect(prev).toHaveAttribute('href', `/tx/${prevTxHash}`)
         await expect(next).toHaveAttribute('aria-disabled', 'true')
         await expect(next).not.toHaveAttribute('href')
+        await userEvent.hover(prev)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('No previous txn found by sender')
+        await userEvent.unhover(prev)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
         await userEvent.hover(next)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('No new txn found by sender')
+        await userEvent.unhover(next)
     },
 }
 
@@ -344,31 +355,84 @@ export const MethodCallingFourByte: StoryObj = {
 }
 
 const wethDepositInput = encodeFunctionData({abi: parseAbi(['function deposit() payable']), functionName: 'deposit'})
-
-export const MethodCallingZeroParams: StoryObj = {
-    ...txPage(evmTx(HEAD - 19, 0, {from: alice, to: wrapped.id, value: units(2, 18), input: wethDepositInput, gasLimit: '50000', gasUsed: '28000', ...exit(EXIT.returned)})),
-    play: async ({canvasElement}) => {
-        const row = within(canvasElement).getByText('Method Calling').closest('[data-slot=card] > *') as HTMLElement
-        const box = within(row)
-        await expect(box.getByText('deposit()')).toBeVisible()
-        await expect(box.getByText(/MethodID:/)).toBeVisible()
-        await expect(box.queryByRole('button', {name: 'Decode'})).toBeNull()
-        await expect(box.queryByRole('button', {name: 'Switch Back'})).toBeNull()
-        expectFits(row)
-    },
-}
-
 const unknownInput = calldata('0xdeadbeef', units(77, 18))
+const zeroParamDecoded: DecodedCall = {
+    name: 'deposit',
+    signature: 'deposit()',
+    selector: wethDepositInput,
+    source: 'builtin',
+    params: [],
+}
+const fourByteUnnamedDecoded: DecodedCall = {
+    name: 'transferRemote',
+    signature: 'transferRemote(uint32, bytes32, uint256)',
+    selector: transferRemoteSel,
+    source: '4byte',
+    params: [
+        {index: 0, name: '', type: 'uint32', value: {kind: 'scalar', text: '8453'}},
+        {index: 1, name: '', type: 'bytes32', value: {kind: 'scalar', text: `0x${word(bob)}`}},
+    ],
+}
+const asciiCalldata = '0x68656c6c6f206e756d656e00'
+const zeroBytesCalldata = '0x00000000'
 
-export const MethodCallingUnknownSelector: StoryObj = {
-    ...txPage(evmTx(HEAD - 21, 0, {from: alice, to: bridgeAddr, input: unknownInput, gasLimit: '80000', gasUsed: '35000', ...exit(EXIT.returned)})),
-    play: async ({canvasElement}) => {
-        const row = within(canvasElement).getByText('Method Calling').closest('[data-slot=card] > *') as HTMLElement
-        const box = within(row)
-        await expect(box.getByText(/0xdeadbeef/)).toBeVisible()
-        await expect(box.queryByRole('button', {name: 'Decode'})).toBeNull()
-        await expect(box.queryByText('4byte')).toBeNull()
-        expectFits(row)
+export const MethodCallingStates: StoryObj = {
+    ...txPage(call),
+    render: () => (
+        <div className="space-y-4">
+            <section aria-label="Zero parameters" className="min-w-0 space-y-1.5">
+                <div className="text-xs font-medium text-muted-foreground">Zero parameters</div>
+                <MethodCalling input={wethDepositInput} decoded={zeroParamDecoded} />
+            </section>
+            <section aria-label="Unknown selector" className="min-w-0 space-y-1.5">
+                <div className="text-xs font-medium text-muted-foreground">Unknown selector</div>
+                <MethodCalling input={unknownInput} decoded={null} />
+            </section>
+            <section aria-label="4byte unnamed parameters" className="min-w-0 space-y-1.5">
+                <div className="text-xs font-medium text-muted-foreground">4byte unnamed parameters</div>
+                <MethodCalling input={transferRemoteInput} decoded={fourByteUnnamedDecoded} />
+            </section>
+            <section aria-label="UTF-8 readable payload" className="min-w-0 space-y-1.5">
+                <div className="text-xs font-medium text-muted-foreground">UTF-8 readable payload</div>
+                <MethodCalling input={asciiCalldata} decoded={null} />
+            </section>
+            <section aria-label="UTF-8 empty fallback" className="min-w-0 space-y-1.5">
+                <div className="text-xs font-medium text-muted-foreground">UTF-8 empty fallback</div>
+                <MethodCalling input={zeroBytesCalldata} decoded={null} />
+            </section>
+        </div>
+    ),
+    play: async ({canvas, userEvent}) => {
+        const zero = canvas.getByRole('region', {name: 'Zero parameters'})
+        await expect(within(zero).getByText('deposit()')).toBeVisible()
+        await expect(within(zero).getByText(/MethodID:/)).toBeVisible()
+        await expect(within(zero).queryByRole('button', {name: 'Decode'})).toBeNull()
+        await expect(within(zero).queryByRole('button', {name: 'Switch Back'})).toBeNull()
+
+        const unknown = canvas.getByRole('region', {name: 'Unknown selector'})
+        await expect(within(unknown).getByText(/0xdeadbeef/)).toBeVisible()
+        await expect(within(unknown).queryByRole('button', {name: 'Decode'})).toBeNull()
+        await expect(within(unknown).queryByText('4byte')).toBeNull()
+
+        const unnamed = canvas.getByRole('region', {name: '4byte unnamed parameters'})
+        await expect(within(unnamed).getByText('transferRemote(uint32, bytes32, uint256)')).toBeVisible()
+        await expect(within(unnamed).getByText('4byte')).toBeVisible()
+        expect(within(unnamed).getAllByText('—')).toHaveLength(2)
+        await expect(within(unnamed).getByRole('button', {name: 'Switch Back'})).toBeVisible()
+
+        const ascii = canvas.getByRole('region', {name: 'UTF-8 readable payload'})
+        await userEvent.click(within(ascii).getByRole('combobox', {name: 'View input as'}))
+        await userEvent.click(await screen.findByRole('option', {name: 'UTF-8'}))
+        await waitFor(() => expect(within(ascii).getByText('hello numen')).toBeVisible())
+        await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+
+        const emptyUtf8 = canvas.getByRole('region', {name: 'UTF-8 empty fallback'})
+        await userEvent.click(within(emptyUtf8).getByRole('combobox', {name: 'View input as'}))
+        await userEvent.click(await screen.findByRole('option', {name: 'UTF-8'}))
+        await waitFor(() => expect(within(emptyUtf8).getByText('—')).toBeVisible())
+        await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+
+        expectFits(zero, unknown, unnamed, ascii, emptyUtf8)
     },
 }
 

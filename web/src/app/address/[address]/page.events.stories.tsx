@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, waitFor, within} from 'storybook/test'
 import {encodeAbiParameters, keccak256, parseAbi, toEventSelector, toHex} from 'viem'
 import {HEAD, rows, squidId} from '../../../../../mock/fixtures.js'
-import {calldata, evmAddress, evmLog, evmTx, exit, EXIT, SELECTOR, TOPIC, topicOf, units, word} from '../../../../../mock/fixtures/evm.js'
+import {calldata, evmLog, evmTx, exit, EXIT, SELECTOR, TOPIC, topicOf, units, word} from '../../../../../mock/fixtures/evm.js'
 import {NST} from '../../../../../mock/fixtures/sourcify.js'
 import {expectPagersFit, filterOptions, tabCount, tabPanel} from '../../../../.storybook/fit'
 import {fourbyte} from '../../../../.storybook/fourbyte'
@@ -17,6 +17,7 @@ export default {title: 'Pages/EVM Address/Events', ...pageMeta(EvmAddressPage)}
 
 const EVENTS_TAB = {tab: 'events'}
 const params = (a: Element) => Object.fromEntries(new URL((a as HTMLAnchorElement).href).searchParams)
+const activePage = (root: Element) => within(root.querySelector<HTMLElement>('[data-slot=pagination]')!).getByRole('link', {current: 'page'}).textContent
 const lastUpdate = () => urlUpdates.mock.lastCall![0]
 
 const mintAbi = parseAbi([
@@ -178,6 +179,18 @@ const everyDecodingLogs = [
         transaction: null,
         extrinsic: {id: squidId(HEAD - 16, 1), pallet: 'Revive', method: 'call'},
     }),
+    evmLog(stateTx(7), 7, {
+        address: contract,
+        topics: [],
+        data: `0x${word(0)}`,
+    }),
+    evmLog(stateTx(8), 8, {
+        address: contract,
+        topics: [],
+        data: '0x',
+        transaction: null,
+        extrinsic: null,
+    }),
 ]
 
 export const EveryDecodingState: StoryObj = {
@@ -193,7 +206,7 @@ export const EveryDecodingState: StoryObj = {
     play: async ({canvasElement, userEvent}) => {
         const panel = tabPanel(canvasElement, 'Address')
         const bodyRows = [...panel.querySelectorAll('tbody tr')] as HTMLElement[]
-        expect(bodyRows).toHaveLength(7)
+        expect(bodyRows).toHaveLength(9)
 
         // Row 0: Sourcify verified + hashed indexed string
         await expect(bodyRows[0]).toHaveTextContent('ProfileUpdated')
@@ -232,17 +245,40 @@ export const EveryDecodingState: StoryObj = {
         await userEvent.click(await within(document.body).findByRole('option', {name: 'Hex'}))
         await expect(bodyRows[4]).toHaveTextContent(rawTwoWords)
 
-        // Row 5: Anonymous log (no topics, raw data only)
+        // Row 5: Anonymous log with single-word raw data renders bare number without [0]:
         await expect(within(bodyRows[5]).queryByText('0')).toBeNull()
         await expect(bodyRows[5]).toHaveTextContent(word(99))
+        const singleWordSelect = within(bodyRows[5]).getByRole('combobox', {name: 'Log data format'})
+        await userEvent.click(singleWordSelect)
+        await userEvent.click(await within(document.body).findByRole('option', {name: 'Number'}))
+        const singleWordCell = bodyRows[5].children[2] as HTMLElement
+        expect(within(singleWordCell).getByText('99')).toBeVisible()
+        expect(singleWordCell).not.toHaveTextContent('[0]:')
+        await userEvent.click(singleWordSelect)
+        await userEvent.click(await within(document.body).findByRole('option', {name: 'Hex'}))
 
         // Row 6: Revive.call fallback when transaction is null
         await expect(within(bodyRows[6]).getByRole('link', {name: `${HEAD - 16}-1`})).toHaveAttribute('href', `/extrinsic/${HEAD - 16}-1`)
         await expect(within(bodyRows[6]).getByText('Revive.call')).toBeVisible()
 
+        // Row 7: All-zero raw bytes decode to empty UTF-8 text and show em-dash
+        const zeroSelect = within(bodyRows[7]).getByRole('combobox', {name: 'Log data format'})
+        await userEvent.click(zeroSelect)
+        await userEvent.click(await within(document.body).findByRole('option', {name: 'Text'}))
+        expect(within(bodyRows[7].children[2] as HTMLElement).getByText('—')).toBeVisible()
+        await userEvent.click(zeroSelect)
+        await userEvent.click(await within(document.body).findByRole('option', {name: 'Hex'}))
+
+        // Row 8: Null tx + null extrinsic + empty anonymous log render em-dash across all three columns
+        expect(bodyRows[8].querySelector('a[href^="/tx/"]')).toBeNull()
+        expect(bodyRows[8].querySelector('a[href^="/extrinsic/"]')).toBeNull()
+        expect(bodyRows[8].children[0].querySelector('div > div')!.textContent).toBe('—')
+        expect(bodyRows[8].children[1].textContent).toBe('—')
+        expect(bodyRows[8].children[2].textContent).toBe('—')
+
         // Dropdown includes Anonymous alongside decoded and raw topics
         const options = await filterOptions(canvasElement, 'Event')
-        expect(options).toContain('Anonymous 1')
+        expect(options).toContain('Anonymous 3')
         expect(options).toContain(`${shortHash(rawTopic0)} 1`)
     },
 }
@@ -278,6 +314,7 @@ export const FilterByEvent: StoryObj = {
     },
 }
 
+const unseenTopic0 = '0x1111111111111111111111111111111111111111111111111111111111111111'
 const targetHeight = (multiEventLogs[0] as {block: {height: number}}).block.height
 const blockLogs = [
     evmLog(evmTx(targetHeight, 0, {from: alice, to: contract, input: calldata(SELECTOR.transfer, bob, units(1, 18))}), 0, {
@@ -296,6 +333,47 @@ const blockLogs = [
         data: `0x${word(units(3, 18))}`,
     }),
 ]
+const anonymousMixLogs = [
+    ...blockLogs,
+    evmLog(stateTx(20), 0, {address: contract, topics: [], data: `0x${word(7)}`}),
+    evmLog(stateTx(21), 1, {address: contract, topics: [], data: `0x${word(8)}`}),
+]
+
+// filtering by ?event=anonymous keeps only topic-less logs and marks Anonymous selected
+export const FilterByAnonymous: StoryObj = {
+    ...addressPage(contract, {created: [deploy], logs: anonymousMixLogs}, {...EVENTS_TAB, event: 'anonymous'}),
+    play: async ({canvasElement}) => {
+        expect(tabCount(canvasElement, 'events')).toBe('5')
+        expect(await filterOptions(canvasElement, 'Event')).toEqual(['All 5', '[Anonymous 2]', 'Deposit 1', 'Sync 1', 'Transfer 1'])
+        const bodyRows = [...tabPanel(canvasElement, 'Address').querySelectorAll('tbody tr')] as HTMLElement[]
+        expect(bodyRows).toHaveLength(2)
+        for (const row of bodyRows) expect(within(row).queryByText('0')).toBeNull()
+        const pages = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
+        expect(pages.length).toBeGreaterThan(0)
+        for (const a of pages) expect(params(a)).toMatchObject({tab: 'events', event: 'anonymous'})
+        expectPagersFit(canvasElement)
+    },
+}
+
+// deep-linking an unseen H256 topic0 adds a 0-count shortHash option and shows the filtered empty state
+export const FilterByUnseenTopic: StoryObj = {
+    ...addressPage(contract, {created: [deploy], logs: blockLogs}, {...EVENTS_TAB, event: unseenTopic0}),
+    play: async ({canvas, canvasElement}) => {
+        expect(tabCount(canvasElement, 'events')).toBe('3')
+        await expect(canvas.getByText('No matching events.')).toBeVisible()
+        await expect(canvas.getByRole('link', {name: 'Clear all filters'})).toHaveAttribute('href', `/address/${contract}?tab=events`)
+        expect(await filterOptions(canvasElement, 'Event')).toEqual(['All 3', 'Deposit 1', 'Sync 1', 'Transfer 1', `[${shortHash(unseenTopic0)} 0]`])
+    },
+}
+
+// malformed ?event= values are ignored and fall back to showing all events
+export const MalformedEventIgnored: StoryObj = {
+    ...addressPage(contract, {created: [deploy], logs: blockLogs}, {...EVENTS_TAB, event: 'not-a-topic'}),
+    play: async ({canvasElement}) => {
+        expect(tabPanel(canvasElement, 'Address').querySelectorAll('tbody tr')).toHaveLength(3)
+        expect(await filterOptions(canvasElement, 'Event')).toEqual(['[All 3]', 'Deposit 1', 'Sync 1', 'Transfer 1'])
+    },
+}
 
 export const FilterByBlock: StoryObj = {
     ...addressPage(contract, {created: [deploy], logs: blockLogs}, {...EVENTS_TAB, block: String(targetHeight)}),
@@ -367,6 +445,17 @@ export const FilteredEmpty: StoryObj = {
     },
 }
 
+// an unverified 0-log contract with a block filter keeps the Block input while omitting the Event combobox
+export const EmptyContractBlockFilter: StoryObj = {
+    ...addressPage(contract, {created: [deploy]}, {...EVENTS_TAB, block: '12345'}),
+    play: async ({canvas, canvasElement}) => {
+        expect(tabCount(canvasElement, 'events')).toBe('0')
+        expect(canvas.queryByRole('combobox', {name: 'Event'})).toBeNull()
+        await expect(canvas.getByRole('textbox', {name: 'Search by Block No.'})).toHaveValue('12345')
+        await expect(canvas.getByText('No matching events.')).toBeVisible()
+    },
+}
+
 export const Many: StoryObj = {
     ...addressPage(contract, {created: [deploy], logs: multiEventLogs}, EVENTS_TAB),
     play: async ({canvasElement}) => {
@@ -375,9 +464,29 @@ export const Many: StoryObj = {
     },
 }
 
-export const Page2 = addressPage(contract, {created: [deploy], logs: multiEventLogs}, {...EVENTS_TAB, page: '2'})
+export const Page2: StoryObj = {
+    ...addressPage(contract, {created: [deploy], logs: multiEventLogs}, {...EVENTS_TAB, page: '2'}),
+    play: async ({canvasElement}) => {
+        expect(tabPanel(canvasElement, 'Address').querySelectorAll('tbody tr')).toHaveLength(20)
+        expect(activePage(canvasElement)).toBe('2')
+        const pages = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
+        expect(pages.length).toBeGreaterThan(0)
+        for (const a of pages) expect(params(a)).toMatchObject({tab: 'events'})
+        expectPagersFit(canvasElement)
+    },
+}
 
-export const LastPage = addressPage(contract, {created: [deploy], logs: multiEventLogs}, {...EVENTS_TAB, page: lastPage(multiEventLogs.length)})
+export const LastPage: StoryObj = {
+    ...addressPage(contract, {created: [deploy], logs: multiEventLogs}, {...EVENTS_TAB, page: lastPage(multiEventLogs.length)}),
+    play: async ({canvasElement}) => {
+        expect(tabPanel(canvasElement, 'Address').querySelectorAll('tbody tr')).toHaveLength(3)
+        expect(activePage(canvasElement)).toBe('4')
+        const pages = [...canvasElement.querySelectorAll('[data-slot=pagination] a[href]')]
+        expect(pages.length).toBeGreaterThan(0)
+        for (const a of pages) expect(params(a)).toMatchObject({tab: 'events'})
+        expectPagersFit(canvasElement)
+    },
+}
 
 // past CONTRACT_EVENT_SCAN_LIMIT (500), topic discovery switches to (address, topic0) skip-scan
 const skipScanLogs = rows(505, (height: number, i: number) => {

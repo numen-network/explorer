@@ -14,7 +14,7 @@ const bob = evmAddress(1)
 function Marks() {
     return (
         <div className="space-y-3 text-sm">
-            <div className="font-mono text-[13px] text-muted-foreground">
+            <div className="font-mono text-[13px] break-all text-muted-foreground">
                 <AddrMark addr={alice}>{alice}</AddrMark>
             </div>
             {[
@@ -32,15 +32,63 @@ function Marks() {
     )
 }
 
-export const Idle: Story = {render: () => <Marks />}
+const litLinks = (root: Element, addr: string) => [...root.querySelectorAll(`[href="/address/${addr}"]`)].map(a => a.classList.contains('bg-primary-soft'))
+
+export const Idle: Story = {
+    render: () => <Marks />,
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getByText(alice)).not.toHaveClass('bg-primary-soft')
+        expect(litLinks(canvasElement, alice)).toEqual([false, false])
+        expect(litLinks(canvasElement, bob)).toEqual([false, false, false, false])
+    },
+}
 
 export const HoverLightsEveryMatch: Story = {
     render: () => <Marks />,
     play: async ({canvas, canvasElement, userEvent}) => {
-        await userEvent.hover(canvas.getByText(alice))
-        const lit = (addr: string) => [...canvasElement.querySelectorAll(`[href="/address/${addr}"]`)].map(a => a.classList.contains('bg-primary-soft'))
-        expect(canvas.getByText(alice)).toHaveClass('bg-primary-soft')
-        expect(lit(alice)).toEqual([true, true])
-        expect(lit(bob)).toEqual([false, false, false, false])
+        const aliceMark = canvas.getByText(alice)
+        const firstBob = canvasElement.querySelector<HTMLElement>(`[href="/address/${bob}"]`)!
+
+        expect(aliceMark).not.toHaveClass('bg-primary-soft')
+        expect(litLinks(canvasElement, alice)).toEqual([false, false])
+        expect(litLinks(canvasElement, bob)).toEqual([false, false, false, false])
+
+        await userEvent.hover(aliceMark)
+        expect(aliceMark).toHaveClass('bg-primary-soft')
+        expect(litLinks(canvasElement, alice)).toEqual([true, true])
+        expect(litLinks(canvasElement, bob)).toEqual([false, false, false, false])
+
+        await userEvent.hover(firstBob)
+        expect(aliceMark).not.toHaveClass('bg-primary-soft')
+        expect(litLinks(canvasElement, alice)).toEqual([false, false])
+        expect(litLinks(canvasElement, bob)).toEqual([true, true, true, true])
+
+        await userEvent.hover(aliceMark)
+        expect(aliceMark).toHaveClass('bg-primary-soft')
+        expect(litLinks(canvasElement, alice)).toEqual([true, true])
+        expect(litLinks(canvasElement, bob)).toEqual([false, false, false, false])
+    },
+}
+
+export const UnhoverAndClickClear: Story = {
+    render: () => <Marks />,
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const aliceMark = canvas.getByText(alice)
+
+        await userEvent.hover(aliceMark)
+        expect(aliceMark).toHaveClass('bg-primary-soft')
+        expect(litLinks(canvasElement, alice)).toEqual([true, true])
+
+        await userEvent.unhover(aliceMark)
+        expect(aliceMark).not.toHaveClass('bg-primary-soft')
+        expect(litLinks(canvasElement, alice)).toEqual([false, false])
+        expect(litLinks(canvasElement, bob)).toEqual([false, false, false, false])
+
+        await userEvent.hover(aliceMark)
+        expect(aliceMark).toHaveClass('bg-primary-soft')
+        await userEvent.click(aliceMark)
+        expect(aliceMark).not.toHaveClass('bg-primary-soft')
+        expect(litLinks(canvasElement, alice)).toEqual([false, false])
+        expect(litLinks(canvasElement, bob)).toEqual([false, false, false, false])
     },
 }

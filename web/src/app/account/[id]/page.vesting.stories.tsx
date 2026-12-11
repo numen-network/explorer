@@ -5,7 +5,7 @@ import {block, chainInfo, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {expectFits} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import AccountPage from './page'
-import {wellKnown, Spec, build, story, lock, schedule, PARTIAL} from './page.stories.helpers'
+import {wellKnown, Spec, build, story, figure, lock, schedule, PARTIAL} from './page.stories.helpers'
 
 export default {title: 'Pages/Account/Vesting', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
@@ -30,6 +30,32 @@ export const NeverUnlocked: StoryObj = {
     ...story({account: subject({...funds(numn(1_001_250.5), '0', numn(1_000_000)), vestingJson: [PARTIAL], locksJson: [lock('vesting', numn(1_000_000))]})}, {tab: 'vesting'}),
     play: async ({canvasElement}) => {
         await expect(barParts(canvasElement)).toEqual([['bg-primary', 'bg-dim']])
+    },
+}
+
+const PAID_OUT = schedule(50_000, 0.25, 700_000)
+
+// 100% vested and never unlocked: entire schedule sits unlockable in the lock
+export const FullyVestedNeverUnlocked: StoryObj = {
+    ...story({account: subject({...funds(numn(51_250.5), '0', numn(50_000)), vestingJson: [PAID_OUT], locksJson: [lock('vesting', numn(50_000))]})}, {tab: 'vesting'}),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('100.00% vested')).toBeVisible()
+        expect(figure(canvasElement, 'In lock')).toBe('50,000 NUMN')
+        expect(figure(canvasElement, 'Unlockable *')).toBe('50,000 NUMN')
+        expect(figure(canvasElement, 'Still vesting *')).toBe('0 NUMN')
+        expect(barParts(canvasElement)).toEqual([['bg-primary']])
+    },
+}
+
+// 100% vested and unlocked with no remaining vesting lock entry
+export const FullyUnlocked: StoryObj = {
+    ...story({account: subject({...funds(numn(51_250.5)), vestingJson: [PAID_OUT], locksJson: []})}, {tab: 'vesting'}),
+    play: async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('100.00% vested')).toBeVisible()
+        expect(figure(canvasElement, 'In lock')).toBe('0 NUMN')
+        expect(figure(canvasElement, 'Unlockable *')).toBe('0 NUMN')
+        expect(figure(canvasElement, 'Still vesting *')).toBe('0 NUMN')
+        expect(barParts(canvasElement)).toEqual([['bg-primary/40']])
     },
 }
 
@@ -70,6 +96,7 @@ export const FullPrecision: StoryObj = {
     ),
     play: async ({canvas, canvasElement}) => {
         await canvas.findByText('Fully vested at')
+        expect(canvas.getByRole('link', {name: '#6,307,200'})).toHaveAttribute('href', '/block/6307200')
         expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
         expect(barParts(canvasElement)).toEqual([['bg-primary/40', 'bg-primary', 'bg-dim']])
         const sliver = canvasElement.querySelector('[data-slot=vesting-bar] > :first-child')!

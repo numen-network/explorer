@@ -63,19 +63,16 @@ export const EcdsaValid: StoryObj = {
 
 export const Eip191Valid: StoryObj = {
     ...toolsStory({searchParams: {tab: 'verify'}}),
-    play: async ({canvas}) => {
-        await fillAndVerify(canvas, EVM_VEC.address.toLowerCase(), VERIFY_MSG, EVM_VEC.sig)
-        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument())
-        expect(canvas.getAllByText('EIP-191').length).toBeGreaterThanOrEqual(2)
-        expect(canvas.getByText('EIP-191 personal_sign')).toBeInTheDocument()
-    },
-}
-
-export const Eip191LegacyRecoveryByte: StoryObj = {
-    ...toolsStory({searchParams: {tab: 'verify'}}),
-    play: async ({canvas}) => {
+    play: async ({canvas, canvasElement}) => {
         await fillAndVerify(canvas, EVM_VEC.address, VERIFY_MSG, EVM_VEC.legacySig)
         await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument())
+        fireEvent.change(canvas.getByLabelText('Address'), {target: {value: EVM_VEC.address.toLowerCase()}})
+        await waitFor(() => expect(canvas.queryByText('Message Signature Verified!')).not.toBeInTheDocument())
+        await fillAndVerify(canvas, EVM_VEC.address.toLowerCase(), VERIFY_MSG, EVM_VEC.sig)
+        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument())
+        expect(canvasElement.querySelector(`a[href="/address/${EVM_VEC.address}"]`)).not.toBeNull()
+        expect(canvas.getAllByText('EIP-191').length).toBeGreaterThanOrEqual(2)
+        expect(canvas.getByText('EIP-191 personal_sign')).toBeInTheDocument()
     },
 }
 
@@ -98,6 +95,16 @@ export const WrongEvmSignerShowsRecovered: StoryObj = {
     },
 }
 
+export const UnrecoverableEvmSignature: StoryObj = {
+    ...toolsStory({searchParams: {tab: 'verify'}}),
+    play: async ({canvas}) => {
+        await fillAndVerify(canvas, EVM_VEC.address, VERIFY_MSG, `0x${'00'.repeat(65)}`)
+        await waitFor(() => expect(canvas.getByText('Failed to verify message signature!')).toBeInTheDocument())
+        expect(canvas.queryByText('Recovered address')).not.toBeInTheDocument()
+        expect(canvas.getByText('EIP-191 personal_sign')).toBeInTheDocument()
+    },
+}
+
 export const InvalidAddressFormat: StoryObj = {
     ...toolsStory({searchParams: {tab: 'verify'}}),
     play: async ({canvas}) => {
@@ -106,11 +113,48 @@ export const InvalidAddressFormat: StoryObj = {
     },
 }
 
+export const InvalidSignatureFormat: StoryObj = {
+    ...toolsStory({searchParams: {tab: 'verify'}}),
+    play: async ({canvas}) => {
+        await fillAndVerify(canvas, SR25519_VEC.ss58, VERIFY_MSG, 'not-hex')
+        await waitFor(() => expect(canvas.getByRole('alert')).toHaveTextContent('Signature must be a 0x hex string with an even length'))
+        fireEvent.change(canvas.getByLabelText('Signature'), {target: {value: '0x123'}})
+        await waitFor(() => expect(canvas.queryByRole('alert')).not.toBeInTheDocument())
+        await userEvent.click(canvas.getByRole('button', {name: 'Verify Signature'}))
+        await waitFor(() => expect(canvas.getByRole('alert')).toHaveTextContent('Signature must be a 0x hex string with an even length'))
+    },
+}
+
 export const InvalidSignatureLength: StoryObj = {
     ...toolsStory({searchParams: {tab: 'verify'}}),
     play: async ({canvas}) => {
+        await fillAndVerify(canvas, SR25519_VEC.ss58, VERIFY_MSG, `0x${'11'.repeat(63)}`)
+        await waitFor(() => expect(canvas.getByRole('alert')).toHaveTextContent('A Substrate signature must be 64, 65, or 66 bytes (got 63)'))
+        await fillAndVerify(canvas, SR25519_VEC.ss58, VERIFY_MSG, `0x${'11'.repeat(67)}`)
+        await waitFor(() => expect(canvas.getByRole('alert')).toHaveTextContent('A Substrate signature must be 64, 65, or 66 bytes (got 67)'))
         await fillAndVerify(canvas, EVM_VEC.address, VERIFY_MSG, `0x${'11'.repeat(64)}`)
         await waitFor(() => expect(canvas.getByRole('alert')).toHaveTextContent('An EVM signature must be 65 bytes (got 64)'))
+    },
+}
+
+export const EditClearsResult: StoryObj = {
+    ...toolsStory({searchParams: {tab: 'verify'}}),
+    play: async ({canvas}) => {
+        await fillAndVerify(canvas, SR25519_VEC.ss58, VERIFY_MSG, SR25519_VEC.wrappedSig)
+        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument())
+
+        fireEvent.change(canvas.getByLabelText('Message'), {target: {value: `${VERIFY_MSG}!`}})
+        await waitFor(() => expect(canvas.queryByText('Message Signature Verified!')).not.toBeInTheDocument())
+
+        await fillAndVerify(canvas, SR25519_VEC.ss58, VERIFY_MSG, SR25519_VEC.wrappedSig)
+        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument())
+        fireEvent.change(canvas.getByLabelText('Address'), {target: {value: ED25519_VEC.ss58}})
+        await waitFor(() => expect(canvas.queryByText('Message Signature Verified!')).not.toBeInTheDocument())
+
+        await fillAndVerify(canvas, SR25519_VEC.ss58, VERIFY_MSG, SR25519_VEC.wrappedSig)
+        await waitFor(() => expect(canvas.getByText('Message Signature Verified!')).toBeInTheDocument())
+        fireEvent.change(canvas.getByLabelText('Signature'), {target: {value: SR25519_VEC.rawSig}})
+        await waitFor(() => expect(canvas.queryByText('Message Signature Verified!')).not.toBeInTheDocument())
     },
 }
 

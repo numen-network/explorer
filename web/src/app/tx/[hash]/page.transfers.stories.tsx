@@ -1,9 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect, within} from 'storybook/test'
+import {expect, screen, within} from 'storybook/test'
 import {shortHash} from '@/lib/format'
 import {HEAD, squidId} from '../../../../../mock/fixtures.js'
 import {calldata, erc20Transfer, evmAddress, evmTx, exit, EXIT, SELECTOR, token, units, WTMR, ZERO_ADDRESS} from '../../../../../mock/fixtures/evm.js'
-import {poisonedRows, tabPanel, tokenLabels} from '../../../../.storybook/fit'
+import {expectPagersFit, poisonedRows, tabPanel, tokenLabels} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import EvmTxPage from './page'
 import {txPage, alice, bob, wrapped, ore, swap, wrap, payout, swapLogs, drops, airdropPage, crowdedPage} from './page.stories.helpers'
@@ -11,32 +11,52 @@ import {txPage, alice, bob, wrapped, ore, swap, wrap, payout, swapLogs, drops, a
 // pages get the chain's EVM id from the root layout, token logos are keyed by it
 export default {title: 'Pages/EVM Transaction/ERC20 transfers', ...pageMeta(EvmTxPage)}
 
+const rows = (root: HTMLElement) => [...tabPanel(root, 'Transaction').querySelectorAll<HTMLElement>('[data-slot=card] .divide-y > *')]
+
 const bare = token(3, {name: null, symbol: null, decimals: null})
 const bareSent = units(77, 12)
 const bareCall = evmTx(HEAD - 45, 0, {from: alice, to: bare.id, input: calldata(SELECTOR.transfer, bob, bareSent), gasLimit: '65000', gasUsed: '48000', ...exit(EXIT.returned)})
 const bareTransfer = erc20Transfer(bareCall, 0, bare, alice, bob, bareSent)
 
-export const TokenWithoutMetadata = txPage(bareCall, {logs: [bareTransfer.log], transfers: [bareTransfer.transfer]})
-
-// a stranger moving nothing from the victim to a look-alike of an address it paid
-const lookalike = evmAddress(70)
-const poison = evmTx(HEAD - 70, 0, {from: evmAddress(71), to: WTMR.id, input: calldata(SELECTOR.transferFrom, alice, lookalike, 0), gasLimit: '60000', gasUsed: '31000', ...exit(EXIT.returned)})
-const poisonTransfer = erc20Transfer(poison, 0, WTMR, alice, lookalike, '0')
-
-const rows = (root: HTMLElement) => [...root.querySelectorAll('[data-slot=card] .divide-y > *')]
-
-export const Poisoning: StoryObj = {
-    ...txPage(poison, {logs: [poisonTransfer.log], transfers: [poisonTransfer.transfer]}, {tab: 'transfers'}),
-    play: async ({canvasElement}) => expect(poisonedRows(rows(canvasElement))).toEqual([true]),
+export const TokenWithoutMetadata: StoryObj = {
+    ...txPage(bareCall, {logs: [bareTransfer.log], transfers: [bareTransfer.transfer]}),
+    play: async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const scope = within(panel)
+        await expect(scope.getByText('77,000,000,000,000')).toBeVisible()
+        await expect(scope.getByRole('link', {name: shortHash(bare.id)})).toHaveAttribute('href', `/token/${bare.id}`)
+        expect(panel.querySelectorAll('img')).toHaveLength(0)
+        expectPagersFit(canvasElement)
+    },
 }
 
-// a stranger moving a real amount between two other accounts is no poisoning
-const approved = evmTx(HEAD - 75, 0, {from: evmAddress(72), to: WTMR.id, input: calldata(SELECTOR.transferFrom, alice, bob, units(25, WTMR.decimals)), gasLimit: '60000', gasUsed: '31000', ...exit(EXIT.returned)})
-const approvedTransfer = erc20Transfer(approved, 0, WTMR, alice, bob, units(25, WTMR.decimals))
+// isPoisoning = thirdParty && amount === 0: only the zero-value third-party row is flagged
+const lookalike = evmAddress(70)
+const poisonSender = evmAddress(71)
+const poisonTx = evmTx(HEAD - 70, 0, {
+    from: poisonSender,
+    to: WTMR.id,
+    input: calldata(SELECTOR.transferFrom, alice, lookalike, 0),
+    gasLimit: '90000',
+    gasUsed: '52000',
+    ...exit(EXIT.returned),
+})
+const poisonTransfers = [
+    erc20Transfer(poisonTx, 0, WTMR, alice, lookalike, '0'),
+    erc20Transfer(poisonTx, 1, WTMR, alice, bob, units(25, WTMR.decimals)),
+    erc20Transfer(poisonTx, 2, WTMR, poisonSender, bob, '0'),
+]
 
-export const ThirdPartyRealAmount: StoryObj = {
-    ...txPage(approved, {logs: [approvedTransfer.log], transfers: [approvedTransfer.transfer]}, {tab: 'transfers'}),
-    play: async ({canvasElement}) => expect(poisonedRows(rows(canvasElement))).toEqual([false]),
+export const PoisoningBoundary: StoryObj = {
+    ...txPage(poisonTx, {logs: poisonTransfers.map(t => t.log), transfers: poisonTransfers.map(t => t.transfer)}, {tab: 'transfers'}),
+    play: async ({canvasElement, userEvent}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        expect(poisonedRows(rows(canvasElement))).toEqual([true, false, false])
+        const icon = within(panel).getByRole('img', {name: 'Suspected address poisoning'})
+        await userEvent.hover(icon)
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent(/suspected to be a malicious attack/i)
+        await userEvent.unhover(icon)
+    },
 }
 
 // in log order, the wrap ahead of the payout
@@ -45,11 +65,37 @@ export const Swap: StoryObj = {
     play: async ({canvasElement}) => expect(tokenLabels(canvasElement)).toEqual([shortHash(wrapped.id), shortHash(ore.id)]),
 }
 
-export const Airdrop = airdropPage('transfers')
+const AIRDROP_LAST = Number(lastPage(drops.length))
 
-export const AirdropPage2 = airdropPage('transfers', '2')
+const checkAirdropPage =
+    (page: number, firstAmount: string, lastAmount: string): StoryObj['play'] =>
+    async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const listRows = rows(canvasElement)
+        expect(listRows).toHaveLength(20)
+        await expect(within(listRows[0]).getByText(firstAmount)).toBeVisible()
+        await expect(within(listRows.at(-1)!).getByText(lastAmount)).toBeVisible()
+        const pager = within(within(panel).getByRole('navigation', {name: 'pagination'}))
+        expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(new RegExp(`^${page}$`))
+        expect(pager.getByRole('link', {name: 'previous page'})).toHaveAttribute('aria-disabled', String(page === 1))
+        expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', String(page === AIRDROP_LAST))
+        expectPagersFit(canvasElement)
+    }
 
-export const AirdropLastPage = airdropPage('transfers', lastPage(drops.length))
+export const Airdrop: StoryObj = {
+    ...airdropPage('transfers'),
+    play: checkAirdropPage(1, '10 wWTMR', '29 wWTMR'),
+}
+
+export const AirdropPage2: StoryObj = {
+    ...airdropPage('transfers', '2'),
+    play: checkAirdropPage(2, '30 wWTMR', '49 wWTMR'),
+}
+
+export const AirdropLastPage: StoryObj = {
+    ...airdropPage('transfers', lastPage(drops.length)),
+    play: checkAirdropPage(AIRDROP_LAST, '110 wWTMR', '129 wWTMR'),
+}
 
 // in log order, 10,000 right after 9,999
 export const CrowdedBlock: StoryObj = {

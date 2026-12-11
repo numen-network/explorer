@@ -15,23 +15,33 @@ const runtimeCode = (specVersion: number) => {
     return {id: CODE_HASH, specName, specVersion, implVersion: 1, transactionVersion: 1, metadata}
 }
 
-const upgrade = (proposalRuntime: object, title: string): Referendum => ({...curated(2), id: '20', index: 20, title, proposalPallet: 'Prime', proposalMethod: 'upgrade', proposalRuntime})
+const upgrade = (proposalRuntime: object, title: string, base: Referendum = curated(2), index = 20): Referendum => ({
+    ...base,
+    id: String(index),
+    index,
+    title,
+    proposalPallet: 'Prime',
+    proposalMethod: 'upgrade',
+    proposalRuntime,
+})
 
-// replaced ran when the referendum ended and head runs at the head. installer,
-// when set, is the referendum that installed replaced
 const against = (r: Referendum, replaced: number, installer?: number, head = replaced) =>
     story(r, 'upgrade', {
         blocks: (args: {where?: {height_eq?: number}}) => (args.where?.height_eq != null ? [{...block(args.where.height_eq), specVersion: replaced}] : [{height: HEAD, timestamp: new Date().toISOString(), specVersion: head}]),
         referendums: (args: {where?: {index_eq?: number}}) => (args.where?.index_eq != null ? [r] : installer != null ? [{index: installer, proposalRuntime: {id: INSTALLED_HASH}}] : []),
     })
 
+const section = (root: HTMLElement, title: string) => within(within(root).getByRole('heading', {name: title}).closest('section')!)
 const row = (root: HTMLElement, name: string) => within(within(root).getByText(name).closest('tr')!)
+const sectionRow = (root: HTMLElement, title: string, name: string) => within(section(root, title).getByText(name).closest('tr')!)
 
-export const NewPallet = withPlay(against(upgrade(runtimeCode(10100), 'Runtime v10100'), 10000), async ({canvasElement}) => {
-    const genesis = row(canvasElement, 'GenesisRegistrars')
+export const NewPalletEndedBeforeLaterUpgrade = withPlay(against(upgrade(runtimeCode(10100), 'Runtime v10100'), 10000, undefined, 10100), async ({canvasElement}) => {
+    const specRow = row(canvasElement, 'Spec version')
+    await expect(specRow.getByText('10000')).toBeVisible()
+    await expect(specRow.getByText('10100')).toBeVisible()
+    const genesis = sectionRow(canvasElement, 'Pallets', 'GenesisRegistrars')
     await expect(genesis.getByText('Added')).toBeVisible()
     await expect(genesis.getByText('0')).toBeVisible()
-    await expect(row(canvasElement, 'Spec version').getByText('10100')).toBeVisible()
     await expect(within(canvasElement).getAllByText('No changes')).toHaveLength(2)
     await expect(within(canvasElement).getByText('Interface changes only')).toBeVisible()
 })
@@ -51,10 +61,55 @@ export const InstalledByReferendum = withPlay(against(upgrade(runtimeCode(10100)
     await expect(row(canvasElement, 'Code hash').getAllByRole('button')).toHaveLength(2)
 })
 
-export const EndedBeforeLaterUpgrade = withPlay(against(upgrade(runtimeCode(10100), 'Runtime v10100'), 10000, undefined, 10100), async ({canvasElement}) => {
-    await expect(row(canvasElement, 'Spec version').getByText('10000')).toBeVisible()
-    await expect(row(canvasElement, 'GenesisRegistrars').getByText('Added')).toBeVisible()
+const enactedUpgrade = upgrade(runtimeCode(10100), 'Enacted runtime v10100', curated(0), 21)
+export const EnactedAgainstPreviousBlock = withPlay(
+    story(enactedUpgrade, 'upgrade', {
+        blocks: (args: {where?: {height_eq?: number}}) => {
+            const h = args.where?.height_eq
+            if (h != null) return [{...block(h), specVersion: h === 597_279 || h === 520_000 ? 10000 : 10100}]
+            return [{height: HEAD, timestamp: new Date().toISOString(), specVersion: 10100}]
+        },
+        referendums: (args: {where?: {index_eq?: number}}) => (args.where?.index_eq != null ? [enactedUpgrade] : []),
+    }),
+    async ({canvasElement}) => {
+        const specRow = row(canvasElement, 'Spec version')
+        await expect(specRow.getByText('10000')).toBeVisible()
+        await expect(specRow.getByText('10100')).toBeVisible()
+        await expect(sectionRow(canvasElement, 'Pallets', 'GenesisRegistrars').getByText('Added')).toBeVisible()
+    }
+)
+
+const ongoingUpgrade = upgrade(runtimeCode(10200), 'Ongoing runtime v10200', curated(5), 22)
+export const OngoingAgainstHead = withPlay(against(ongoingUpgrade, 10000, undefined, 10100), async ({canvasElement}) => {
+    const specRow = row(canvasElement, 'Spec version')
+    await expect(specRow.getByText('10100')).toBeVisible()
+    await expect(specRow.getByText('10200')).toBeVisible()
+    await expect(sectionRow(canvasElement, 'Pallets', 'Revive').getByText('Added')).toBeVisible()
 })
+
+export const ImplAndTxVersionChanged = withPlay(
+    against(upgrade({...runtimeCode(10100), implVersion: 2, transactionVersion: 3}, 'Runtime v10100 with impl and tx bumps'), 10000),
+    async ({canvasElement}) => {
+        const implRow = row(canvasElement, 'Impl version')
+        await expect(implRow.getByText('1')).toBeVisible()
+        await expect(implRow.getByText('2')).toBeVisible()
+        const txRow = row(canvasElement, 'Transaction version')
+        await expect(txRow.getByText('1')).toBeVisible()
+        await expect(txRow.getByText('3')).toBeVisible()
+    }
+)
+
+export const LogicOnlyUpgrade = withPlay(
+    against(upgrade({...runtimeCode(10100), specVersion: 10101}, 'Logic-only runtime v10101'), 10100),
+    async ({canvasElement}) => {
+        const specRow = row(canvasElement, 'Spec version')
+        await expect(specRow.getByText('10100')).toBeVisible()
+        await expect(specRow.getByText('10101')).toBeVisible()
+        await expect(within(canvasElement).queryByText('Impl version')).toBeNull()
+        await expect(within(canvasElement).queryByText('Transaction version')).toBeNull()
+        await expect(within(canvasElement).getAllByText('No changes')).toHaveLength(3)
+    }
+)
 
 export const NotARuntime = withPlay(against(upgrade({id: CODE_HASH, specName: null, specVersion: null, implVersion: null, transactionVersion: null, metadata: null}, 'Upgrade with bytes that do not run'), 10000), async ({canvasElement}) => {
     await expect(row(canvasElement, 'Spec version').getByText('Null')).toBeVisible()
@@ -65,4 +120,8 @@ export const ReviveRatios = withPlay(against(upgrade(runtimeCode(10200), 'Runtim
     await expect(row(canvasElement, 'Revive.MaxEthExtrinsicWeight').getByText('90%')).toBeVisible()
     await expect(row(canvasElement, 'Revive.CodeHashLockupDepositPercent').getByText('30%')).toBeVisible()
     await expect(row(canvasElement, 'Balances.ExistentialDeposit').getByText('0.000000000000000001 NUMN')).toBeVisible()
+    await expect(sectionRow(canvasElement, 'Pallets', 'Revive').getByText('Added')).toBeVisible()
+    await expect(sectionRow(canvasElement, 'Pallets', 'Ethereum').getByText('Removed')).toBeVisible()
+    await expect(sectionRow(canvasElement, 'Pallets', 'EVM').getByText('Removed')).toBeVisible()
+    await expect(sectionRow(canvasElement, 'Pallets', 'BaseFee').getByText('Removed')).toBeVisible()
 })

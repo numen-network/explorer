@@ -22,38 +22,35 @@ const ARGS = {
     calls: Array.from({length: 12}, (_, i) => ({__kind: 'Balances', value: {__kind: 'transfer_keep_alive', dest: `0x${String(i).repeat(64).slice(0, 64)}`, value: String(i * 1e18)}})),
 }
 
-export const CardWithTitle: Story = {
+export const CardsAndPlaceholders: Story = {
     render: () => (
-        <DetailCard title="Overview">
-            <DetailRow label="Block">1,000,000</DetailRow>
-            <DetailRow label="Hash">
-                {HASH}
-                <CopyBtn text={HASH} />
-            </DetailRow>
-            <DetailRow label="Author">
-                <AddressText addr={ADDRESS} full />
-                <CopyBtn text={ADDRESS} />
-            </DetailRow>
-        </DetailCard>
+        <div className="space-y-4">
+            <DetailCard title="Overview">
+                <DetailRow label="Block">1,000,000</DetailRow>
+                <DetailRow label="Hash">
+                    {HASH}
+                    <CopyBtn text={HASH} />
+                </DetailRow>
+                <DetailRow label="Author">
+                    <AddressText addr={ADDRESS} full />
+                    <CopyBtn text={ADDRESS} />
+                </DetailRow>
+            </DetailCard>
+            <DetailCard>
+                <DetailRow label="Finalized">Yes</DetailRow>
+                <DetailRow label="Spec version">100</DetailRow>
+                <DetailRow label="Extrinsic">{NONE}</DetailRow>
+                <DetailRow label="Beneficiary">{SELF}</DetailRow>
+            </DetailCard>
+        </div>
     ),
-}
-
-export const CardWithoutTitle: Story = {
-    render: () => (
-        <DetailCard>
-            <DetailRow label="Finalized">Yes</DetailRow>
-            <DetailRow label="Spec version">100</DetailRow>
-        </DetailCard>
-    ),
-}
-
-export const NoneAndSelf: Story = {
-    render: () => (
-        <DetailCard>
-            <DetailRow label="Extrinsic">{NONE}</DetailRow>
-            <DetailRow label="Beneficiary">{SELF}</DetailRow>
-        </DetailCard>
-    ),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        const [titled, untitled] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        expect(titled.firstElementChild?.textContent).toBe('Overview')
+        expect(untitled.firstElementChild?.textContent).toContain('Finalized')
+        expect(canvas.getByText('—')).toHaveClass('text-dim')
+        expect(canvas.getByText('self')).toHaveClass('text-dim')
+    }),
 }
 
 export const LongUnbrokenValue: Story = {
@@ -105,34 +102,48 @@ export const WrapsBetweenWords: Story = {
     },
 }
 
-export const JsonNull: Story = {
+export const JsonBlocks: Story = {
     render: () => (
         <DetailCard>
-            <DetailRow label="Args">
+            <DetailRow label="Null">
                 <JsonBlock value={null} />
             </DetailRow>
-        </DetailCard>
-    ),
-}
-
-export const JsonSmall: Story = {
-    render: () => (
-        <DetailCard>
-            <DetailRow label="Args">
+            <DetailRow label="Undefined">
+                <JsonBlock value={undefined} />
+            </DetailRow>
+            <DetailRow label="Zero">
+                <JsonBlock value={0} />
+            </DetailRow>
+            <DetailRow label="False">
+                <JsonBlock value={false} />
+            </DetailRow>
+            <DetailRow label="Small">
                 <JsonBlock value={{remark: '0x46756e64206120636f6d6d756e697479207472616e736c6174696f6e20737072696e74'}} />
             </DetailRow>
-        </DetailCard>
-    ),
-}
-
-export const JsonTallScrolls: Story = {
-    render: () => (
-        <DetailCard>
-            <DetailRow label="Args">
+            <DetailRow label="Tall">
                 <JsonBlock value={ARGS} />
             </DetailRow>
         </DetailCard>
     ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const rows = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card] > div')]
+        const valueOf = (label: string) => rows.find(r => r.firstElementChild?.textContent === label)!.lastElementChild!
+
+        for (const label of ['Null', 'Undefined']) {
+            const box = valueOf(label)
+            expect(box.textContent).toBe('—')
+            expect(box.querySelector('pre')).toBeNull()
+        }
+
+        expect(valueOf('Zero').querySelector('pre')?.textContent).toBe('0')
+        expect(valueOf('False').querySelector('pre')?.textContent).toBe('false')
+
+        const small = valueOf('Small').querySelector('pre')!
+        expect(small.scrollHeight).toBeLessThanOrEqual(small.clientHeight)
+
+        const tall = valueOf('Tall').querySelector('pre')!
+        expect(tall.scrollHeight).toBeGreaterThan(tall.clientHeight)
+    }),
 }
 
 const ROW_TIP = 'Message along with the extrinsic'

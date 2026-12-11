@@ -35,7 +35,7 @@ export const registrar = (index: number, traits: object = {}) => ({
     ...traits,
 })
 
-export const retired = (index: number, retiredAt: number) => registrar(index, {account: null, fee: null, retiredAt})
+export const retired = (index: number, retiredAt: number | null) => registrar(index, {account: null, fee: null, retiredAt})
 
 const REGISTRARS = [registrar(0), registrar(1, {fee: numn(10)}), retired(2, HEAD - 86_400)]
 
@@ -83,10 +83,23 @@ const countsOf = (rows: Row[]): Counts => ({
 })
 
 interface Where {
+    id_eq?: string
     identityJson_isNull?: boolean
     identitySuper_isNull?: boolean
-    AND?: unknown[]
+    AND?: unknown[] | {OR?: Record<string, string>[]}
     OR?: {identityJson_jsonContains: {judgements: [[{__kind: string}]]}}[]
+}
+
+const isSearchWhere = (where?: Where) => where?.identityJson_isNull === false && (where.id_eq != null || where.AND != null)
+
+const matchIdentity = (row: Row, where?: Where): boolean => {
+    if (!where) return true
+    if (where.id_eq != null && row.id !== where.id_eq) return false
+    if (where.AND && !Array.isArray(where.AND)) {
+        const or = where.AND.OR ?? []
+        return or.some(c => c.identityDisplay_containsInsensitive != null && (row.identityDisplay ?? '').toLowerCase().includes(c.identityDisplay_containsInsensitive.toLowerCase()))
+    }
+    return true
 }
 
 // every tile asks accountsConnection with a filter of its own
@@ -115,14 +128,14 @@ const registrarRows = (list: Registrar[]) => (args: {orderBy: string[]; limit: n
         : paged(list)(args)
 
 // a FeePaid entry as the index keeps it, waiting on a seat since the given block
-export const request = (who: object, seat: {index: number; account: object | null}, block: number, fee = numn(25)) => ({
+export const request = (who: object, seat: {index: number; account: object | null}, block: number, fee: string | null = numn(25), signed = true) => ({
     id: `${(who as {id: string}).id}-${seat.index}`,
     kind: 'FeePaid',
     fee,
     timestamp: at(block),
     account: who,
     registrar: seat,
-    event: {extrinsic: {id: squidId(block, 1)}},
+    event: {extrinsic: signed ? {id: squidId(block, 1)} : null},
 })
 
 export const identities = (
@@ -138,8 +151,8 @@ export const identities = (
 ) =>
     pageStory(
         {
-            accounts: paged(rows),
-            accountsConnection: tallies(counts),
+            accounts: ({where, limit, offset}: {where?: Where; limit?: number; offset?: number}) => paged(isSearchWhere(where) ? rows.filter(r => matchIdentity(r, where)) : rows)({limit, offset}),
+            accountsConnection: ({where}: {where: Where}) => (isSearchWhere(where) ? {totalCount: rows.filter(r => matchIdentity(r, where)).length} : tallies(counts)({where})),
             registrars: registrarRows(registrars),
             registrarsConnection: ({where}: {where?: {retiredAt_isNull?: boolean}}) => ({totalCount: where?.retiredAt_isNull === false ? registrars.filter(r => r.retiredAt != null).length : registrars.length}),
             identityJudgements: paged(pending),

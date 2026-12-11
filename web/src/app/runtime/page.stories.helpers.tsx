@@ -1,4 +1,5 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
+import {addRuntimes, runtimeAt} from '@/lib/runtime'
 import data from '../../../../mock/data.js'
 import {GENESIS_HASH, HEAD, squidId} from '../../../../mock/fixtures.js'
 import {pageStory} from '../../../.storybook/page'
@@ -31,6 +32,7 @@ export const SPEC_BLOCKS: Record<number, {firstBlock: number; timestamp: string 
 
 export interface RuntimeSpecFixture {
     specVersion: number
+    cloneFrom?: number
     firstBlock: number
     timestamp: string | null
     implVersion?: number
@@ -55,7 +57,7 @@ export interface RuntimeStoryOpts {
 export function runtimeStory({versions = ALL_FIXTURES, searchParams = {}}: RuntimeStoryOpts = {}): StoryObj {
     const specsByVer = new Map(specVersions().map(v => [v.specVersion, v]))
     const runtimeVersionsRows = versions.map(v => {
-        const base = specsByVer.get(v.specVersion)!
+        const base = specsByVer.get(v.cloneFrom ?? v.specVersion)!
         return {
             id: String(v.specVersion),
             specVersion: v.specVersion,
@@ -67,6 +69,8 @@ export function runtimeStory({versions = ALL_FIXTURES, searchParams = {}}: Runti
             metadata: base.metadata,
         }
     })
+    const missingRuntimes = runtimeVersionsRows.filter(r => !runtimeAt(r.specVersion))
+    if (missingRuntimes.length > 0) addRuntimes(missingRuntimes)
 
     const blocksByHeight = new Map<number, {height: number; hash: string; timestamp: string | null; specVersion: number}>()
     for (const v of versions) {

@@ -1,19 +1,38 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {MULTISIG_ENDS, multisigOp, multisigOps} from '../../../../mock/fixtures/accounts.js'
+import {shortAddr} from '@/components/AddressText'
+import {withCallViews} from '@/lib/args'
+import type {CallRow, MultisigOpRow} from '@/lib/gql'
+import {ss58Encode} from '@/lib/ss58'
+import {CHAIN, MULTISIG_ENDS, multisigCall, multisigOp, multisigOps, SUBJECT} from '../../../../mock/fixtures/accounts.js'
 import {batchAll} from '../../../../mock/fixtures/blocks.js'
+import {account, HEAD} from '../../../../mock/fixtures.js'
 import {columnTexts} from '../../../.storybook/fit'
-import {headers, column, withCall, table, expand} from './MultisigTable.stories.helpers'
+import {headers, column, table, expand} from './MultisigTable.stories.helpers'
 
 const meta = {title: 'Pages/Account/Multisig | As a multisig signatory'} satisfies Meta
 export default meta
 type Story = StoryObj<typeof meta>
 
-// the expanded panel's approvals as signatory and action
-const approvals = (root: HTMLElement) =>
-    [...root.querySelectorAll('tbody table tbody tr')].map(tr => [tr.children[0].textContent, tr.children[1].textContent])
+const withCallAt = (op: MultisigOpRow, spec: unknown, height: number) => {
+    const tree = multisigCall(op.multisig, spec, height)
+    return {op: {...op, call: tree.call}, tree: {calls: withCallViews(tree.calls as CallRow[]), total: tree.calls.length}}
+}
 
-export const OperationsEmpty: Story = {render: () => table([], 'signatory')}
+// the approvals sub-table inside one expanded detail row
+const detailApprovals = (detail: Element) =>
+    [...detail.querySelector('table')!.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr')].map(tr => ({
+        signatory: tr.cells[0].textContent,
+        action: tr.cells[1].textContent,
+        variant: tr.cells[1].querySelector('[data-slot=badge]')!.getAttribute('data-variant'),
+        extrinsic: tr.cells[2].textContent,
+        time: tr.cells[3].textContent,
+    }))
+
+export const OperationsEmpty: Story = {
+    render: () => table([], 'signatory'),
+    play: ({canvas}) => expect(canvas.getByText('None')).toBeVisible(),
+}
 
 // an operation of another multisig, so the list adds a Multisig address and a Signed column
 export const OperationsOne: Story = {
@@ -30,52 +49,62 @@ export const EveryStatus: Story = {
     },
 }
 
-const executed = withCall(multisigOp(2, MULTISIG_ENDS[2]), batchAll)
+const UNKNOWN_SIGNATORY = account(99)
+const executed = withCallAt(multisigOp(2, MULTISIG_ENDS[2]), batchAll, HEAD - 120)
+const pending = multisigOp(1, {...MULTISIG_ENDS[1], signatories: [account(1), account(2), UNKNOWN_SIGNATORY, SUBJECT]})
+const failed = withCallAt(multisigOp(3, MULTISIG_ENDS[3]), batchAll, HEAD - 121)
+const cancelled = withCallAt(multisigOp(4, MULTISIG_ENDS[4]), batchAll, HEAD - 122)
 
-// the call's name over its hash, then who signed and the tree it ran, its origin the multisig so no row names one
-export const ExpandedExecuted: Story = {
-    render: () => table([executed.op], 'signatory', {[executed.op.call!.id]: executed.tree}),
-    play: async ({canvasElement}) => {
-        expect(column(canvasElement, 2)[0]).toMatch(/^Utility\.batch_all0x/)
-        expect(within(canvasElement).getByRole('link', {name: /Utility\.batch_all/})).toHaveAttribute('href', `/multisig/${executed.op.id}`)
-        await expand(canvasElement, 0)
-        expect(within(canvasElement).getByRole('link', {name: /See more details/})).toHaveAttribute('href', `/multisig/${executed.op.id}`)
-        expect(approvals(canvasElement)).toEqual([
-            ['Polaris Guild', 'Opened'],
-            ['Orbit Labs', 'Executed'],
-            ['self', 'Not signed'],
+// every expanded status: executed, pending with no call and an unlisted signatory, exec failed, and cancelled
+export const ExpandedEveryStatus: Story = {
+    render: () =>
+        table([executed.op, pending, failed.op, cancelled.op], 'signatory', {
+            [executed.op.call!.id]: executed.tree,
+            [failed.op.call!.id]: failed.tree,
+            [cancelled.op.call!.id]: cancelled.tree,
+        }),
+    play: async ({canvasElement, userEvent}) => {
+        const calls = column(canvasElement, 2)
+        expect(calls[0]).toMatch(/^Utility\.batch_all0x/)
+        expect(calls[1]).toMatch(/^0x/)
+        expect(within(canvasElement).getAllByRole('link', {name: /Utility\.batch_all/})[0]).toHaveAttribute('href', `/multisig/${executed.op.id}`)
+
+        const topExpandButtons = [...canvasElement.querySelectorAll<HTMLButtonElement>('table > tbody > tr button[aria-label="expand"]')]
+        for (const button of topExpandButtons) await userEvent.click(button)
+
+        const rows = [...canvasElement.querySelector('table > tbody')!.children]
+        const [execPanel, pendingPanel, failPanel, cancelPanel] = [rows[1], rows[3], rows[5], rows[7]] as HTMLElement[]
+
+        expect(within(execPanel).getByRole('link', {name: /See more details/})).toHaveAttribute('href', `/multisig/${executed.op.id}`)
+        expect(detailApprovals(execPanel)).toEqual([
+            {signatory: 'Polaris Guild', action: 'Opened', variant: 'outline', extrinsic: expect.stringMatching(/^\d+-\d+$/), time: expect.stringContaining('|')},
+            {signatory: 'Orbit Labs', action: 'Executed', variant: 'pos', extrinsic: expect.stringMatching(/^\d+-\d+$/), time: expect.stringContaining('|')},
+            {signatory: 'self', action: 'Not signed', variant: 'idle', extrinsic: '—', time: '—'},
         ])
-        expect(within(canvasElement).getAllByText('Balances.transfer_keep_alive')).toHaveLength(executed.tree.calls.length - 1)
-        expect(within(canvasElement).queryByText('Dispatched as')).toBeNull()
-    },
-}
+        expect(within(execPanel).getAllByText('Balances.transfer_keep_alive')).toHaveLength(executed.tree.calls.length - 1)
+        expect(within(execPanel).queryByText('Dispatched as')).toBeNull()
 
-// opened by hash alone, so only the signatories show and the call reads None
-export const ExpandedPending: Story = {
-    render: () => table([multisigOp(1, MULTISIG_ENDS[1])], 'signatory'),
-    play: async ({canvasElement}) => {
-        expect(column(canvasElement, 2)).toEqual([expect.stringMatching(/^0x/)])
-        await expand(canvasElement, 0)
-        expect(approvals(canvasElement)).toEqual([
-            ['self', 'Opened'],
-            ['Polaris Guild', 'Approved'],
-            ['Orbit Labs', 'Not yet'],
+        const unknownAddr = ss58Encode(UNKNOWN_SIGNATORY, CHAIN.ss58)
+        expect(detailApprovals(pendingPanel)).toEqual([
+            {signatory: 'self', action: 'Opened', variant: 'outline', extrinsic: expect.stringMatching(/^\d+-\d+$/), time: expect.stringContaining('|')},
+            {signatory: 'Polaris Guild', action: 'Approved', variant: 'outline', extrinsic: expect.stringMatching(/^\d+-\d+$/), time: expect.stringContaining('|')},
+            {signatory: 'Orbit Labs', action: 'Not yet', variant: 'warn', extrinsic: '—', time: '—'},
+            {signatory: shortAddr(unknownAddr), action: 'Not yet', variant: 'warn', extrinsic: '—', time: '—'},
         ])
-        expect(within(canvasElement).getByText('None')).toBeVisible()
-    },
-}
+        expect(within(pendingPanel).getByRole('link', {name: shortAddr(unknownAddr)})).toHaveAttribute('href', `/account/${unknownAddr}`)
+        expect(within(pendingPanel).getByText('None')).toBeVisible()
 
-const cancelled = withCall(multisigOp(4, MULTISIG_ENDS[4]), batchAll)
+        expect(detailApprovals(failPanel)).toEqual([
+            {signatory: 'Polaris Guild', action: 'Opened', variant: 'outline', extrinsic: expect.stringMatching(/^\d+-\d+$/), time: expect.stringContaining('|')},
+            {signatory: 'Orbit Labs', action: 'Exec failed', variant: 'neg', extrinsic: expect.stringMatching(/^\d+-\d+$/), time: expect.stringContaining('|')},
+            {signatory: 'self', action: 'Not signed', variant: 'idle', extrinsic: '—', time: '—'},
+        ])
 
-export const ExpandedCancelled: Story = {
-    render: () => table([cancelled.op], 'signatory', {[cancelled.op.call!.id]: cancelled.tree}),
-    play: async ({canvasElement}) => {
-        await expand(canvasElement, 0)
-        expect(approvals(canvasElement)).toEqual([
-            ['Polaris Guild', 'Opened'],
-            ['Polaris Guild', 'Cancelled'],
-            ['Orbit Labs', 'Not signed'],
-            ['self', 'Not signed'],
+        expect(detailApprovals(cancelPanel)).toEqual([
+            {signatory: 'Polaris Guild', action: 'Opened', variant: 'outline', extrinsic: expect.stringMatching(/^\d+-\d+$/), time: expect.stringContaining('|')},
+            {signatory: 'Polaris Guild', action: 'Cancelled', variant: 'idle', extrinsic: expect.stringMatching(/^\d+-\d+$/), time: expect.stringContaining('|')},
+            {signatory: 'Orbit Labs', action: 'Not signed', variant: 'idle', extrinsic: '—', time: '—'},
+            {signatory: 'self', action: 'Not signed', variant: 'idle', extrinsic: '—', time: '—'},
         ])
     },
 }

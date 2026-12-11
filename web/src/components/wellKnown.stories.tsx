@@ -1,13 +1,16 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import type {ReactNode} from 'react'
-import {expect, screen, within} from 'storybook/test'
+import {expect, screen, waitFor, within} from 'storybook/test'
+import {shortHash} from '@/lib/format'
 import type {IdentityRef} from '@/lib/identity'
 import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, person} from '../../../mock/fixtures.js'
-import {evmAddress} from '../../../mock/fixtures/evm.js'
-import {withNetworkConfig} from '../../.storybook/networkConfig'
+import {evmAddress, WTMR} from '../../../mock/fixtures/evm.js'
+import {MOCK_TOKEN_LOGO, withNetworkConfig} from '../../.storybook/networkConfig'
 import AccountLink from './AccountLink'
+import {shortAddr} from './AddressText'
 import {EvmAddrLink} from './links'
+import TokenIcon from './TokenIcon'
 import {WellKnownProvider} from './wellKnown'
 
 const meta = {title: 'Components/WellKnown'} satisfies Meta
@@ -52,20 +55,45 @@ const lines = CASES.flatMap(([label, id, acc]) => [
     <AccountLink key={`${label} plain`} addr={ss58(id)} acc={acc} plain />,
 ])
 
-export const TreasuryAndPrime: Story = {
-    render: () => (
-        <WellKnownProvider treasury={TREASURY} prime={ss58(PRIME.id)} evmChainId={chainInfo.evmChainId}>
-            <Grid>{lines}</Grid>
-        </WellKnownProvider>
-    ),
+function readPrecedenceRows(root: HTMLElement) {
+    const links = within(root).getAllByRole('link')
+    return CASES.map(([label], row) => {
+        const [line, full, plain] = links.slice(row * 3, row * 3 + 3)
+        return [label, line.textContent, row === 4 ? full.innerText.trim() : full.textContent, plain.textContent]
+    })
 }
 
-export const NoPrime: Story = {
+export const TreasuryAndPrimePrecedence: Story = {
     render: () => (
-        <WellKnownProvider treasury={TREASURY} prime="" evmChainId={chainInfo.evmChainId}>
-            <Grid>{lines}</Grid>
-        </WellKnownProvider>
+        <div className="space-y-8">
+            <div data-testid="with-prime" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Prime set</div>
+                <WellKnownProvider treasury={TREASURY} prime={ss58(PRIME.id)} evmChainId={chainInfo.evmChainId}>
+                    <Grid>{lines}</Grid>
+                </WellKnownProvider>
+            </div>
+            <div data-testid="no-prime" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Prime empty</div>
+                <WellKnownProvider treasury={TREASURY} prime="" evmChainId={chainInfo.evmChainId}>
+                    <Grid>{lines}</Grid>
+                </WellKnownProvider>
+            </div>
+        </div>
     ),
+    play: async ({canvas}) => {
+        const bareFull = ss58(person(2).id)
+        const bareShort = shortAddr(bareFull)
+        const expected = (primeLabel: string) => [
+            ['treasury', '\u{1F3DB}\u{FE0F}Treasury', '\u{1F3DB}\u{FE0F}Treasury', shortAddr(TREASURY)],
+            ['prime with an identity of its own', primeLabel, primeLabel, shortAddr(ss58(PRIME.id))],
+            ['network well-known account', '\u{1F309}Hyperlane Bridge', '\u{1F309}Hyperlane Bridge', shortAddr(ss58(BRIDGE_HEX))],
+            ['identity', 'Orbit Labs', 'Orbit Labs', shortAddr(ss58(person(1).id))],
+            ['no identity', bareShort, bareFull, bareShort],
+        ]
+
+        expect(readPrecedenceRows(canvas.getByTestId('with-prime'))).toEqual(expected('\u{1F511}Prime'))
+        expect(readPrecedenceRows(canvas.getByTestId('no-prime'))).toEqual(expected('Polaris Guild'))
+    },
 }
 
 export const NetworkAccountsScopedToMainnet: Story = {
@@ -92,6 +120,8 @@ export const NetworkAccountsScopedToMainnet: Story = {
         await expect(evmLink).toHaveTextContent('Hyperlane Bridge')
         await userEvent.hover(evmLink)
         await expect(await screen.findByRole('tooltip')).toHaveTextContent(BRIDGE_EVM)
+        await userEvent.unhover(evmLink)
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 
         const testnet = within(canvas.getByTestId('testnet'))
         for (const link of testnet.getAllByRole('link')) await expect(link).not.toHaveTextContent('Hyperlane Bridge')
@@ -119,16 +149,23 @@ export const ContractWithoutEmoji: Story = withNetworkConfig(
         ),
         play: async ({canvas, userEvent}) => {
             const links = canvas.getAllByRole('link')
-            await expect(links[0]).toHaveTextContent('NumenDEX Router')
-            expect(links[0].querySelector('[aria-hidden]')).toBeNull()
-            await expect(links[3]).toHaveTextContent('NumenDEX Router')
-            expect(links[3].querySelector('[aria-hidden]')).toBeNull()
+            await expect(links).toHaveLength(6)
+            for (const labeled of [links[0], links[1], links[3], links[4]]) {
+                await expect(labeled).toHaveTextContent('NumenDEX Router')
+                expect(labeled.querySelector('[aria-hidden]')).toBeNull()
+            }
+            await expect(links[2]).toHaveTextContent(shortAddr(ss58(ROUTER_HEX)))
+            await expect(links[2]).not.toHaveTextContent('NumenDEX Router')
+            await expect(links[5]).toHaveTextContent(shortHash(ROUTER_EVM))
+            await expect(links[5]).not.toHaveTextContent('NumenDEX Router')
+
             await userEvent.hover(links[3])
             const tip = await screen.findByRole('tooltip')
             expect(tip).toHaveTextContent('NumenDEX Router')
             expect(tip).toHaveTextContent('Automated market maker router for token swaps')
             expect(tip).toHaveTextContent(ROUTER_EVM)
             await userEvent.unhover(links[3])
+            await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
         },
     },
     {
@@ -142,3 +179,91 @@ export const ContractWithoutEmoji: Story = withNetworkConfig(
         },
     }
 )
+
+const CUSTOM_TOKEN = evmAddress(905)
+const DISPATCH_PRECOMPILE = '0x0000000000000000000000000000000008030000'
+
+function Row({label, children}: {label: string; children: ReactNode}) {
+    return (
+        <div className="grid grid-cols-1 items-center gap-x-6 gap-y-1.5 py-2.5 text-sm sm:grid-cols-[200px_minmax(0,1fr)]">
+            <span className="text-xs text-muted-foreground">{label}</span>
+            <div className="min-w-0">{children}</div>
+        </div>
+    )
+}
+
+// explicit tokenProfiles override global assets on the provider, inherit into
+// nested providers on the same chainId, and reset when chainId changes
+export const NestedProviderAndTokenProfiles: Story = {
+    render: () => (
+        <WellKnownProvider
+            treasury={TREASURY}
+            prime=""
+            evmChainId={32026}
+            nativeErc20={chainInfo.nativeErc20}
+            symbol={chainInfo.symbol}
+            precompiles={{[DISPATCH_PRECOMPILE]: 'Dispatch'}}
+            tokenProfiles={{[CUSTOM_TOKEN]: {logo: MOCK_TOKEN_LOGO}}}
+        >
+            <div className="divide-y rounded-lg border bg-card px-4 py-1">
+                <Row label="explicit tokenProfiles">
+                    <div className="flex flex-wrap items-center gap-4">
+                        <span data-testid="explicit-custom">
+                            <TokenIcon addr={CUSTOM_TOKEN.toUpperCase()} />
+                            Custom token
+                        </span>
+                        <span data-testid="explicit-wtmr">
+                            <TokenIcon addr={WTMR.id} />
+                            WTMR omitted
+                        </span>
+                    </div>
+                </Row>
+                <WellKnownProvider treasury="" prime="" evmChainId={32026}>
+                    <Row label="nested same chainId">
+                        <div className="flex flex-wrap items-center gap-4">
+                            <span data-testid="same-custom">
+                                <TokenIcon addr={CUSTOM_TOKEN} />
+                                Inherited logo
+                            </span>
+                            <span data-testid="same-native">
+                                <EvmAddrLink addr={chainInfo.nativeErc20} />
+                            </span>
+                            <span data-testid="same-precompile">
+                                <EvmAddrLink addr={DISPATCH_PRECOMPILE} />
+                            </span>
+                        </div>
+                    </Row>
+                </WellKnownProvider>
+                <WellKnownProvider treasury="" prime="" evmChainId={320261}>
+                    <Row label="nested different chainId">
+                        <div className="flex flex-wrap items-center gap-4">
+                            <span data-testid="other-custom">
+                                <TokenIcon addr={CUSTOM_TOKEN} />
+                                Custom dropped
+                            </span>
+                            <span data-testid="other-wtmr">
+                                <TokenIcon addr={WTMR.id} />
+                                WTMR absent
+                            </span>
+                        </div>
+                    </Row>
+                </WellKnownProvider>
+            </div>
+        </WellKnownProvider>
+    ),
+    play: async ({canvas}) => {
+        const explicitCustom = canvas.getByTestId('explicit-custom').querySelector('img')
+        expect(explicitCustom).not.toBeNull()
+        expect(explicitCustom).toHaveAttribute('src', MOCK_TOKEN_LOGO)
+        expect(canvas.getByTestId('explicit-wtmr').querySelector('img')).toBeNull()
+
+        const sameCustom = canvas.getByTestId('same-custom').querySelector('img')
+        expect(sameCustom).not.toBeNull()
+        expect(sameCustom).toHaveAttribute('src', MOCK_TOKEN_LOGO)
+        await expect(within(canvas.getByTestId('same-native')).getByRole('link')).toHaveTextContent('NUMN (native)')
+        await expect(within(canvas.getByTestId('same-precompile')).getByRole('link')).toHaveTextContent('Dispatch precompile')
+
+        expect(canvas.getByTestId('other-custom').querySelector('img')).toBeNull()
+        expect(canvas.getByTestId('other-wtmr').querySelector('img')).toBeNull()
+    },
+}

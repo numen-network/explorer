@@ -92,11 +92,15 @@ export const tokenPage = (
     return pageStory(
         {
             blocks: (args?: {where?: {height_eq?: number; timestamp_in?: unknown}}) => {
-                if (args?.where?.height_eq != null && args.where.height_eq !== 0) {
+                if (args?.where?.height_eq === 0) {
+                    const [genesis] = headBlocks(args)
+                    return [{...genesis, timestamp: blockTimes && 0 in blockTimes ? blockTimes[0] : null}]
+                }
+                if (args?.where?.height_eq != null) {
                     const h = args.where.height_eq
                     return [{height: h, timestamp: blockTimes && h in blockTimes ? blockTimes[h] : at(h)}]
                 }
-                if (args?.where?.height_eq !== 0 && args?.where?.timestamp_in == null) {
+                if (args?.where?.timestamp_in == null) {
                     const ts = headTimestamp !== undefined ? headTimestamp : new Date().toISOString()
                     servedTodayStart = ts != null ? new Date(Math.floor(Date.parse(ts) / DAY_MS) * DAY_MS).toISOString() : null
                     return [{height: HEAD, timestamp: ts, specVersion: block(HEAD).specVersion}]

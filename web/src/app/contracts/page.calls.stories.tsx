@@ -4,7 +4,7 @@ import {MAX_U128, PLANCK} from '../../../../mock/fixtures/accounts.js'
 import {WTMR} from '../../../../mock/fixtures/evm.js'
 import {numn} from '../../../../mock/fixtures.js'
 import {columnTexts, expectFits, expectPagersFit} from '../../../.storybook/fit'
-import {pageMeta} from '../../../.storybook/page'
+import {lastPage, pageMeta} from '../../../.storybook/page'
 import ContractsPage from './page'
 import {
     allTimeStory,
@@ -30,6 +30,17 @@ export const Empty: StoryObj = {
     },
 }
 
+export const AllTimeEmpty: StoryObj = {
+    ...allTimeStory([], {searchParams: {tab: 'calls', w: 'all'}}),
+    play: async ({canvas, canvasElement}) => {
+        expectFits(...canvasElement.querySelectorAll('[data-slot=card]'))
+        await expect(canvasElement.querySelector('nav[aria-label="Window"] [aria-current="page"]')?.textContent).toBe('All')
+        await expect(canvas.getByText('No contract calls yet.')).toBeVisible()
+        expect(canvas.queryByText('Top Contracts by Calls')).toBeNull()
+        expect(canvas.queryByText('window boundaries are UTC days')).toBeNull()
+    },
+}
+
 export const One: StoryObj = {
     ...windowStory(
         [contractDay(WTMR.id, '2026-11-20', {calls: 18, callers: 4, gasUsed: '980000', fees: numn(3.2)})],
@@ -41,6 +52,35 @@ export const One: StoryObj = {
         await expect(canvas.queryByText('All other contracts')).not.toBeInTheDocument()
         expect(columnTexts(canvasElement, 'Calls')).toEqual(['18'])
         expect(columnTexts(canvasElement, 'Calling Accounts')).toEqual(['4'])
+    },
+}
+
+const TOP_FIVE_DAYS = [
+    contractDay(HYPERLANE_BRIDGE, '2026-11-20', {calls: 80, callers: 4, gasUsed: '4200000', fees: numn(12)}),
+    contractDay(WTMR.id, '2026-11-20', {calls: 65, callers: 5, gasUsed: '3500000', fees: numn(9.5)}),
+    contractDay(NATIVE_ERC20, '2026-11-20', {calls: 50, callers: 4, gasUsed: '1800000', fees: numn(4.2)}),
+    contractDay(LP_TOKEN.id, '2026-11-20', {calls: 35, callers: 3, gasUsed: '2600000', fees: numn(5.1)}),
+    contractDay(ORBIT_TOKEN.id, '2026-11-20', {calls: 20, callers: 2, gasUsed: '0', fees: numn(0.4)}),
+]
+
+const TOP_FIVE_CALLERS = [
+    ...callerDays(HYPERLANE_BRIDGE, '2026-11-20', [1, 2, 3, 4]),
+    ...callerDays(WTMR.id, '2026-11-20', [1, 3, 6, 7, 8]),
+    ...callerDays(NATIVE_ERC20, '2026-11-20', [2, 4, 9, 10]),
+    ...callerDays(LP_TOKEN.id, '2026-11-20', [1, 6, 11]),
+    ...callerDays(ORBIT_TOKEN.id, '2026-11-20', [12, 13]),
+]
+
+export const TopFiveBoundary: StoryObj = {
+    ...windowStory(TOP_FIVE_DAYS, TOP_FIVE_CALLERS, {tab: 'calls'}),
+    play: async ({canvas, canvasElement}) => {
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const table = cards.at(-1)!
+        expectFits(...cards)
+        const legend = canvas.getByRole('list', {name: 'Top Contracts by Calls'})
+        expect(within(legend).getAllByRole('listitem')).toHaveLength(5)
+        expect(canvas.queryByText('All other contracts')).toBeNull()
+        expect(columnTexts(table, '#')).toEqual(['1', '2', '3', '4', '5'])
     },
 }
 
@@ -86,6 +126,25 @@ export const Many: StoryObj = {
         expect(within(ring).queryByText('SC')).toBeNull()
         expect(within(table).getAllByText('SC')).toHaveLength(table.querySelectorAll('tbody tr').length)
         expectPagersFit(canvasElement)
+    },
+}
+
+const PAGED_CALL_DAYS = Array.from({length: 25}, (_, i) =>
+    contractDay(plainContract(10 + i), '2026-11-20', {calls: 250 - i * 10, callers: 1, gasUsed: '100000', fees: numn(1)})
+)
+
+const PAGED_CALL_CALLERS = Array.from({length: 25}, (_, i) => callerDays(plainContract(10 + i), '2026-11-20', [i + 1])).flat()
+
+export const LastPage: StoryObj = {
+    ...windowStory(PAGED_CALL_DAYS, PAGED_CALL_CALLERS, {tab: 'calls', page: lastPage(PAGED_CALL_DAYS.length)}),
+    play: async ({canvas, canvasElement}) => {
+        const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+        const table = cards.at(-1)!
+        expectFits(...cards)
+        expectPagersFit(canvasElement)
+        expect(columnTexts(table, '#')).toEqual(['21', '22', '23', '24', '25'])
+        expect(columnTexts(table, 'Calls')).toEqual(['50', '40', '30', '20', '10'])
+        await expect(canvas.getByRole('link', {name: /page 2$/})).toHaveAttribute('aria-current', 'page')
     },
 }
 

@@ -1,6 +1,6 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {bytesToHex} from '@noble/hashes/utils.js'
-import {http, HttpResponse} from 'msw'
+import {http, HttpResponse, type RequestHandler} from 'msw'
 import {headUnder, PEOPLE} from '../../../../mock/fixtures.js'
 import {pageStory} from '../../../.storybook/page'
 import {runtimeAt} from '@/lib/runtime'
@@ -84,6 +84,51 @@ export function sampleBareExtrinsicHex(specVersion = 10200): string {
     return `0x${bytesToHex(bytes)}`
 }
 
+export function sampleLargeBareExtrinsicHex(specVersion = 10200): string {
+    const rt = runtimeAt(specVersion)!
+    const call = {__kind: 'System', value: {__kind: 'remark', remark: `0x${'68656c6c6f20'.repeat(700)}`}}
+    const bytes = rt.encodeExtrinsic({version: 4, call})
+    return `0x${bytesToHex(bytes)}`
+}
+
+export function sampleEvmSignedExtrinsicHex(specVersion = 10200): string {
+    const rt = runtimeAt(specVersion)!
+    const bytes = rt.encodeExtrinsic({
+        version: 4,
+        signature: {
+            address: {__kind: 'Address20', value: EVM_VEC.address.toLowerCase()},
+            signature: {__kind: 'Ecdsa', value: `0x${'33'.repeat(65)}`},
+            signedExtensions: {
+                checkMortality: {__kind: 'Immortal'},
+                checkNonce: 7,
+                chargeTransactionPayment: 0n,
+                checkMetadataHash: {mode: {__kind: 'Enabled'}},
+            },
+        },
+        call: REMARK_CALL,
+    })
+    return `0x${bytesToHex(bytes)}`
+}
+
+export function sampleRawSignerExtrinsicHex(specVersion = 10200): string {
+    const rt = runtimeAt(specVersion)!
+    const bytes = rt.encodeExtrinsic({
+        version: 4,
+        signature: {
+            address: {__kind: 'Raw', value: '0xdeadbeef'},
+            signature: {__kind: 'Ed25519', value: `0x${'44'.repeat(64)}`},
+            signedExtensions: {
+                checkMortality: {__kind: 'Immortal'},
+                checkNonce: 0,
+                chargeTransactionPayment: 0n,
+                checkMetadataHash: {mode: {__kind: 'Disabled'}},
+            },
+        },
+        call: REMARK_CALL,
+    })
+    return `0x${bytesToHex(bytes)}`
+}
+
 export function sampleBatchCallHex(specVersion = 10200): string {
     const rt = runtimeAt(specVersion)!
     return `0x${bytesToHex(rt.encodeCall(BATCH_CALL as never))}`
@@ -100,9 +145,11 @@ export const decodeHandler = http.post('/api/tools/decode', async ({request}) =>
 export function toolsStory({
     specVersion = 10200,
     searchParams = {},
+    msw = [decodeHandler],
 }: {
     specVersion?: number
     searchParams?: Record<string, string>
+    msw?: RequestHandler[]
 } = {}): StoryObj {
     return pageStory(
         {
@@ -111,7 +158,7 @@ export function toolsStory({
         },
         {
             searchParams,
-            msw: [decodeHandler],
+            msw,
         }
     )
 }

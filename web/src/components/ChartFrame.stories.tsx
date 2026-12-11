@@ -170,6 +170,25 @@ export const ToggleFullScreen: Story = {
     },
 }
 
+export const MenuWithoutFullscreen: Story = {
+    beforeEach: () => {
+        const ownDesc = Object.getOwnPropertyDescriptor(document, 'fullscreenEnabled')
+        Object.defineProperty(document, 'fullscreenEnabled', {configurable: true, get: () => false})
+        return () => {
+            if (ownDesc) Object.defineProperty(document, 'fullscreenEnabled', ownDesc)
+            else delete (document as {fullscreenEnabled?: boolean}).fullscreenEnabled
+        }
+    },
+    render: () => <DemoCard />,
+    play: async ({canvas, canvasElement, userEvent}) => {
+        await waitFor(() => expectLegibleAxes(canvasElement))
+        await userEvent.click(canvas.getByRole('button', {name: 'Chart menu'}))
+        const menu = await screen.findByRole('menu')
+        expect(within(menu).queryByRole('menuitem', {name: 'Full Screen'})).toBeNull()
+        await waitFor(() => expect(within(menu).getByRole('menuitem', {name: 'Download PNG File'})).toBeVisible())
+    },
+}
+
 export const DisabledWhenEmpty: Story = {
     render: () => <DemoCard enabled={false} />,
     play: async ({canvas}) => {

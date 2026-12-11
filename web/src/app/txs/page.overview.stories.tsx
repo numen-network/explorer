@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {evmAddress, evmTx, units} from '../../../../mock/fixtures/evm.js'
 import {HEAD} from '../../../../mock/fixtures.js'
-import {all, cardsFit, expectFits} from '../../../.storybook/fit'
+import {all, cardsFit, expectFits, type Play} from '../../../.storybook/fit'
 import {pageMeta} from '../../../.storybook/page'
 import TxsPage from './page'
 import {HYPERLANE_BRIDGE, txsStory, wellKnown} from './page.stories.helpers'
@@ -19,6 +19,10 @@ const SAMPLE = [
 ]
 
 const cardLines = (card: Element) => [...card.querySelectorAll('[data-slot=card-description], [data-slot=card-title]')].map(el => el.textContent?.trim())
+const distCardIn = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-slot="tx-distribution"]')!
+const overviewCardsFit: Play = all(cardsFit, async ({canvasElement}) => {
+    expectFits(distCardIn(canvasElement))
+})
 
 // populated overview with Transactions, Fees/Gas tiles, and Transaction Distribution (Yesterday) ring
 export const Populated: StoryObj = {
@@ -33,10 +37,9 @@ export const Populated: StoryObj = {
             gasUsed: '3842190',
         },
     }),
-    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+    play: all(overviewCardsFit, async ({canvas, canvasElement, userEvent}) => {
         const [txTile, feeTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="tx-distribution"]')!
-        expectFits(txTile, feeTile, distCard)
+        const distCard = distCardIn(canvasElement)
 
         expect(cardLines(txTile)).toEqual(['Transactions', '454', 'Yesterday', '+38'])
         expect(canvas.getByRole('link', {name: 'Transactions'})).toHaveAttribute('href', '/charts/evm-transactions')
@@ -72,13 +75,44 @@ export const WithOthers: StoryObj = {
             gasUsed: '980000',
         },
     }),
-    play: all(cardsFit, async ({canvasElement}) => {
-        const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="tx-distribution"]')!
+    play: all(overviewCardsFit, async ({canvasElement}) => {
+        const distCard = distCardIn(canvasElement)
         const rows = within(within(distCard).getByRole('list', {name: 'Transaction Distribution (Yesterday)'})).getAllByRole('listitem')
         expect(rows).toHaveLength(4)
         expect(rows[3].textContent).toContain('Others')
         expect(rows[3].textContent).toContain('2')
         expect(rows[3].textContent).toContain('10.00%')
+    }),
+}
+
+// zero-count categories drop out, remaining primary slices sort descending, Others stays last even when larger, and tiny slices show <0.01%
+export const DistributionEdgeCases: StoryObj = {
+    ...txsStory(SAMPLE, {
+        total: 25_000,
+        yesterday: {
+            total: 20_000,
+            calls: 0,
+            transfers: 15_000,
+            creates: 1,
+            fees: units(4.2, 18),
+            gasUsed: '1250000',
+        },
+    }),
+    play: all(overviewCardsFit, async ({canvasElement}) => {
+        const distCard = distCardIn(canvasElement)
+        expect(within(distCard).getByText('20K')).toBeVisible()
+        expect(within(distCard).queryByText('Contract Calls')).toBeNull()
+        const rows = within(within(distCard).getByRole('list', {name: 'Transaction Distribution (Yesterday)'})).getAllByRole('listitem')
+        expect(rows).toHaveLength(3)
+        expect(rows[0].textContent).toContain('NUMN Transfers')
+        expect(rows[0].textContent).toContain('15,000')
+        expect(rows[0].textContent).toContain('75.00%')
+        expect(rows[1].textContent).toContain('Create Contract')
+        expect(rows[1].textContent).toContain('1')
+        expect(rows[1].textContent).toContain('<0.01%')
+        expect(rows[2].textContent).toContain('Others')
+        expect(rows[2].textContent).toContain('4,999')
+        expect(rows[2].textContent).toContain('24.99%')
     }),
 }
 
@@ -88,9 +122,9 @@ export const ZeroYesterday: StoryObj = {
         total: 42,
         yesterday: {total: 0, calls: 0, transfers: 0, creates: 0, fees: '0', gasUsed: '0'},
     }),
-    play: all(cardsFit, async ({canvasElement}) => {
+    play: all(overviewCardsFit, async ({canvasElement}) => {
         const [txTile, feeTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="tx-distribution"]')!
+        const distCard = distCardIn(canvasElement)
         expect(cardLines(txTile)).toEqual(['Transactions', '42', 'Yesterday', '+0'])
         expect(cardLines(feeTile)).toEqual(['Fees (Yesterday)', '0 NUMN', 'Gas Used (Yesterday)', '0'])
         expect(within(distCard).getByText('No Data')).toBeVisible()
@@ -103,9 +137,9 @@ export const Empty: StoryObj = {
         total: 0,
         yesterday: {total: 0, calls: 0, transfers: 0, creates: 0, fees: '0', gasUsed: '0'},
     }),
-    play: all(cardsFit, async ({canvasElement}) => {
+    play: all(overviewCardsFit, async ({canvasElement}) => {
         const [txTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="tx-distribution"]')!
+        const distCard = distCardIn(canvasElement)
         expect(cardLines(txTile)).toEqual(['Transactions', '0', 'Yesterday', '+0'])
         expect(within(distCard).getByText('No Data')).toBeVisible()
     }),
@@ -118,9 +152,9 @@ export const GenesisHead: StoryObj = {
         headAt: null,
         yesterday: null,
     }),
-    play: all(cardsFit, async ({canvasElement}) => {
+    play: all(overviewCardsFit, async ({canvasElement}) => {
         const [txTile, feeTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
-        const distCard = canvasElement.querySelector<HTMLElement>('[data-slot="tx-distribution"]')!
+        const distCard = distCardIn(canvasElement)
         expect(cardLines(txTile)).toEqual(['Transactions', '0', 'Yesterday', '—'])
         expect(cardLines(feeTile)).toEqual(['Fees (Yesterday)', '—', 'Gas Used (Yesterday)', '—'])
         expect(within(distCard).getByText('No Data')).toBeVisible()
@@ -139,9 +173,22 @@ export const ExtremeCounts: StoryObj = {
             gasUsed: '2849104829104',
         },
     }),
-    play: all(cardsFit, async ({canvasElement}) => {
+    play: all(overviewCardsFit, async ({canvasElement}) => {
         const [txTile, feeTile] = canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')
+        const distCard = distCardIn(canvasElement)
         expect(cardLines(txTile)).toEqual(['Transactions', '1,234,567,890', 'Yesterday', '+9,724,756'])
         expect(cardLines(feeTile)).toEqual(['Fees (Yesterday)', '≈128.45K NUMN', 'Gas Used (Yesterday)', '2,849,104,829,104'])
+        expect(within(distCard).getByText('9.72M')).toBeVisible()
+        const rows = within(within(distCard).getByRole('list', {name: 'Transaction Distribution (Yesterday)'})).getAllByRole('listitem')
+        expect(rows).toHaveLength(3)
+        expect(rows[0].textContent).toContain('Contract Calls')
+        expect(rows[0].textContent).toContain('6,800,000')
+        expect(rows[0].textContent).toContain('69.92%')
+        expect(rows[1].textContent).toContain('NUMN Transfers')
+        expect(rows[1].textContent).toContain('2,400,000')
+        expect(rows[1].textContent).toContain('24.67%')
+        expect(rows[2].textContent).toContain('Create Contract')
+        expect(rows[2].textContent).toContain('524,756')
+        expect(rows[2].textContent).toContain('5.39%')
     }),
 }
