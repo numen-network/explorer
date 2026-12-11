@@ -1051,20 +1051,20 @@ export function RangeSeriesChart({
                         <>
                             <div className={sub ? '' : 'mb-1'}>{sub ? labels[i] : `${labels[i]} (UTC)`}</div>
                             {sub && <div className="mb-1 text-muted-foreground">{sub}</div>}
-                            <div className="flex items-center justify-between gap-4">
+                            <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="inline-flex items-center gap-1.5">
                                     <Swatch color={ACCENT} />
                                     {name}
                                 </span>{' '}
-                                <span className="font-semibold">{tips[i] ?? values[i]}</span>
+                                <span className="ml-auto font-semibold whitespace-nowrap">{tips[i] ?? values[i]}</span>
                             </div>
-                            <div className="mt-0.5 flex items-center justify-between gap-4">
+                            <div className="mt-0.5 flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="text-muted-foreground">High</span>
-                                <span className="font-semibold">{range.highTips[i]}</span>
+                                <span className="ml-auto font-semibold whitespace-nowrap">{range.highTips[i]}</span>
                             </div>
-                            <div className="flex items-center justify-between gap-4">
+                            <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="text-muted-foreground">Low</span>
-                                <span className="font-semibold">{range.lowTips[i]}</span>
+                                <span className="ml-auto font-semibold whitespace-nowrap">{range.lowTips[i]}</span>
                             </div>
                         </>
                     )
@@ -1993,20 +1993,20 @@ export function ThumbChart({
                     return chartTip(
                         <>
                             <div className="mb-1">{dates[i]} (UTC)</div>
-                            <div className="flex items-center justify-between gap-4">
+                            <div className="flex max-w-[min(320px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="inline-flex items-center gap-1.5">
                                     <Swatch color={ACCENT} />
                                     {name}
                                 </span>
-                                <span className="font-semibold">{tips?.[i] ?? values[i]}</span>
+                                <span className="ml-auto font-semibold whitespace-nowrap">{tips?.[i] ?? values[i]}</span>
                             </div>
-                            <div className="mt-0.5 flex items-center justify-between gap-4">
+                            <div className="mt-0.5 flex max-w-[min(320px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="text-muted-foreground">High</span>
-                                <span className="font-semibold">{range.highTips[i]}</span>
+                                <span className="ml-auto font-semibold whitespace-nowrap">{range.highTips[i]}</span>
                             </div>
-                            <div className="flex items-center justify-between gap-4">
+                            <div className="flex max-w-[min(320px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
                                 <span className="text-muted-foreground">Low</span>
-                                <span className="font-semibold">{range.lowTips[i]}</span>
+                                <span className="ml-auto font-semibold whitespace-nowrap">{range.lowTips[i]}</span>
                             </div>
                         </>
                     )

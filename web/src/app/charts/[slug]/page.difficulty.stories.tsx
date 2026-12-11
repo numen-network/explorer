@@ -64,7 +64,8 @@ const pastQuintillion = [
     makeDay(HEAD_DAY, {blocks: 100, avg: 1_000_000_000_000_000_001n, low: 1_000_000_000_000_000_000n, high: 1_000_000_000_000_000_005n}),
 ]
 
-export const PastFloat = difficultyStory(pastQuintillion, async ({canvasElement}) => {
+export const PastFloat = difficultyStory(pastQuintillion, async context => {
+    const {canvasElement} = context
     await waitFor(() => expectLegibleAxes(canvasElement))
     expectKpisFit(canvasElement)
     expect(kpiRows(canvasElement)).toEqual([
@@ -79,6 +80,7 @@ export const PastFloat = difficultyStory(pastQuintillion, async ({canvasElement}
         'High1,000,000,000,000,000,005',
         'Low1,000,000,000,000,000,000',
     ])
+    await tooltipsInView(context)
     const table = canvasElement.querySelector('table')!
     expect(columnTexts(table, 'Average').slice(0, 3)).toEqual(['1,000,000,000,000,000,001', '1,000,000,000,000,000,001', '999,999,999,999,999,999'])
     expect(columnTexts(table, 'Low').slice(0, 3)).toEqual(['1,000,000,000,000,000,000', '1,000,000,000,000,000,000', '999,999,999,999,999,995'])
