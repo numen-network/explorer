@@ -119,14 +119,19 @@ export const EnactmentFailureStatus: StoryObj = {
                 status: 'Approved',
                 timeline: [{name: 'Scheduler.CallUnavailable'}],
             }),
+            referendumAt(20, 'Upgrade permanently overweight', {
+                track: {id: '20', name: 'referendum_canceller'},
+                status: 'Approved',
+                timeline: [{name: 'Scheduler.PermanentlyOverweight'}],
+            }),
         ]
     ),
     play: async ({canvasElement}) => {
         const rows = refRows(canvasElement)
-        expect(rows).toHaveLength(2)
+        expect(rows).toHaveLength(3)
         const splits = [...canvasElement.querySelectorAll('[data-slot="status-tag-split"]')]
-        expect(splits).toHaveLength(2)
-        expect(splits.map(s => s.textContent)).toEqual(['ApprovedExec failed', 'ApprovedCall unavailable'])
+        expect(splits).toHaveLength(3)
+        expect(splits.map(s => s.textContent)).toEqual(['ApprovedExec failed', 'ApprovedCall unavailable', 'ApprovedPermanently overweight'])
         expectFits(...rows)
     },
 }

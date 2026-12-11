@@ -579,7 +579,7 @@ async function SearchPage(props: PageProps<'/search'>) {
                             <Highlighted text={shownTitle} query={highlightQuery} />
                         </span>
                     </span>
-                    <span className="flex shrink-0 items-center gap-1.5 sm:ml-auto">
+                    <span className="flex max-w-full flex-wrap items-center gap-1.5 sm:ml-auto sm:shrink-0 sm:flex-nowrap">
                         <Badge variant="secondary" className="rounded-full font-normal text-muted-foreground">
                             {trackLabel(r.track.name)}
                         </Badge>
