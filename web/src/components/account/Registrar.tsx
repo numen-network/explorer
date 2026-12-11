@@ -26,7 +26,7 @@ export function RegistrarTile({r, chain, pending, latestExtrinsic, className}: {
                 {label: 'Last judgement', value: last},
                 {label: 'Added', value: r.addedAt != null ? <BlockLink height={r.addedAt} /> : NONE},
             ]}
-            pairs
+            grid
             className={className}
         />
     )

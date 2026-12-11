@@ -3,6 +3,7 @@ import {expect, screen, waitFor, within} from 'storybook/test'
 import {fmtInt} from '@/lib/format'
 import {CHAIN, validatorRow} from '../../../../mock/fixtures/accounts.js'
 import {HEAD} from '../../../../mock/fixtures.js'
+import {all, cardsFit, expectFits, expectWholeWords} from '../../../.storybook/fit'
 import {ValidatorTile} from './Validator'
 
 const meta = {title: 'Pages/Account/Validator | Timeline'} satisfies Meta
@@ -39,9 +40,35 @@ export const TileStates: Story = {
                     renewEvery="1d"
                 />
             </section>
+            <section data-case="kicked-cooling" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Kicked offline (rejoin cooldown active)</div>
+                <ValidatorTile
+                    v={validatorRow({active: false, status: 'Kicked', kicked: {__kind: 'Offline'}, rejoinCooldown: HEAD + 12_000})}
+                    offline={3}
+                    equivocations={0}
+                    chain={CHAIN}
+                    head={HEAD}
+                    renewEvery="1d"
+                />
+            </section>
+            <section data-case="released" className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">Released stake</div>
+                <ValidatorTile
+                    v={validatorRow({active: false, status: 'Released', lockedAmount: '0', lockExpiry: null})}
+                    offline={0}
+                    equivocations={0}
+                    chain={CHAIN}
+                    head={HEAD}
+                    renewEvery="1d"
+                />
+            </section>
         </div>
     ),
-    play: async ({canvasElement, userEvent}) => {
+    play: all(cardsFit, async ({canvasElement, userEvent}) => {
+        const titles = [...canvasElement.querySelectorAll('[data-slot=card-title]')]
+        expectFits(...titles)
+        expectWholeWords(...titles)
+
         const active = sectionOf(canvasElement, 'active')
         expect(figure(active, 'Status')).toBe('Active')
         expect(figureEl(active, 'Status').querySelector('[data-slot=badge]')!.getAttribute('data-variant')).toBe('pos')
@@ -70,5 +97,17 @@ export const TileStates: Story = {
         expect(figureEl(kicked, 'Status').querySelector('[data-slot=badge]')!.getAttribute('data-variant')).toBe('neg')
         expect(figure(kicked, 'Rejoin after')).toBe('—')
         expect(figure(kicked, 'Equivocations (30d)')).toBe('1')
-    },
+
+        const cooling = sectionOf(canvasElement, 'kicked-cooling')
+        expect(figure(cooling, 'Status')).toBe('Kicked · Offline')
+        expect(figureEl(cooling, 'Status').querySelector('[data-slot=badge]')!.getAttribute('data-variant')).toBe('neg')
+        expect(figure(cooling, 'Rejoin after')).toBe(`#${fmtInt(HEAD + 12_000)}`)
+        expect(figure(cooling, 'Offline (30d)')).toBe('3')
+
+        const released = sectionOf(canvasElement, 'released')
+        expect(figure(released, 'Status')).toBe('Released')
+        expect(figureEl(released, 'Status').querySelector('[data-slot=badge]')!.getAttribute('data-variant')).toBe('idle')
+        expect(figure(released, 'Locked')).toBe('0 NUMN')
+        expect(figure(released, 'Lock expiry')).toBe('—')
+    }),
 }

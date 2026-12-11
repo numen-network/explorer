@@ -2,6 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {judgementEntry, seatEntries, seatTimeline, seatVerdicts} from '../../../../../mock/fixtures/accounts.js'
 import {HEAD, PEOPLE} from '../../../../../mock/fixtures.js'
+import {all, cardsFit, expectFits} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {figure, named, story, tileAboveStrip, wellKnown} from './page.stories.helpers'
@@ -20,13 +21,22 @@ const allCurrentEntries = () => [
     judgementEntry(PEOPLE[6], 2, HEAD - 5_000, 'Verified'),
 ]
 
-// the tile speaks for the whole seat, so it sits above the Current and History strip
+// the tile speaks for the whole seat, so it sits above the Current and History strip and keeps every figure clear of its neighbours
 export const TileAboveStrip: StoryObj = {
     ...seat({entries: seatEntries()}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(tileAboveStrip(canvasElement, 'Pending', 'Registrar')).toBe(true)
         expect(figure(canvasElement, 'Pending')).toBe('1')
-    },
+        const tile = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')].find(c => c.querySelector('[data-slot=card-description]')?.textContent === 'Registrar')!
+        const titles = [...tile.querySelectorAll<HTMLElement>('[data-slot=card-title]')]
+        expectFits(tile, ...titles)
+        const boxes = titles.map(t => t.getBoundingClientRect()).sort((a, b) => a.top - b.top || a.left - b.left)
+        for (let i = 1; i < boxes.length; i++) {
+            if (Math.abs(boxes[i].top - boxes[i - 1].top) < 8) {
+                expect(boxes[i - 1].right).toBeLessThanOrEqual(boxes[i].left + 0.5)
+            }
+        }
+    }),
 }
 
 export const Empty: StoryObj = {

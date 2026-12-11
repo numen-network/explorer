@@ -81,15 +81,15 @@ function RingCard({
                 <CardContent className="py-2 text-sm text-muted-foreground">No transfers yet.</CardContent>
             ) : (
                 <CardContent className="flex flex-wrap items-center justify-center gap-x-8 gap-y-5">
-                    <ul aria-label={title} className="grid grid-cols-[auto_auto_auto_auto] items-center gap-x-3 gap-y-1.5 text-xs">
+                    <ul aria-label={title} className="grid max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1.5 text-xs">
                         {slices.map((s, i) => (
                             <li key={i} className="col-span-4 grid grid-cols-subgrid items-center">
                                 <Swatch color={s.color} />
-                                <span className="min-w-0">{s.party == null ? label(s) : <Party party={s.party} self={self} ss58={ss58} />}</span>
-                                <span className="text-right font-mono tabular-nums">
-                                    <Approx planck={s.amount} decimals={asset.decimals} symbol={asset.symbol} />
+                                <span className="min-w-0 truncate">{s.party == null ? label(s) : <Party party={s.party} self={self} ss58={ss58} />}</span>
+                                <span className="min-w-0 text-right font-mono tabular-nums wrap-anywhere">
+                                    <Approx planck={s.amount} decimals={asset.decimals} symbol={asset.symbol} breakable />
                                 </span>
-                                <span className="text-right text-muted-foreground tabular-nums">{share(s)}</span>
+                                <span className="text-right whitespace-nowrap text-muted-foreground tabular-nums">{share(s)}</span>
                             </li>
                         ))}
                     </ul>

@@ -2,9 +2,9 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {fmtInt} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
-import {JJFU_OFFLINE, MADE_UP_EQUIVOCATION, SUBJECT, validatorRow} from '../../../../../mock/fixtures/accounts.js'
+import {JJFU_OFFLINE, MADE_UP_EQUIVOCATION, MAX_U128, SUBJECT, validatorRow} from '../../../../../mock/fixtures/accounts.js'
 import {at, chainInfo, HEAD, squidId} from '../../../../../mock/fixtures.js'
-import {columnTexts} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectFits} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {wellKnown, story, activePage, pagerHrefs, staked, figure, offenceCounts} from './page.stories.helpers'
@@ -87,12 +87,43 @@ export const Released: StoryObj = {
     },
 }
 
+const expectTileFits = (root: HTMLElement, label: string) => {
+    const tile = [...root.querySelectorAll<HTMLElement>('[data-slot=card]')].find(c => c.querySelector('[data-slot=card-description]')?.textContent === label)!
+    const titles = [...tile.querySelectorAll<HTMLElement>('[data-slot=card-title]')]
+    expectFits(tile, ...titles)
+    const boxes = titles.map(t => t.getBoundingClientRect()).sort((a, b) => a.top - b.top || a.left - b.left)
+    for (let i = 1; i < boxes.length; i++) {
+        if (Math.abs(boxes[i].top - boxes[i - 1].top) < 8) {
+            expect(boxes[i - 1].right).toBeLessThanOrEqual(boxes[i].left + 0.5)
+        }
+    }
+}
+
 // still serving out the cooldown the kick set
 export const KickedOffline: StoryObj = {
     ...story({account: staked(), validator: validatorRow({active: false, status: 'Kicked', kicked: {__kind: 'Offline'}, rejoinCooldown: HEAD + 7_200}), offences: JJFU_OFFLINE}, {tab: 'validator'}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         await expect(figure(canvasElement, 'Status')).toBe('Kicked · Offline')
         await expect(figure(canvasElement, 'Lock expiry')).toBe(`#${fmtInt(HEAD + 120_960)}`)
         await expect(figure(canvasElement, 'Rejoin after')).toBe(`#${fmtInt(HEAD + 7_200)}`)
-    },
+        expectTileFits(canvasElement, 'Status')
+    }),
+}
+
+// widest validator status badge alongside u128 max lock stays clear of sibling tile columns at every viewport width
+export const KickedEquivocation: StoryObj = {
+    ...story(
+        {
+            account: staked(),
+            validator: validatorRow({active: false, status: 'Kicked', kicked: {__kind: 'Equivocation'}, lockedAmount: MAX_U128, rejoinCooldown: HEAD + 7_200}),
+            offences: [MADE_UP_EQUIVOCATION],
+        },
+        {tab: 'validator'}
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        await expect(figure(canvasElement, 'Status')).toBe('Kicked · Equivocation')
+        await expect(figure(canvasElement, 'Locked')).toBe('≈340.28E NUMN')
+        await expect(figure(canvasElement, 'Rejoin after')).toBe(`#${fmtInt(HEAD + 7_200)}`)
+        expectTileFits(canvasElement, 'Status')
+    }),
 }

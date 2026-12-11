@@ -84,6 +84,7 @@ export const Extremes: StoryObj = {
             lastActiveBlock: HEAD,
             locksJson: [lock('democrac', MAX_U128)],
         }),
+        delegationsIn: delegatedOnTracks(PEOPLE[1], TRACKS.slice(0, 1), MAX_U128),
         transfers: accountTransferCases(HEAD - 3),
     }),
     play: all(cardsFit, ({canvasElement}) => {

@@ -110,6 +110,7 @@ const HOLD_FREED: Record<string, string> = {
 }
 
 export interface LockRow {
+    id?: string
     kind: 'Frozen' | 'Reserved'
     source: string
     /** The referendum, bounty or account tab the deposit pays for. */
@@ -123,7 +124,7 @@ export interface LockRow {
     unattributed?: true
 }
 
-type DepositOf = Pick<LockRow, 'href' | 'freedBy' | 'refund'>
+type DepositOf = Pick<LockRow, 'id' | 'href' | 'freedBy' | 'refund'>
 
 // every deposit below is the amount the pallet itself filed next to the state it
 // paid for, so nothing here recomputes one from the runtime constants
@@ -246,10 +247,10 @@ export function lockRows(a: AccountRow, addr: string, validator: ValidatorRow | 
         freedBy: LOCK_FREED[l.id],
     }))
     const named: LockRow[] = [
-        ...(a.holdsJson ?? []).map(h => {
+        ...(a.holdsJson ?? []).map((h, i) => {
             const pallet = variantName(h.reason) ?? 'Unknown'
             const reason = `${pallet}.${variantName(variantValue(h.reason))}`
-            return reserved(HOLD_LABEL[reason] ?? `${pallet} hold`, BigInt(h.amount), {freedBy: HOLD_FREED[reason]})
+            return reserved(HOLD_LABEL[reason] ?? `${pallet} hold`, BigInt(h.amount), {id: `hold-${reason}-${i}`, freedBy: HOLD_FREED[reason]})
         }),
         ...identityRows(a, addr, s.retiredRegistrars),
         ...depositRows(a, addr, s),

@@ -31,7 +31,7 @@ async function MinersPage(props: PageProps<'/miners'>) {
             <Card size="flush" className="mt-3">
                 <MinersTable rows={miners} heights={heights} totalBlocks={totalBlocks} chain={chain} />
             </Card>
-            <p className="mt-2 text-xs text-dim">window boundaries are UTC days</p>
+            {days != null && <p className="mt-2 text-xs text-dim">window boundaries are UTC days</p>}
         </div>
     )
 }

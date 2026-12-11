@@ -1,7 +1,7 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {CHAIN, MAX_U128} from '../../../../mock/fixtures/accounts.js'
-import {columnTexts} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts} from '../../../.storybook/fit'
 import Locks from './Locks'
 import type {LockRow} from './shared'
 
@@ -25,7 +25,7 @@ const EVERY_KIND: LockRow[] = [
 
 export const EveryUnlockAndLink: Story = {
     render: () => <Locks rows={EVERY_KIND} chain={CHAIN} />,
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const canvas = within(canvasElement)
         expect(columnTexts(canvasElement, 'Kind')).toEqual(['Frozen', 'Frozen', 'Frozen', 'Reserved', 'Reserved', 'Reserved', 'Reserved', 'Reserved'])
         expect(columnTexts(canvasElement, 'Unlocks')).toEqual([
@@ -44,5 +44,21 @@ export const EveryUnlockAndLink: Story = {
         expect(canvas.queryByRole('link', {name: 'Session hold'})).toBeNull()
         expect(canvas.queryByRole('link', {name: 'democrac'})).toBeNull()
         expect(canvas.queryByRole('link', {name: 'Unattributed'})).toBeNull()
-    },
+    }),
+}
+
+const DUPLICATE_HOLDS: LockRow[] = [
+    {id: 'hold-Session.KeyDeposit-0', kind: 'Reserved', source: 'Session hold', amount: 3n * NUMN, until: null},
+    {id: 'hold-Session.ExtraDeposit-1', kind: 'Reserved', source: 'Session hold', amount: 7n * NUMN, until: null},
+    {kind: 'Reserved', source: 'Custom hold', amount: 2n * NUMN, until: null},
+    {kind: 'Reserved', source: 'Custom hold', amount: 5n * NUMN, until: null},
+]
+
+// multiple unmapped holds in one pallet keep distinct row keys and render every row
+export const DuplicateHoldSources: Story = {
+    render: () => <Locks rows={DUPLICATE_HOLDS} chain={CHAIN} />,
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Source')).toEqual(['Session hold', 'Session hold', 'Custom hold', 'Custom hold'])
+        expect(columnTexts(canvasElement, 'Amount')).toEqual(['3 NUMN', '7 NUMN', '2 NUMN', '5 NUMN'])
+    }),
 }

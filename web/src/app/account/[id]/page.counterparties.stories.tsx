@@ -3,10 +3,10 @@ import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
 import {expect, userEvent, waitFor, within} from 'storybook/test'
 import {shortHash} from '@/lib/format'
 import {ss58Encode} from '@/lib/ss58'
-import {accountTransfers, counterpartyPage, counterpartyRow, HOLDING, holdingRows, ME, SUBJECT, SUBJECT_EVM, tokenTransferRows} from '../../../../../mock/fixtures/accounts.js'
-import {chainInfo, HEAD, numn, person} from '../../../../../mock/fixtures.js'
+import {accountTransfers, counterpartyPage, counterpartyRow, HOLDING, holdingRows, MAX_U128, ME, SUBJECT, SUBJECT_EVM, tokenTransferRows} from '../../../../../mock/fixtures/accounts.js'
+import {acct, chainInfo, HEAD, identity, numn, person} from '../../../../../mock/fixtures.js'
 import {evmAddress} from '../../../../../mock/fixtures/evm.js'
-import {columnTexts, filterOptions} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectFits, filterOptions, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {wellKnown, Spec, story, mapped, pagerHrefs} from './page.stories.helpers'
@@ -80,7 +80,7 @@ export const SendOnly: StoryObj = {
 // past five a side the smallest pool into Others, the default sort is in-volume, and TokenSelect stays hidden with no ERC20 tokens
 export const Many: StoryObj = {
     ...counterparties({counterparties: NATIVE_PAIRS, counts: {pairs: 46}}),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
         expect(canvas.queryByRole('combobox', {name: 'Token'})).toBeNull()
         expect(counterpartySorts(canvasElement)).toEqual([
             ['Transfer-in Volume', null, true],
@@ -98,7 +98,7 @@ export const Many: StoryObj = {
         expect(columnTexts(canvasElement, '#')).toEqual(Array.from({length: 11}, (_, i) => String(i + 1)))
         expect(columnTexts(canvasElement, 'Account')[2]).toBe('self')
         expect(columnTexts(canvasElement, 'First')[2]).toBe(`#${(HEAD - 300).toLocaleString('en-US')}`)
-    },
+    }),
 }
 
 // five a side, sending and receiving, all get a slice of their own
@@ -161,7 +161,7 @@ export const Token: StoryObj = {
         {account: mapped(), holdings: HOLDINGS, counterparties: TOKEN_PAIRS, labelTokens: [ORB_TOKEN], contracts: [ORB_TOKEN.id], counts: {pairs: 46}},
         {token: WTMR_ID}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         expect(ring(canvasElement, 'WTMR Transfer-in Accounts')).toEqual([
             ['Zero Address', '≈255.01K WTMR', '99.97%'],
             ['self', '100 WTMR', '0.03%'],
@@ -172,7 +172,7 @@ export const Token: StoryObj = {
             expect(params(a.getAttribute('href')!).token).toBe(WTMR_ID)
         }
         for (const h of pagerHrefs(canvasElement)) expect(params(h)).toMatchObject({tab: 'counterparties', token: WTMR_ID})
-    },
+    }),
 }
 
 // a selected token with no symbol or decimals falls back to its short hash and 0-decimal formatting
@@ -241,4 +241,27 @@ export const OpensOnFirstToken: StoryObj = {
         expect(within(canvasElement).getByRole('combobox', {name: 'Token'})).toHaveTextContent(/^WTMR0xa179…a2e9$/)
         expect(within(canvasElement).getByRole('list', {name: 'WTMR Transfer-in Accounts'})).toBeInTheDocument()
     },
+}
+
+// 32-char display names and u128 max amounts keep the ring legends and tooltips inside their cards at 320px
+const BIG = BigInt(MAX_U128)
+const WIDEST_PEER = acct(90, identity('W'.repeat(32), {judgements: ['KnownGood']}))
+const EXTREME_PAIRS = counterpartyPage([
+    counterpartyRow(WIDEST_PEER, {amountIn: MAX_U128, countIn: 9_999, amountOut: MAX_U128, countOut: 8_888}),
+    counterpartyRow(person(0), {amountIn: String(BIG / 2n), countIn: 500, amountOut: String(BIG / 2n), countOut: 400}),
+    counterpartyRow(ME, {amountIn: String(BIG / 4n), countIn: 100, amountOut: String(BIG / 4n), countOut: 100}),
+    counterpartyRow(person(1), {amountIn: String(BIG / 8n), countIn: 50, amountOut: String(BIG / 8n), countOut: 50}),
+    counterpartyRow(person(3), {amountIn: String(BIG / 16n), countIn: 25, amountOut: String(BIG / 16n), countOut: 25}),
+    counterpartyRow(person(4), {amountIn: String(BIG / 16n), countIn: 10, amountOut: String(BIG / 16n), countOut: 10}),
+])
+
+export const ExtremesAndLongNames: StoryObj = {
+    ...counterparties({counterparties: EXTREME_PAIRS}),
+    play: all(cardsFit, tooltipsInView, async ({canvasElement}) => {
+        const insideList = within(canvasElement).getByRole('list', {name: 'NUMN Transfer-in Accounts'})
+        const outsideList = within(canvasElement).getByRole('list', {name: 'NUMN Transfer-out Accounts'})
+        expectFits(insideList, outsideList)
+        expect(shareSum(ring(canvasElement, 'NUMN Transfer-in Accounts'))).toBe(10_000)
+        expect(shareSum(ring(canvasElement, 'NUMN Transfer-out Accounts'))).toBe(10_000)
+    }),
 }

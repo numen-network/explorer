@@ -33,13 +33,14 @@ export default async function Vesting({vest, inLock, chain}: {vest: Schedule[]; 
     const bal = (v: bigint) => fmtBalance(v, chain.decimals, chain.symbol)
     const splits = vestingSplit(vest, inLock, height)
     const vesting = splits.reduce((n, s) => n + s.stillVesting, 0n)
+    const unlockable = inLock > vesting ? inLock - vesting : 0n
     return (
         <div className="space-y-3">
             <StatTile
                 label="In lock"
                 value={bal(inLock)}
                 beside={[
-                    {label: 'Unlockable *', value: bal(inLock - vesting)},
+                    {label: 'Unlockable *', value: bal(unlockable)},
                     {label: 'Still vesting *', value: bal(vesting)},
                 ]}
                 even

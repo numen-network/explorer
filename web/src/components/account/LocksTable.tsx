@@ -10,6 +10,7 @@ import {fmtBalance} from '@/lib/format'
 import {NONE} from '@/components/Detail'
 
 export interface LockCell {
+    id?: string
     kind: 'Frozen' | 'Reserved'
     source: string
     href?: string
@@ -59,5 +60,5 @@ export function LocksTable({rows, chain}: {rows: LockCell[]; chain: ChainProps})
             ]),
         [chain]
     )
-    return <DataTable columns={columns} rows={rows} getRowId={r => `${r.kind}-${r.source}`} />
+    return <DataTable columns={columns} rows={rows} getRowId={r => r.id ?? `${r.kind}-${r.source}`} />
 }

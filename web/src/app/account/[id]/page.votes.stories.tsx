@@ -8,6 +8,7 @@ import {
     delegatedVoteAction,
     delegatedVoteActionRows,
     delegatedVoteOut,
+    MAX_U128,
     poll,
     SUBJECT,
     TRACKS,
@@ -17,7 +18,7 @@ import {
     voteRows,
 } from '../../../../../mock/fixtures/accounts.js'
 import {chainInfo, HEAD, numn, PEOPLE, person} from '../../../../../mock/fixtures.js'
-import {columnTexts, filterChips, filterOptions} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectFits, filterChips, filterOptions} from '../../../../.storybook/fit'
 import {lastPage, pageMeta, pageStory} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {wellKnown, build, story, voting, votingTile, recordLegend, recordTip, RECORD_LEGEND, viewOptions, pagerHrefs, type Spec} from './page.stories.helpers'
@@ -551,3 +552,33 @@ export const DelegatedHistoryMany = story({account: voting(numn(5_000)), delegat
 export const DelegatedHistoryPage2 = story({account: voting(numn(5_000)), delegatedVoteActions: manyDelegatedHistory}, {tab: 'votes', view: 'delegated-history', page: '2'})
 
 export const DelegatedHistoryLastPage = story({account: voting(numn(5_000)), delegatedVoteActions: manyDelegatedHistory}, {tab: 'votes', view: 'delegated-history', page: lastPage(manyDelegatedHistory.length)})
+
+// u128 max voting power across all three roles fits VotingTile columns at every width and keeps proportional bar segments past 32-bit float max
+const SIX_U128 = String(6n * BigInt(MAX_U128))
+export const ExtremeVotingPower: StoryObj = {
+    ...story(
+        {
+            account: voting(MAX_U128),
+            votes: [vote(0, {balance: MAX_U128, conviction: 'Locked6x'})],
+            delegatedVotes: [{...delegatedVote(6, 'Locked6x', 1, PEOPLE[1]), balance: MAX_U128, votes: SIX_U128}],
+            delegatedVotesOut: [delegatedVoteOut(1, 'Ongoing', {balance: MAX_U128, conviction: 'Locked6x'})],
+            refs: [PEOPLE[1]],
+            counts: {referenda: 4},
+        },
+        {tab: 'votes'}
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const cols = [...within(canvasElement).getByRole('region', {name: 'Votes'}).parentElement!.children] as HTMLElement[]
+        expect(cols).toHaveLength(3)
+        expectFits(...cols)
+        const byRow = cols.map(c => c.getBoundingClientRect()).sort((a, b) => a.top - b.top || a.left - b.left)
+        for (let i = 1; i < byRow.length; i++) {
+            if (Math.abs(byRow[i].top - byRow[i - 1].top) < 8) {
+                expect(byRow[i - 1].right).toBeLessThanOrEqual(byRow[i].left + 0.5)
+            }
+        }
+        const barSegments = [...cols[2].children[2].children]
+        expect(barSegments).toHaveLength(3)
+        for (const seg of barSegments) expect(seg.getBoundingClientRect().width).toBeGreaterThanOrEqual(20)
+    }),
+}

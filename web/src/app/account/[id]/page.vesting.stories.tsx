@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
 import {funds, subject, SUBJECT} from '../../../../../mock/fixtures/accounts.js'
 import {block, chainInfo, HEAD, numn} from '../../../../../mock/fixtures.js'
-import {expectFits} from '../../../../.storybook/fit'
+import {all, cardsFit, expectFits} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
 import AccountPage from './page'
 import {wellKnown, Spec, build, story, figure, lock, schedule, PARTIAL} from './page.stories.helpers'
@@ -116,4 +116,15 @@ export const IndexBehind: StoryObj = {
         expect(canvas.getByText('30.00% vested')).toBeInTheDocument()
         expect(barParts(canvasElement)).toEqual([['bg-primary/40', 'bg-dim']])
     },
+}
+
+// a vesting lock smaller than stillVesting clamps Unlockable to 0 instead of printing a negative balance
+export const LockBelowStillVesting: StoryObj = {
+    ...story({account: subject({...funds(numn(1_001_250.5), '0', numn(100_000)), vestingJson: [PARTIAL], locksJson: [lock('vesting', numn(100_000))]})}, {tab: 'vesting'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(figure(canvasElement, 'In lock')).toBe('100,000 NUMN')
+        expect(figure(canvasElement, 'Unlockable *')).toBe('0 NUMN')
+        expect(figure(canvasElement, 'Still vesting *')).toBe('400,000 NUMN')
+        expect(barParts(canvasElement)).toEqual([['bg-primary/40', 'bg-dim']])
+    }),
 }

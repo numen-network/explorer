@@ -1,12 +1,13 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, userEvent, within} from 'storybook/test'
+import {MULTISIG_CALLS} from '@/lib/gql'
 import {ss58Encode} from '@/lib/ss58'
 import {ME, MULTISIG_ENDS, multisigCall, SIGNATORIES, SUBJECT} from '../../../../../mock/fixtures/accounts.js'
-import {batchAll} from '../../../../../mock/fixtures/blocks.js'
+import {batchAll, vestingPayout} from '../../../../../mock/fixtures/blocks.js'
 import {chainInfo, PEOPLE} from '../../../../../mock/fixtures.js'
-import {lastPage, pageMeta} from '../../../../.storybook/page'
+import {lastPage, pageMeta, pageStory} from '../../../../.storybook/page'
 import AccountPage from './page'
-import {wellKnown, story, activePage, pagerHrefs, summaries, strip, addressOp, asAddress} from './page.stories.helpers'
+import {wellKnown, build, story, activePage, pagerHrefs, summaries, strip, addressOp, asAddress} from './page.stories.helpers'
 
 export default {title: 'Pages/Account/Multisig | As a multisig address', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
@@ -22,6 +23,33 @@ export const OperationCall: StoryObj = {
         expect(canvas.getByRole('heading', {name: 'Approvals'})).toBeVisible()
         expect(canvas.getAllByText('Utility.batch_all')).toHaveLength(2)
         expect(canvas.getAllByText('Balances.transfer_keep_alive')).toHaveLength(ran.calls.length - 1)
+    },
+}
+
+// a capped call tree (>50 calls) whose carrying Call has no extrinsic expands cleanly without an extrinsic link
+const cappedNoExtrinsic = multisigCall(ME, (h: number) => vestingPayout(h, {count: MULTISIG_CALLS}))
+export const CappedCallWithoutExtrinsic: StoryObj = {
+    ...(() => {
+        const data = build({
+            multisigOps: [{...addressOp(2), call: {...cappedNoExtrinsic.call, extrinsic: null}}],
+            multisigCalls: cappedNoExtrinsic.calls,
+            refs: PEOPLE,
+        })
+        return pageStory(
+            {
+                ...data,
+                calls: ({where, limit}: {where: {id_startsWith: string}; limit?: number}) =>
+                    cappedNoExtrinsic.calls.filter((c: {id: string}) => c.id.startsWith(where.id_startsWith)).slice(0, limit ?? cappedNoExtrinsic.calls.length),
+            },
+            {params: {id: SUBJECT}, searchParams: {tab: 'multisig'}}
+        )
+    })(),
+    play: async ({canvasElement}) => {
+        const canvas = within(canvasElement)
+        await userEvent.click(await canvas.findByRole('button', {name: 'expand'}))
+        expect(canvas.getByRole('heading', {name: 'Approvals'})).toBeVisible()
+        expect(canvas.getByRole('heading', {name: 'Call'})).toBeVisible()
+        expect(canvas.queryByRole('link', {name: /more call/})).toBeNull()
     },
 }
 

@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, waitFor} from 'storybook/test'
 import {account, acct, at, base, chainInfo, HEAD, HEAD_TIME, identity, numn, person} from '../../../../mock/fixtures.js'
-import {expectAddressForm} from '../../../.storybook/fit'
+import {all, cardsFit, expectAddressForm} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import MinersPage from './page'
 
@@ -59,6 +59,7 @@ export const Empty: StoryObj = {
     play: async ({canvas, canvasElement}) => {
         await expect(activeWindow(canvasElement)).toBe('24h')
         await expect(canvas.getByText('No blocks in this window.')).toBeVisible()
+        await expect(canvas.getByText('window boundaries are UTC days')).toBeVisible()
     },
 }
 
@@ -68,9 +69,10 @@ export const Many = minersIn('24h', Array.from({length: 40}, (_, i) => minerDay(
 
 export const Week: StoryObj = {
     ...minersIn('7d', [...dailyRows(7, 12), minerDay(miner(12), 8, 5_000)]),
-    play: async ({canvasElement}) => {
+    play: async ({canvas, canvasElement}) => {
         await expect(activeWindow(canvasElement)).toBe('7d')
         await expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(12)
+        await expect(canvas.getByText('window boundaries are UTC days')).toBeVisible()
     },
 }
 
@@ -82,14 +84,15 @@ export const Month: StoryObj = {
     },
 }
 
-// no day bound, so 90 days of rows all count
+// no day bound, so 90 days of rows all count and the UTC window note hides
 export const AllTime: StoryObj = {
     ...minersIn('all', [...dailyRows(90, 12), minerDay(miner(12), 89, 100)], {rejectBound: true}),
-    play: async ({canvasElement}) => {
+    play: async ({canvas, canvasElement}) => {
         await expect(activeWindow(canvasElement)).toBe('All')
         const rows = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')]
         await expect(rows).toHaveLength(13)
         await expect(rows.at(-1)?.cells[3].textContent).toBe('100')
+        await expect(canvas.queryByText('window boundaries are UTC days')).toBeNull()
     },
 }
 
@@ -123,10 +126,10 @@ export const AddressForm: StoryObj = {
 // one miner holds every block but one, the other holds that one
 export const ExtremeCounts: StoryObj = {
     ...minersIn('24h', [minerDay(WIDEST, 0, INT_MAX, U128_MAX, '0'), minerDay(WIDEST, 1, INT_MAX, numn(150), '0'), minerDay(miner(2), 0, 1, '0', '0')]),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const shares = [...canvasElement.querySelectorAll<HTMLTableRowElement>('tbody tr')].map(row => row.cells[4].textContent)
         await expect(shares).toEqual(['99.99%', '<0.01%'])
-    },
+    }),
 }
 
 // multi-day sums reorder rank by total blocks and show full-precision tooltips only on truncated amounts

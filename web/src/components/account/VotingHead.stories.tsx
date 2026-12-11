@@ -1,8 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {delegatedVote, delegatedVoteOut, poll, SUBJECT, vote, voteRows} from '../../../../mock/fixtures/accounts.js'
+import {delegatedVote, delegatedVoteOut, MAX_U128, poll, SUBJECT, vote, voteRows} from '../../../../mock/fixtures/accounts.js'
 import {CHAIN_PROPS} from '../../../../mock/fixtures/blocks.js'
 import {HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
+import {all, cardsFit, expectFits} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import {build, RECORD_LEGEND, recordLegend, voting, votingTile, type Spec} from '../../app/account/[id]/page.stories.helpers'
 import {accountSummary} from '@/lib/gql'
@@ -43,7 +44,8 @@ export const EveryRole: StoryObj = {
         refs: [PEOPLE[1]],
         counts: {referenda: 20},
     }),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(...columns(canvasElement))
         const tile = votingTile(canvasElement)
         expect(Object.keys(tile)).toEqual(['Referenda', 'Participation (180d)', 'Votes'])
         expect(tile).toEqual({
@@ -57,45 +59,73 @@ export const EveryRole: StoryObj = {
             Votes: ['primary', 'delegate', '| delegated'],
         })
         expect(recordLegend(canvasElement)).toEqual(RECORD_LEGEND)
-    },
+    }),
 }
 
 // only the account's own votes, cast on every open referendum, so each bar is
 // one full segment
 export const DirectOnly: StoryObj = {
     ...head({account: voting(numn(1_000)), votes: [vote(0)], counts: {referenda: 1}}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(...columns(canvasElement))
         expect(votingTile(canvasElement)).toEqual({
             Referenda: {total: '1', Direct: ['1', '100.00%'], Delegated: ['0', '0.00%']},
             'Participation (180d)': {total: '100.00%', Direct: ['100.00%'], Delegated: ['0.00%']},
             Votes: {total: '1,000 NUMN', Direct: ['1,000 NUMN', '100.00%'], Received: ['0 NUMN', '0.00%'], Delegated: ['0 NUMN', '0.00%']},
         })
         expect(bars(canvasElement)).toEqual({Referenda: ['primary'], 'Participation (180d)': ['primary'], Votes: ['primary']})
-    },
+    }),
 }
 
 // only the account's delegation votes, so each bar opens on a delegated
 // segment with no gap before it
 export const DelegatedOnly: StoryObj = {
     ...head({account: voting(numn(5_000)), delegatedVotesOut: [delegatedVoteOut(0, 'Ongoing'), delegatedVoteOut(1, 'Ongoing')], counts: {referenda: 4}}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(...columns(canvasElement))
         expect(votingTile(canvasElement)).toEqual({
             Referenda: {total: '2', Direct: ['0', '0.00%'], Delegated: ['2', '100.00%']},
             'Participation (180d)': {total: '50.00%', Direct: ['0.00%'], Delegated: ['50.00%']},
             Votes: {total: '30K NUMN', Direct: ['0 NUMN', '0.00%'], Received: ['0 NUMN', '0.00%'], Delegated: ['30K NUMN', '100.00%']},
         })
         expect(bars(canvasElement)).toEqual({Referenda: ['delegated'], 'Participation (180d)': ['delegated', '| border'], Votes: ['delegated']})
-    },
+    }),
 }
 
 // a delegation too small for two decimals still shows as a share and a sliver
 export const ThinShare: StoryObj = {
     ...head({account: voting(numn(10_000_000)), votes: [vote(0, {balance: numn(10_000_000)})], delegatedVotes: [delegatedVote(6, 'None', 1, PEOPLE[1])], refs: [PEOPLE[1]], counts: {referenda: 1}}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(...columns(canvasElement))
         expect(votingTile(canvasElement).Votes).toEqual({total: '≈10M NUMN', Direct: ['10M NUMN', '99.99%'], Received: ['0.1 NUMN', '<0.01%'], Delegated: ['0 NUMN', '0.00%']})
         const sliver = columns(canvasElement).at(-1)!.children[2].children[1]
         expect(sliver.getBoundingClientRect().width).toBeGreaterThanOrEqual(4)
-    },
+    }),
+}
+
+// MAX_U128 weights scale cleanly without overflowing 32-bit CSS flex-grow
+export const ExtremeVotes: StoryObj = {
+    ...head({
+        account: voting(MAX_U128),
+        votes: [vote(0, {balance: MAX_U128, conviction: 'Locked1x'})],
+        delegatedVotes: [{...delegatedVote(6, 'Locked1x', 1, PEOPLE[1]), balance: MAX_U128, votes: MAX_U128}],
+        refs: [PEOPLE[1]],
+        counts: {referenda: 1},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(...columns(canvasElement))
+        expect(votingTile(canvasElement).Votes).toEqual({
+            total: '≈680.56E NUMN',
+            Direct: ['≈340.28E NUMN', '50.00%'],
+            Received: ['≈340.28E NUMN', '50.00%'],
+            Delegated: ['0 NUMN', '0.00%'],
+        })
+        const [directBar, receivedBar] = [...columns(canvasElement).at(-1)!.children[2].children]
+        const directW = directBar.getBoundingClientRect().width
+        const receivedW = receivedBar.getBoundingClientRect().width
+        expect(directW).toBeGreaterThan(10)
+        expect(Math.abs(directW - receivedW)).toBeLessThanOrEqual(2)
+    }),
 }
 
 // standing votes cast before the 180d window leave 0.00% participation over
@@ -107,14 +137,15 @@ export const ZeroParticipation: StoryObj = {
         votes: [vote(0, {block: 500_000, referendum: poll(6, 'Approved', 510_000)})],
         counts: {referenda: 4},
     }),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(...columns(canvasElement))
         expect(votingTile(canvasElement)).toEqual({
             Referenda: {total: '1', Direct: ['1', '100.00%'], Delegated: ['0', '0.00%']},
             'Participation (180d)': {total: '0.00%', Direct: ['0.00%'], Delegated: ['0.00%']},
             Votes: {total: '1,000 NUMN', Direct: ['1,000 NUMN', '100.00%'], Received: ['0 NUMN', '0.00%'], Delegated: ['0 NUMN', '0.00%']},
         })
         expect(bars(canvasElement)).toEqual({Referenda: ['primary'], 'Participation (180d)': ['border'], Votes: ['primary']})
-    },
+    }),
 }
 
 // historical votes remain counted in Referenda and Votes while zero open
@@ -126,21 +157,23 @@ export const NoOpenReferenda: StoryObj = {
         votes: [vote(0, {block: 500_000, referendum: poll(6, 'Approved', 510_000)})],
         counts: {referenda: 0},
     }),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(...columns(canvasElement))
         expect(votingTile(canvasElement)).toEqual({
             Referenda: {total: '1', Direct: ['1', '100.00%'], Delegated: ['0', '0.00%']},
             'Participation (180d)': {total: '—', Direct: ['—'], Delegated: ['—']},
             Votes: {total: '1,000 NUMN', Direct: ['1,000 NUMN', '100.00%'], Received: ['0 NUMN', '0.00%'], Delegated: ['0 NUMN', '0.00%']},
         })
         expect(bars(canvasElement)).toEqual({Referenda: ['primary'], 'Participation (180d)': 'empty', Votes: ['primary']})
-    },
+    }),
 }
 
 // no referendum on chain and nothing voted, every figure empty and every bar
 // grey, the record still drawn with its legend
 export const NothingYet: StoryObj = {
     ...head({account: voting('0'), referenda: [], counts: {referenda: 0}}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        expectFits(...columns(canvasElement))
         expect(votingTile(canvasElement)).toEqual({
             Referenda: {total: '0', Direct: ['0', '—'], Delegated: ['0', '—']},
             'Participation (180d)': {total: '—', Direct: ['—'], Delegated: ['—']},
@@ -148,5 +181,5 @@ export const NothingYet: StoryObj = {
         })
         expect(bars(canvasElement)).toEqual({Referenda: 'empty', 'Participation (180d)': 'empty', Votes: 'empty'})
         expect(recordLegend(canvasElement)).toEqual(RECORD_LEGEND)
-    },
+    }),
 }

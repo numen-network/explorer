@@ -1523,7 +1523,7 @@ export interface MultisigOpRow {
     createdBlock: number
     multisig: AccountRef
     depositor: AccountRef
-    call: {id: string; pallet: string; method: string; extrinsic: {id: string}} | null
+    call: {id: string; pallet: string; method: string; extrinsic: {id: string} | null} | null
     timeline: MultisigStep[]
 }
 

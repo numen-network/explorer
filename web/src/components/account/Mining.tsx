@@ -37,7 +37,7 @@ export default async function Mining({hex, addr, chain, sp, days, total, rewards
                     {label: `${RANK_DAYS}-day ranking/share`, href: `/miners?w=${RANK_DAYS}d`, value: rank < 0 ? '—' : `#${rank + 1} / ${fmtPct(miners[rank].blocks, totalBlocks)}`},
                     {label: 'Latest block', value: <BlockLink height={latest} />},
                 ]}
-                pairs
+                grid
                 className="mb-3"
             />
             <MinedDaysChart days={days} />

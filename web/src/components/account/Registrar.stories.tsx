@@ -3,6 +3,7 @@ import {expect, within} from 'storybook/test'
 import type {RegistrarRow} from '@/lib/gql'
 import {CHAIN, REGISTRARS} from '../../../../mock/fixtures/accounts.js'
 import {squidId} from '../../../../mock/fixtures.js'
+import {all, cardsFit, expectFits, expectWholeWords} from '../../../.storybook/fit'
 import {RegistrarTile} from './Registrar'
 
 const meta = {title: 'Pages/Account/Registrar | Current'} satisfies Meta
@@ -46,7 +47,11 @@ export const TileStates: Story = {
             </section>
         </div>
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
+        const titles = [...canvasElement.querySelectorAll('[data-slot=card-title]')]
+        expectFits(...titles)
+        expectWholeWords(...titles)
+
         const active = sectionOf(canvasElement, 'active')
         expect(figure(active, 'Registrar').textContent).toBe('#2')
         expect(figure(active, 'Fee').textContent).toBe('12 NUMN')
@@ -78,5 +83,5 @@ export const TileStates: Story = {
         const zeroFee = sectionOf(canvasElement, 'zero-fee')
         expect(figure(zeroFee, 'Registrar').textContent).toBe('#4')
         expect(figure(zeroFee, 'Fee').textContent).toBe('0 NUMN')
-    },
+    }),
 }

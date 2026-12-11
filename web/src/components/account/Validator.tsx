@@ -47,7 +47,7 @@ export function ValidatorTile({v, offline, equivocations, chain, head, renewEver
                 {label: OFFENCE_LABEL.Equivocation, value: fmtInt(equivocations)},
                 {label: 'Last active session', value: v.lastActiveSession != null ? `#${fmtInt(v.lastActiveSession)}` : '—'},
             ]}
-            pairs
+            grid
             className={className}
         />
     )

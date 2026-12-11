@@ -92,8 +92,8 @@ export function MultisigDetail({op, hex, call, accounts, chain}: {op: MultisigOp
             <Approvals op={op} hex={hex} accounts={accounts} chain={chain} />
             <h3 className="mt-6 mb-2 text-[13px] font-semibold">Call</h3>
             {call ? <CallTree calls={calls} chain={chain} signer={op.multisig} /> : <div className="text-sm text-muted-foreground">None</div>}
-            {hidden > 0 && (
-                <Link href={`/extrinsic/${extrinsicPath(op.call!.extrinsic.id)}?tab=calls`} className="mt-2 inline-block text-xs text-primary hover:underline">
+            {hidden > 0 && op.call?.extrinsic && (
+                <Link href={`/extrinsic/${extrinsicPath(op.call.extrinsic.id)}?tab=calls`} className="mt-2 inline-block text-xs text-primary hover:underline">
                     {fmtCount(hidden, 'more call')} on the extrinsic page <Jump />
                 </Link>
             )}
