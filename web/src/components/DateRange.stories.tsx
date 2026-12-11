@@ -53,12 +53,14 @@ export const TriggerStates: Story = {
         </div>
     ),
     play: async ctx => {
+        await document.fonts.ready
         await cardsFit(ctx)
         for (const {label, after, before, active = false, text} of TRIGGER_CASES) {
             const row = ctx.canvasElement.querySelector<HTMLElement>(`[data-case="${label}"]`)!
             const trigger = within(row).getByRole('button')
             expect(trigger).toHaveTextContent(text)
             expect(trigger).toHaveAttribute('data-active', String(active))
+            expectFits(trigger, trigger.firstElementChild!)
             expect(row.querySelector<HTMLInputElement>('input[name=after]')!.value).toBe(after)
             expect(row.querySelector<HTMLInputElement>('input[name=before]')!.value).toBe(before)
         }
@@ -70,8 +72,10 @@ export const CalendarOpen: Story = {
     args: {after: '2026-09-10', before: '2026-09-20'},
     play: async ctx => {
         const {canvas, userEvent} = ctx
+        await document.fonts.ready
         await cardsFit(ctx)
         const trigger = canvas.getByRole('button')
+        expectFits(trigger, trigger.firstElementChild!)
         await userEvent.click(trigger)
         expect(trigger).toHaveAttribute('data-active', 'false')
         expect(trigger).toHaveAttribute('aria-expanded', 'true')
@@ -86,8 +90,10 @@ export const ActiveCalendarOpen: Story = {
     args: {after: '2026-09-10', before: '2026-09-20', active: true},
     play: async ctx => {
         const {canvas, userEvent} = ctx
+        await document.fonts.ready
         await cardsFit(ctx)
         const trigger = canvas.getByRole('button')
+        expectFits(trigger, trigger.firstElementChild!)
         await userEvent.click(trigger)
         expect(trigger).toHaveAttribute('data-active', 'true')
         expect(trigger).toHaveAttribute('aria-expanded', 'true')
@@ -101,6 +107,7 @@ export const ActiveCalendarOpen: Story = {
 export const AnyDateCalendarOpen: Story = {
     play: async ctx => {
         const {canvas, userEvent} = ctx
+        await document.fonts.ready
         await cardsFit(ctx)
         await userEvent.click(canvas.getByRole('button'))
         const grid = await screen.findByRole('grid')
@@ -117,6 +124,7 @@ export const AnyDateCalendarOpen: Story = {
 export const SelectRange: Story = {
     play: async ctx => {
         const {canvas, canvasElement, userEvent} = ctx
+        await document.fonts.ready
         await cardsFit(ctx)
         const trigger = canvas.getByRole('button')
         await userEvent.click(trigger)
