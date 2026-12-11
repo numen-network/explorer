@@ -37,8 +37,10 @@ const CHANNELS = [
 const LONG_NAMES = [
     registered(100, 'Rocket Pool 🚀🚀🚀', {judgements: ['FeePaid'], web: 'rocket.example'}),
     withSubs(registered(101, WIDEST, {judgements: ['KnownGood', 'Erroneous'], web: `${'w'.repeat(60)}.org`, x: 'w'.repeat(31)}), 'widest', [WIDEST]),
+    registered(104, 'Echo', {judgements: ['KnownGood'], discord: 'echo'}),
     registered(102, 'the-longest-display-name-allowed', {judgements: ['OutOfDate']}),
     registered(103, 'Numen Foundation Validator Node', {discord: 'numenfoundation'}),
+    registered(105, '3D', {judgements: ['KnownGood']}),
 ]
 
 const WITHOUT_DISPLAY = [
@@ -68,6 +70,24 @@ function expectSubsFit(dialog: HTMLElement, count: number) {
 // the identity cards a story renders, past the tiles above them
 const cardsOf = (canvasElement: HTMLElement, rows: Row[]) => [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')].slice(-rows.length)
 
+// cards sharing a grid row keep their faces, action buttons and figure rows level
+function expectAlignedRows(cards: HTMLElement[]) {
+    const rows = new Map<number, HTMLElement[]>()
+    for (const card of cards) {
+        const y = Math.round(card.getBoundingClientRect().top)
+        rows.set(y, [...(rows.get(y) ?? []), card])
+    }
+    const top = (el: Element) => el.getBoundingClientRect().top
+    for (const row of rows.values()) {
+        if (row.length < 2) continue
+        const [first, ...rest] = row
+        for (const sel of [':scope > div:first-child > :first-child', 'a[href*="delegate="]', 'button[aria-label=Bio]', 'dl']) {
+            const base = top(first.querySelector(sel)!)
+            for (const card of rest) expect(top(card.querySelector(sel)!)).toBeCloseTo(base, 0)
+        }
+    }
+}
+
 export const Empty = identities([], {registrars: []})
 
 export const One = identities([person(0)])
@@ -75,7 +95,11 @@ export const One = identities([person(0)])
 // each card shows a mark for every channel its identity fills in and none for the rest
 export const ChannelSets: StoryObj = {
     ...identities(CHANNELS),
-    play: async ({canvasElement}) => expect(cardsOf(canvasElement, CHANNELS).map(card => card.querySelectorAll('[aria-label]:not(button):has(> svg)').length)).toEqual([7, 1, 0, 2, 2]),
+    play: async ({canvasElement}) => {
+        const cards = cardsOf(canvasElement, CHANNELS)
+        expect(cards.map(card => card.querySelectorAll('[aria-label]:not(button):has(> svg)').length)).toEqual([7, 1, 0, 2, 2])
+        expectAlignedRows(cards)
+    },
 }
 
 export const SubsOpen: StoryObj = {
@@ -86,11 +110,13 @@ export const SubsOpen: StoryObj = {
     },
 }
 
-// long names cut short inside their cards, and the widest sub name sizes its popover
+// long names cut short inside their cards without throwing neighbours out of line, and the widest sub name sizes its popover
 export const LongNamesSubsOpen: StoryObj = {
     ...identities(LONG_NAMES),
     play: async ctx => {
-        for (const card of cardsOf(ctx.canvasElement, LONG_NAMES)) expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth)
+        const cards = cardsOf(ctx.canvasElement, LONG_NAMES)
+        for (const card of cards) expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth)
+        expectAlignedRows(cards)
         await openSubs!(ctx)
         expectSubsFit(await screen.findByRole('dialog'), 1)
     },

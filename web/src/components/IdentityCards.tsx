@@ -43,22 +43,24 @@ function IdentityCard({row, chain, wallet}: {row: IdentityRow; chain: ChainProps
     const {short} = splitBio(row.identityJson)
     return (
         <Card className="row-span-4 mb-4 grid grid-rows-subgrid gap-0 py-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-3 px-5 pt-[18px]">
-                <div className="flex min-w-0 flex-auto items-center gap-3">
-                    <AccountFace hex={row.id} json={row.identityJson} className="size-11" />
-                    <div className="flex min-w-0 flex-col gap-0.5 text-[15px]">
-                        <span className="flex min-w-0 items-center">
-                            <AccountLink addr={addr} acc={row} copy={false} className="min-w-0" />
-                            {!label && <CopyBtn text={addr} />}
+            <div className="flex min-w-0 items-center gap-3 px-5 pt-[18px]">
+                <AccountFace hex={row.id} json={row.identityJson} className="size-11" />
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-[15px]">
+                    <span className="flex min-w-0 items-center">
+                        <AccountLink addr={addr} acc={row} copy={false} className="min-w-0" />
+                        {!label && <CopyBtn text={addr} />}
+                    </span>
+                    {label && (
+                        <span className="whitespace-nowrap text-xs text-muted-foreground">
+                            <AddressText addr={addr} />
+                            <CopyBtn text={addr} />
                         </span>
-                        {label && (
-                            <span className="text-xs text-muted-foreground">
-                                <AddressText addr={addr} />
-                                <CopyBtn text={addr} />
-                            </span>
-                        )}
-                    </div>
+                    )}
                 </div>
+            </div>
+            <p dir="auto" className={cn('truncate px-5 text-[13px] leading-5 text-muted-foreground', short && 'mt-3')}>{short}</p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-5 md:flex-nowrap">
+                <Socials json={row.identityJson} />
                 <div className="ml-auto flex shrink-0 gap-2">
                     <a href={delegateHref(wallet, addr, chain.genesis)} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({variant: 'outline'}), 'bg-card')}>
                         <Plus />
@@ -66,10 +68,6 @@ function IdentityCard({row, chain, wallet}: {row: IdentityRow; chain: ChainProps
                     </a>
                     <BioDialog acc={row} addr={addr} />
                 </div>
-            </div>
-            <p dir="auto" className={cn('truncate px-5 text-[13px] leading-5 text-muted-foreground', short && 'mt-3')}>{short}</p>
-            <div className="px-5 has-[svg]:mt-3">
-                <Socials json={row.identityJson} />
             </div>
             <dl className="mt-3.5 grid grid-cols-[minmax(0,1fr)_minmax(max-content,1.6fr)_auto] gap-4 self-end border-t px-5 py-3 text-xs text-muted-foreground">
                 <div>

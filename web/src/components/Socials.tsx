@@ -22,7 +22,7 @@ const BOX: Record<string, string> = {x: 'size-4'}
 
 export default function Socials({json}: {json: unknown}) {
     return (
-        <span className="flex items-center gap-2 text-dim">
+        <span className="flex min-w-0 flex-wrap items-center gap-2 text-dim">
             {identityFields(json)
                 .filter(c => c.key in MARK)
                 .map(c => {
