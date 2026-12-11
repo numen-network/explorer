@@ -57,16 +57,13 @@ async function EvmTxPage(props: PageProps<'/tx/[hash]'>) {
     const hasNative = tx.extrinsic.transfers.length > 0
     const hasTokenTransfers = data.tokenTransferCount.totalCount > 0
     const hasNftTransfers = data.nftTransferCount.totalCount > 0
-    const activeTab =
-        tab === 'logs' || tab === 'transfers' || tab === 'nfts' || tab === 'native'
-            ? tab
-            : hasNative
-              ? 'native'
-              : hasTokenTransfers
-                ? 'transfers'
-                : hasNftTransfers
-                  ? 'nfts'
-                  : 'logs'
+    const availableTabs = [
+        ...(hasNative ? ['native'] : []),
+        ...(hasTokenTransfers ? ['transfers'] : []),
+        ...(hasNftTransfers ? ['nfts'] : []),
+        'logs',
+    ]
+    const activeTab = availableTabs.includes(tab) ? tab : availableTabs[0]
     const [neighbors, decoded] = await Promise.all([
         evmTxNeighbors(tx.from, tx.timestamp, tx.extrinsic.id),
         decodeEvmTx(chain.evmChainId, tx, activeTab === 'logs' ? data.evmLogs : []),

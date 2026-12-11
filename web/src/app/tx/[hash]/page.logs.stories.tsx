@@ -320,3 +320,16 @@ export const NftBuiltinEvents: StoryObj = {
         expectFits(...cards)
     },
 }
+
+// an absent tab query falls back to Event Logs on a logs-only tx and still decodes its logs
+export const AbsentTabFallback: StoryObj = {
+    ...txPage(call, {logs: [callTransfer.log]}, {tab: 'native'}),
+    play: async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Transaction')
+        const cards = [...panel.querySelectorAll<HTMLElement>('[data-slot=card] > *')]
+        expect(cards).toHaveLength(1)
+        await expect(within(cards[0]).getByText('#0')).toBeVisible()
+        await expect(cards[0]).toHaveTextContent('Transfer')
+        expect(within(panel).queryByText('No events emitted by this transaction.')).toBeNull()
+    },
+}
