@@ -3,7 +3,7 @@ import {expect, waitFor, within} from 'storybook/test'
 import {numn, PEOPLE} from '../../../../../mock/fixtures.js'
 import {anon, castVotes, CHAIN, delegation, delegationData, split, splitAbstain, standard, voteData} from '../../../../../mock/fixtures/governance.js'
 import {ss58Encode} from '@/lib/ss58'
-import {expectPagersFit, tabPanel} from '../../../../.storybook/fit'
+import {all, cardsFit, expectPagersFit, tabPanel} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import ReferendumPage from './page'
 import {Referendum, Play, curated, story, curatedCase, cast, withPlay, deciding, single, singleVote, everyAction, convictionVotes, manyVotes, many, anons, delegators, delegatedVotes, delegatedRef, fewAndMany} from './page.stories.helpers'
@@ -68,52 +68,106 @@ export const SplitAbsent = withPlay(castAt(single, singleVote, {group: 'split'})
     await expect(await accounts(canvas)).toEqual(['Polaris GuildPivotal'])
 })
 
-export const EveryKind = story(everyAction.referendum, 'votes', everyAction.data)
+export const EveryKind = withPlay(
+    story(everyAction.referendum, 'votes', everyAction.data),
+    all(cardsFit, async context => {
+        await expect(chipLinks(context.canvas).map(link => link.textContent)).toEqual(['Aye1', 'Nay1', 'Abstain1', 'Split1'])
+        await expect(await accounts(context.canvas)).toHaveLength(1)
+        await castWhen!(context)
+    })
+)
 
 // the every kind referendum holds one vote in each list
-export const NayOne = story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'nay'})
+export const NayOne = withPlay(
+    story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'nay'}),
+    all(cardsFit, async context => {
+        await expect(await accounts(context.canvas)).toHaveLength(1)
+        await castWhen!(context)
+    })
+)
 
-export const SplitOne = withPlay(story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'split'}), async context => {
-    await expect(await accounts(context.canvas)).toHaveLength(1)
-    await castWhen!(context)
-})
+export const SplitOne = withPlay(
+    story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'split'}),
+    all(cardsFit, async context => {
+        await expect(await accounts(context.canvas)).toHaveLength(1)
+        await castWhen!(context)
+    })
+)
 
-export const AbstainOne = story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'abstain'})
+export const AbstainOne = withPlay(
+    story(everyAction.referendum, 'votes', everyAction.data, [], {group: 'abstain'}),
+    all(cardsFit, async context => {
+        await expect(await accounts(context.canvas)).toHaveLength(1)
+        await castWhen!(context)
+    })
+)
 
-export const EveryConviction = withPlay(cast(deciding(20, 'Votes at every conviction from 0x to 6x'), convictionVotes, 'votes'), async context => {
+export const EveryConviction = withPlay(cast(deciding(20, 'Votes at every conviction from 0x to 6x'), convictionVotes, 'votes'), all(cardsFit, async context => {
     await expandAll!(context)
     const panel = tabPanel(context.canvasElement, 'Referendum')
     const levels = [...panel.querySelectorAll('span')].filter(s => s.textContent === 'Conviction').map(s => s.nextElementSibling!.textContent)
     await expect(levels).toEqual(['0.1x', '1x', '2x', '3x', '4x', '5x', '6x'])
-})
+}))
 
 const listSize = (kind: string, aye: boolean | null = null) => manyVotes.filter(v => v.kind === kind && (aye === null || v.aye === aye)).length
 
-const manyAt = (group: string, page = '1') => castAt(many, manyVotes, {group, page})
+const pagedMany = (group: string, total: number, page = '1', isLast = false) =>
+    withPlay(
+        castAt(many, manyVotes, {group, page}),
+        all(cardsFit, async ({canvas, canvasElement}) => {
+            const expected = Math.min(20, total - (Number(page) - 1) * 20)
+            await expect(await accounts(canvas)).toHaveLength(expected)
+            const panel = tabPanel(canvasElement, 'Referendum')
+            expectPagersFit(panel)
+            const pager = within(within(panel).getByRole('navigation', {name: 'pagination'}))
+            await expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(new RegExp(`^${page}$`))
+            if (isLast) await expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
+        })
+    )
 
-export const Many = cast(many, manyVotes, 'votes')
+const ayeCount = listSize('Standard', true)
+const nayCount = listSize('Standard', false)
+const splitCount = listSize('Split')
+const abstainCount = listSize('SplitAbstain')
 
-export const AyePage2 = manyAt('aye', '2')
+export const Many = pagedMany('aye', ayeCount, '1')
 
-export const AyeLastPage = manyAt('aye', lastPage(listSize('Standard', true)))
+export const AyePage2 = pagedMany('aye', ayeCount, '2')
 
-export const NayMany = manyAt('nay')
+export const AyeLastPage = pagedMany('aye', ayeCount, lastPage(ayeCount), true)
 
-export const NayPage2 = manyAt('nay', '2')
+export const NayMany = pagedMany('nay', nayCount, '1')
 
-export const NayLastPage = manyAt('nay', lastPage(listSize('Standard', false)))
+export const NayPage2 = pagedMany('nay', nayCount, '2')
 
-export const SplitMany = manyAt('split')
+export const NayLastPage = pagedMany('nay', nayCount, lastPage(nayCount), true)
 
-export const SplitPage2 = manyAt('split', '2')
+export const SplitMany = pagedMany('split', splitCount, '1')
 
-export const SplitLastPage = manyAt('split', lastPage(listSize('Split')))
+export const SplitPage2 = pagedMany('split', splitCount, '2')
 
-export const AbstainMany = manyAt('abstain')
+export const SplitLastPage = pagedMany('split', splitCount, lastPage(splitCount), true)
 
-export const AbstainPage2 = manyAt('abstain', '2')
+export const AbstainMany = pagedMany('abstain', abstainCount, '1')
 
-export const AbstainLastPage = manyAt('abstain', lastPage(listSize('SplitAbstain')))
+export const AbstainPage2 = pagedMany('abstain', abstainCount, '2')
+
+export const AbstainLastPage = pagedMany('abstain', abstainCount, lastPage(abstainCount), true)
+
+const MAX_U128 = '340282366920938463463374607431768211455'
+export const ExtremeAmounts = withPlay(
+    cast(
+        deciding(40, 'Extreme u128 vote and delegated amounts'),
+        [{...standard(PEOPLE[7], true, 'Locked6x', MAX_U128), block: 962_000}],
+        'votes',
+        {},
+        [delegation(PEOPLE[0], PEOPLE[7], 'Locked6x', MAX_U128, '32')]
+    ),
+    all(cardsFit, async context => {
+        await expandRow('Longest display a chain can hold')!(context)
+        await cardsFit(context)
+    })
+)
 
 export const EmptyPastLastPage = withPlay(castAt(single, singleVote, {group: 'aye', page: '99'}), async ({canvas, canvasElement}) => {
     await expect(await accounts(canvas)).toEqual(['No aye votes.'])

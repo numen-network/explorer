@@ -3,11 +3,11 @@ import * as echarts from 'echarts'
 import {expect, screen, waitFor, within} from 'storybook/test'
 import {fmtBalance} from '@/lib/format'
 import {at, HEAD} from '../../../../../mock/fixtures.js'
-import {tokenDayRows} from '../../../../../mock/fixtures/evm.js'
+import {tokenDayRows, UINT256_MAX} from '../../../../../mock/fixtures/evm.js'
 import {all, axesLegible, cardsFit, categoriesIn, lastTooltipLines, lonePointsPainted, plotLefts, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import TokenPage from './page'
-import {bare, orbit, tokenPage} from './page.stories.helpers'
+import {bare, huge, orbit, tokenPage} from './page.stories.helpers'
 
 export default {title: 'Pages/Token/Analysis', ...pageMeta(TokenPage)}
 
@@ -293,13 +293,13 @@ export const UnknownView: StoryObj = {
 // a single indexed day draws as a visible point on stock line charts
 export const OneDay: StoryObj = {
     ...analyzed({tokenDays: DAYS.slice(-1)}, {chart: 'supply'}),
-    play: lonePointsPainted,
+    play: all(cardsFit, lonePointsPainted, axesLegible, tooltipsInView),
 }
 
 // no activity inside 30D carries prior Total Supply flat across the whole window with neutral zero summary values
 export const QuietWindow: StoryObj = {
     ...analyzed({tokenDays: [], priorDay: {...DAYS[0], day: '2020-01-01'}}, {chart: 'supply', r: '30'}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
         await waitFor(() => expect(categoriesIn(canvasElement)).toHaveLength(1))
         const [days] = categoriesIn(canvasElement)
         expect(days).toHaveLength(31)
@@ -315,7 +315,7 @@ export const QuietWindow: StoryObj = {
         expect(burnedVal.textContent).toBe('0 oUSD')
         expect(burnedVal).toHaveClass('text-foreground')
         expect(burnedVal).not.toHaveClass('text-destructive')
-    },
+    }),
 }
 
 // early days with null totalSupply are skipped from the supply series while summary spans the full window
@@ -399,4 +399,26 @@ export const NullHeadWithFutureBefore: StoryObj = {
         expect(canvas.queryByRole('button', {name: 'Chart menu'})).toBeNull()
         await within(canvasElement).findByText('No data available')
     },
+}
+
+const EXTREME_TOKEN = {...huge, decimals: 0}
+const EXTREME_DAYS = DAYS.slice(-7).map((r, i) => ({
+    ...r,
+    transferVolume: i === 6 ? UINT256_MAX : '5000000000000000000000000000000000000000',
+    mintCount: i % 2 === 0 ? 2 : 0,
+    mintVolume: i % 2 === 0 ? UINT256_MAX : '0',
+    burnCount: i % 2 === 1 ? 1 : 0,
+    burnVolume: i % 2 === 1 ? UINT256_MAX : '0',
+    totalSupply: UINT256_MAX,
+}))
+
+// uint256 max volumes with decimals=0 keep Y-axis ticks, summary, and tooltips inside a 320px phone
+export const ExtremeNumbers: StoryObj = {
+    ...analyzed({tokenDays: EXTREME_DAYS}, {chart: 'volume'}, EXTREME_TOKEN),
+    play: all(cardsFit, axesLegible, tooltipsInView),
+}
+
+export const ExtremeMintBurn: StoryObj = {
+    ...analyzed({tokenDays: EXTREME_DAYS}, {chart: 'mint-burn'}, EXTREME_TOKEN),
+    play: all(cardsFit, axesLegible, tooltipsInView),
 }

@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
 import {expect, screen, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
-import {GENESIS_HASH, HEAD, numn, PEOPLE, squidId} from '../../../../mock/fixtures.js'
+import {at, GENESIS_HASH, HEAD, numn, PEOPLE, squidId} from '../../../../mock/fixtures.js'
 import {counted, listed, SPEND_STATUSES, spend, spendDetailsData, spendEvent, spendRemovalCall, spendsInOneBlock} from '../../../../mock/fixtures/governance.js'
 import {all, cardsFit, columnTexts, expectPagersFit, filterOptions, progressIn, tileText} from '../../../.storybook/fit'
 import {lastPage, pageMeta, pageStory} from '../../../.storybook/page'
@@ -15,7 +15,7 @@ const treasuryTab = (rows: object[], filters: Record<string, string> = {}, extra
 
 const headAt = (height: number) => ({
     blocks: ({where}: {where?: {height_eq?: number}} = {}) =>
-        where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height, timestamp: new Date().toISOString(), specVersion: 10000}],
+        where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height, timestamp: at(height), specVersion: 10000}],
 })
 
 const spends = Array.from({length: 47}, (_, i) => spend(i, SPEND_STATUSES[(i * 3) % SPEND_STATUSES.length]))
@@ -405,5 +405,59 @@ export const SpendDetails: StoryObj = {
 
         expect(within(panels[5]).queryByRole('heading', {name: 'Metadata'})).toBeNull()
         expect(stepTitles(panels[5])).toEqual(['Awarded', 'Approved'])
+    }),
+}
+
+const MAX_U128 = '340282366920938463463374607431768211455'
+
+export const ExtremeOverview: StoryObj = {
+    ...treasuryTab(
+        [
+            spend(0, 'SpendApproved', {amount: MAX_U128}),
+            spend(1, 'AssetSpendApproved', {amount: MAX_U128}),
+            spend(2, 'AssetSpendApproved', {amount: MAX_U128, validFrom: HEAD + 500}),
+        ],
+        {},
+        {
+            dailyStats: [{day: '2026-10-01', treasuryPot: MAX_U128}],
+            referendums: listed([{...referenda.find(r => r.index === 6)!, proposalAmount: MAX_U128}]),
+        }
+    ),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(tileText(canvasElement, 'Treasury pot')).toEqual(['Treasury pot', '≈340.28E NUMN'])
+        expect(tileText(canvasElement, 'Treasury requesting ')).toEqual(['Treasury requesting ', '≈340.28E NUMN', '≈340.28E · confirming1 · referendum'])
+        const award = tileText(canvasElement, 'To be awarded')
+        expect(award[1]).toContain('NUMN')
+        expect(award[2]).toContain('claimable')
+        expect(award[2]).toContain('pending')
+        expect(award[2]).toContain('approved')
+    }),
+}
+
+export const SpendDetailEmptyTimeline: StoryObj = {
+    ...treasuryTab([spend(0, 'Paid')], {}, {events: [], calls: []}),
+    play: all(cardsFit, async ({canvas, canvasElement, userEvent}) => {
+        await userEvent.click(canvas.getByRole('button', {name: 'expand'}))
+        const panel = canvasElement.querySelector<HTMLElement>('[data-slot=spend-detail]')!
+        await expect(within(panel).getByText('None')).toBeVisible()
+        await cardsFit({canvas, canvasElement, userEvent} as never)
+    }),
+}
+
+export const InvalidFilters: StoryObj = {
+    ...treasuryTab(EVERY_STATE_SPENDS, {kind: 'bogus', status: 'bogus', track: '999'}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Status')).toHaveLength(EVERY_STATE_SPENDS.length)
+        expect(within(canvasElement).getByRole('combobox', {name: 'Kind'})).toHaveTextContent('All')
+        expect(within(canvasElement).getByRole('combobox', {name: 'Status'})).toHaveTextContent('All')
+        expect(within(canvasElement).getByRole('combobox', {name: 'Track'})).toHaveTextContent('All')
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...treasuryTab(spends, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No spends yet.')).toBeInTheDocument()
+        expectPagersFit(canvasElement)
     }),
 }

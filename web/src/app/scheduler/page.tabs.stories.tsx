@@ -33,3 +33,11 @@ export const ExecutedActive: StoryObj = {
         expect(['scheduled', 'executed'].map(slug => tabCount(nav, slug))).toEqual(['3', '4'])
     },
 }
+
+export const UnknownTab: StoryObj = {
+    ...schedulerStory({scheduled, executed, searchParams: {tab: 'bogus'}}),
+    play: async ({canvas}) => {
+        const nav = canvas.getByRole('navigation', {name: 'Scheduler'})
+        expect(within(nav).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Scheduled/)
+    },
+}

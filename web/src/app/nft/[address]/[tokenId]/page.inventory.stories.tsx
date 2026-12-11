@@ -114,3 +114,13 @@ export const Erc1155RankFormatted: StoryObj = {
         expectPagersFit(canvasElement)
     },
 }
+
+const nullBalance1155 = {...nftBalance(badges, NFT_LONG_ID, evmAddress(9), '0', 0), balance: null} as NftBalanceRow
+
+export const Erc1155NullBalance: StoryObj = {
+    ...nftItemPage(badges, {...badgeLong, holderCount: 1}, {balances: [nullBalance1155]}, INV_TAB),
+    play: async ({canvasElement}) => {
+        const table = canvasElement.querySelector('table')!
+        expect(columnTexts(table, 'Amount')).toEqual(['—'])
+    },
+}

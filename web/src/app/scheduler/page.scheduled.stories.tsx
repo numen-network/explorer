@@ -189,3 +189,45 @@ export const LastPage: StoryObj = {
         await expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
     }),
 }
+
+const MAX_U128 = '340282366920938463463374607431768211455'
+const EXTREME_SPEND_CALL = {__kind: 'Treasury', value: {__kind: 'spend', amount: MAX_U128, beneficiary: PEOPLE[0].id, validFrom: null}}
+
+export const ExtremeAndPeriodicEdges: StoryObj = {
+    ...schedulerStory({
+        scheduled: [
+            scheduledTask({
+                n: 0,
+                when: HEAD + 60,
+                origin: {__kind: 'system', value: {__kind: 'Signed', value: PEOPLE[7].id}},
+                call: EXTREME_SPEND_CALL,
+                period: 1,
+                repetitions: null,
+            }),
+            scheduledTask({
+                n: 1,
+                when: HEAD + 120,
+                origin: {__kind: 'system', value: {__kind: 'Signed', value: PEOPLE[0].id}},
+                call: REMARK_CALL,
+                period: 6,
+                repetitions: null,
+            }),
+        ],
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(tileText(canvasElement, 'Scheduled Treasury Spends')).toEqual(['Scheduled Treasury Spends', '1', 'Amount', '≈340.28E NUMN'])
+        expect(columnTexts(canvasElement, 'Origin')).toEqual(['Longest display a chain can hold', 'Polaris Guild'])
+        expect(columnTexts(canvasElement, 'Interval')).toEqual(['10s', '1m'])
+        await userEvent.hover(canvas.getByText('10s'))
+        expect(await screen.findByText('Period 1 block')).toBeInTheDocument()
+        await userEvent.unhover(canvas.getByText('10s'))
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...schedulerStory({scheduled: MANY_TASKS, searchParams: {page: '99'}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('No scheduled tasks yet.')).toBeInTheDocument()
+        expectPagersFit(canvasElement)
+    }),
+}

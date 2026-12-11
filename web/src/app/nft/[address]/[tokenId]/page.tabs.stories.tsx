@@ -47,3 +47,10 @@ export const VerifiedContractTab: StoryObj = {
         expect(strip.getByRole('link', {name: 'Contract'}).querySelector('[data-slot=verified]')).toBeVisible()
     },
 }
+
+export const UnknownTab: StoryObj = {
+    ...nftItemPage(badges, badgeLong, {}, {tab: 'bogus'}),
+    play: async ({canvasElement}) => {
+        expect(nav(canvasElement).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Transfers/)
+    },
+}

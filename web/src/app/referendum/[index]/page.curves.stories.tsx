@@ -4,7 +4,7 @@ import type {RawStep} from '@/components/timeline'
 import {numn, paged, PEOPLE} from '../../../../../mock/fixtures.js'
 import {actionLog, castFromSnapshots, CHAIN, snapshots, standard, step} from '../../../../../mock/fixtures/governance.js'
 import {ss58Encode} from '@/lib/ss58'
-import {axesLegible, expectLegibleAxes, filledSpans, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
+import {all, axesLegible, cardsFit, expectLegibleAxes, expectPagersFit, filledSpans, lastTooltipLines, tooltipsInView} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import ReferendumPage from './page'
 import {curated, story, curatedCase, cast, withPlay, secondAttempt, deciding, single, singleVote, bob, grace, everyRows, everyAction, manyVotes, many, extremeAmounts} from './page.stories.helpers'
@@ -50,25 +50,22 @@ export const SubmittedWithoutVotes = withPlay(curatedCase(7), async context => {
 })
 
 // actively confirming with the now line inside its confirmation window and an Ends early band ahead
-export const Confirming = withPlay(curatedCase(6), async context => {
-    await axesLegible(context)
-    await confirmationWindows(context.canvasElement, 1)
-    await expect(windowLabels(context.canvasElement)).toContain('Ends early')
-})
+export const Confirming = withPlay(curatedCase(6), all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+    await confirmationWindows(canvasElement, 1)
+    await expect(windowLabels(canvasElement)).toContain('Ends early')
+}))
 
 // currently below both curves, but the tally clears both end-of-period floors and schedules a future confirmation
-export const DecidingBelowCurves = withPlay(curatedCase(5), async context => {
-    await axesLegible(context)
-    await confirmationWindows(context.canvasElement, 1)
-})
+export const DecidingBelowCurves = withPlay(curatedCase(5), all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+    await confirmationWindows(canvasElement, 1)
+}))
 
 const aboveCurves = {...curated(5), ayes: numn(40_000_000), nays: numn(1_000_000), support: numn(40_000_000)}
 
 // a tally that holds opens its confirmation window ahead of any ConfirmStarted
-export const DecidingAboveCurves = withPlay(story(aboveCurves, 'curves', castFromSnapshots(aboveCurves)), async context => {
-    await axesLegible(context)
-    await confirmationWindows(context.canvasElement, 1)
-})
+export const DecidingAboveCurves = withPlay(story(aboveCurves, 'curves', castFromSnapshots(aboveCurves)), all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+    await confirmationWindows(canvasElement, 1)
+}))
 
 export const KilledWhileDeciding = withPlay(curatedCase(4), async context => {
     await axesLegible(context)
@@ -103,12 +100,10 @@ export const KilledWhileConfirming = withPlay(story(killedConfirming, 'curves', 
 export const CancelledWhileDeciding = withPlay(curatedCase(2), axesLegible)
 
 // the tally runs to the end of the period, so the readings there list all four lines and tooltips stay in view
-export const RejectedAtEnd = withPlay(curatedCase(1), async context => {
-    await axesLegible(context)
-    await tooltipsInView(context)
-    const [, ...readings] = lastTooltipLines(context.canvasElement)[0]
+export const RejectedAtEnd = withPlay(curatedCase(1), all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+    const [, ...readings] = lastTooltipLines(canvasElement)[0]
     await expect(readings.map(line => line!.replace(/[\d.]+%$/, ''))).toEqual(['Approval', 'Current approval', 'Support', 'Current support'])
-})
+}))
 
 export const ApprovedOnFirstConfirmation = withPlay(curatedCase(0), async context => {
     await axesLegible(context)
@@ -266,18 +261,28 @@ export const ActionsSearchH256 = filtered({q: `0x${grace.id.slice(2).toUpperCase
 
 export const ActionsNoMatch = filtered({q: 'nobody by this name', action: 'undelegate', impact: 'support-up'}, 0, ['Undelegate', 'Support up'])
 
-const manyActions = (page: string) =>
-    withPlay(cast(many, manyVotes, 'curves', {}, [], {page}), async ({canvasElement}) => {
+const manyActions = (page: string, isLast = false) =>
+    withPlay(cast(many, manyVotes, 'curves', {}, [], {page}), all(cardsFit, async ({canvasElement}) => {
         const {heading, rows} = await actionList(canvasElement)
         await expect(heading).toBe(`Actions (${manyVotes.length})`)
         await expect(rows.length).toBe(Math.min(20, manyVotes.length - (Number(page) - 1) * 20))
-    })
+        expectPagersFit(canvasElement)
+        const pager = within(within(canvasElement).getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(new RegExp(`^${page}$`))
+        if (isLast) await expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
+    }))
 
 export const ActionsMany = manyActions('1')
 
 export const ActionsPage2 = manyActions('2')
 
-export const ActionsLastPage = manyActions(lastPage(manyVotes.length))
+export const ActionsLastPage = manyActions(lastPage(manyVotes.length), true)
+
+export const ActionsEmptyPastLastPage = withPlay(cast(many, manyVotes, 'curves', {}, [], {page: '99'}), all(cardsFit, async ({canvasElement}) => {
+    const {rows} = await actionList(canvasElement)
+    await expect(cellsOf(rows[0])).toEqual(['No actions.'])
+    expectPagersFit(canvasElement)
+}))
 
 // the lines of the curves tooltip at the newest step of the tally
 const tallyReadings = async (root: HTMLElement) => {
@@ -286,9 +291,9 @@ const tallyReadings = async (root: HTMLElement) => {
 }
 
 // the curves read that planck of nay off the tally too
-export const ExtremeAmounts = withPlay(extremeAmounts('curves'), async ({canvasElement}) => {
+export const ExtremeAmounts = withPlay(extremeAmounts('curves'), all(cardsFit, tooltipsInView, async ({canvasElement}) => {
     await expect(await tallyReadings(canvasElement)).toContain('Current approval99.99%')
-})
+}))
 
 // a planck of aye against a million of nay is a sliver of approval and of
 // support, not none
@@ -301,8 +306,8 @@ export const DustAye = withPlay(
         ],
         'curves'
     ),
-    async ({canvasElement}) => {
+    all(cardsFit, tooltipsInView, async ({canvasElement}) => {
         const lines = await tallyReadings(canvasElement)
         for (const line of ['Current approval<0.01%', 'Current support<0.01%']) await expect(lines).toContain(line)
-    }
+    })
 )

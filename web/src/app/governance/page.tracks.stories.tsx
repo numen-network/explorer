@@ -4,7 +4,7 @@ import {MAX_TRACK_SLOTS} from '@/lib/referendum'
 import data, {referenda, referendaCount} from '../../../../mock/data.js'
 import {numn, person} from '../../../../mock/fixtures.js'
 import {linear, listed, reciprocal, stepped, track} from '../../../../mock/fixtures/governance.js'
-import {all, axesLegible, cardsFit, columnTexts, expectLegibleAxes, expectPagersFit} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, columnTexts, expectLegibleAxes, expectPagersFit, tooltipsInView} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
 
@@ -27,7 +27,7 @@ export const Empty: StoryObj = {
 
 export const One: StoryObj = {
     ...tracksTab(data.tracks.slice(6, 7)),
-    play: all(axesLegible, cardsFit, async ({canvas, userEvent}) => {
+    play: all(axesLegible, cardsFit, tooltipsInView, async ({canvas, userEvent}) => {
         await userEvent.click(canvas.getByRole('button', {name: 'Atom feed for Small Spender'}))
         const popover = (await within(document.body).findByText('Referenda lifecycle events in Small Spender')).closest('[data-slot="popover-content"]') as HTMLElement
         expect(within(popover).getAllByRole('link', {name: /Open XML/}).map(a => a.getAttribute('href'))).toEqual(['/governance/track/30/atom.xml'])
@@ -36,10 +36,13 @@ export const One: StoryObj = {
     }),
 }
 
-export const EveryCurve = tracksTab([
-    ...data.tracks,
-    track('40', 'stepped_spender', {maxSpend: numn(50_000), minApproval: stepped(1e9, 5e8, 1e8, 2e8), minSupport: stepped(2e8, 1e7, 5e7, 2.5e8)}),
-])
+export const EveryCurve: StoryObj = {
+    ...tracksTab([
+        ...data.tracks,
+        track('40', 'stepped_spender', {maxSpend: numn(50_000), minApproval: stepped(1e9, 5e8, 1e8, 2e8), minSupport: stepped(2e8, 1e7, 5e7, 2.5e8)}),
+    ]),
+    play: all(axesLegible, cardsFit, tooltipsInView),
+}
 
 const extremeTracks = tracksTab([
     track('50', 'fast_track', {preparePeriod: 1, decisionPeriod: 60, confirmPeriod: 6, minEnactmentPeriod: 0, decisionDeposit: '1'}),
@@ -54,7 +57,7 @@ const extremeTracks = tracksTab([
 // the widest values keep their separators, slot dots cap at MAX_TRACK_SLOTS, 1 block uses singular and 0 uses plural
 export const Extremes: StoryObj = {
     ...extremeTracks,
-    play: all(axesLegible, cardsFit, async ({canvas, canvasElement, userEvent}) => {
+    play: all(axesLegible, cardsFit, tooltipsInView, async ({canvas, canvasElement, userEvent}) => {
         expect(columnTexts(canvasElement, 'Max spend')).toEqual(['—', '340,282,366,920,938,463,463.374607431768211455 NUMN'])
         expect(columnTexts(canvasElement, 'Deciding')).toEqual(['0 / 10', '0 / 2,147,483,647'])
         expect(columnTexts(canvasElement, 'Submission deposit')).toEqual(['5 NUMN', '5 NUMN'])

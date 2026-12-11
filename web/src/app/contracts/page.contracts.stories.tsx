@@ -4,7 +4,7 @@ import {WTMR} from '../../../../mock/fixtures/evm.js'
 import {UNSUPPORTED_CHAIN} from '../../../../mock/fixtures/sourcify.js'
 import {MAX_LIST_ROWS} from '@/lib/paging'
 import {SOURCIFY_VERIFY_GUIDE} from '@/lib/sourcify'
-import {columnTexts, expectFits, expectPagersFit, filterChips} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectFits, expectPagersFit, filterChips} from '../../../.storybook/fit'
 import {withNetworkConfig} from '../../../.storybook/networkConfig'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import {sourcifyContractsDown, sourcifyContractsError} from '../../../.storybook/sourcify'
@@ -373,6 +373,44 @@ export const VerifiedFilterEmpty: StoryObj = {
         expect(filterChips(canvasElement, 'Status')).toEqual(['All 8', '[Verified 0]', 'Not verified 8'])
         await expect(canvas.getByText('No matching contracts.')).toBeVisible()
     },
+}
+
+export const UnverifiedWithNoneVerified: StoryObj = {
+    ...contractsListStory(MANY_ROWS, {
+        factoryCreators: [FACTORY],
+        verified: [],
+        searchParams: {status: 'unverified'},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const table = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')].at(-1)!
+        expect(filterChips(canvasElement, 'Status')).toEqual(['All 8', '[Not verified 8]'])
+        expect(columnTexts(table, 'Status')).toEqual(Array(8).fill('Not verified'))
+    }),
+}
+
+export const StatusAndSearchEmpty: StoryObj = {
+    ...contractsListStory(MANY_ROWS, {
+        factoryCreators: [FACTORY],
+        verified: MANY_VERIFIED,
+        searchParams: {status: 'unverified', q: 'WrappedTMR'},
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No matching contracts.')).toBeVisible()
+        expect(filterChips(canvasElement, 'Status')).toEqual(['All 1', 'Verified 1', '[Not verified 0]'])
+        expect(canvas.getByPlaceholderText('Search by Contract Address / Name')).toHaveValue('WrappedTMR')
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...contractsListStory(MANY_ROWS, {
+        factoryCreators: [FACTORY],
+        verified: MANY_VERIFIED,
+        searchParams: {page: '99'},
+    }),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No contracts yet.')).toBeVisible()
+        expectPagersFit(canvasElement)
+    }),
 }
 
 export const SortedByDeployed: StoryObj = {

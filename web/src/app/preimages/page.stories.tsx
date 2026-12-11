@@ -280,3 +280,34 @@ export const LastPage: StoryObj = {
         expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
     }),
 }
+
+const MAX_U128 = '340282366920938463463374607431768211455'
+
+export const DetailEdges: StoryObj = {
+    ...preimagesTab([
+        preimage(1, {kind: 'Text', title: null, bytes: GRANTS_BYTES, len: 1, deposit: MAX_U128, depositor: PEOPLE[7]}),
+    ]),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Content')).toEqual(['—'])
+        expect(columnTexts(canvasElement, 'Size')).toEqual(['1 byte'])
+        expect(columnTexts(canvasElement, 'Deposit')).toEqual(['≈340.28E NUMN'])
+        expect(canvas.getByRole('button', {name: 'View text'})).toBeVisible()
+    }),
+}
+
+export const StatusAndHashEmpty: StoryObj = {
+    ...preimagesTab(EVERY_CASE, {status: 'Cleared', q: '0002'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('No matching preimages.')).toBeInTheDocument()
+        expect(canvas.getByPlaceholderText('Search hash')).toHaveValue('0002')
+        expect(await filterOptions(canvasElement, 'Status')).toEqual(['All 1', 'Requested 1', 'Unrequested 0', '[Cleared 0]'])
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...preimagesTab(MANY_PREIMAGES, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expect(canvas.getByText('No preimages yet.')).toBeInTheDocument()
+        expectPagersFit(canvasElement)
+    }),
+}

@@ -2,7 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect} from 'storybook/test'
 import {WTMR} from '../../../../mock/fixtures/evm.js'
 import {numn} from '../../../../mock/fixtures.js'
-import {columnTexts, expectFits, expectPagersFit} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectFits, expectPagersFit, tooltipsInView} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import ContractsPage from './page'
 import {
@@ -76,7 +76,7 @@ const GAS_CALLERS = [
 
 export const Many: StoryObj = {
     ...windowStory(GAS_DAYS, GAS_CALLERS, {tab: 'gas'}),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, tooltipsInView, async ({canvas, canvasElement}) => {
         const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
         const [, table] = cards.slice(-2)
         expectFits(...cards)
@@ -84,7 +84,7 @@ export const Many: StoryObj = {
         await expect(canvas.getByText('All other contracts')).toBeVisible()
         expect(columnTexts(table, 'Gas Used')).toEqual(['6,400,000', '4,800,000', '3,200,000', '1,900,000', '1,100,000', '800,000'])
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 const ALL_GAS = [
@@ -139,11 +139,11 @@ export const ExtremeNumbers: StoryObj = {
         [...callerDays(HYPERLANE_BRIDGE, '2026-11-20', [1, 2]), ...callerDays(plainContract(1), '2026-11-20', [3])],
         {tab: 'gas'}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, tooltipsInView, async ({canvasElement}) => {
         const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
         const [, table] = cards.slice(-2)
         expectFits(...cards)
         expect(columnTexts(table, 'Gas Used')).toEqual(['999,999,999,999', '21,000'])
         expect(columnTexts(table, 'Percentage')).toEqual(['99.99%', '<0.01%'])
-    },
+    }),
 }

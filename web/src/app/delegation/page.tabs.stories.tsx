@@ -33,3 +33,10 @@ export const DelegatorsActive: StoryObj = {
         expect(within(canvas.getByRole('navigation', {name: 'Delegation'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Delegators/)
     },
 }
+
+export const UnknownTab: StoryObj = {
+    ...pageStory(tabData, {searchParams: {tab: 'bogus'}}),
+    play: async ({canvas}) => {
+        expect(within(canvas.getByRole('navigation', {name: 'Delegation'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Delegates/)
+    },
+}

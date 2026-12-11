@@ -6,7 +6,7 @@ import data, {referenda} from '../../../../mock/data.js'
 import {acct, HEAD, identity, numn, PEOPLE, squidId} from '../../../../mock/fixtures.js'
 import {counted, listed, split, splitAbstain, standard} from '../../../../mock/fixtures/governance.js'
 import {all, axesLegible, cardsFit, columnTexts, expectArrowsWalkToEnd, expectFits, expectPagersFit, filterOptions, progressIn, tileText, tooltipsInView} from '../../../.storybook/fit'
-import {pageMeta, pageStory} from '../../../.storybook/page'
+import {lastPage, pageMeta, pageStory} from '../../../.storybook/page'
 import {trackLabel} from '@/lib/format'
 import {DELEGATE_MATRIX_LIMIT} from '@/lib/gql'
 import DelegationPage from './page'
@@ -143,7 +143,14 @@ export const Empty: StoryObj = {
     },
 }
 
-export const One = delegatesTab([delegate(PEOPLE[0], [trackTotal('30', 4, numn(12_500.75), numn(25_001.5))])])
+export const One: StoryObj = {
+    ...delegatesTab([delegate(PEOPLE[0], [trackTotal('30', 4, numn(12_500.75), numn(25_001.5))])]),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(columnTexts(canvasElement, 'Delegators')).toEqual(['4'])
+        expect(columnTexts(canvasElement, 'Tracks')).toEqual(['1'])
+    }),
+}
 
 const byIndex = (index: number) => referenda.find(r => r.index === index)!
 const approved30 = (index: number) => ({...byIndex(0), id: String(index), index})
@@ -263,7 +270,7 @@ export const ExtremeAmounts: StoryObj = {
         ],
         {summary: {delegates: 2, delegators: 2_147_483_647, capital: U128_MAX, maxTrackVotes: U128_MAX}}
     ),
-    play: all(cardsFit, axesLegible, async ({canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
         expect(tileText(canvasElement, 'Delegates')).toEqual([
             'Delegates',
             '2',
@@ -282,7 +289,7 @@ export const ExtremeAmounts: StoryObj = {
 
 export const ZeroVotes: StoryObj = {
     ...delegatesTab([delegate(PEOPLE[2], [trackTotal('30', 1, '5', '0')])]),
-    play: all(cardsFit, axesLegible, async ({canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
         expect(columnTexts(canvasElement, 'Capital')).toEqual(['≈0 NUMN'])
         expect(columnTexts(canvasElement, 'Max Delegated (7d)')).toEqual(['0 NUMN0'])
         expect(columnTexts(canvasElement, 'Vote Share')).toEqual(['—'])
@@ -359,15 +366,34 @@ export const TrackCharts: StoryObj = {
     ),
 }
 
+const MANY_DELEGATES = Array.from({length: 40}, (_, i) => delegate(acct(100 + i, identity(`Delegate ${i}`)), [trackTotal('30', 40 - i, numn((40 - i) * 1_000), numn((40 - i) * 2_000))]))
+
 export const Many: StoryObj = {
-    ...delegatesTab(
-        Array.from({length: 40}, (_, i) => delegate(acct(100 + i, identity(`Delegate ${i}`)), [trackTotal('30', 40 - i, numn((40 - i) * 1_000), numn((40 - i) * 2_000))]))
-    ),
+    ...delegatesTab(MANY_DELEGATES),
     play: all(cardsFit, async ({canvasElement}) => {
         expectPagersFit(canvasElement)
         expect(canvasElement.querySelectorAll('[data-slot=table-body] tr')).toHaveLength(20)
         expect(matrixOf(canvasElement).querySelectorAll('a[href^="/account/"]')).toHaveLength(20)
         expect(canvasElement.querySelector('[data-slot=pagination] a[aria-label$="page 2"]')).toHaveAttribute('href', '/delegation?page=2&size=20')
+    }),
+}
+
+export const LastPage: StoryObj = {
+    ...delegatesTab(MANY_DELEGATES, {filters: {page: lastPage(MANY_DELEGATES.length)}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(canvasElement.querySelectorAll('[data-slot=table-body] tr')).toHaveLength(20)
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(/^2$/)
+        await expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...delegatesTab(MANY_DELEGATES, {filters: {page: '99'}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No delegates yet.')).toBeInTheDocument()
+        expectPagersFit(canvasElement)
     }),
 }
 

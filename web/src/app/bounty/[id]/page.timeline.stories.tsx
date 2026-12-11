@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {bounty} from '../../../../../mock/fixtures/governance.js'
-import {expectFits, expectTimesFit, expectWholeWords} from '../../../../.storybook/fit'
+import {cardsFit, expectFits, expectTimesFit, expectWholeWords, tabPanel} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import BountyPage from './page'
 import {detail} from './page.stories.helpers'
@@ -59,5 +59,15 @@ export const Canceled: StoryObj = {
             await expect(item.querySelector('.bg-destructive-soft')).not.toBeNull()
         }
         await expect(card.textContent).not.toMatch(/canceled/i)
+    },
+}
+
+export const Empty: StoryObj = {
+    ...detail({...bounty(5, 'Proposed'), timeline: []}),
+    play: async context => {
+        await cardsFit(context)
+        const panel = tabPanel(context.canvasElement, 'Bounty')
+        await expect(within(panel).getByText('None')).toBeVisible()
+        await expect(panel.querySelectorAll('ol > li')).toHaveLength(0)
     },
 }

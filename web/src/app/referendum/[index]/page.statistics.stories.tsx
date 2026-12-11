@@ -1,7 +1,7 @@
 import {expect, waitFor, within} from 'storybook/test'
 import {numn, PEOPLE} from '../../../../../mock/fixtures.js'
 import {standard} from '../../../../../mock/fixtures/governance.js'
-import {axisTexts, barWidthsIn, expectFits, expectLegibleAxes, stacksIn, tabPanel} from '../../../../.storybook/fit'
+import {all, axisTexts, barWidthsIn, cardsFit, expectFits, expectLegibleAxes, stacksIn, tabPanel, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ReferendumPage from './page'
 import {story, curatedCase, cast, withPlay, deciding, single, singleVote, everyAction, convictionVotes, manyVotes, many, anons, delegators, delegatedVotes, delegatedRef, fewAndMany, extremeAmounts} from './page.stories.helpers'
@@ -50,11 +50,11 @@ const LEVELS = ['0.1x', '1x', '2x', '3x', '4x', '5x', '6x']
 const RANGES = ['0-10K', '10K-500K', '500K-1M', '1M-5M', '>5M']
 const shares = (labels: string[], pcts: string[]) => pcts.map((pct, n) => `${labels[n]}${pct}`)
 
-export const Empty = withPlay(curatedCase(7, 'statistics'), async ({canvas}) => {
+export const Empty = withPlay(curatedCase(7, 'statistics'), all(cardsFit, async ({canvas}) => {
     await expect(await canvas.findByText('No votes yet.')).toBeInTheDocument()
-})
+}))
 
-export const One = withPlay(cast(single, singleVote, 'statistics'), async ({canvasElement}) => {
+export const One = withPlay(cast(single, singleVote, 'statistics'), all(cardsFit, async ({canvasElement}) => {
     await expect(await statistics(canvasElement)).toEqual({
         legend: ['Aye', 'Nay', 'Abstain'],
         totals: [
@@ -72,11 +72,11 @@ export const One = withPlay(cast(single, singleVote, 'statistics'), async ({canv
         drawnRanges: RANGES,
         barWidths: [14],
     })
-})
+}, tooltipsInView))
 
 // a standard vote each way, a split, a split abstain and a delegation riding
 // alice's aye, the split giving the legend its fourth list
-export const EveryKind = withPlay(story(everyAction.referendum, 'statistics', everyAction.data), async ({canvasElement}) => {
+export const EveryKind = withPlay(story(everyAction.referendum, 'statistics', everyAction.data), all(cardsFit, async ({canvasElement}) => {
     await expect(await statistics(canvasElement)).toEqual({
         legend: ['Aye', 'Nay', 'Abstain', 'Split'],
         totals: [
@@ -98,23 +98,23 @@ export const EveryKind = withPlay(story(everyAction.referendum, 'statistics', ev
         drawnRanges: RANGES,
         barWidths: [14],
     })
-})
+}, tooltipsInView))
 
 // one aye and one nay at each conviction
-export const EveryConviction = withPlay(cast(deciding(20, 'Votes at every conviction from 0x to 6x'), convictionVotes, 'statistics'), async ({canvasElement}) => {
+export const EveryConviction = withPlay(cast(deciding(20, 'Votes at every conviction from 0x to 6x'), convictionVotes, 'statistics'), all(cardsFit, async ({canvasElement}) => {
     const {totals, shares: held, levels} = await statistics(canvasElement)
     await expect(totals[0]).toEqual(['Accounts', '14'])
     await expect(held).toEqual(shares(LEVELS, Array(7).fill('14.28%')))
     await expect(levels).toEqual({labels: LEVELS, series: {Aye: Array(7).fill(1), Nay: Array(7).fill(1), Abstain: Array(7).fill(0)}, totals: Array(7).fill('2')})
-})
+}))
 
 // every chart counts all 312 voters once
-export const Many = withPlay(cast(many, manyVotes, 'statistics'), async ({canvasElement}) => {
+export const Many = withPlay(cast(many, manyVotes, 'statistics'), all(cardsFit, async ({canvasElement}) => {
     const {legend, totals, ways, levels, ranges} = await statistics(canvasElement)
     await expect(legend).toEqual(['Aye', 'Nay', 'Abstain', 'Split'])
     await expect(totals[0]).toEqual(['Accounts', '312'])
     for (const stack of [ways, levels, ranges]) await expect(stack.totals.reduce((n, t) => n + Number(t), 0)).toBe(312)
-})
+}, tooltipsInView))
 
 const nayDelegatedVote = {...standard(PEOPLE[4], false, 'Locked2x', numn(300_000)), block: 965_000}
 const nayDelegators = delegators(PEOPLE[4], anons(90, 2))
@@ -195,7 +195,7 @@ export const AllZeroBalances = withPlay(
 )
 
 // 52M of aye against ten planck of nay, the tab fits every width
-export const ExtremeAmounts = withPlay(extremeAmounts('statistics'), async ({canvasElement}) => {
+export const ExtremeAmounts = withPlay(extremeAmounts('statistics'), all(cardsFit, async ({canvasElement}) => {
     const {totals, ranges} = await statistics(canvasElement)
     await expect(totals).toEqual([
         ['Accounts', '2'],
@@ -206,4 +206,4 @@ export const ExtremeAmounts = withPlay(extremeAmounts('statistics'), async ({can
     const tab = tabPanel(canvasElement, 'Referendum')
     expectFits(...tab.querySelectorAll('[data-slot=card]'))
     expectLegibleAxes(tab)
-})
+}, tooltipsInView))

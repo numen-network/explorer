@@ -1,35 +1,47 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
+import {PEOPLE} from '../../../../../mock/fixtures.js'
 import {bounty} from '../../../../../mock/fixtures/governance.js'
-import {cardsFit, expectFits} from '../../../../.storybook/fit'
+import {all, cardsFit, expectFits} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import BountyPage from './page'
 import {detail} from './page.stories.helpers'
 
 export default {title: 'Pages/Bounty/Overview', ...pageMeta(BountyPage)}
 
-export const Proposed = detail(bounty(9, 'Proposed'))
+const overviewRowLabels = (root: HTMLElement) =>
+    [...root.querySelector<HTMLElement>('[data-slot=card]')!.children].map(row => row.firstElementChild!.textContent)
 
-export const Approved = detail(bounty(8, 'Approved'))
+const statusCase = (b: ReturnType<typeof bounty>, badge: string, labels: string[]): StoryObj => ({
+    ...detail(b),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByRole('heading', {level: 1}).nextElementSibling).toHaveTextContent(new RegExp(`^${badge}$`))
+        await expect(overviewRowLabels(canvasElement)).toEqual(labels)
+    }),
+})
 
-export const ApprovedWithCurator = detail(bounty(7, 'ApprovedWithCurator'))
+export const Proposed = statusCase(bounty(9, 'Proposed'), 'Proposed', ['Value', 'Curator fee', 'Proposer', 'Proposed at'])
 
-export const Funded = detail(bounty(6, 'Funded'))
+export const Approved = statusCase(bounty(8, 'Approved'), 'Approved', ['Value', 'Curator fee', 'Proposer', 'Proposed at'])
 
-export const CuratorProposed = detail(bounty(5, 'CuratorProposed'))
+export const ApprovedWithCurator = statusCase(bounty(7, 'ApprovedWithCurator'), 'Approved with curator', ['Value', 'Curator fee', 'Proposer', 'Curator', 'Proposed at'])
 
-export const Active = detail(bounty(4, 'Active'))
+export const Funded = statusCase(bounty(6, 'Funded'), 'Funded', ['Value', 'Curator fee', 'Proposer', 'Proposed at'])
 
-export const PendingPayout = detail(bounty(3, 'PendingPayout'))
+export const CuratorProposed = statusCase(bounty(5, 'CuratorProposed'), 'Curator proposed', ['Value', 'Curator fee', 'Proposer', 'Curator', 'Proposed at'])
 
-export const Claimed = detail(bounty(2, 'BountyClaimed'))
+export const Active = statusCase(bounty(4, 'Active'), 'Active', ['Value', 'Curator fee', 'Proposer', 'Curator', 'Curator update due', 'Proposed at'])
 
-export const Rejected = detail(bounty(1, 'BountyRejected'))
+export const PendingPayout = statusCase(bounty(3, 'PendingPayout'), 'Pending payout', ['Value', 'Curator fee', 'Proposer', 'Curator', 'Beneficiary', 'Payout unlocks at', 'Proposed at'])
+
+export const Claimed = statusCase(bounty(2, 'BountyClaimed'), 'Bounty claimed', ['Value', 'Curator fee', 'Payout', 'Proposer', 'Curator', 'Beneficiary', 'Proposed at'])
+
+export const Rejected = statusCase(bounty(1, 'BountyRejected'), 'Bounty rejected', ['Value', 'Curator fee', 'Proposer', 'Proposed at'])
 
 // the chain calls it BountyCanceled, the badge reads cancelled
 export const Canceled: StoryObj = {
     ...detail(bounty(0, 'BountyCanceled')),
-    play: async ({canvas}) => expect(canvas.getByRole('heading', {level: 1}).nextElementSibling).toHaveTextContent(/^Bounty cancelled$/),
+    play: all(cardsFit, async ({canvas}) => expect(canvas.getByRole('heading', {level: 1}).nextElementSibling).toHaveTextContent(/^Bounty cancelled$/)),
 }
 
 export const NullableFieldsEmpty: StoryObj = {
@@ -72,4 +84,11 @@ export const UnbrokenDescription: StoryObj = {
         expectFits(description)
         await cardsFit(context)
     },
+}
+
+export const PendingPayoutExtreme: StoryObj = {
+    ...detail(bounty(13, 'PendingPayout', {proposer: PEOPLE[7], curator: PEOPLE[7], beneficiary: PEOPLE[7], value: '340282366920938463463374607431768211455', fee: '999999999999999999999999'})),
+    play: all(cardsFit, async ({canvasElement}) => {
+        await expect(overviewRowLabels(canvasElement)).toEqual(['Value', 'Curator fee', 'Proposer', 'Curator', 'Beneficiary', 'Payout unlocks at', 'Proposed at'])
+    }),
 }

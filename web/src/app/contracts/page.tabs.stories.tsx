@@ -53,3 +53,8 @@ export const GasOpen: StoryObj = {
     ...windowStory(SAMPLE_DAYS, SAMPLE_CALLERS, {tab: 'gas'}),
     play: expectTabs('/contracts?tab=gas', 'Gas'),
 }
+
+export const UnknownTab: StoryObj = {
+    ...contractsListStory(SAMPLE_ROWS, {searchParams: {tab: 'bogus'}}),
+    play: expectTabs('/contracts', /^Contracts\s*1$/),
+}

@@ -3,7 +3,7 @@ import {expect, within} from 'storybook/test'
 import {MAX_U128, PLANCK} from '../../../../mock/fixtures/accounts.js'
 import {WTMR} from '../../../../mock/fixtures/evm.js'
 import {numn} from '../../../../mock/fixtures.js'
-import {columnTexts, expectFits, expectPagersFit} from '../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectFits, expectPagersFit, tooltipsInView} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import ContractsPage from './page'
 import {
@@ -112,7 +112,7 @@ const CALL_CALLERS = [
 
 export const Many: StoryObj = {
     ...windowStory(CALL_DAYS, CALL_CALLERS, {tab: 'calls'}),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, tooltipsInView, async ({canvas, canvasElement}) => {
         const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
         const [ring, table] = cards.slice(-2)
         expectFits(...cards)
@@ -126,7 +126,7 @@ export const Many: StoryObj = {
         expect(within(ring).queryByText('SC')).toBeNull()
         expect(within(table).getAllByText('SC')).toHaveLength(table.querySelectorAll('tbody tr').length)
         expectPagersFit(canvasElement)
-    },
+    }),
 }
 
 const PAGED_CALL_DAYS = Array.from({length: 25}, (_, i) =>
@@ -186,10 +186,10 @@ export const ExtremeNumbers: StoryObj = {
         [...callerDays(HYPERLANE_BRIDGE, '2026-11-20', [1, 2]), ...callerDays(plainContract(1), '2026-11-20', [3])],
         {tab: 'calls'}
     ),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, tooltipsInView, async ({canvasElement}) => {
         const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
         const [, table] = cards.slice(-2)
         expectFits(...cards)
         expect(columnTexts(table, 'Percentage')).toEqual(['99.99%', '<0.01%'])
-    },
+    }),
 }

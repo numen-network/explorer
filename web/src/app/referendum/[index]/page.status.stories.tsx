@@ -5,7 +5,7 @@ import {snapshots, step} from '../../../../../mock/fixtures/governance.js'
 import type {RawStep} from '@/components/timeline'
 import {fmtInt} from '@/lib/format'
 import {blocksConstant} from '@/lib/runtime'
-import {cardsFit, expectInContentBox, progressIn} from '../../../../.storybook/fit'
+import {all, cardsFit, expectInContentBox, progressIn} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import ReferendumPage from './page'
 import {card, curated, deciding, secondAttempt, story} from './page.stories.helpers'
@@ -18,34 +18,34 @@ const attempts = (root: HTMLElement) => card(root, 'Status').getByText('Attempts
 
 export const DecidingIndexBehind: StoryObj = {
     ...story({...curated(5), decidingSince: HEAD - 60_480}, 'call', {chainInfos: [{...chainInfo, head: HEAD + 300_000, finalizedHead: HEAD + 299_998}]}),
-    play: async ({canvasElement}) => expect(progressIn(canvasElement)).toEqual([100, 25, 0, 0]),
+    play: all(cardsFit, async ({canvasElement}) => expect(progressIn(canvasElement)).toEqual([100, 25, 0, 0])),
 }
 
 export const PeriodsAtJudgedRuntime: StoryObj = {
     ...story({...deciding(28, 'Periods read at the runtime the referendum was judged under'), trackParams: {...(curated(5).trackParams as object), preparePeriod: 540, confirmPeriod: 36_000}}, 'call', {chainInfos: [{...chainInfo, blockTime: 20}]}),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         for (const span of ['1h 30m', '28d', '4d 4h', '1d']) await expect(card(canvasElement, 'Status').getByText(span)).toBeInTheDocument()
-    },
+    }),
 }
 
 export const WaitingForDecisionDeposit: StoryObj = {
     ...story(curated(8), 'call'),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const timeoutAt = (curated(8).submittedAt as number) + blocksConstant(block(HEAD).specVersion, 'Referenda.UndecidingTimeout')
         const row = card(canvasElement, 'Status').getByText('Timeout').parentElement!
         await expect(row.lastElementChild).toHaveTextContent(/^in \S/)
         await expect(row.querySelector('a')).toHaveTextContent(`#${fmtInt(timeoutAt)}`)
         await expect(attempts(canvasElement)).toBe('0')
-    },
+    }),
 }
 
 export const Preparing: StoryObj = {
     ...story(curated(9), 'call'),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         await expect(card(canvasElement, 'Status').queryByText('Timeout')).toBeNull()
         await expect(phaseTimes(canvasElement)).toEqual(['1h 10m remaining · #1,000,420'])
         await expect(attempts(canvasElement)).toBe('0')
-    },
+    }),
 }
 
 const queueing = {
@@ -61,18 +61,19 @@ const queueing = {
 
 export const Queueing: StoryObj = {
     ...story(queueing, 'call'),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         await expect(progressIn(canvasElement)).toEqual([100, 0, 0, 0])
         await expect(phaseTimes(canvasElement)).toEqual(['Ended · #999,720'])
         await expect(card(canvasElement, 'Status').queryByText('Timeout')).toBeNull()
         await expect(attempts(canvasElement)).toBe('0')
-    },
+    }),
 }
 
 export const PhaseTimesDeciding: StoryObj = {
     ...story(curated(5), 'call'),
-    play: async ({canvasElement}) =>
-        expect(phaseTimes(canvasElement)).toEqual(['Ended · #951,440', '22d 9h remaining · #1,193,360', 'Est. start in 17d · #1,147,035', 'Est. start in 24d · #1,207,515']),
+    play: all(cardsFit, async ({canvasElement}) =>
+        expect(phaseTimes(canvasElement)).toEqual(['Ended · #951,440', '22d 9h remaining · #1,193,360', 'Est. start in 17d · #1,147,035', 'Est. start in 24d · #1,207,515'])
+    ),
 }
 
 const readyToConfirm = {
@@ -92,23 +93,25 @@ const readyToConfirm = {
 
 export const PhaseTimesReadyToConfirm: StoryObj = {
     ...story(readyToConfirm, 'call'),
-    play: async ({canvasElement}) =>
-        expect(phaseTimes(canvasElement)).toEqual(['Ended · #1,000,000', '28d remaining · #1,241,920', 'Est. start in 10s · #1,000,001', 'Est. start in 7d · #1,060,481']),
+    play: all(cardsFit, async ({canvasElement}) =>
+        expect(phaseTimes(canvasElement)).toEqual(['Ended · #1,000,000', '28d remaining · #1,241,920', 'Est. start in 10s · #1,000,001', 'Est. start in 7d · #1,060,481'])
+    ),
 }
 
 export const PhaseTimesExpectedToFail: StoryObj = {
     ...story({...curated(5), ayes: '1000000000000000000000000'}, 'call'),
-    play: async ({canvasElement}) =>
-        expect(phaseTimes(canvasElement)).toEqual(['Ended · #951,440', '22d 9h remaining · #1,193,360', 'Expected to fail', 'Expected to fail']),
+    play: all(cardsFit, async ({canvasElement}) =>
+        expect(phaseTimes(canvasElement)).toEqual(['Ended · #951,440', '22d 9h remaining · #1,193,360', 'Expected to fail', 'Expected to fail'])
+    ),
 }
 
 export const PhaseTimesConfirming: StoryObj = {
     ...story(curated(6), 'call'),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         await expect(phaseTimes(canvasElement)).toEqual(['Ended · #961,440', '23d 12h remaining · #1,203,360', '1d 20h remaining · #1,015,920', 'Est. start in 1d 20h · #1,015,920'])
         await expect(statusCardEl(canvasElement).querySelector('.w-px.bg-foreground')).toBeNull()
         await expect(attempts(canvasElement)).toBe('1')
-    },
+    }),
 }
 
 const pastDecision = {...curated(6), trackParams: {...(curated(6).trackParams as object), decisionPeriod: 30_000}}
@@ -236,39 +239,39 @@ const enacting = {
 }
 export const PhaseTimesEnacting: StoryObj = {
     ...story(enacting, 'call'),
-    play: async ({canvasElement}) => expect(phaseTimes(canvasElement)).toEqual(['Ended · #899,440', 'Ended · #997,000', 'Ended · #997,000', '15h 40m remaining · #1,005,640']),
+    play: all(cardsFit, async ({canvasElement}) => expect(phaseTimes(canvasElement)).toEqual(['Ended · #899,440', 'Ended · #997,000', 'Ended · #997,000', '15h 40m remaining · #1,005,640'])),
 }
 
 export const PhaseTimesEnactingRequestedLater: StoryObj = {
     ...story({...enacting, enactment: {__kind: 'After', value: 20_000}, enactsAt: 1_017_000}, 'call'),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         await expect(phaseTimes(canvasElement)[3]).toBe('1d 23h remaining · #1,017,000')
         await expect(progressIn(canvasElement)[3]).toBeCloseTo(((HEAD - 997_000) / 20_000) * 100)
-    },
+    }),
 }
 
 export const PhaseTimesExecuted: StoryObj = {
     ...story(curated(0), 'call'),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         await expect(phaseTimes(canvasElement)).toEqual(['Ended · #521,440', 'Ended · #588,640', 'Ended · #588,640', 'Ended · #597,280'])
         await expect(attempts(canvasElement)).toBe('1')
-    },
+    }),
 }
 
 export const SecondConfirmAttempt: StoryObj = {
     ...story(secondAttempt, 'call'),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         await expect(phaseTimes(canvasElement)).toEqual(['Ended · #701,440', 'Ended · #743,640', 'Ended · #743,640', 'Ended · #752,280'])
         await expect(attempts(canvasElement)).toBe('2')
-    },
+    }),
 }
 
 export const HiddenWhenRejected: StoryObj = {
     ...story(curated(1), 'call'),
-    play: async ({canvasElement}) => {
+    play: all(cardsFit, async ({canvasElement}) => {
         const titles = [...canvasElement.querySelectorAll('[data-slot=card-title]')].map(el => el.textContent)
         expect(titles).toContain('Request')
         expect(titles).toContain('Tally')
         expect(titles).not.toContain('Status')
-    },
+    }),
 }

@@ -39,3 +39,10 @@ export const BountiesActive: StoryObj = {
         expect(within(canvas.getByRole('navigation', {name: 'Treasury'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Bounties/)
     },
 }
+
+export const UnknownTab: StoryObj = {
+    ...pageStory(tabData, {searchParams: {tab: 'bogus'}}),
+    play: async ({canvas}) => {
+        expect(within(canvas.getByRole('navigation', {name: 'Treasury'})).getByRole('link', {current: 'page'})).toHaveAccessibleName(/^Spends/)
+    },
+}

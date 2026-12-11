@@ -43,6 +43,7 @@ const activeTab = (tab: string, label: string): StoryObj => ({
 export const TracksActive = activeTab('tracks', 'Tracks')
 export const VotersActive = activeTab('voters', 'Voters')
 export const StatisticsActive = activeTab('statistics', 'Statistics')
+export const UnknownTab = activeTab('bogus', 'Referenda')
 
 const LEGACY_REDIRECTS: [Record<string, string>, string][] = [
     [{tab: 'delegates'}, '/delegation'],

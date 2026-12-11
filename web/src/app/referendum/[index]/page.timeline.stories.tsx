@@ -168,6 +168,16 @@ export const KilledWithoutOrigin = withPlay(
     }
 )
 
+export const Empty = withPlay(
+    story({...curated(7), id: '32', index: 32, timeline: []}, 'timeline', {events: []}),
+    async context => {
+        await cardsFit(context)
+        const rail = within(tabPanel(context.canvasElement, 'Referendum'))
+        await expect(rail.getByText('None')).toBeVisible()
+        await expect(tabPanel(context.canvasElement, 'Referendum').querySelectorAll('ol > li')).toHaveLength(0)
+    }
+)
+
 // killed before anyone placed the decision deposit, so the submission deposit is all it slashes
 const killedEarly = {
     ...curated(4),

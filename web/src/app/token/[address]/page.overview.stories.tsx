@@ -419,6 +419,25 @@ export const UnbrokenHeading: StoryObj = {
     }),
 }
 
+const highDecimalsAndEmptyFacets: TokenRow = {
+    ...deployedOrbit,
+    decimals: 24,
+    totalSupply: '123456000000000000000000000',
+    proxyType: 'Eip2535Diamond',
+    implementations: [],
+}
+
+export const HighDecimalsAndEmptyFacets: StoryObj = {
+    ...tokenPage(highDecimalsAndEmptyFacets, {holders: holders(highDecimalsAndEmptyFacets, 2), yesterdayTransfers: 3, dayBeforeTransfers: 3}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(rowValue(canvasElement, 'Overview', 'Total Supply').textContent).toBe('123.456 oUSD')
+        expect(rowValue(canvasElement, 'Basic Info', 'Decimals').textContent).toBe('24')
+        const impl = rowValue(canvasElement, 'Basic Info', 'Implementation')
+        expect(impl.textContent).toContain('0 facets')
+        expect(impl.textContent).toContain('EIP-2535 · upgradeable')
+    }),
+}
+
 const ORBIT_DESC = 'USD-pegged stablecoin backed by audited on-chain reserves.'
 
 export const WithProfile: StoryObj = withNetworkConfig(

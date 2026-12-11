@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {bounty, CHILD_STATUSES, childBounty} from '../../../../../mock/fixtures/governance.js'
-import {columnTexts, expectFits, expectPagersFit, tabPanel} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectFits, expectPagersFit, tabPanel} from '../../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../../.storybook/page'
 import BountyPage from './page'
 import {detail} from './page.stories.helpers'
@@ -59,11 +59,24 @@ export const ValueEdges: StoryObj = {
 
 const children = Array.from({length: 45}, (_, i) => childBounty(12, i, CHILD_STATUSES[i % CHILD_STATUSES.length]))
 
-export const Many = detail(parent, children, 'children')
+const pagedChildren = (page: string, isLast = false): StoryObj => ({
+    ...detail(parent, children, 'children', page),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const panel = tabPanel(canvasElement, 'Bounty')
+        const expected = Math.min(20, children.length - (Number(page) - 1) * 20)
+        await expect(within(panel).getAllByRole('row').slice(1)).toHaveLength(expected)
+        expectPagersFit(panel)
+        const pager = within(within(panel).getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(new RegExp(`^${page}$`))
+        if (isLast) await expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
+    }),
+})
 
-export const Page2 = detail(parent, children, 'children', '2')
+export const Many = pagedChildren('1')
 
-export const LastPage = detail(parent, children, 'children', lastPage(children.length))
+export const Page2 = pagedChildren('2')
+
+export const LastPage = pagedChildren(lastPage(children.length), true)
 
 export const EmptyPastLastPage: StoryObj = {
     ...detail(parent, [childBounty(12, 0, 'Active')], 'children', '99'),

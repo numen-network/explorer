@@ -6,8 +6,8 @@ import {ss58Encode} from '@/lib/ss58'
 import data from '../../../../mock/data.js'
 import {acct, chainInfo, HEAD, identity, numn, PEOPLE, weigh} from '../../../../mock/fixtures.js'
 import {counted, listed} from '../../../../mock/fixtures/governance.js'
-import {all, axesLegible, cardsFit, columnTexts, expectNamedNavs, expectPagersFit, filterOptions, tileText} from '../../../.storybook/fit'
-import {pageMeta, pageStory} from '../../../.storybook/page'
+import {all, axesLegible, cardsFit, columnTexts, expectNamedNavs, expectPagersFit, filterOptions, tileText, tooltipsInView} from '../../../.storybook/fit'
+import {lastPage, pageMeta, pageStory} from '../../../.storybook/page'
 import DelegationPage from './page'
 
 export default {title: 'Pages/Delegation/Delegators', ...pageMeta(DelegationPage)}
@@ -112,7 +112,14 @@ export const Empty: StoryObj = {
     },
 }
 
-export const One = delegatorsTab([delegationRow(PEOPLE[0], PEOPLE[1], '30', 'Locked2x', numn(12_500.75))])
+export const One: StoryObj = {
+    ...delegatorsTab([delegationRow(PEOPLE[0], PEOPLE[1], '30', 'Locked2x', numn(12_500.75))]),
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(columnTexts(canvasElement, 'Delegator')).toEqual(['Polaris Guild'])
+        expect(columnTexts(canvasElement, 'Conviction')).toEqual(['2x'])
+    }),
+}
 
 // every conviction from 6x down to 0.1x, plus a votes tie settled by capital (95K at 0.1x ahead of 9,500 at 1x)
 const EVERY_ROWS = [
@@ -171,7 +178,7 @@ export const ExtremeAmounts: StoryObj = {
         ],
         {summary: {delegates: 2, delegators: 2, capital: U128_MAX, maxTrackVotes: U128_MAX}}
     ),
-    play: all(cardsFit, axesLegible, async ({canvasElement}) => {
+    play: all(cardsFit, axesLegible, tooltipsInView, async ({canvasElement}) => {
         expect(tileText(canvasElement, 'Delegates')).toEqual([
             'Delegates',
             '2',
@@ -187,14 +194,33 @@ export const ExtremeAmounts: StoryObj = {
     }),
 }
 
+const MANY_DELEGATORS = Array.from({length: 40}, (_, i) => delegationRow(acct(200 + i, identity(`Delegator ${i}`)), PEOPLE[i % 2], '30', 'Locked2x', numn((40 - i) * 1_000)))
+
 export const Many: StoryObj = {
-    ...delegatorsTab(
-        Array.from({length: 40}, (_, i) => delegationRow(acct(200 + i, identity(`Delegator ${i}`)), PEOPLE[i % 2], '30', 'Locked2x', numn((40 - i) * 1_000)))
-    ),
+    ...delegatorsTab(MANY_DELEGATORS),
     play: all(cardsFit, async ({canvasElement}) => {
         expectPagersFit(canvasElement)
         expect(canvasElement.querySelectorAll('[data-slot=table-body] tr')).toHaveLength(20)
         expect(canvasElement.querySelector('[data-slot=pagination] a[aria-label$="page 2"]')).toHaveAttribute('href', '/delegation?tab=delegators&page=2&size=20')
+    }),
+}
+
+export const LastPage: StoryObj = {
+    ...delegatorsTab(MANY_DELEGATORS, {filters: {page: lastPage(MANY_DELEGATORS.length)}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(canvasElement.querySelectorAll('[data-slot=table-body] tr')).toHaveLength(20)
+        const pager = within(canvas.getByRole('navigation', {name: 'pagination'}))
+        await expect(pager.getByRole('link', {current: 'page'})).toHaveTextContent(/^2$/)
+        await expect(pager.getByRole('link', {name: 'next page'})).toHaveAttribute('aria-disabled', 'true')
+    }),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...delegatorsTab(MANY_DELEGATORS, {filters: {page: '99'}}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No delegators yet.')).toBeInTheDocument()
+        expectPagersFit(canvasElement)
     }),
 }
 

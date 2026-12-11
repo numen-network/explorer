@@ -4,7 +4,7 @@ import {expect, waitFor, within} from 'storybook/test'
 import data, {referenda} from '../../../../mock/data.js'
 import {chainInfo, HEAD, numn, PEOPLE} from '../../../../mock/fixtures.js'
 import {counted, listed, proposal, step} from '../../../../mock/fixtures/governance.js'
-import {all, axesLegible, cardsFit, expectFits, expectInContentBox, expectNoHangingDots, expectPagersFit, expectTimesFit, filterOptions, type Play} from '../../../.storybook/fit'
+import {all, axesLegible, cardsFit, expectFits, expectInContentBox, expectNoHangingDots, expectPagersFit, expectTimesFit, filterOptions, tooltipsInView, type Play} from '../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../.storybook/page'
 import GovernancePage from './page'
 
@@ -20,8 +20,6 @@ export const Empty: StoryObj = {
         for (const row of ['Status', 'Type', 'Track', 'Sort']) expect(await filterOptions(canvasElement, row)).toBeNull()
     },
 }
-
-export const One = referendaTab(referenda.slice(0, 1))
 
 const overlap = (a: Element, b: Element) => {
     const [r, s] = [a.getBoundingClientRect(), b.getBoundingClientRect()]
@@ -48,6 +46,14 @@ const referendumCardsFit: Play = async ({canvasElement}) => {
     }
     expectNoHangingDots(canvasElement)
     expectTimesFit(canvasElement)
+}
+
+export const One: StoryObj = {
+    ...referendaTab(referenda.slice(0, 1)),
+    play: all(cardsFit, referendumCardsFit, async ({canvasElement}) => {
+        expectPagersFit(canvasElement)
+        expect(canvasElement.querySelectorAll('a[href^="/referendum/"]')).toHaveLength(1)
+    }),
 }
 
 const tranche = (amount: number) => ({__kind: 'Treasury', value: {__kind: 'spend', assetKind: null, amount: numn(amount), beneficiary: PEOPLE[0].id, validFrom: null}})
@@ -460,7 +466,7 @@ export const SelectedTrack: StoryObj = {
         ],
         {track: '31'}
     ),
-    play: all(axesLegible, cardsFit, referendumCardsFit, async ({canvas, canvasElement, userEvent}) => {
+    play: all(axesLegible, cardsFit, tooltipsInView, referendumCardsFit, async ({canvas, canvasElement, userEvent}) => {
         const summary = canvasElement.querySelector('[data-slot=track-summary]')!
         expect(summaryParams(summary)).toEqual([
             ['Max spend', '1,000,000 NUMN'],
@@ -596,4 +602,12 @@ export const FinalTallyBarBoundaries: StoryObj = {
         expect(bars[3].lastElementChild!.getBoundingClientRect().width).toBeGreaterThanOrEqual(3.5)
         expect(bars[4].firstElementChild!.getBoundingClientRect().width).toBeGreaterThanOrEqual(3.5)
     }, referendumCardsFit),
+}
+
+export const EmptyPastLastPage: StoryObj = {
+    ...referendaTab(referenda, {page: '99'}),
+    play: all(cardsFit, async ({canvas, canvasElement}) => {
+        await expect(canvas.getByText('No referenda yet.')).toBeInTheDocument()
+        expectPagersFit(canvasElement)
+    }),
 }

@@ -210,3 +210,12 @@ export const UnbrokenHeading: StoryObj = {
         expectFits(canvas.getByRole('heading', {level: 1}), card(canvasElement, 'Overview'), card(canvasElement, 'Basic Info'))
     }),
 }
+
+export const UndatedFirstSeen: StoryObj = {
+    ...nftCollectionPage(bare721, {blockTimes: {[bare721.firstBlock]: null}, headTimestamp: null}),
+    play: all(cardsFit, async ({canvasElement}) => {
+        const firstSeen = rowValue(canvasElement, 'Basic Info', 'First Seen')
+        expect(within(firstSeen).getByRole('link', {name: `#${bare721.firstBlock.toLocaleString('en-US')}`})).toHaveAttribute('href', `/block/${bare721.firstBlock}`)
+        expect(firstSeen.textContent).not.toContain('(UTC)')
+    }),
+}

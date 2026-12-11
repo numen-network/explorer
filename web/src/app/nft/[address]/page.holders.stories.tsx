@@ -3,7 +3,7 @@ import {expect, within} from 'storybook/test'
 import type {NftHolderRow} from '@/lib/gql'
 import {HOLDER_DIST_LIMIT} from '@/lib/holderDistribution'
 import {evmAddress, nftHolder} from '../../../../../mock/fixtures/evm.js'
-import {columnTexts, expectAddressForm, expectFits, expectPagersFit} from '../../../../.storybook/fit'
+import {all, cardsFit, columnTexts, expectAddressForm, expectFits, expectPagersFit, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta} from '../../../../.storybook/page'
 import NftCollectionPage from './page'
 import {badges, nftCollectionPage, stones} from './page.stories.helpers'
@@ -44,7 +44,7 @@ const holders721 = Array.from({length: 6}, (_, i) => nftHolder(stones, evmAddres
 
 export const Erc721Many: StoryObj = {
     ...nftCollectionPage({...stones, holderCount: 6}, {holders: holders721}, HOLDERS_TAB),
-    play: async ({canvas, canvasElement}) => {
+    play: all(cardsFit, tooltipsInView, async ({canvas, canvasElement}) => {
         const dist = canvas.getByRole('list', {name: TITLE}).closest('[data-slot=card]')!
         expectFits(dist)
         await expect(canvasElement).toHaveTextContent('A total of 6 holders')
@@ -54,7 +54,7 @@ export const Erc721Many: StoryObj = {
         expect(headers.slice(0, 4)).toEqual(['#', 'Holders', 'Amount', 'Percentage'])
         expect(columnTexts(table, 'Amount')).toEqual(['612', '306', '204', '153', '122', '102'])
         await expect(canvas.getByPlaceholderText('Search by Token Holder')).toBeVisible()
-    },
+    }),
 }
 
 const cappedCol = {...stones, holderCount: 10_001, totalSupply: '20000'}
