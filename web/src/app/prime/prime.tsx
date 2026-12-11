@@ -120,7 +120,7 @@ export function PrimeOverview({prime, calls, keyChanges, chain}: {prime: PrimeOv
     const sinceIso = prime ? datedOrGenesis(prime.sinceTimestamp, prime.since, chain.evmChainId) : null
     return (
         <Card className="mb-4 gap-0 py-4 [--card-spacing:--spacing(5)]">
-            <CardContent data-slot="prime-overview" className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-center lg:gap-6">
+            <CardContent data-slot="prime-overview" className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:items-center lg:gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
                 <div className="min-w-0">
                     <div className="text-xs text-muted-foreground">Prime key</div>
                     {prime && addr ? (
@@ -139,8 +139,8 @@ export function PrimeOverview({prime, calls, keyChanges, chain}: {prime: PrimeOv
                         <div className="mt-1.5 text-[17px] leading-7 font-semibold">{NONE}</div>
                     )}
                 </div>
-                <div className="border-t pt-3.5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
-                    <div className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-8">
+                <div className="min-w-0 border-t pt-3.5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+                    <div className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-6 xl:gap-x-8">
                         <div className="col-span-2 min-w-0 sm:col-span-1">
                             <div className="text-xs text-muted-foreground">Since</div>
                             {prime ? (
