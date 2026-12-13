@@ -128,3 +128,39 @@ export const DynamicItems: Story = {
         })
     },
 }
+
+export const VerticalWalksBothWays: Story = {
+    render: () => (
+        <div className="max-w-56 rounded-xl border bg-card p-3">
+            <ScrollStrip look="bar" axis="y" className="[--background:var(--card)]" stripClassName="max-h-36 gap-1.5">
+                {Array.from({length: 6}, (_, i) => (
+                    <div key={i} className="shrink-0 rounded-lg border bg-muted px-3 py-2 text-xs">
+                        Pool {i + 1}
+                    </div>
+                ))}
+            </ScrollStrip>
+        </div>
+    ),
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const strip = canvasElement.querySelector<HTMLElement>('.overflow-y-auto')!
+        await canvas.findByRole('button', {name: 'Scroll down'})
+        await expect(canvas.queryByRole('button', {name: 'Scroll up'})).toBeNull()
+        for (let n = 0; canvas.queryByRole('button', {name: 'Scroll down'}); n++) {
+            await expect(n).toBeLessThan(5)
+            const settled = new Promise(resolve => strip.addEventListener('scrollend', resolve, {once: true}))
+            await userEvent.click(canvas.getByRole('button', {name: 'Scroll down'}))
+            await settled
+            await canvas.findByRole('button', {name: 'Scroll up'})
+        }
+        await expect(strip.scrollTop).toBeCloseTo(strip.scrollHeight - strip.clientHeight, 0)
+        for (let n = 0; canvas.queryByRole('button', {name: 'Scroll up'}); n++) {
+            await expect(n).toBeLessThan(5)
+            const settled = new Promise(resolve => strip.addEventListener('scrollend', resolve, {once: true}))
+            await userEvent.click(canvas.getByRole('button', {name: 'Scroll up'}))
+            await settled
+            await canvas.findByRole('button', {name: 'Scroll down'})
+        }
+        await expect(strip.scrollTop).toBeCloseTo(0, 0)
+        await expect(canvas.queryByRole('button', {name: 'Scroll up'})).toBeNull()
+    },
+}

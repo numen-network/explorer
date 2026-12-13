@@ -17,12 +17,11 @@ import {Tip} from '@/components/Tip'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {Badge} from '@/components/ui/badge'
 import Upcoming from '@/components/Upcoming'
-import {ChartFrame, ChartMenu, ChartStage} from '@/components/ChartFrame'
-import {LinesChart} from '@/components/charts'
+import HomeChartCard from './HomeChartCard'
 import AccountLink from '@/components/AccountLink'
 import {EvmAddrLink, EvmTxLink, ExtrinsicLink, Jump, ReferendumLink} from '@/components/links'
 import {StatusDot} from '@/components/pills'
-import {Card, CardAction, CardContent, CardHeader, CardTitle} from '@/components/ui/card'
+import {Card} from '@/components/ui/card'
 import {Progress} from '@/components/ui/progress'
 import {CallPill} from '@/components/calls'
 import {StatusBadge, ThresholdPair} from '@/components/referenda'
@@ -30,7 +29,8 @@ import {SpendTag} from '@/components/spends'
 import {EvmLabelsProvider} from '@/components/wellKnown'
 import {activeIssuanceOf, needsNow, phaseOf} from '@/lib/referendum'
 import {chainDbHead, chainHeads, chainProps, windowStart} from '@/lib/chain'
-import {CONFIG} from '@/lib/config'
+import {CONFIG, uniswapConfig} from '@/lib/config'
+import {loadUniswapPools} from '@/lib/uniswap'
 import {fmtApprox, fmtBalance, fmtCompact, fmtCount, fmtInt, fmtPctMove, fmtSpan, planckToNum, shortHash, signOf, trackLabel, truncFixed} from '@/lib/format'
 import {evmFailure, evmMappedAccount} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
@@ -329,21 +329,36 @@ async function Home({searchParams}: PageProps<'/'>) {
         {slug: 'transfers', label: 'Transfers', count: Number(today?.cumTransfers ?? 0), body: transfersList},
         {slug: 'evm', label: 'EVM txs', count: data.evmTotal.totalCount, body: evmList},
     ]
-    // each strip's links keep the other strip's open tab, and a strip's first tab stays out of the url
-    const shown = {tab: chosen(govPanels, sp.tab), activity: chosen(activityPanels, sp.activity)}
-    const firsts = {tab: govPanels[0].slug, activity: activityPanels[0].slug}
-    const homeHref = (q: typeof shown) => {
-        const query = new URLSearchParams(Object.entries(q).filter(([k, v]) => v !== firsts[k as keyof typeof q])).toString()
-        return query ? `/?${query}` : '/'
-    }
-    const gov = panelTabs(govPanels, shown.tab, slug => homeHref({...shown, tab: slug}))
-    const activity = panelTabs(activityPanels, shown.activity, slug => homeHref({...shown, activity: slug}))
-
+    const uniswapCfg = uniswapConfig(props.evmChainId)
     const chrono = [...days].reverse().slice(-30)
     const txLabels = chrono.map(d => d.id.slice(5))
     const volSeries = chrono.map(d => planckToNum(d.transferVolume, props.decimals))
     const cntSeries = chrono.map(d => d.transfers)
     const volTips = chrono.map(d => fmtApprox(d.transferVolume, props.decimals))
+
+    // each strip's links keep the other strips' open tab, and a strip's first tab stays out of the url
+    const shown = {
+        chart: (uniswapCfg && sp.chart === 'uniswap' ? 'uniswap' : 'daily') as 'daily' | 'uniswap',
+        tab: chosen(govPanels, sp.tab),
+        activity: chosen(activityPanels, sp.activity),
+    }
+    const poolParam = typeof sp.pool === 'string' ? sp.pool.toLowerCase() : ''
+    const firsts = {chart: 'daily', tab: govPanels[0].slug, activity: activityPanels[0].slug}
+    const homeHref = (q: typeof shown, pool = q.chart === 'uniswap' ? poolParam : '') => {
+        const params = new URLSearchParams()
+        for (const [k, v] of Object.entries(q)) {
+            if (v !== firsts[k as keyof typeof q]) params.set(k, v)
+        }
+        if (q.chart === 'uniswap' && pool && pool !== 'all') params.set('pool', pool)
+        const query = params.toString()
+        return query ? `/?${query}` : '/'
+    }
+    const gov = panelTabs(govPanels, shown.tab, slug => homeHref({...shown, tab: slug}))
+    const activity = panelTabs(activityPanels, shown.activity, slug => homeHref({...shown, activity: slug}))
+
+    const endDay = chrono.at(-1)?.id ?? (head.timestamp ? head.timestamp.slice(0, 10) : new Date().toISOString().slice(0, 10))
+    const uniswapData = shown.chart === 'uniswap' && uniswapCfg ? await loadUniswapPools(uniswapCfg, endDay, props.symbol) : null
+    const activePool = uniswapData ? (uniswapData.items.find(p => p.id === poolParam) ?? uniswapData.items[0] ?? null) : null
 
 
     const toneOf = (v: bigint): StatChip['tone'] => (v > 0n ? 'pos' : v < 0n ? 'neg' : 'idle')
@@ -425,29 +440,22 @@ async function Home({searchParams}: PageProps<'/'>) {
             <Refresh ms={props.blockTime * 1000} />
 
             <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                <ChartFrame title="Daily transactions" filename="daily-transactions" enabled={chrono.length > 0}>
-                    <Card className="gap-2 py-4 [--card-spacing:--spacing(5)]">
-                        <CardHeader className="items-center">
-                            <CardTitle className="text-[15px] leading-normal font-semibold">Daily transactions</CardTitle>
-                            <CardAction className="self-center">
-                                <ChartMenu />
-                            </CardAction>
-                        </CardHeader>
-                        <CardContent>
-                            <ChartStage>
-                                <LinesChart
-                                    labels={txLabels}
-                                    dualAxis
-                                    height={208}
-                                    series={[
-                                        {name: `Volume (${props.symbol})`, values: volSeries, tips: volTips},
-                                        {name: 'Count', values: cntSeries, tips: cntSeries.map(n => fmtInt(n))},
-                                    ]}
-                                />
-                            </ChartStage>
-                        </CardContent>
-                    </Card>
-                </ChartFrame>
+                <HomeChartCard
+                    chart={shown.chart}
+                    dailyHref={homeHref({...shown, chart: 'daily'}, '')}
+                    uniswapHref={uniswapCfg ? homeHref({...shown, chart: 'uniswap'}, '') : null}
+                    poolHref={id => homeHref({...shown, chart: 'uniswap'}, id)}
+                    daily={{labels: txLabels, volSeries, cntSeries, volTips, symbol: props.symbol}}
+                    uniswap={
+                        uniswapCfg
+                            ? {
+                                  data: uniswapData,
+                                  active: activePool,
+                                  fallbackHref: `https://app.uniswap.org/explore/tokens/${uniswapCfg.network}/${uniswapCfg.token}`,
+                              }
+                            : undefined
+                    }
+                />
 
                 <Card size="flush" className="px-5 py-4">
                     <div className="flex items-center justify-between">

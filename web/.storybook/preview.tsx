@@ -14,6 +14,7 @@ import {addRuntimes, runtimePrecompiles} from '../src/lib/runtime'
 import {clearFourByteCache} from '../src/lib/fourbyte'
 import {clearNftMetadataCache} from '../src/lib/nftMetadata'
 import {clearSourcifyAbiCache, clearSourcifyContractsCache} from '../src/lib/sourcify'
+import {clearUniswapCache} from '../src/lib/uniswap'
 import {ss58Encode} from '../src/lib/ss58'
 import {HEAD, chainInfo} from '../../mock/fixtures.js'
 import {WTMR} from '../../mock/fixtures/evm.js'
@@ -53,7 +54,7 @@ const preview: Preview = {
                     'Pages',
                     [
                         'Home',
-                        ['Daily transactions', 'Network status', 'Stats', 'Latest blocks', 'Tabs', 'Transfers', 'EVM txs', 'Referenda', 'Spends', 'Network info'],
+                        ['Daily transactions', 'Uniswap', 'Network status', 'Stats', 'Latest blocks', 'Tabs', 'Transfers', 'EVM txs', 'Referenda', 'Spends', 'Network info'],
                         'Blocks',
                         'Transfers',
                         ['Overview', 'Tabs', 'Native', 'ERC20', 'ERC721', 'ERC1155'],
@@ -210,6 +211,7 @@ const preview: Preview = {
         clearSourcifyContractsCache()
         clearFourByteCache()
         clearNftMetadataCache()
+        clearUniswapCache()
         return () => restoreNetworkConfig()
     },
     decorators: [

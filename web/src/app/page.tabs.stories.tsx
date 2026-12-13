@@ -17,6 +17,10 @@ export const EveryTab: StoryObj = {
     ...pageStory(scene),
     play: async ({canvasElement}) => {
         expectNamedNavs(canvasElement)
+        const chart = strip(canvasElement, 'Home chart')
+        expect(chart.getAllByRole('link').map(a => a.textContent)).toEqual(['Daily transactions', 'Uniswap'])
+        expect(chart.getByRole('link', {name: 'Daily transactions'})).toHaveAttribute('aria-current', 'page')
+        expect(chart.getByRole('link', {name: 'Uniswap'})).toHaveAttribute('href', '/?chart=uniswap')
         const activity = strip(canvasElement, 'Activity')
         expect(activity.getAllByRole('link').map(a => a.textContent)).toEqual([`Transfers${fmtInt(many.days.at(-1)!.cumTransfers)}`, 'EVM txs3,629'])
         expect(activity.getByRole('link', {name: /^Transfers/})).toHaveAttribute('aria-current', 'page')
@@ -70,12 +74,18 @@ export const BothOpen: StoryObj = {
         const activity = strip(canvasElement, 'Activity')
         expect(activity.getByRole('link', {name: /^EVM txs/})).toHaveAttribute('aria-current', 'page')
         expect(activity.getByRole('link', {name: /^Transfers/})).toHaveAttribute('href', '/?tab=spends')
+        const chart = strip(canvasElement, 'Home chart')
+        expect(chart.getByRole('link', {name: 'Uniswap'})).toHaveAttribute('href', '/?chart=uniswap&tab=spends&activity=evm')
     },
 }
 
 export const UnknownParams: StoryObj = {
-    ...pageStory(scene, {searchParams: {tab: 'bogus', activity: 'bogus'}}),
+    ...pageStory(scene, {searchParams: {chart: 'bogus', tab: 'bogus', activity: 'bogus'}}),
     play: async ({canvasElement}) => {
+        const chart = strip(canvasElement, 'Home chart')
+        expect(chart.getByRole('link', {name: 'Daily transactions'})).toHaveAttribute('aria-current', 'page')
+        expect(chart.getByRole('link', {name: 'Daily transactions'})).toHaveAttribute('href', '/')
+        expect(chart.getByRole('link', {name: 'Uniswap'})).toHaveAttribute('href', '/?chart=uniswap')
         const activity = strip(canvasElement, 'Activity')
         expect(activity.getByRole('link', {name: /^Transfers/})).toHaveAttribute('aria-current', 'page')
         expect(activity.getByRole('link', {name: /^Transfers/})).toHaveAttribute('href', '/')

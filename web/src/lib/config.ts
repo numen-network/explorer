@@ -18,6 +18,11 @@ export interface ExternalRef {
     href: string
 }
 
+export interface UniswapConfig {
+    network: string
+    token: string
+}
+
 interface Network {
     // genesis carries no timestamp, this is when the network launched
     genesisTime: string
@@ -25,6 +30,8 @@ interface Network {
     accounts: Record<string, WellKnown>
     // official contracts on other chains linked from Network info
     external?: ExternalRef[]
+    // wrapped token on another chain whose Uniswap pools the home chart tracks
+    uniswap?: UniswapConfig
 }
 
 const BRIDGE = '\u{1F309}'
@@ -73,6 +80,10 @@ export const CONFIG = {
                     href: 'https://app.uniswap.org/explore/pools/base/0x5602e17D192CD9ec52B839C1f8A32f29f55Ee4b1',
                 },
             ],
+            uniswap: {
+                network: 'base',
+                token: '0xC947c4c1AA52D1651CeE45d63C7f08aAa140aDF3',
+            },
         },
     } as Record<number, Network>,
 }
@@ -98,6 +109,10 @@ export function tokenProfile(addr: string, evmChainId: number): TokenProfile | n
 
 export function tokenIcon(addr: string, evmChainId: number): string | undefined {
     return tokenProfile(addr, evmChainId)?.logo
+}
+
+export function uniswapConfig(evmChainId: number): UniswapConfig | null {
+    return CONFIG.networks[evmChainId]?.uniswap ?? null
 }
 
 // a timestamp the index holds, or for genesis the network's genesis time

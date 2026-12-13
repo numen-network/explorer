@@ -214,7 +214,7 @@ export function expectTooltipsInView(root: Element) {
         chart.setOption({tooltip: {transitionDuration: 0}})
         chart.getDom().scrollIntoView({block: 'center'})
         const data = (chart.getOption().series as {data?: unknown[]}[])[0]?.data ?? []
-        const indices = data.flatMap((d, i) => (d != null && typeof d === 'object' && 'silent' in d && (d as {silent?: boolean}).silent ? [] : [i]))
+        const indices = data.flatMap((d, i) => (d == null || (typeof d === 'object' && 'silent' in d && (d as {silent?: boolean}).silent) ? [] : [i]))
         const last = indices.length - 1
         expect(last).toBeGreaterThanOrEqual(0)
         for (const dataIndex of new Set([indices[0], indices[last], indices[Math.floor(last / 2)]])) {

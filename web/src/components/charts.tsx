@@ -2314,6 +2314,105 @@ export function LinesChart({labels, series, height = 210, dualAxis = false}: {la
     return <div ref={ref} style={{'--h': `${height}px`} as CSSProperties} className={CHART_BOX} />
 }
 
+export function PoolPriceVolumeChart({
+    dates,
+    labels,
+    prices,
+    volumes,
+    priceTips,
+    volumeTips,
+    priceLabel = 'Price (USD)',
+    className,
+}: {
+    dates: string[]
+    labels: string[]
+    prices: (number | null)[]
+    volumes: (number | null)[]
+    priceTips: string[]
+    volumeTips: string[]
+    priceLabel?: string
+    className?: string
+}) {
+    const room = catRoom(labels)
+    const chartTip = useChartTip()
+    const flat = isFlatSeries(prices)
+    const usdTick = (v: number) => `$${fmtTick(v)}`
+    const ref = useChart(
+        {
+            tooltip: {
+                ...TOOLTIP,
+                axisPointer: {type: 'shadow' as const, shadowStyle: {color: SUB_FILL}},
+                formatter: (params: unknown) => {
+                    const list = (Array.isArray(params) ? params : [params]) as {dataIndex: number}[]
+                    const i = list[0]?.dataIndex
+                    if (i == null || i < 0 || i >= dates.length) return ''
+                    return chartTip(
+                        <>
+                            <div className="mb-1">{dates[i]} (UTC)</div>
+                            <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={ACCENT} />
+                                    {priceLabel}
+                                </span>{' '}
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">{priceTips[i]}</span>
+                            </div>
+                            <div className="flex max-w-[min(360px,calc(100vw-48px))] flex-wrap items-center justify-between gap-x-4 whitespace-normal">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Swatch color={ACCENT_SOFT} />
+                                    Volume (USD)
+                                </span>{' '}
+                                <span className="ml-auto max-w-full shrink-0 text-right font-semibold wrap-anywhere">{volumeTips[i]}</span>
+                            </div>
+                        </>
+                    )
+                },
+            },
+            grid: plotGrid({left: room, right: room, top: 8}),
+            xAxis: catAxis(labels),
+            yAxis: [
+                {
+                    ...(valAxis(!flat) as object),
+                    splitNumber: 3,
+                    axisLabel: {color: SUB, fontSize: 11, textMargin: [0, 8], formatter: usdTick},
+                },
+                {
+                    ...(valAxis(false) as object),
+                    splitNumber: 3,
+                    splitLine: {show: false},
+                    axisLabel: {color: SUB, fontSize: 11, textMargin: [0, 8], formatter: usdTick},
+                },
+            ] as never,
+            series: [
+                {
+                    name: 'Volume (USD)',
+                    type: 'bar' as const,
+                    yAxisIndex: 1,
+                    barMaxWidth: 10,
+                    z: 1,
+                    itemStyle: {color: ACCENT_SOFT, borderRadius: [2, 2, 0, 0]},
+                    emphasis: {itemStyle: {color: ACCENT}},
+                    data: volumes,
+                },
+                {
+                    name: priceLabel,
+                    type: 'line' as const,
+                    yAxisIndex: 0,
+                    smooth: 0.25,
+                    ...lineSymbol(prices),
+                    z: 3,
+                    lineStyle: {width: 2, color: ACCENT},
+                    itemStyle: {color: ACCENT},
+                    areaStyle: {opacity: 0.06, color: ACCENT},
+                    data: prices,
+                },
+            ],
+        },
+        undefined,
+        true
+    )
+    return <div ref={ref} className={cn('h-[152px] sm:h-[186px] [[data-fullscreen=true]_&]:min-h-0 [[data-fullscreen=true]_&]:flex-1', className)} />
+}
+
 export interface StackSeries {
     name: string
     color: string
