@@ -1,10 +1,10 @@
 import type {Meta, StoryObj} from '@storybook/nextjs-vite'
 import {http, HttpResponse} from 'msw'
 import {expect, screen, waitFor, within} from 'storybook/test'
-import {extrinsicPath, shortHash} from '@/lib/format'
+import {extrinsicPath, fmtBalance, shortHash} from '@/lib/format'
 import type {ExtrinsicRow} from '@/lib/gql'
 import {HEAD} from '../../../mock/fixtures.js'
-import {evmTransact, mined, timestampSet} from '../../../mock/fixtures/blocks.js'
+import {CHAIN_PROPS, evmTransact, mined, timestampSet} from '../../../mock/fixtures/blocks.js'
 import {evmAddress, token} from '../../../mock/fixtures/evm.js'
 import {expectDotsBetweenFacts, expectFits, expectNoHangingDots} from '../../.storybook/fit'
 import {allPreviews, BUSY, CALL_ROWS, FAILED_SUBMIT_BLOCK, previewFromBlock, previewHandler, ROWS, table} from './ExtrinsicsTable.stories.helpers'
@@ -44,6 +44,10 @@ export const ExpandedTransferWithTip: StoryObj = {
                 await expect(canvas.getByText(/^to miner$/)).toBeVisible()
                 await expect(canvas.getByText('Normal')).toBeVisible()
                 await expect(canvas.getByText('Transfers')).toBeVisible()
+                const total = within(canvas.getByText('Total').closest('span')!).getByText(fmtBalance(previews[id].transferVolume, CHAIN_PROPS.decimals, CHAIN_PROPS.symbol))
+                await expect(total).toBeVisible()
+                await userEvent.hover(canvas.getByLabelText('Sum of native transfers in this extrinsic'))
+                await expect(await screen.findByRole('tooltip')).toHaveTextContent('Sum of native transfers in this extrinsic')
                 // a single transfer keeps its Call tree collapsed so dest/value are not repeated
                 await expect(canvas.queryByRole('tab', {name: 'JSON'})).toBeNull()
                 expect(fetches).toBe(1)
@@ -75,6 +79,18 @@ export const ExpandedBatchAndNote: StoryObj = {
                 await userEvent.click(buttons[0])
                 await userEvent.click(buttons[1])
                 await expect(await canvas.findByText(/2 more transfers on the extrinsic page/)).toBeVisible()
+                const batchTotal = fmtBalance(previewFromBlock(BUSY, 3).transferVolume, CHAIN_PROPS.decimals, CHAIN_PROPS.symbol)
+                const proxyTotal = fmtBalance(previewFromBlock(BUSY, 5).transferVolume, CHAIN_PROPS.decimals, CHAIN_PROPS.symbol)
+                const [firstTotal, secondTotal] = canvas.getAllByText('Total').map(el => el.closest('span')!)
+                await expect(within(firstTotal).getByText(batchTotal)).toBeVisible()
+                await expect(within(secondTotal).getByText(proxyTotal)).toBeVisible()
+                const batchTable = firstTotal.parentElement!.nextElementSibling!.querySelector('table')!
+                if (window.matchMedia('(min-width: 768px)').matches && batchTable.scrollWidth <= batchTable.parentElement!.clientWidth) {
+                    const amountTh = within(batchTable).getByRole('columnheader', {name: 'Amount'})
+                    const pr = parseFloat(getComputedStyle(amountTh).paddingRight) || 0
+                    const amountRight = amountTh.getBoundingClientRect().right - pr
+                    expect(Math.abs(within(firstTotal).getByText(batchTotal).getBoundingClientRect().right - amountRight)).toBeLessThanOrEqual(1)
+                }
                 await expect(canvas.getByText(/3 more calls on the extrinsic page/)).toBeVisible()
                 await expect(await canvas.findByText(/payroll for september, approved by the board on the 28th/)).toBeVisible()
                 expectFits(canvasElement.querySelector('[data-slot=card]')!)

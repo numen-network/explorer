@@ -75,6 +75,7 @@ export function previewFromBlock(scene: Mined, index: number, overrides: Partial
         paysFee: x.paysFee,
         transfers: transfers.slice(0, PREVIEW_LIMIT),
         transferCount: transfers.length,
+        transferVolume: String(transfers.reduce((sum, t) => sum + BigInt(t.amount), 0n)),
         tokenTransfers: tokenTransfers.slice(0, PREVIEW_LIMIT),
         tokenTransferCount: tokenTransfers.length,
         calls: withCallViews(tree.slice(0, PREVIEW_LIMIT)),

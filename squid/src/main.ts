@@ -346,6 +346,8 @@ function mapExtrinsic(batch: BatchData, block: Block, ext: ExtrinsicData<Fields>
         tip: ext.tip,
         minerFee: 0n,
         treasuryFee: 0n,
+        transferCount: 0,
+        transferVolume: 0n,
     })
     batch.extrinsics.push(e)
     batch.extrinsicById.set(e.id, e)
@@ -447,6 +449,10 @@ function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields
                 timestamp: at,
             })
         )
+        if (extrinsic != null) {
+            extrinsic.transferCount += 1
+            extrinsic.transferVolume += t.amount
+        }
         const out = accountDay(batch, at, t.from)
         out.transfersOut += 1
         out.transferOutVolume += t.amount

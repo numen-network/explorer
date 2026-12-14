@@ -194,6 +194,10 @@ type Extrinsic @entity @index(fields: ["signer", "id"]) @index(fields: ["blockHe
   "leaf calls under the root counted by name, as pallet, method and count in preorder of first appearance, null when the root wraps no call"
   leafCalls: JSON
   transfers: [Transfer!]! @derivedFrom(field: "extrinsic")
+  "native Balances.Transfer events raised by this extrinsic"
+  transferCount: Int!
+  "sum of native Balances.Transfer amounts raised by this extrinsic"
+  transferVolume: BigInt!
   success: Boolean!
   error: JSON
   "post-dispatch weight from System.ExtrinsicSuccess or ExtrinsicFailed, base extrinsic weight included"

@@ -789,6 +789,11 @@ export function mined(height, specs, {initialization, traits} = {}) {
             block: {height},
             extrinsic: e.extrinsic,
         }))
+    for (const x of extrinsics) {
+        const own = transfers.filter(t => t.extrinsic?.id === x.id)
+        x.transferCount = own.length
+        x.transferVolume = sum(own.map(t => t.amount))
+    }
     const executed = new Map(events.filter(e => e.pallet === 'Ethereum' && e.method === 'Executed' && e.extrinsic).map(e => [e.extrinsic.id, {id: e.args.transactionHash, from: e.args.from}]))
     const tokenTransfers = events
         .filter(e => e.pallet === 'EVM' && e.method === 'Log' && e.args.log.topics.length === 3 && e.args.log.topics[0] === TOPIC.transfer)

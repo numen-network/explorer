@@ -10,7 +10,7 @@ import {RemarkNotes} from '@/components/RemarkNotes'
 import {TabNav, panelTabs, type Panel} from '@/components/Tabs'
 import {TimeCell} from '@/components/TimeCell'
 import {Tip} from '@/components/Tip'
-import {TransfersTable} from '@/components/TransfersTable'
+import {ExtrinsicTransfers} from '@/components/TransfersTable'
 import AccountLink from '@/components/AccountLink'
 import {BlockLink, EvmTxLink} from '@/components/links'
 import {ArgsView} from '@/components/ArgsTable'
@@ -115,10 +115,8 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
 
     const transfers = (
         <>
-            <Card size="flush">
-                <TransfersTable rows={data.transfers} chain={chain} view="extrinsic" />
-            </Card>
-            <Pager paging={pg} total={data.transferCount.totalCount} href={`${path}?tab=transfers`} />
+            <ExtrinsicTransfers rows={data.transfers} chain={chain} totalVolume={x.transferVolume} />
+            <Pager paging={pg} total={x.transferCount} href={`${path}?tab=transfers`} />
         </>
     )
 
@@ -141,7 +139,7 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
     )
 
     const tabs = panelTabs([
-        ...(data.transferCount.totalCount > 0 ? ([{slug: 'transfers', label: 'Transfers', count: data.transferCount.totalCount, body: () => transfers}] as Panel[]) : []),
+        ...(x.transferCount > 0 ? ([{slug: 'transfers', label: 'Transfers', count: x.transferCount, body: () => transfers}] as Panel[]) : []),
         ...(multisigOps.length > 0 ? ([{slug: 'multisig', label: 'Multisig', count: multisigOps.length, body: () => multisig}] as Panel[]) : []),
         {slug: 'calls', label: 'Calls', count: data.callCount.totalCount, body: () => calls},
         {slug: 'events', label: 'Events', count: data.eventCount.totalCount, body: () => events},

@@ -1,4 +1,4 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, Index as Index_, ManyToOne as ManyToOne_, Relation as Relation_, IntColumn as IntColumn_, StringColumn as StringColumn_, OneToMany as OneToMany_, JSONColumn as JSONColumn_, BooleanColumn as BooleanColumn_, BigIntColumn as BigIntColumn_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, Index as Index_, ManyToOne as ManyToOne_, Relation as Relation_, IntColumn as IntColumn_, StringColumn as StringColumn_, OneToMany as OneToMany_, JSONColumn as JSONColumn_, BigIntColumn as BigIntColumn_, BooleanColumn as BooleanColumn_} from "@subsquid/typeorm-store"
 import {Block} from "./block.model"
 import {Account} from "./account.model"
 import {Call} from "./call.model"
@@ -57,6 +57,18 @@ export class Extrinsic {
 
     @OneToMany_(() => Transfer, e => e.extrinsic)
     transfers!: Relation_<Transfer[]>
+
+    /**
+     * native Balances.Transfer events raised by this extrinsic
+     */
+    @IntColumn_({nullable: false})
+    transferCount!: number
+
+    /**
+     * sum of native Balances.Transfer amounts raised by this extrinsic
+     */
+    @BigIntColumn_({nullable: false})
+    transferVolume!: bigint
 
     @BooleanColumn_({nullable: false})
     success!: boolean

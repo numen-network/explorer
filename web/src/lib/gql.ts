@@ -832,6 +832,8 @@ export interface ExtrinsicDetailRow extends ExtrinsicRow {
     proofSize: string
     dispatchClass: string
     paysFee: string
+    transferCount: number
+    transferVolume: string
 }
 
 export type BlockTab = 'extrinsics' | 'transfers' | 'tokens' | 'nfts' | 'events' | 'logs'
@@ -1171,7 +1173,7 @@ export interface RemarkCallRow {
 export async function extrinsicDetail(height: number, index: number, page: Slice, rawTab = '') {
     const {extrinsics} = await gql<{extrinsics: ExtrinsicDetailRow[]}>(
         `query ($height: Int!, $index: Int!) {
-            extrinsics(where: {blockHeight_eq: $height, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} length refTime proofSize dispatchClass paysFee }
+            extrinsics(where: {blockHeight_eq: $height, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} length refTime proofSize dispatchClass paysFee transferCount transferVolume }
         }`,
         {height, index}
     )
@@ -1180,7 +1182,6 @@ export async function extrinsicDetail(height: number, index: number, page: Slice
         return {
             extrinsics: [] as ExtrinsicDetailRow[],
             transfers: [] as TransferRow[],
-            transferCount: {totalCount: 0},
             calls: [] as CallRow[],
             callCount: {totalCount: 0},
             remarks: [] as RemarkCallRow[],
@@ -1195,13 +1196,12 @@ export async function extrinsicDetail(height: number, index: number, page: Slice
     const msigOf = '{extrinsicId_eq: $id, pallet_eq: "Multisig"}'
     const remarkOf = '{extrinsicId_eq: $id, pallet_eq: "System", method_in: ["remark", "remark_with_event"]}'
     const tab = rawTab === 'transfers' || rawTab === 'multisig' || rawTab === 'calls' || rawTab === 'events' ? rawTab : ''
-    const wantTransfers = tab === '' || tab === 'transfers'
+    const wantTransfers = x.transferCount > 0 && (tab === '' || tab === 'transfers')
     const wantCalls = tab === '' || tab === 'calls'
     const wantEvents = tab === 'events'
     const needsPaging = wantTransfers || wantCalls || wantEvents
     const sub = await gql<{
         transfers?: TransferRow[]
-        transferCount: {totalCount: number}
         calls?: CallRow[]
         callCount: {totalCount: number}
         remarks: RemarkCallRow[]
@@ -1212,7 +1212,6 @@ export async function extrinsicDetail(height: number, index: number, page: Slice
     }>(
         `query ($id: String!${needsPaging ? ', $limit: Int!, $offset: Int!' : ''}) {
             ${wantTransfers ? `transfers(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }` : ''}
-            transferCount: transfersConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             ${wantCalls ? `calls(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${CALL_FIELDS} }` : ''}
             callCount: callsConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             remarks: calls(where: ${remarkOf}, orderBy: id_ASC, limit: 20) { id args }
@@ -1227,10 +1226,10 @@ export async function extrinsicDetail(height: number, index: number, page: Slice
     let calls = sub.calls ?? []
     let transfers = sub.transfers ?? []
     const hiddenRequested =
-        (tab === 'transfers' && sub.transferCount.totalCount === 0) ||
+        (tab === 'transfers' && x.transferCount === 0) ||
         (tab === 'multisig' && multisigOps.length === 0)
     if (hiddenRequested) {
-        if (sub.transferCount.totalCount > 0 && !wantTransfers) {
+        if (x.transferCount > 0 && !wantTransfers) {
             const fb = await gql<{transfers: TransferRow[]}>(
                 `query ($id: String!, $limit: Int!, $offset: Int!) {
                     transfers(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${TRANSFER_FIELDS} }
@@ -1238,7 +1237,7 @@ export async function extrinsicDetail(height: number, index: number, page: Slice
                 {id: x.id, limit: page.limit, offset: page.offset}
             )
             transfers = fb.transfers
-        } else if (sub.transferCount.totalCount === 0 && multisigOps.length === 0 && !wantCalls) {
+        } else if (x.transferCount === 0 && multisigOps.length === 0 && !wantCalls) {
             const fb = await gql<{calls: CallRow[]}>(
                 `query ($id: String!, $limit: Int!, $offset: Int!) {
                     calls(where: ${of}, orderBy: id_ASC, limit: $limit, offset: $offset) { ${CALL_FIELDS} }
@@ -1251,7 +1250,6 @@ export async function extrinsicDetail(height: number, index: number, page: Slice
     return {
         extrinsics,
         transfers,
-        transferCount: sub.transferCount,
         calls,
         callCount: sub.callCount,
         remarks: sub.remarks,
@@ -1268,7 +1266,7 @@ export const PREVIEW_LIMIT = 5
 export async function extrinsicPreview(height: number, index: number) {
     const {extrinsics} = await gql<{extrinsics: ExtrinsicDetailRow[]}>(
         `query ($height: Int!, $index: Int!) {
-            extrinsics(where: {blockHeight_eq: $height, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} length refTime proofSize dispatchClass paysFee }
+            extrinsics(where: {blockHeight_eq: $height, indexInBlock_eq: $index}, limit: 1) { ${EXTRINSIC_FIELDS} length refTime proofSize dispatchClass paysFee transferCount transferVolume }
         }`,
         {height, index}
     )
@@ -1277,7 +1275,6 @@ export async function extrinsicPreview(height: number, index: number) {
         return {
             extrinsics: [] as ExtrinsicDetailRow[],
             transfers: [] as TransferRow[],
-            transferCount: {totalCount: 0},
             tokenTransfers: [] as TokenTransferRow[],
             tokenTransferCount: {totalCount: 0},
             calls: [] as CallRow[],
@@ -1291,8 +1288,7 @@ export async function extrinsicPreview(height: number, index: number) {
     const remarkOf = '{extrinsicId_eq: $id, pallet_eq: "System", method_in: ["remark", "remark_with_event"]}'
     const executedOf = '{extrinsicId_eq: $id, pallet_eq: "Ethereum", method_eq: "Executed"}'
     const sub = await gql<{
-        transfers: TransferRow[]
-        transferCount: {totalCount: number}
+        transfers?: TransferRow[]
         tokenTransfers: TokenTransferRow[]
         tokenTransferCount: {totalCount: number}
         calls: CallRow[]
@@ -1302,8 +1298,7 @@ export async function extrinsicPreview(height: number, index: number) {
         evmExecuted: {args: {extraData?: unknown} | null}[]
     }>(
         `query ($id: String!, $limit: Int!) {
-            transfers(where: ${of}, orderBy: id_ASC, limit: $limit) { ${TRANSFER_FIELDS} }
-            transferCount: transfersConnection(where: ${of}, orderBy: id_ASC) { totalCount }
+            ${x.transferCount > 0 ? `transfers(where: ${of}, orderBy: id_ASC, limit: $limit) { ${TRANSFER_FIELDS} }` : ''}
             tokenTransfers(where: ${of}, orderBy: ${LOG_ORDER}, limit: $limit) { ${TOKEN_TRANSFER_FIELDS} }
             tokenTransferCount: tokenTransfersConnection(where: ${of}, orderBy: id_ASC) { totalCount }
             calls(where: ${of}, orderBy: id_ASC, limit: $limit) { ${CALL_FIELDS} }
@@ -1314,7 +1309,7 @@ export async function extrinsicPreview(height: number, index: number) {
         }`,
         {id: x.id, limit: PREVIEW_LIMIT}
     )
-    return {extrinsics, ...sub}
+    return {extrinsics, ...sub, transfers: sub.transfers ?? []}
 }
 
 export interface Neighbors {

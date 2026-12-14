@@ -12,10 +12,9 @@ import {PoisoningMark, poisoningRow} from '@/components/Poisoning'
 import {RemarkNotes} from '@/components/RemarkNotes'
 import {SplitRow, SplitRows} from '@/components/SplitRows'
 import TokenIcon from '@/components/TokenIcon'
-import {TransfersTable} from '@/components/TransfersTable'
+import {ExtrinsicTransfers} from '@/components/TransfersTable'
 import {Badge} from '@/components/ui/badge'
 import {Button} from '@/components/ui/button'
-import {Card} from '@/components/ui/card'
 import {EvmLabelsProvider} from '@/components/wellKnown'
 import type {ChainProps} from '@/lib/chain'
 import type {ExtrinsicPreviewData} from '@/lib/extrinsicPreview'
@@ -212,12 +211,16 @@ export function ExtrinsicPreview({row, chain, cache}: {row: ExtrinsicRow; chain:
 
             {data && data.transfers.length > 0 && (
                 <div className="py-3.5 last:pb-0">
-                    <h4 className="mb-2 text-xs font-semibold">
-                        Transfers <span className="font-normal text-muted-foreground">({fmtInt(data.transferCount)})</span>
-                    </h4>
-                    <Card size="flush">
-                        <TransfersTable rows={data.transfers} chain={chain} view="extrinsic" />
-                    </Card>
+                    <ExtrinsicTransfers
+                        rows={data.transfers}
+                        chain={chain}
+                        totalVolume={data.transferVolume}
+                        heading={
+                            <h4 className="text-xs font-semibold">
+                                Transfers <span className="font-normal text-muted-foreground">({fmtInt(data.transferCount)})</span>
+                            </h4>
+                        }
+                    />
                     {data.transferCount > data.transfers.length && (
                         <Link href={`/extrinsic/${path}?tab=transfers`} className="mt-2 inline-block text-xs text-primary hover:underline">
                             {fmtCount(data.transferCount - data.transfers.length, 'more transfer')} on the extrinsic page <Jump />

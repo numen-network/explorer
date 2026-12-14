@@ -179,6 +179,8 @@ export const extrinsic = (height, index, traits = {}) => ({
     pallet: 'Balances',
     method: 'transfer_keep_alive',
     leafCalls: null,
+    transferCount: 0,
+    transferVolume: '0',
     signer: person(height + index),
     success: true,
     error: null,

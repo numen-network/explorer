@@ -35,6 +35,7 @@ export interface ExtrinsicPreviewData {
     paysFee: string
     transfers: TransferRow[]
     transferCount: number
+    transferVolume: string
     tokenTransfers: TokenTransferRow[]
     tokenTransferCount: number
     calls: PreviewCall[]
