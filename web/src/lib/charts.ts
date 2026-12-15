@@ -1192,14 +1192,14 @@ export function chartBySlug(slug: string): ChartDef | undefined {
     return CHARTS.find(c => c.slug === slug)
 }
 
-// Completed UTC days sorted oldest first, plus the trailing 30-day calendar window ending on the newest completed day
-export function chartOverviewDays(days: DailyRow[], headDay: string | null): {completed: DailyRow[]; window: DailyRow[]} {
-    const completed = days
-        .filter(d => !headDay || d.id < headDay)
+// UTC days through headDay sorted oldest first, plus the trailing 30-day calendar window ending on the newest day
+export function chartOverviewDays(days: DailyRow[], headDay: string | null): {history: DailyRow[]; window: DailyRow[]} {
+    const history = days
+        .filter(d => !headDay || d.id <= headDay)
         .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    if (completed.length === 0) return {completed, window: []}
-    const since = shiftDay(completed[completed.length - 1].id, -(OVERVIEW_DAYS - 1))
-    return {completed, window: completed.filter(d => d.id >= since)}
+    if (history.length === 0) return {history, window: []}
+    const since = shiftDay(history[history.length - 1].id, -(OVERVIEW_DAYS - 1))
+    return {history, window: history.filter(d => d.id >= since)}
 }
 
 const IDLE: {change: string; tone: KpiTone} = {change: '—', tone: 'idle'}

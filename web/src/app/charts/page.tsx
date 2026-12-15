@@ -3,7 +3,7 @@ import ChartList from '@/components/ChartList'
 import {TabNav, type TabItem} from '@/components/Tabs'
 import {withHeads} from '@/components/withHeads'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {CHARTS, GROUPS, chartKpis, chartOverviewDays, chartView, groupBySlug, groupPalletDays, groupSlug, shiftDay, type ChartDef, type ChartInput} from '@/lib/charts'
+import {CHARTS, GROUPS, chartKpis, chartOverviewDays, chartView, groupBySlug, groupPalletDays, groupSlug, type ChartDef, type ChartInput} from '@/lib/charts'
 import {fmtInt, fmtPct, pctToNum, planckToNum} from '@/lib/format'
 import {chartOverview, chartPalletDays, genesisIssuance} from '@/lib/gql'
 
@@ -15,18 +15,17 @@ async function ChartsPage(props: PageProps<'/charts'>) {
     const activeGroup = groupBySlug(typeof sp.tab === 'string' ? sp.tab : undefined)
     const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
     const headDay = head.timestamp?.slice(0, 10) ?? null
-    const until = headDay ? shiftDay(headDay, -1) : ''
-    const [data, genesis] = await Promise.all([chartOverview(until), genesisIssuance()])
-    const {completed, window: windowDays} = chartOverviewDays(data.recent, headDay)
+    const [data, genesis] = await Promise.all([chartOverview(headDay ?? ''), genesisIssuance()])
+    const {history, window: windowDays} = chartOverviewDays(data.recent, headDay)
     const earliestDay = data.earliest[0]?.id ?? null
-    const needPallets = (!activeGroup || activeGroup === 'Transactions') && completed.length > 0
-    const palletCalls = needPallets ? groupPalletDays(await chartPalletDays(completed[0].id, completed[completed.length - 1].id)) : undefined
+    const needPallets = (!activeGroup || activeGroup === 'Transactions') && history.length > 0
+    const palletCalls = needPallets ? groupPalletDays(await chartPalletDays(history[0].id, history[history.length - 1].id)) : undefined
 
     const input: ChartInput = {
         days: windowDays,
         decimals: chain.decimals,
         symbol: chain.symbol,
-        history: completed,
+        history,
         genesisIssuance: genesis,
         earliestDay,
         ...(palletCalls ? {palletCalls} : {}),
@@ -134,7 +133,7 @@ async function ChartsPage(props: PageProps<'/charts'>) {
                                         <ChartCard
                                             key={def.slug}
                                             def={def}
-                                            latest={chartKpis(def, completed, headDay, earliestDay, chain.decimals, chain.symbol, {history: completed, genesisIssuance: genesis, earliestDay, ...(palletCalls ? {palletCalls} : {})})[0]}
+                                            latest={chartKpis(def, history, headDay, earliestDay, chain.decimals, chain.symbol, {history, genesisIssuance: genesis, earliestDay, ...(palletCalls ? {palletCalls} : {})})[0]}
                                             series={seriesOf(def)}
                                             decimals={chain.decimals}
                                             symbol={chain.symbol}

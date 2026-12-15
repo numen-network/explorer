@@ -18,38 +18,51 @@ const pacedDay = (id: string, blocks: number, msPerBlock: number) => ({
     tsLast: new Date(Date.parse(`${id}T00:00:00.000Z`) + Math.max(0, blocks - 1) * msPerBlock).toISOString(),
 })
 
-// 35 completed UTC days plus a partial in-progress head day (back = 0) with extreme values
-// that must be excluded from both the latest figure and the 30-day mini charts
+// 35 completed UTC days plus an in-progress head day (back = 0) with distinct values.
+// head day is plotted in the 30-day mini charts and excluded from the Yesterday KPI readings
 const FULL_HISTORY = buildDays(36, (back, id) => {
     if (back === 0) {
         return {
-            ...pacedDay(id, 42, 20_000),
-            difficultyClose: '99000000000',
-            difficultySum: String(42n * 99_000_000_000n),
-            difficultyMin: '80000000000',
-            difficultyMax: '110000000000',
-            baseFeeClose: '99999000000000',
-            feeMultiplierClose: '99999000000000000000000',
-            weightNormalRefTime: '9999000000000000',
-            weightOperationalRefTime: '0',
-            weightMandatoryRefTime: '0',
-            weightMaxRefTime: '10000000000000000',
-            blockSize: '9999000000',
-            blockSizeMax: '10000000000',
-            evmGasUsed: '999999999',
-            contractCalls: 99_999,
-            contractsDeployed: 999,
-            contractsTotal: 99_999,
+            ...pacedDay(id, 42, 11_000),
+            difficultyClose: '5100000000',
+            difficultySum: String(42n * 5_100_000_000n),
+            difficultyMin: '4800000000',
+            difficultyMax: '5400000000',
+            baseFeeClose: String(380_000_000_000),
+            feeMultiplierClose: String(1_050n * 10n ** 18n),
+            weightNormalRefTime: String(1_000n * 1_000_000_000n),
+            weightOperationalRefTime: String(100n * 1_000_000_000n),
+            weightMandatoryRefTime: String(200n * 1_000_000_000n),
+            weightMaxRefTime: '50000000000000',
+            blockSize: '120000',
+            blockSizeMax: '50000000',
+            evmGasUsed: '90000',
+            contractCalls: 25,
+            contractsDeployed: 1,
+            contractsTotal: 86,
+            minersActive: 6,
             rewards: numn(672),
-            minerFees: numn(1),
+            minerFees: numn(28),
+            extrinsicsSigned: 18,
+            cumExtrinsicsSigned: '91918',
+            evmTxs: 3,
+            fees: numn(5),
             feeTreasury: numn(4),
             feeMiner: numn(1),
             tip: '0',
             evmFees: numn(2),
             substrateFees: numn(3),
-            accountsTotal: 99_999,
-            accountsActive: 99_999,
-            treasuryPot: numn(999_000_000),
+            transfers: 7,
+            cumTransfers: '28747',
+            transferVolume: numn(8_000),
+            cumTransferVolume: numn(45_108_000),
+            accountsTotal: 1_613,
+            accountsActive: 12,
+            referendaTotal: 11,
+            issuanceTotal: numn(594_421_000),
+            issuanceInactive: numn(550_000_000),
+            issuanceTransferable: numn(585_081_000),
+            treasuryPot: numn(500_000_004),
         }
     }
     const blocks = back === 1 ? 8_400 : back === 2 ? 8_000 : 8_100 + ((back * 37) % 300)
@@ -113,7 +126,8 @@ const FULL_PALLET_DAYS: PalletDayRow[] = FULL_HISTORY.flatMap((d, i) => {
     if (back === 0) {
         return [
             {day: d.id, pallet: 'Timestamp', calls: 42},
-            {day: d.id, pallet: 'Balances', calls: 999_999},
+            {day: d.id, pallet: 'Balances', calls: 30},
+            {day: d.id, pallet: 'Revive', calls: 10},
         ]
     }
     if (back === 1) {
@@ -200,25 +214,27 @@ export const AllGroups: StoryObj = overviewStory(
         expect(cats).toHaveLength(CHARTS.length)
         for (const c of cats) {
             expect(c).toHaveLength(30)
-            expect(c[0]).toBe('11-03')
-            expect(c[c.length - 1]).toBe('12-02')
+            expect(c[0]).toBe('11-04')
+            expect(c[c.length - 1]).toBe('12-03')
         }
         expectFits(canvasElement, ...cards)
 
         const blocksCard = cardByTitle(canvasElement, 'Blocks Produced')
         const minerIncomeCard = cardByTitle(canvasElement, 'Miner Income')
         const difficultyCard = cardByTitle(canvasElement, 'Difficulty')
+        const callsCard = cardByTitle(canvasElement, 'Calls by Pallet')
         const netIssuanceCard = cardByTitle(canvasElement, 'Net Issuance')
         const contractsCard = cardByTitle(canvasElement, 'Contracts Deployed')
 
-        expect(lastTooltipLines(blocksCard)[0]).toEqual(['2026-12-02 (UTC)', 'Blocks8,400'])
+        expect(lastTooltipLines(blocksCard)[0]).toEqual(['2026-12-03 (UTC)', 'Blocks42'])
         expect(lastTooltipLines(minerIncomeCard)[0]).toEqual([
-            '2026-12-02 (UTC)Miner Income135K NUMNBlock Production Rewards134.4K NUMN (99.55%)Fees600 NUMN (0.44%)',
+            '2026-12-03 (UTC)Miner Income700 NUMNBlock Production Rewards672 NUMN (96.00%)Fees28 NUMN (4.00%)',
         ])
-        expect(lastTooltipLines(difficultyCard)[0]).toEqual(['2026-12-02 (UTC)', 'Average5,000,000,000', 'High6,250,000,000', 'Low4,000,000,000'])
-        expect(lastTooltipLines(netIssuanceCard)[0]).toEqual(['2026-12-02 (UTC)', 'Net Increase +130K NUMN', 'Block Production Rewards 134.4K NUMN'])
-        expect(netIssuanceCard.querySelector('[data-chart-tip] .text-good')).toHaveTextContent('+130K NUMN')
-        expect(lastTooltipLines(contractsCard)[0]).toEqual(['2026-12-02 (UTC)', 'New Contracts 5', 'Total Contracts 85'])
+        expect(lastTooltipLines(difficultyCard)[0]).toEqual(['2026-12-03 (UTC)', 'Average5,100,000,000', 'High5,400,000,000', 'Low4,800,000,000'])
+        expect(lastTooltipLines(callsCard)[0][0]).toContain('2026-12-03 (UTC)Total Calls40Balances30 (75.00%)EVM10 (25.00%)')
+        expect(lastTooltipLines(netIssuanceCard)[0]).toEqual(['2026-12-03 (UTC)', 'Net Increase +1,000 NUMN', 'Block Production Rewards 672 NUMN'])
+        expect(netIssuanceCard.querySelector('[data-chart-tip] .text-good')).toHaveTextContent('+1,000 NUMN')
+        expect(lastTooltipLines(contractsCard)[0]).toEqual(['2026-12-03 (UTC)', 'New Contracts 1', 'Total Contracts 86'])
 
         for (const card of cards) {
             expectTooltipsInView(card)
@@ -245,31 +261,7 @@ export const OneCompletedDay: StoryObj = overviewStory(ONE_COMPLETED, {tab: 'net
     expect(cardReading(context.canvasElement, 'Blocks Produced')).toEqual(['4,200', '—'])
     expect(cardReading(context.canvasElement, 'Average Block Time')).toEqual(['10.00s', '—'])
     await waitFor(() => expectLegibleAxes(context.canvasElement))
-    await lonePointsPainted(context)
-    const cards = [...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
-    expectFits(context.canvasElement, ...cards)
-    for (const card of cards) expectTooltipsInView(card)
-})
-
-// covers lone-point area, signed overlay, percent line, and dual-axis ThumbCharts outside the Network tab
-const ONE_COMPLETED_SUPPLY = ONE_COMPLETED.map(d => ({
-    ...d,
-    issuanceTotal: numn(600_000_000),
-    issuanceTransferable: numn(400_000_000),
-    issuanceInactive: numn(200_000_000),
-}))
-
-export const OneCompletedDaySupply: StoryObj = overviewStory(ONE_COMPLETED_SUPPLY, {tab: 'supply'}, async context => {
-    await waitFor(() => expectLegibleAxes(context.canvasElement))
-    await lonePointsPainted(context)
-    const cards = [...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
-    expectFits(context.canvasElement, ...cards)
-    for (const card of cards) expectTooltipsInView(card)
-})
-
-export const OneCompletedDayContracts: StoryObj = overviewStory(ONE_COMPLETED, {tab: 'contracts'}, async context => {
-    await waitFor(() => expectLegibleAxes(context.canvasElement))
-    await lonePointsPainted(context)
+    for (const c of categoriesIn(context.canvasElement)) expect(c).toEqual(['12-02', '12-03'])
     const cards = [...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
     expectFits(context.canvasElement, ...cards)
     for (const card of cards) expectTooltipsInView(card)
@@ -284,25 +276,27 @@ export const SingleBlockYesterday: StoryObj = overviewStory(SINGLE_BLOCK_YESTERD
     expect(cardReading(canvasElement, 'Blocks Produced')).toEqual(['1', '−99.98%'])
     await waitFor(() => expectLegibleAxes(canvasElement))
     const plotted = seriesDataOf(blockTimeCard)
+    expect(plotted).toHaveLength(4)
     expect(plotted[2]).toBeNull()
+    expect(plotted[3]).toBe(11)
     expect(plotted[0]).toBeGreaterThan(9)
     expect(plotted[1]).toBeGreaterThan(9)
     const yTicks = axisTexts(blockTimeCard)[0].find(labels => labels.length > 0 && labels.every(t => /^\d/.test(t) && !t.includes('-')))
     expect(yTicks).toBeDefined()
     expect(yTicks!.every(t => Number(t) >= 9)).toBe(true)
     expect(hoverCategory(blockTimeCard, 2)).toEqual(['2026-12-02 (UTC)', 'Seconds—'])
+    expect(hoverCategory(blockTimeCard, 3)).toEqual(['2026-12-03 (UTC)', 'Seconds11.00s'])
     expectFits(...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]'))
 })
 
 const DEFLATION_SUPPLY = buildDays(5, back => {
-    if (back === 0) return {issuanceTotal: numn(999_000_000), rewards: numn(999_000)}
-    const issuanceTotal = numn(back === 4 ? 586_600_000 : back === 3 ? 586_700_000 : back === 2 ? 586_800_000 : 586_750_000)
+    const issuanceTotal = numn(back === 4 ? 586_600_000 : back === 3 ? 586_700_000 : back === 2 ? 586_800_000 : back === 1 ? 586_750_000 : 586_760_000)
     return {
         issuanceTotal,
         issuanceInactive: numn(550_000_000),
         issuanceTransferable: numn(580_000_000),
         treasuryPot: numn(500_000_000 + (4 - back) * 100_000),
-        rewards: numn(100_000),
+        rewards: numn(back === 0 ? 10_000 : 100_000),
     }
 })
 
@@ -311,25 +305,59 @@ export const DeflationNetIssuance: StoryObj = overviewStory(DEFLATION_SUPPLY, {t
     await waitFor(() => expectLegibleAxes(canvasElement))
     const netCard = cardByTitle(canvasElement, 'Net Issuance')
     expect(filledSpans(netCard, tint(RED, 0.65))[0]).toHaveLength(1)
-    expect(filledSpans(netCard, tint(GREEN, 0.55))[0]).toHaveLength(3)
-    expect(lastTooltipLines(netCard)[0]).toEqual(['2026-12-02 (UTC)', 'Net Increase −50K NUMN', 'Block Production Rewards 100K NUMN'])
+    expect(filledSpans(netCard, tint(GREEN, 0.55))[0]).toHaveLength(4)
+    expect(hoverCategory(netCard, 3)).toEqual(['2026-12-02 (UTC)', 'Net Increase −50K NUMN', 'Block Production Rewards 100K NUMN'])
     expect(netCard.querySelector('[data-chart-tip] .text-destructive')).toHaveTextContent('−50K NUMN')
     expect(netCard.querySelector('[data-chart-tip] .text-good')).toBeNull()
+    expect(lastTooltipLines(netCard)[0]).toEqual(['2026-12-03 (UTC)', 'Net Increase +10K NUMN', 'Block Production Rewards 10K NUMN'])
+    expect(netCard.querySelector('[data-chart-tip] .text-good')).toHaveTextContent('+10K NUMN')
+    expect(netCard.querySelector('[data-chart-tip] .text-destructive')).toBeNull()
     expectTooltipsInView(netCard)
     expectFits(...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]'))
 })
 
-const ONLY_HEAD = buildDays(1, () => ({blocks: 42}))
+const ONLY_HEAD = buildDays(1, (_back, id) => pacedDay(id, 42, 10_000))
 
-export const InProgressOnly: StoryObj = overviewStory(ONLY_HEAD, {tab: 'network'}, async ({canvas, canvasElement}) => {
+export const InProgressOnly: StoryObj = overviewStory(ONLY_HEAD, {tab: 'network'}, async context => {
+    const {canvas, canvasElement} = context
     const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
     expect(cards).toHaveLength(CHARTS.filter(c => c.group === 'Network').length)
     for (const card of cards) {
         expect(card.querySelector('[data-slot=chart-card-value]')!.textContent).toBe('—')
         expect(card.querySelector('[data-slot=chart-card-change]')).toBeNull()
     }
-    expect(canvas.getAllByText('No Data')).toHaveLength(cards.length)
-    expectFits(...cards)
+    expect(canvas.queryByText('No Data')).toBeNull()
+    await waitFor(() => expectLegibleAxes(canvasElement))
+    for (const c of categoriesIn(canvasElement)) expect(c).toEqual(['12-03'])
+    await lonePointsPainted(context)
+    expectFits(canvasElement, ...cards)
+    for (const card of cards) expectTooltipsInView(card)
+})
+
+// covers lone-point area, signed overlay, percent line, and dual-axis ThumbCharts outside the Network tab
+const ONLY_HEAD_SUPPLY = ONLY_HEAD.map(d => ({
+    ...d,
+    issuanceTotal: numn(600_000_000),
+    issuanceTransferable: numn(400_000_000),
+    issuanceInactive: numn(200_000_000),
+}))
+
+export const InProgressOnlySupply: StoryObj = overviewStory(ONLY_HEAD_SUPPLY, {tab: 'supply'}, async context => {
+    await waitFor(() => expectLegibleAxes(context.canvasElement))
+    for (const c of categoriesIn(context.canvasElement)) expect(c).toEqual(['12-03'])
+    await lonePointsPainted(context)
+    const cards = [...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+    expectFits(context.canvasElement, ...cards)
+    for (const card of cards) expectTooltipsInView(card)
+})
+
+export const InProgressOnlyContracts: StoryObj = overviewStory(ONLY_HEAD, {tab: 'contracts'}, async context => {
+    await waitFor(() => expectLegibleAxes(context.canvasElement))
+    for (const c of categoriesIn(context.canvasElement)) expect(c).toEqual(['12-03'])
+    await lonePointsPainted(context)
+    const cards = [...context.canvasElement.querySelectorAll<HTMLElement>('[data-slot=card]')]
+    expectFits(context.canvasElement, ...cards)
+    for (const card of cards) expectTooltipsInView(card)
 })
 
 export const Empty: StoryObj = overviewStory([], {}, async ({canvas, canvasElement}) => {
