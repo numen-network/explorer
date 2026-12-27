@@ -24,6 +24,8 @@ type Block @entity @index(fields: ["author", "height"]) {
   issuanceTotal: BigInt!
   issuanceInactive: BigInt!
   treasuryPot: BigInt!
+  "total validator bonds at the end of the block, null before bonding was introduced"
+  totalBondedEscrow: BigInt
   "the pow seal, which genesis has none of"
   nonce: String @index
   workHash: String @index

@@ -5,7 +5,7 @@ import {Runtime} from '@subsquid/substrate-runtime'
 import {BatchData} from '../lib/batch.js'
 import {feeShares, gasRoundUp} from '../lib/fees.js'
 import {treasuryAccount} from '../lib/stats.js'
-import {finalizeValidators, isRewardPayment, seedGenesisValidators, stakingInfo, validatorPotAccount} from '../lib/validators.js'
+import {finalizeValidators, isRewardPayment, seedGenesisValidators, bondedEscrowAt, stakingInfo, validatorPotAccount} from '../lib/validators.js'
 
 const specs = readFileSync(new URL('../specVersions.jsonl', import.meta.url), 'utf8').trim().split('\n').map(JSON.parse)
 const who = '0x' + '11'.repeat(32)
@@ -58,6 +58,7 @@ for (const version of [100, 10000, 10100, 10200, 10300]) {
         const {header} = legacyGenesis(version)
         await seedGenesisValidators(batch, header)
         assert.equal(validatorPotAccount(header), null)
+        assert.equal(await bondedEscrowAt(header), null)
         assert.equal((await stakingInfo(header)).burnUntil, null)
         assert.equal(batch.validators.get(who).lockExpiry, 80)
         assert.equal(batch.validators.get(who).bondedAmount, null)
@@ -72,6 +73,7 @@ test('the first block executing 10400 reads the migrated seat without a registra
     const upgrade = block(10300, genesis)
     upgrade.header.specVersion = 10400
     assert.equal(validatorPotAccount(upgrade.header), null)
+    assert.equal(await bondedEscrowAt(upgrade.header), null)
     const next = block(10400, upgrade)
     next.put('Validator.ValidatorBonds', {amount: 0n, status: active}, who)
     next.put('BlockReward.BurnUntil', 120)
@@ -85,6 +87,18 @@ test('the first block executing 10400 reads the migrated seat without a registra
     assert.equal(batch.latestSteps.get(who).genesisLock.expiryBlock, 80)
     assert.equal(batch.validatorSteps.size, 1)
     assert.equal((await stakingInfo(next.header)).burnUntil, 120)
+    assert.equal(await bondedEscrowAt(next.header), 0n)
+})
+
+test('bond snapshots follow each block hash through deposits and refunds', async () => {
+    const first = block(10400)
+    const increase = block(10400, first)
+    const refund = block(10400, increase)
+    const amount = 520_000n * 10n ** 18n + 1n
+    first.put('Validator.TotalBondedEscrow', amount)
+    increase.put('Validator.TotalBondedEscrow', amount + 42n)
+    refund.put('Validator.TotalBondedEscrow', 0n)
+    assert.deepEqual(await Promise.all([first, increase, refund].map(b => bondedEscrowAt(b.header))), [amount, amount + 42n, 0n])
 })
 
 test('a pending validator keeps its bond through a deferred unlock until the refund', async () => {

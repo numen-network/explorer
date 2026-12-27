@@ -379,8 +379,8 @@ async function Home({searchParams}: PageProps<'/'>) {
     const traAt = (r: HourlyRow | undefined) => (r ? BigInt(r.issuanceTransferable) - BigInt(r.issuanceInactive) : 0n)
     const diffAt = (r: BaselineRow | undefined) => (r ? BigInt(r.difficulty) : 0n)
     const issNow = BigInt(today?.issuanceTotal ?? 0)
-    const inactiveNow = BigInt(today?.issuanceInactive ?? 0)
-    const traNow = today ? BigInt(today.issuanceTransferable) - inactiveNow : 0n
+    const traNow = traAt(today)
+    const bonded = props.totalBondedEscrow
 
     const stats: StatItem[] = [
         {
@@ -414,19 +414,19 @@ async function Home({searchParams}: PageProps<'/'>) {
             chips: stockChips(issNow, r => BigInt(r.issuanceTotal)),
         },
         {
-            label: 'Active issuance', href: '/charts/active-issuance',
-            value: <Approx planck={today ? BigInt(today.issuanceTotal) - BigInt(today.issuanceInactive) : 0n} decimals={props.decimals} symbol={props.symbol} breakable />,
-            chips: stockChips(issNow - inactiveNow, r => BigInt(r.issuanceTotal) - BigInt(r.issuanceInactive)),
-        },
-        {
             label: 'Transferable issuance', href: '/charts/transferable-issuance',
-            value: <Approx planck={today ? BigInt(today.issuanceTransferable) - BigInt(today.issuanceInactive) : 0n} decimals={props.decimals} symbol={props.symbol} breakable />,
+            value: <Approx planck={traNow} decimals={props.decimals} symbol={props.symbol} breakable />,
             chips: [amountChip(traNow - traAt(data.tra24[0]), '24h'), amountChip(traNow - traAt(data.tra30[0]), '30d')],
         },
         {
             label: 'Treasury pot', href: '/charts/treasury',
             value: <Approx planck={today?.treasuryPot ?? '0'} decimals={props.decimals} symbol={props.symbol} breakable />,
             chips: stockChips(BigInt(today?.treasuryPot ?? 0), r => BigInt(r.treasuryPot)),
+        },
+        {
+            label: 'Validator bonds', href: '/validators',
+            value: bonded == null ? '—' : <Approx planck={bonded} decimals={props.decimals} symbol={props.symbol} breakable />,
+            chips: bonded == null ? undefined : stockChips(BigInt(bonded), r => BigInt(r.totalBondedEscrow ?? 0)),
         },
         {
             label: 'Difficulty', href: '/charts/difficulty',

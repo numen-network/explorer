@@ -88,6 +88,12 @@ export class Block {
     treasuryPot!: bigint
 
     /**
+     * total validator bonds at the end of the block, null before bonding was introduced
+     */
+    @BigIntColumn_({nullable: true})
+    totalBondedEscrow!: bigint | undefined | null
+
+    /**
      * the pow seal, which genesis has none of
      */
     @Index_("idx_block_nonce_17f0d27c")

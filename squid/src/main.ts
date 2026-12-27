@@ -22,7 +22,7 @@ import {finalizeNfts} from './nfts'
 import {finalizeTokens} from './tokens'
 import {Ctx, Fields, originOf, processor, rpc} from './processor'
 import {collectGovEvent, finalizeGovernance, movedDelegates, refreshDelegates, syncReferendumVotes, syncVoterStats, totalAccountVotes} from './governance'
-import {finalizeValidators, isRewardPayment, seedGenesisValidators, stakingInfo, validatorPotAccount} from './validators'
+import {finalizeValidators, isRewardPayment, seedGenesisValidators, bondedEscrowAt, stakingInfo, validatorPotAccount} from './validators'
 import {collectAnnotationCall, collectAnnotationEvent, finalizeAnnotations, finalizeRegistrars, refreshPrime, seedGenesisVesting} from './annotations'
 import {collectMultisigCall, collectMultisigEvent, finalizeMultisig, refreshMultisigs} from './multisig'
 import {collectBountyCall, collectBountyEvent, finalizeBounties} from './bounties'
@@ -93,7 +93,7 @@ processor.run(new TypeormDatabase({supportHotBlocks: true}), async ctx => {
     await finalizeKinds(ctx, batch)
     await persist(ctx, batch)
     await markFinalized(ctx, finalizedHeight)
-    await refreshChainInfo(ctx, lastHeader, finalizedHeight)
+    await refreshChainInfo(ctx, lastHeader, batch.blocks[batch.blocks.length - 1], finalizedHeight)
 })
 
 interface BlockCum {
@@ -136,9 +136,7 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         minerFees: 0n,
         treasuryFees: 0n,
         validatorPotFees: 0n,
-        issuanceTotal: balances.issuanceTotal,
-        issuanceInactive: balances.issuanceInactive,
-        treasuryPot: balances.treasuryPot,
+        ...balances,
         nonce: seal?.nonce,
         workHash: seal?.work,
         finalized: h.height <= finalizedHeight,
@@ -851,7 +849,7 @@ async function fetchFinalizedHeight(): Promise<number> {
 }
 
 // the explorer never talks to a node, so what it needs from one lands here
-async function refreshChainInfo(ctx: Ctx, h: BlockHeader<Fields>, finalizedHeight: number): Promise<void> {
+async function refreshChainInfo(ctx: Ctx, h: BlockHeader<Fields>, lastBlock: Block, finalizedHeight: number): Promise<void> {
     if (!chainProps) {
         const [props, name] = await Promise.all([
             rpc.call('system_properties', []) as Promise<{ss58Format: number; tokenDecimals: number; tokenSymbol: string}>,
@@ -885,6 +883,7 @@ async function refreshChainInfo(ctx: Ctx, h: BlockHeader<Fields>, finalizedHeigh
             submissionDeposit: submission.get(h),
             treasuryAccount: treasuryAccount(h),
             ...await stakingInfo(h),
+            totalBondedEscrow: lastBlock.totalBondedEscrow,
             head: parseInt(head.number, 16),
             finalizedHead: Math.min(finalizedHeight, h.height),
         })
@@ -939,16 +938,22 @@ function encodedBlockSize(height: number, logs: string[], extLengths: number[]):
     return total
 }
 
-async function balanceSnapshot(h: BlockHeader<Fields>): Promise<{issuanceTotal: bigint; issuanceInactive: bigint; treasuryPot: bigint}> {
+async function balanceSnapshot(h: BlockHeader<Fields>) {
     const total = storage.balances.totalIssuance.v100
     const inactive = storage.balances.inactiveIssuance.v100
     const account = storage.system.account.v100
     if (!total.is(h) || !inactive.is(h) || !account.is(h)) throw new Error(`unhandled spec version at block ${h.height}`)
-    const [issuanceTotal, issuanceInactive, treasury] = await Promise.all([total.get(h), inactive.get(h), account.get(h, treasuryAccount(h))])
+    const [issuanceTotal, issuanceInactive, treasury, totalBondedEscrow] = await Promise.all([
+        total.get(h),
+        inactive.get(h),
+        account.get(h, treasuryAccount(h)),
+        bondedEscrowAt(h),
+    ])
     return {
         issuanceTotal: issuanceTotal ?? total.getDefault(h),
         issuanceInactive: issuanceInactive ?? inactive.getDefault(h),
         treasuryPot: (treasury ?? account.getDefault(h)).data.free,
+        totalBondedEscrow,
     }
 }
 

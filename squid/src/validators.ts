@@ -22,19 +22,25 @@ export function validatorPotAccount(header: RuntimeCtx): string | null {
     throw new Error(`unhandled validator layout in spec ${header._runtime.specVersion}`)
 }
 
+/** The bond total at this block, or null for runtimes predating validator bonds. */
+export async function bondedEscrowAt(header: Header): Promise<bigint | null> {
+    if (validatorPotAccount(header) == null) return null
+    const total = storage.validator.totalBondedEscrow.v10400
+    if (!total.is(header)) throw new Error(`unhandled bond total at block ${header.height}`)
+    return (await total.get(header)) ?? total.getDefault(header)
+}
+
 /** Staking and issuance parameters at the indexed head. */
 export async function stakingInfo(header: Header) {
     const validatorPot = validatorPotAccount(header)
-    if (validatorPot == null) return {validatorPotAccount: null, validatorBondEscrow: null, totalBondedEscrow: null, burnUntil: null}
+    if (validatorPot == null) return {validatorPotAccount: null, validatorBondEscrow: null, burnUntil: null}
     const escrow = constants.validator.bondEscrow.v10400
-    const total = storage.validator.totalBondedEscrow.v10400
     const burn = storage.blockReward.burnUntil.v10400
-    if (!escrow.is(header) || !total.is(header) || !burn.is(header)) throw new Error(`unhandled staking parameters at block ${header.height}`)
-    const [amount, until] = await Promise.all([total.get(header), burn.get(header)])
+    if (!escrow.is(header) || !burn.is(header)) throw new Error(`unhandled staking parameters at block ${header.height}`)
+    const until = await burn.get(header)
     return {
         validatorPotAccount: validatorPot,
         validatorBondEscrow: escrow.get(header),
-        totalBondedEscrow: amount ?? total.getDefault(header),
         burnUntil: until ?? burn.getDefault(header),
     }
 }

@@ -38,6 +38,7 @@ interface Scene {
     spends?: object[]
     upcoming?: Upcoming
     validators?: number
+    bonds?: [now: string, dayAgo: string | null, monthAgo: string | null]
     windows?: Partial<Windows>
     sessionLength?: number
     evmChainId?: number
@@ -86,11 +87,11 @@ function windowsOf(days: Day[]): Windows {
     }
 }
 
-const close = (d: Day) => ({difficulty: d.difficultyClose, issuanceTotal: d.issuanceTotal, issuanceInactive: d.issuanceInactive, treasuryPot: d.treasuryPot})
+const close = (d: Day) => ({difficulty: d.difficultyClose, issuanceTotal: d.issuanceTotal, treasuryPot: d.treasuryPot})
 
 const cumTotal = (w: Window) => BigInt(Math.max(w[0], w[1], w[2]))
 
-export function home({head, best = head, finalized = Math.max(0, head - 5), days, objects = [], transfers = [], evmTxs = [], referendums = [], spends = [], upcoming = {}, validators = 4, windows = {}, sessionLength = chainInfo.sessionLength, evmChainId = chainInfo.evmChainId, specVersion = FRONTIER_SPEC, difficulty, tokens = [], contracts = []}: Scene) {
+export function home({head, best = head, finalized = Math.max(0, head - 5), days, objects = [], transfers = [], evmTxs = [], referendums = [], spends = [], upcoming = {}, validators = 4, bonds, windows = {}, sessionLength = chainInfo.sessionLength, evmChainId = chainInfo.evmChainId, specVersion = FRONTIER_SPEC, difficulty, tokens = [], contracts = []}: Scene) {
     const counts = {...windowsOf(days), ...windows}
     const headSigned = cumTotal(counts.extrinsics)
     const headTransfers = cumTotal(counts.transfers)
@@ -101,7 +102,7 @@ export function home({head, best = head, finalized = Math.max(0, head - 5), days
         return head * chainInfo.blockTime * 1000 >= back * DAY_MS ? days.at(-1 - back) : undefined
     }
     return {
-        chainInfos: [{...chainInfo, head: best, finalizedHead: finalized, sessionLength, evmChainId}],
+        chainInfos: [{...chainInfo, head: best, finalizedHead: finalized, sessionLength, evmChainId, totalBondedEscrow: bonds?.[0] ?? null, burnUntil: bonds ? 4_799_997 : null}],
         blocks: ({where = {}}: {where?: Where}) => {
             if (where.height_eq === 0) return [block(0)]
             // a null bound matches no block
@@ -112,6 +113,7 @@ export function home({head, best = head, finalized = Math.max(0, head - 5), days
                 return [
                     {
                         ...close(day),
+                        totalBondedEscrow: bonds?.[slot] ?? null,
                         cumExtrinsicsSigned: String(headSigned - BigInt(counts.extrinsics[slot])),
                         cumTransfers: String(headTransfers - BigInt(counts.transfers[slot])),
                         cumEvmTxs: String(headEvm - BigInt(counts.evm[slot])),
