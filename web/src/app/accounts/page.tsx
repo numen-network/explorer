@@ -203,7 +203,7 @@ async function FeesPanel({w, pg, chain, head}: {w: RankWindow; pg: Paging; chain
 
     if (days == null) {
         const data = await feeAccountsAllPage(pg.size, pg.offset)
-        rows = data.accounts.map(a => ({id: a.id, acc: a, fees: a.feesPaid, feeTreasury: a.feeTreasuryPaid, feeMiner: a.feeMinerPaid, tip: a.tipPaid}))
+        rows = data.accounts.map(a => ({id: a.id, acc: a, fees: a.feesPaid, feeTreasury: a.feeTreasuryPaid, feeValidatorPot: a.feeValidatorPotPaid, feeMiner: a.feeMinerPaid, tip: a.tipPaid}))
         top = data.top.map(a => ({account: a, value: BigInt(a.feesPaid)}))
         totalAccounts = data.conn.totalCount
         totalFees = data.dailyStats[0]?.cumFees ?? '0'

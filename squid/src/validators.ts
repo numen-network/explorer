@@ -1,15 +1,53 @@
 import {toJSON} from '@subsquid/util-internal-json'
-import {In, IsNull} from 'typeorm'
+import {IsNull, Not} from 'typeorm'
+import type {BlockHeader, Event as ChainEvent} from '@subsquid/substrate-processor'
+import type {Ctx, Fields} from './processor'
+import type {RuntimeCtx} from './types/support'
+import {STORAGE_PAGE, treasuryAccount} from './stats'
 import {BatchData} from './batch'
-import {Event, Session, Validator, ValidatorOffence, ValidatorStep} from './model'
-import {storage} from './types'
+import {Event, Session, Validator, ValidatorOffence, ValidatorPayout, ValidatorStep} from './model'
+import {constants, storage} from './types'
 
-export function collectValidatorEvent(batch: BatchData, id: string, name: string, phase: string, args: any, height: number, at: Date, header: any): void {
-    if (name === 'Session.NewSession' || name === 'ImOnline.SomeOffline' || name.startsWith('Validator.')) batch.validatorEvents.push({id, name, phase, args, height, at, header})
+type Header = BlockHeader<Fields>
+type StoreContext = Pick<Ctx, 'store'>
+
+const bonds = storage.validator.validatorBonds.v10400
+const locks = storage.validator.validatorLocks.v100
+
+/** The reward account of the runtime that executed the block. */
+export function validatorPotAccount(header: RuntimeCtx): string | null {
+    const pot = constants.validator.rewardPot.v10400
+    if (pot.is(header) && bonds.is(header)) return pot.get(header)
+    if (locks.is(header) && !header._runtime.hasConstant('Validator.RewardPot')) return null
+    throw new Error(`unhandled validator layout in spec ${header._runtime.specVersion}`)
 }
 
-function recordOffence(batch: BatchData, v: Validator, id: string, kind: string, ev: {id: string; height: number; at: Date}): void {
-    batch.validatorOffences.push(new ValidatorOffence({id, validator: v, kind, event: new Event({id: ev.id}), block: ev.height, timestamp: ev.at}))
+/** Staking and issuance parameters at the indexed head. */
+export async function stakingInfo(header: Header) {
+    const validatorPot = validatorPotAccount(header)
+    if (validatorPot == null) return {validatorPotAccount: null, validatorBondEscrow: null, totalBondedEscrow: null, burnUntil: null}
+    const escrow = constants.validator.bondEscrow.v10400
+    const total = storage.validator.totalBondedEscrow.v10400
+    const burn = storage.blockReward.burnUntil.v10400
+    if (!escrow.is(header) || !total.is(header) || !burn.is(header)) throw new Error(`unhandled staking parameters at block ${header.height}`)
+    const [amount, until] = await Promise.all([total.get(header), burn.get(header)])
+    return {
+        validatorPotAccount: validatorPot,
+        validatorBondEscrow: escrow.get(header),
+        totalBondedEscrow: amount ?? total.getDefault(header),
+        burnUntil: until ?? burn.getDefault(header),
+    }
+}
+
+/** Session payouts leave the pot during initialization, before Session.NewSession. */
+export function isRewardPayment(ev: ChainEvent<Fields>, pot: string | null): boolean {
+    return pot != null && ev.phase === 'Initialization' && ev.name === 'Balances.Transfer' && ev.args.from === pot
+}
+
+function recordOffence(batch: BatchData, validator: Validator, ev: ChainEvent<Fields>, kind: string, id = ev.id): void {
+    const event = new Event({id: ev.id})
+    const timestamp = new Date(ev.block.timestamp!)
+    batch.validatorOffences.push(new ValidatorOffence({id, validator, kind, event, block: ev.block.height, timestamp}))
 }
 
 function newSession(index: number, startBlock: number, startEvent: Event | null, timestamp: Date | null, validators: string[]): Session {
@@ -25,10 +63,12 @@ function newSession(index: number, startBlock: number, startEvent: Event | null,
         offline: 0,
         equivocations: 0,
         kicked: 0,
+        rewardsPaid: 0n,
+        rewardsToTreasury: 0n,
     })
 }
 
-async function runningSession(ctx: {store: any}, batch: BatchData): Promise<Session> {
+async function runningSession(ctx: StoreContext, batch: BatchData): Promise<Session> {
     const known = [...batch.sessions.values()].find(s => s.endBlock == null)
     if (known != null) return known
     const stored: Session | undefined = await ctx.store.findOne(Session, {where: {endBlock: IsNull()}})
@@ -37,7 +77,7 @@ async function runningSession(ctx: {store: any}, batch: BatchData): Promise<Sess
     return stored
 }
 
-async function latestStep(ctx: {store: any}, batch: BatchData, who: string): Promise<ValidatorStep | undefined> {
+async function latestStep(ctx: StoreContext, batch: BatchData, who: string): Promise<ValidatorStep | undefined> {
     const known = batch.latestSteps.get(who)
     if (known != null) return known
     const stored: ValidatorStep | undefined = await ctx.store.findOne(ValidatorStep, {where: {account: {id: who}}, order: {id: 'DESC'}})
@@ -47,31 +87,30 @@ async function latestStep(ctx: {store: any}, batch: BatchData, who: string): Pro
 
 // on_initialize raises the daily auto-renewal, which joins the run the
 // account's latest step holds
-async function recordStep(ctx: {store: any}, batch: BatchData, ev: {id: string; name: string; phase: string; args: any; height: number}): Promise<void> {
+async function recordStep(ctx: StoreContext, batch: BatchData, ev: ChainEvent<Fields>): Promise<void> {
     const who: string = ev.args.who
     const renewal = ev.name === 'Validator.ValidatorLocked' && ev.phase === 'Initialization'
     const last = renewal ? await latestStep(ctx, batch, who) : undefined
     const step =
         last != null && last.renewals > 0
             ? last
-            : new ValidatorStep({id: ev.id, account: batch.touch(who, ev.height), event: new Event({id: ev.id}), renewals: 0})
+            : new ValidatorStep({id: ev.id, account: batch.touch(who, ev.block.height), event: new Event({id: ev.id}), renewals: 0})
     step.lastEvent = new Event({id: ev.id})
     if (renewal) step.renewals += 1
     batch.latestSteps.set(who, step)
     batch.validatorSteps.set(step.id, step)
 }
 
-async function loadValidator(ctx: {store: any}, batch: BatchData, who: string): Promise<Validator> {
+async function loadValidator(ctx: StoreContext, batch: BatchData, who: string): Promise<Validator> {
     let v = batch.validators.get(who)
     if (v != null) return v
     v = await ctx.store.get(Validator, who)
-    if (v == null) throw new Error(`validator ${who} has no lock on record`)
+    if (v == null) throw new Error(`validator ${who} has no staking record`)
     batch.validators.set(who, v)
     return v
 }
 
-// lock is the only way into the pallet besides genesis
-async function lockedValidator(ctx: {store: any}, batch: BatchData, who: string, height: number): Promise<Validator> {
+async function registerValidator(ctx: StoreContext, batch: BatchData, who: string, height: number): Promise<Validator> {
     const known = batch.validators.get(who) ?? (await ctx.store.get(Validator, who))
     const v =
         known ??
@@ -80,6 +119,7 @@ async function lockedValidator(ctx: {store: any}, batch: BatchData, who: string,
             account: batch.touch(who, height),
             active: false,
             lockedAmount: 0n,
+            rewards: 0n,
             firstSeenBlock: height,
             lastActiveSession: null,
         })
@@ -95,41 +135,45 @@ async function rejoinCooldownAt(header: any, who: string, height: number): Promi
     return deadline
 }
 
-// the genesis set never gets a NewSession of its own, nor its locks and
-// exemptions an event, so they are read where they were written
-export async function seedGenesisValidators(batch: BatchData, genesisHeader: any): Promise<void> {
-    const s = storage.session.validators.v100
-    const locks = storage.validator.validatorLocks.v100
+/** Read the initial validator set and staking records that have no registration events. */
+export async function seedGenesisValidators(batch: BatchData, header: Header): Promise<void> {
+    const validators = storage.session.validators.v100
+    if (!validators.is(header)) throw new Error('unhandled session validators at genesis')
+    const set = (await validators.get(header)) ?? []
+    const bonded = validatorPotAccount(header) != null
     const exempt = storage.validator.stakeExemptAccounts.v100
-    if (!s.is(genesisHeader) || !locks.is(genesisHeader) || !exempt.is(genesisHeader)) throw new Error('unhandled spec version for validators at genesis')
-    const set = (await s.get(genesisHeader)) ?? []
-    const lockOf = await locks.getMany(genesisHeader, set)
-    const exemptOf = await exempt.getMany(genesisHeader, set)
+    if (!bonded && !exempt.is(header)) throw new Error('unhandled validator exemptions at genesis')
+    const records = await (bonded ? bonds : locks).getMany(header, set)
+    const exemptions = bonded ? null : await exempt.getMany(header, set)
     set.forEach((who, i) => {
-        const lock = lockOf[i]
-        if (lock == null) throw new Error(`genesis validator ${who} has no lock`)
+        const record = records[i]
+        if (record == null) throw new Error(`genesis validator ${who} has no staking record`)
         const account = batch.touch(who, 0)
-        batch.validators.set(
-            who,
-            new Validator({
-                id: who,
-                account,
-                active: true,
-                status: lock.status.__kind,
-                lockedAmount: lock.amount,
-                lockExpiry: lock.expiryBlock,
-                firstSeenBlock: 0,
-                lastActiveSession: 0,
-            })
-        )
+        const lock = 'expiryBlock' in record ? record : null
+        const bond = 'expiryBlock' in record ? null : record
+        batch.validators.set(who, new Validator({
+            id: who,
+            account,
+            active: true,
+            status: record.status.__kind,
+            lockedAmount: lock?.amount ?? 0n,
+            lockExpiry: lock?.expiryBlock ?? null,
+            bondedAmount: bond?.amount ?? null,
+            unlockBlock: bond?.unlockBlock ?? null,
+            offlineSessionCount: bonded ? 0 : null,
+            rewards: 0n,
+            firstSeenBlock: 0,
+            lastActiveSession: 0,
+        }))
         const step = new ValidatorStep({
             id: `0000000000-${who}`,
             account,
             event: null,
             lastEvent: null,
             renewals: 0,
-            genesisLock: toJSON(lock),
-            genesisExempt: exemptOf[i] !== undefined,
+            genesisLock: lock && toJSON(lock),
+            genesisBond: bond && toJSON(bond),
+            genesisExempt: exemptions == null ? null : exemptions[i] !== undefined,
         })
         batch.latestSteps.set(who, step)
         batch.validatorSteps.set(step.id, step)
@@ -137,77 +181,157 @@ export async function seedGenesisValidators(batch: BatchData, genesisHeader: any
     batch.sessions.set('0', newSession(0, 0, null, null, set))
 }
 
-// session boundaries apply in chain order among the lifecycle events, each with
-// the set its own block holds, so a batch spanning several sessions ends up
-// where as many one-session batches would
-export async function finalizeValidators(ctx: {store: any}, batch: BatchData): Promise<void> {
-    for (const ev of batch.validatorEvents) {
-        if (ev.name.startsWith('Validator.')) await recordStep(ctx, batch, ev)
-        const method = ev.name.split('.')[1]
-        const args = ev.args
-        switch (method) {
-            case 'NewSession': {
-                const index = Number(args.sessionIndex)
-                const closing = await runningSession(ctx, batch)
-                if (closing.index !== index - 1) throw new Error(`session ${index} at block ${ev.height} follows running session ${closing.index}`)
-                closing.endBlock = ev.height - 1
-                const set = await syncActiveSet(ctx, batch, index, ev.height, ev.header)
-                batch.sessions.set(String(index), newSession(index, ev.height, new Event({id: ev.id}), ev.at, set))
-                break
-            }
-            case 'ValidatorLocked': {
-                const v = await lockedValidator(ctx, batch, args.who, ev.height)
-                v.lockedAmount = BigInt(args.amount)
-                v.lockExpiry = Number(args.expiryBlock)
-                if (ev.phase === 'Initialization') break
-                v.status = 'Active'
-                v.kicked = null
-                v.rejoinCooldown = null
-                break
-            }
-            case 'ValidatorExitRequested':
-            case 'PendingValidatorDropped': {
-                const v = await loadValidator(ctx, batch, args.who)
-                v.status = 'ExitRequested'
-                break
-            }
-            case 'LockReleased': {
-                const v = await loadValidator(ctx, batch, args.who)
-                v.status = 'Released'
-                v.lockedAmount = 0n
-                v.lockExpiry = null
-                break
-            }
-            case 'ValidatorKicked': {
-                const v = await loadValidator(ctx, batch, args.who)
-                v.status = 'Kicked'
-                v.kicked = toJSON(args.reason)
-                v.rejoinCooldown = await rejoinCooldownAt(ev.header, args.who, ev.height)
-                const running = await runningSession(ctx, batch)
-                running.kicked += 1
-                break
-            }
-            case 'EquivocationReported': {
-                const v = await loadValidator(ctx, batch, args.who)
-                recordOffence(batch, v, ev.id, 'Equivocation', ev)
-                const running = await runningSession(ctx, batch)
-                running.equivocations += 1
-                break
-            }
-            case 'SomeOffline': {
-                for (const [who] of args.offline) {
-                    const v = await loadValidator(ctx, batch, who)
-                    recordOffence(batch, v, `${ev.id}-${who}`, 'Offline', ev)
-                }
-                const running = await runningSession(ctx, batch)
-                running.offline += args.offline.length
-                break
-            }
+async function bookReward(ctx: StoreContext, batch: BatchData, ev: ChainEvent<Fields>): Promise<void> {
+    const closing = await runningSession(ctx, batch)
+    const amount = BigInt(ev.args.amount)
+    if (ev.args.to === treasuryAccount(ev.block)) {
+        closing.rewardsToTreasury += amount
+        return
+    }
+    const validator = await loadValidator(ctx, batch, ev.args.to)
+    validator.rewards += amount
+    closing.rewardsPaid += amount
+    batch.validatorPayouts.push(new ValidatorPayout({id: ev.id, event: new Event({id: ev.id}), session: closing, validator, amount}))
+}
+
+// A rotation can defer an unlock or drop a zero bond without a staking event.
+async function refreshBonds(ctx: StoreContext, batch: BatchData, header: Header, changed: Set<string>, all: boolean) {
+    if (all) {
+        const stored = await ctx.store.findBy(Validator, {status: Not('Released')})
+        for (const v of stored) {
+            if (!batch.validators.has(v.id)) batch.validators.set(v.id, v)
+            changed.add(v.id)
+        }
+        for (const v of batch.validators.values()) if (v.status !== 'Released') changed.add(v.id)
+    }
+    const cooldown = storage.validator.rejoinCooldown.v100
+    const offline = storage.validator.offlineSessionCount.v100
+    if (!cooldown.is(header) || !offline.is(header)) throw new Error(`unhandled validator status at block ${header.height}`)
+    const ids = [...changed]
+    for (let start = 0; start < ids.length; start += STORAGE_PAGE) {
+        const page = ids.slice(start, start + STORAGE_PAGE)
+        const [records, deadlines, counts] = await Promise.all([bonds.getMany(header, page), cooldown.getMany(header, page), offline.getMany(header, page)])
+        for (const [i, who] of page.entries()) {
+            const v = await loadValidator(ctx, batch, who)
+            const bond = records[i]
+            v.lockedAmount = 0n
+            v.lockExpiry = null
+            v.status = bond?.status.__kind ?? 'Released'
+            v.bondedAmount = bond?.amount ?? null
+            v.unlockBlock = bond?.unlockBlock ?? null
+            v.rejoinCooldown = deadlines[i] ?? null
+            v.offlineSessionCount = counts[i] ?? offline.getDefault(header)
         }
     }
 }
 
-async function syncActiveSet(ctx: {store: any}, batch: BatchData, index: number, height: number, header: any): Promise<string[]> {
+/** Apply each block's events in order and read silent changes at that block's hash. */
+export async function finalizeValidators(ctx: Ctx, batch: BatchData): Promise<void> {
+    for (const {header, events} of ctx.blocks) {
+        if (header.height === 0) continue
+        const pot = validatorPotAccount(header)
+        const migration = pot != null && !bonds.is(header.getParent())
+        const changed = new Set<string>()
+        let rotation = false
+        for (const ev of events) {
+            if (isRewardPayment(ev, pot)) {
+                await bookReward(ctx, batch, ev)
+                continue
+            }
+            if (ev.name === 'Session.NewSession') rotation = true
+            else if (ev.name !== 'ImOnline.SomeOffline' && !ev.name.startsWith('Validator.')) continue
+            await applyValidatorEvent(ctx, batch, ev, changed)
+        }
+        if (pot != null && (migration || rotation || changed.size)) await refreshBonds(ctx, batch, header, changed, migration || rotation)
+        if (migration) for (const who of changed) batch.touch(who, header.height)
+    }
+}
+
+async function applyValidatorEvent(ctx: StoreContext, batch: BatchData, ev: ChainEvent<Fields>, changed: Set<string>) {
+    const {args, block: header} = ev
+    const {height} = header
+    if (ev.name.startsWith('Validator.') && typeof args.who === 'string') await recordStep(ctx, batch, ev)
+    switch (ev.name) {
+        case 'Validator.ValidatorBonded': {
+            const v = await registerValidator(ctx, batch, args.who, height)
+            v.kicked = null
+            changed.add(args.who)
+            break
+        }
+        case 'Validator.ValidatorBondIncreased':
+        case 'Validator.UnbondingScheduled':
+        case 'Validator.BondRefunded':
+        case 'Validator.ValidatorSlashed':
+            changed.add(args.who)
+            break
+        case 'Validator.StateProofFraudSlashed': {
+            const v = await loadValidator(ctx, batch, args.who)
+            recordOffence(batch, v, ev, 'StateProofFraud')
+            break
+        }
+        case 'Session.NewSession': {
+            const index = Number(args.sessionIndex)
+            const closing = await runningSession(ctx, batch)
+            if (closing.index !== index - 1) throw new Error(`session ${index} at block ${height} follows running session ${closing.index}`)
+            closing.endBlock = height - 1
+            const set = await syncActiveSet(ctx, batch, index, height, header)
+            batch.sessions.set(String(index), newSession(index, height, new Event({id: ev.id}), new Date(header.timestamp!), set))
+            break
+        }
+        case 'Validator.ValidatorLocked': {
+            const v = await registerValidator(ctx, batch, args.who, height)
+            v.lockedAmount = BigInt(args.amount)
+            v.lockExpiry = Number(args.expiryBlock)
+            if (ev.phase === 'Initialization') break
+            v.status = 'Active'
+            v.kicked = null
+            v.rejoinCooldown = null
+            break
+        }
+        case 'Validator.ValidatorExitRequested':
+        case 'Validator.PendingValidatorDropped': {
+            const v = await loadValidator(ctx, batch, args.who)
+            v.status = 'ExitRequested'
+            changed.add(args.who)
+            break
+        }
+        case 'Validator.LockReleased': {
+            const v = await loadValidator(ctx, batch, args.who)
+            v.status = 'Released'
+            v.lockedAmount = 0n
+            v.lockExpiry = null
+            break
+        }
+        case 'Validator.ValidatorKicked': {
+            const v = await loadValidator(ctx, batch, args.who)
+            v.status = 'Kicked'
+            v.kicked = toJSON(args.reason)
+            if (bonds.is(header)) changed.add(args.who)
+            else v.rejoinCooldown = await rejoinCooldownAt(header, args.who, height)
+            const running = await runningSession(ctx, batch)
+            running.kicked += 1
+            break
+        }
+        case 'Validator.EquivocationReported': {
+            const v = await loadValidator(ctx, batch, args.who)
+            recordOffence(batch, v, ev, 'Equivocation')
+            const running = await runningSession(ctx, batch)
+            running.equivocations += 1
+            break
+        }
+        case 'ImOnline.SomeOffline': {
+            for (const [who] of args.offline) {
+                const v = await loadValidator(ctx, batch, who)
+                recordOffence(batch, v, ev, 'Offline', `${ev.id}-${who}`)
+            }
+            const running = await runningSession(ctx, batch)
+            running.offline += args.offline.length
+            break
+        }
+    }
+}
+
+async function syncActiveSet(ctx: StoreContext, batch: BatchData, index: number, height: number, header: any): Promise<string[]> {
     const s = storage.session.validators.v100
     if (!s.is(header)) throw new Error(`unhandled spec version for session validators at block ${height}`)
     const current: string[] = (await s.get(header)) ?? []

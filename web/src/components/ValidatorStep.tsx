@@ -18,6 +18,12 @@ interface Look {
 
 // the event names read as what happened to the validator
 const STEP: Record<string, Look> = {
+    ValidatorBonded: {label: 'Bonded', tone: 'primary', icon: Lock},
+    ValidatorBondIncreased: {label: 'Bond increased', tone: 'pos', icon: Lock},
+    UnbondingScheduled: {label: 'Unbonding scheduled', tone: 'warn', icon: LockOpen},
+    BondRefunded: {label: 'Bond refunded', tone: 'idle', icon: LockOpen},
+    ValidatorSlashed: {label: 'Validator slashed', tone: 'neg', icon: ShieldAlert},
+    StateProofFraudSlashed: {label: 'State proof fraud slashed', tone: 'neg', icon: ShieldAlert},
     ValidatorLocked: {label: 'Locked', tone: 'primary', icon: Lock},
     ValidatorExitRequested: {label: 'Exit requested', tone: 'warn', icon: LogOut},
     ValidatorKicked: {label: 'Kicked', tone: 'neg', icon: Ban},
@@ -32,6 +38,12 @@ const REVOKED: Look = {label: 'Exemption revoked', tone: 'neg', icon: ShieldOff}
 
 interface StepArgs {
     amount?: string
+    added?: string
+    totalBond?: string
+    unlockBlock?: number
+    sessionIndex?: number
+    targetNumber?: number
+    challengeBlock?: number
     expiryBlock?: number
     reason?: unknown
     exempt?: boolean
@@ -48,6 +60,12 @@ function stepRows(s: ValidatorEventStepRow, chain: ChainProps): [string, ReactNo
     const rows: [string, ReactNode][] = []
     if (s.renewals > 0) rows.push(['Renewals', fmtInt(s.renewals)], ['Start time', <TimeCell key="start" iso={s.event.block.timestamp} cycle />])
     else if (args.amount != null) rows.push(['Amount', fmtBalance(args.amount, chain.decimals, chain.symbol)])
+    if (args.added != null) rows.push(['Added', fmtBalance(args.added, chain.decimals, chain.symbol)])
+    if (args.totalBond != null) rows.push(['Total bond', fmtBalance(args.totalBond, chain.decimals, chain.symbol)])
+    if (args.unlockBlock != null) rows.push(['Unlock block', `#${fmtInt(args.unlockBlock)}`])
+    if (args.sessionIndex != null) rows.push(['Session', `#${fmtInt(args.sessionIndex)}`])
+    if (args.targetNumber != null) rows.push(['Target block', `#${fmtInt(args.targetNumber)}`])
+    if (args.challengeBlock != null) rows.push(['Challenge block', `#${fmtInt(args.challengeBlock)}`])
     if (args.expiryBlock != null) rows.push(['Lock expiry', `#${fmtInt(args.expiryBlock)}`])
     if (args.reason != null) rows.push(['Reason', variantName(args.reason)])
     return rows
@@ -81,7 +99,8 @@ function EventStep({s, account, chain}: {s: ValidatorEventStepRow; account?: Acc
 function GenesisStep({s, account, chain}: {s: ValidatorGenesisStepRow; account?: AccountRef; chain: ChainProps}) {
     const rows: [string, ReactNode][] = []
     if (s.genesisLock != null) rows.push(['Amount', fmtBalance(s.genesisLock.amount, chain.decimals, chain.symbol)], ['Lock expiry', `#${fmtInt(s.genesisLock.expiryBlock)}`])
-    rows.push(['Stake exempt', s.genesisExempt ? 'Yes' : 'No'])
+    if (s.genesisBond != null) rows.push(['Bonded', fmtBalance(s.genesisBond.amount, chain.decimals, chain.symbol)])
+    else rows.push(['Stake exempt', s.genesisExempt ? 'Yes' : 'No'])
     return (
         <TimelineItem
             tone="primary"

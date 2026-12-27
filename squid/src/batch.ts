@@ -63,6 +63,7 @@ import {
     UsernameAuthority,
     Validator,
     ValidatorOffence,
+    ValidatorPayout,
     ValidatorStep,
     Vote,
     VotingAction,
@@ -95,6 +96,7 @@ export interface DayDelta {
     evmTxs: number
     fees: bigint
     feeTreasury: bigint
+    feeValidatorPot: bigint
     feeMiner: bigint
     tip: bigint
     evmFees: bigint
@@ -112,6 +114,7 @@ export interface DayDelta {
     contractCallFees: bigint
     referendaNew: number
     rewards: bigint
+    validatorPotRewards: bigint
     minerFees: bigint
     tsFirst: Date
     tsLast: Date
@@ -133,6 +136,7 @@ export interface AccountDayDelta {
     transferInVolume: bigint
     transferOutVolume: bigint
     feeTreasury: bigint
+    feeValidatorPot: bigint
     feeMiner: bigint
     tip: bigint
 }
@@ -231,8 +235,8 @@ export class BatchData {
     // later in the block that names its referendum
     revocations: {height: number; step: any}[] = []
     validators = new Map<string, Validator>()
-    validatorEvents: {id: string; name: string; phase: string; args: any; height: number; at: Date; header: any}[] = []
     validatorOffences: ValidatorOffence[] = []
+    validatorPayouts: ValidatorPayout[] = []
     validatorSteps = new Map<string, ValidatorStep>()
     // the sessions this batch opened or changed
     sessions = new Map<string, Session>()
@@ -312,7 +316,7 @@ export class BatchData {
     touch(id: string, height: number): Account {
         let a = this.accounts.get(id)
         if (a == null) {
-            a = new Account({id, free: 0n, reserved: 0n, balance: 0n, frozen: 0n, transferable: 0n, locked: 0n, vestingLocked: 0n, nonce: 0, firstSeenBlock: height, lastActiveBlock: null, transferInVolume: 0n, transferOutVolume: 0n, transferInCount: 0, transferOutCount: 0, feesPaid: 0n, feeTreasuryPaid: 0n, feeMinerPaid: 0n, tipPaid: 0n, minedBlocks: 0, minedRewards: 0n, minedFees: 0n, spendsReceived: 0n, bountiesReceived: 0n, childBountiesReceived: 0n, curatorFeesReceived: 0n, ownVotes: 0n, receivedVotes: 0n, delegatedVotes: 0n, directReferenda: 0, delegatedReferenda: 0})
+            a = new Account({id, free: 0n, reserved: 0n, balance: 0n, frozen: 0n, transferable: 0n, locked: 0n, vestingLocked: 0n, nonce: 0, firstSeenBlock: height, lastActiveBlock: null, transferInVolume: 0n, transferOutVolume: 0n, transferInCount: 0, transferOutCount: 0, feesPaid: 0n, feeTreasuryPaid: 0n, feeValidatorPotPaid: 0n, feeMinerPaid: 0n, tipPaid: 0n, minedBlocks: 0, minedRewards: 0n, minedFees: 0n, spendsReceived: 0n, bountiesReceived: 0n, childBountiesReceived: 0n, curatorFeesReceived: 0n, ownVotes: 0n, receivedVotes: 0n, delegatedVotes: 0n, directReferenda: 0, delegatedReferenda: 0})
             this.accounts.set(id, a)
         }
         a.firstSeenBlock = Math.min(a.firstSeenBlock, height)
@@ -324,7 +328,7 @@ export class BatchData {
         const id = `${day}-${account}`
         let d = this.accountDayDeltas.get(id)
         if (d == null) {
-            d = {day, account, active: false, extrinsics: 0, transfersIn: 0, transfersOut: 0, transferInVolume: 0n, transferOutVolume: 0n, feeTreasury: 0n, feeMiner: 0n, tip: 0n}
+            d = {day, account, active: false, extrinsics: 0, transfersIn: 0, transfersOut: 0, transferInVolume: 0n, transferOutVolume: 0n, feeTreasury: 0n, feeValidatorPot: 0n, feeMiner: 0n, tip: 0n}
             this.accountDayDeltas.set(id, d)
         }
         return d

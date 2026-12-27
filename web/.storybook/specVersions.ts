@@ -6,4 +6,7 @@ export const specVersions = (): RuntimeVersionRow[] =>
     jsonl
         .split('\n')
         .filter(Boolean)
-        .map(line => JSON.parse(line))
+        .map(line => {
+            const row = JSON.parse(line)
+            return {...row, firstBlock: row.specVersion === 10400 ? 900_001 : row.blockNumber}
+        })

@@ -73,6 +73,24 @@ export class ChainInfo {
     treasuryAccount!: string
 
     /**
+     * validator accounts and reward rules at the indexed head, absent before escrow staking
+     */
+    @StringColumn_({nullable: true})
+    validatorPotAccount!: string | undefined | null
+
+    @StringColumn_({nullable: true})
+    validatorBondEscrow!: string | undefined | null
+
+    @BigIntColumn_({nullable: true})
+    totalBondedEscrow!: bigint | undefined | null
+
+    /**
+     * first block with the full validator reward, zero if no burn applies
+     */
+    @IntColumn_({nullable: true})
+    burnUntil!: number | undefined | null
+
+    /**
      * chain head the indexer last saw, not the indexed head
      */
     @IntColumn_({nullable: false})

@@ -1,5 +1,6 @@
 import {cn} from 'cn'
 import Approx from '@/components/Approx'
+import StatTile from '@/components/StatTile'
 import HelpTip from '@/components/HelpTip'
 import {UsageBar} from '@/components/UsageBar'
 import {Card} from '@/components/ui/card'
@@ -24,6 +25,34 @@ export default function HalvingProgress({
     symbol: string
     className?: string
 }) {
+    if (halving.split) {
+        const {miner, pot, full, burnUntil} = halving.split
+        const amount = (n: bigint) => <Approx planck={n} decimals={decimals} symbol={symbol} breakable />
+        return (
+            <div data-slot="halving-progress" className={cn('grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 sm:grid-cols-3', className)}>
+                <StatTile
+                    className="min-[380px]:col-span-2 sm:col-span-1"
+                    label="Block reward"
+                    value={amount(halving.reward)}
+                    chips={[
+                        {text: <Approx planck={miner} decimals={decimals} />, note: 'miner', tone: 'warn'},
+                        {text: <Approx planck={pot} decimals={decimals} />, note: 'validator pot', tone: 'pos'},
+                    ]}
+                />
+                <StatTile
+                    label="Full issuance"
+                    value={amount(full)}
+                    tip="The full validator share starts at this block."
+                    chips={[{text: `#${fmtInt(burnUntil)}`, note: 'start', tone: 'idle'}]}
+                />
+                <StatTile
+                    label="Next halving"
+                    value={halving.next ? `#${fmtInt(halving.next.height)}` : '—'}
+                    chips={halving.next ? [{text: amount(halving.next.reward), note: 'per block', tone: 'idle'}] : []}
+                />
+            </div>
+        )
+    }
     return (
         <div data-slot="halving-progress" className={cn('@container', className)}>
             <Card size="flush" className="grid grid-cols-[minmax(0,1fr)] divide-y @min-[680px]:grid-cols-3 @min-[680px]:divide-x @min-[680px]:divide-y-0">

@@ -3,7 +3,7 @@ import ChartList from '@/components/ChartList'
 import {TabNav, type TabItem} from '@/components/Tabs'
 import {withHeads} from '@/components/withHeads'
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {CHARTS, GROUPS, chartKpis, chartOverviewDays, chartView, groupBySlug, groupPalletDays, groupSlug, type ChartDef, type ChartInput} from '@/lib/charts'
+import {CHARTS, GROUPS, rewardChart, chartKpis, chartOverviewDays, chartView, groupBySlug, groupPalletDays, groupSlug, type ChartDef, type ChartInput} from '@/lib/charts'
 import {fmtInt, fmtPct, pctToNum, planckToNum} from '@/lib/format'
 import {chartOverview, chartPalletDays, genesisIssuance} from '@/lib/gql'
 
@@ -128,7 +128,7 @@ async function ChartsPage(props: PageProps<'/charts'>) {
                             {!activeGroup && <h2 className="mb-3 text-[15px] font-semibold">{group}</h2>}
                             <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
                                 {items.map(raw => {
-                                    const def = chartView(raw).def
+                                    const def = chartView(rewardChart(raw, chain.burnUntil)).def
                                     return (
                                         <ChartCard
                                             key={def.slug}

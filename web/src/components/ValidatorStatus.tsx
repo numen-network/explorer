@@ -6,6 +6,16 @@ import {camelLabel, fmtInt} from '@/lib/format'
 import type {ValidatorRow} from '@/lib/gql'
 import {variantName} from '@/lib/variant'
 
+/** Current offline score for a sitting validator. */
+export function OfflineScore({v, threshold}: {v: ValidatorRow; threshold: number}) {
+    if (!v.active || v.offlineSessionCount == null) return <span className="text-dim">—</span>
+    return (
+        <span className={v.offlineSessionCount > 0 ? 'text-warn' : undefined}>
+            {fmtInt(v.offlineSessionCount)}<span className="text-dim"> / {fmtInt(threshold)}</span>
+        </span>
+    )
+}
+
 type Lifecycle = Pick<ValidatorRow, 'active' | 'status' | 'kicked' | 'rejoinCooldown' | 'lockExpiry'>
 
 // ValidatorLocks has no Pending. An Active lock outside the session set is

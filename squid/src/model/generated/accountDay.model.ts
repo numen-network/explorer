@@ -74,6 +74,9 @@ export class AccountDay {
     feeTreasury!: bigint
 
     @BigIntColumn_({nullable: false})
+    feeValidatorPot!: bigint
+
+    @BigIntColumn_({nullable: false})
     feeMiner!: bigint
 
     @BigIntColumn_({nullable: false})

@@ -22,7 +22,7 @@ import {finalizeNfts} from './nfts'
 import {finalizeTokens} from './tokens'
 import {Ctx, Fields, originOf, processor, rpc} from './processor'
 import {collectGovEvent, finalizeGovernance, movedDelegates, refreshDelegates, syncReferendumVotes, syncVoterStats, totalAccountVotes} from './governance'
-import {collectValidatorEvent, finalizeValidators, seedGenesisValidators} from './validators'
+import {finalizeValidators, isRewardPayment, seedGenesisValidators, stakingInfo, validatorPotAccount} from './validators'
 import {collectAnnotationCall, collectAnnotationEvent, finalizeAnnotations, finalizeRegistrars, refreshPrime, seedGenesisVesting} from './annotations'
 import {collectMultisigCall, collectMultisigEvent, finalizeMultisig, refreshMultisigs} from './multisig'
 import {collectBountyCall, collectBountyEvent, finalizeBounties} from './bounties'
@@ -132,8 +132,10 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         author: miner,
         difficulty,
         reward: 0n,
+        validatorPotReward: 0n,
         minerFees: 0n,
         treasuryFees: 0n,
+        validatorPotFees: 0n,
         issuanceTotal: balances.issuanceTotal,
         issuanceInactive: balances.issuanceInactive,
         treasuryPot: balances.treasuryPot,
@@ -169,11 +171,12 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         if (call.name.startsWith('Identity.') || call.name.startsWith('Proxy.')) collectAnnotationCall(batch, call.name, call.args, origin, h.height, h)
         else if (call.name.startsWith('ChildBounties.')) collectBountyCall(batch, call.name, call.args, h.height)
     }
-    const treasury = treasuryAccount(h)
-    for (const ev of b.events) mapEvent(batch, block, timestamp, ev, author)
+    const validatorPot = validatorPotAccount(h)
+    const recipients = {author, treasury: treasuryAccount(h), validatorPot}
+    for (const ev of b.events) mapEvent(batch, block, timestamp, ev, author, validatorPot)
     const deposits = depositsByExtrinsic(b.events)
     if (era === 'frontier') await mapFrontierEvm(batch, b, block, timestamp)
-    else await mapReviveEvm(batch, b, block, timestamp, {author, treasury, deposits})
+    else await mapReviveEvm(batch, b, block, timestamp, {...recipients, deposits})
     const evmExtrinsics = new Set<string>()
     let evmGasUsed = 0n
     for (let i = evmBefore; i < batch.evmTxs.length; i++) {
@@ -194,20 +197,23 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         if (!x.dispatchClass) throw new Error(`extrinsic ${x.id} has no dispatchInfo event`)
         const tip = x.tip ?? 0n
         if (x.fee != null && x.fee > 0n) {
-            const shares = feeShares(x.id, tip, deposits.get(ext.index) ?? [], author, treasury)
+            const shares = feeShares(x.id, tip, deposits.get(ext.index) ?? [], recipients)
             x.minerFee += shares.miner
             x.treasuryFee += shares.treasury
+            x.validatorPotFee += shares.validatorPot
         }
         const payer = batch.feePayers.get(x.id)
         if (payer != null) {
             const d = accountDay(batch, timestamp, payer)
             d.feeTreasury += x.treasuryFee
+            d.feeValidatorPot += x.validatorPotFee
             d.feeMiner += x.minerFee
             d.tip += tip
         }
-        const total = x.minerFee + x.treasuryFee + tip
+        const total = x.minerFee + x.treasuryFee + x.validatorPotFee + tip
         block.minerFees += x.minerFee + tip
         block.treasuryFees += x.treasuryFee
+        block.validatorPotFees += x.validatorPotFee
         fees += total
         feeTreasury += x.treasuryFee
         feeMiner += x.minerFee
@@ -233,6 +239,7 @@ async function mapBlock(batch: BatchData, b: BlockData<Fields>, rawExtrinsics: s
         evmTxs: evmAdded,
         fees,
         feeTreasury,
+        feeValidatorPot: block.validatorPotFees,
         feeMiner,
         tip: tipTotal,
         evmFees,
@@ -346,6 +353,7 @@ function mapExtrinsic(batch: BatchData, block: Block, ext: ExtrinsicData<Fields>
         tip: ext.tip,
         minerFee: 0n,
         treasuryFee: 0n,
+        validatorPotFee: 0n,
         transferCount: 0,
         transferVolume: 0n,
     })
@@ -415,7 +423,7 @@ function mapCalls(batch: BatchData, block: Block, calls: CallData<Fields>[], eve
     for (const [extrinsic, tree] of trees) extrinsic.leafCalls = leafCalls(tree)
 }
 
-function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields>, author: string | undefined): void {
+function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields>, author: string | undefined, validatorPot: string | null): void {
     const [pallet, method] = splitName(ev.name)
     const extrinsic = ev.extrinsic != null ? batch.extrinsicById.get(ev.extrinsic.id) : undefined
     const call = ev.call != null ? batch.callById.get(ev.call.id) : undefined
@@ -434,7 +442,7 @@ function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields
         })
     )
     if (events.system.newAccount.v100.is(ev)) batch.touch(events.system.newAccount.v100.decode(ev).account, block.height)
-    if (events.balances.transfer.v100.is(ev)) {
+    if (events.balances.transfer.v100.is(ev) && !isRewardPayment(ev, validatorPot)) {
         const t = events.balances.transfer.v100.decode(ev)
         batch.transfers.push(
             new Transfer({
@@ -469,10 +477,11 @@ function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields
             accountDay(batch, at, ev.args[key])
         }
     }
-    if (events.balances.deposit.v100.is(ev)) {
+    if (ev.phase === 'Finalization' && events.balances.deposit.v100.is(ev)) {
         const d = events.balances.deposit.v100.decode(ev)
         // the reward is minted on finalization, after every extrinsic has run
-        if (d.who === author && ev.phase === 'Finalization') block.reward += d.amount
+        if (d.who === author) block.reward += d.amount
+        else if (d.who === validatorPot) block.validatorPotReward += d.amount
     }
     if ((ev.name === 'System.ExtrinsicSuccess' || ev.name === 'System.ExtrinsicFailed') && extrinsic) {
         const info = ev.args.dispatchInfo
@@ -489,7 +498,6 @@ function mapEvent(batch: BatchData, block: Block, at: Date, ev: EventData<Fields
     }
     const name = ev.name ?? ''
     collectGovEvent(batch, ev.id, ev.index, name, ev.args, block.height, ev.block, ev.call ? originOf(ev.call) : undefined, ev.call?.args, ev.extrinsic?.id)
-    collectValidatorEvent(batch, ev.id, name, ev.phase, ev.args, block.height, at, ev.block)
     collectAnnotationEvent(batch, ev.id, name, ev.args, block.height, at, ev)
     collectUsernameEvent(batch, name, ev.args, block.height, at, ev.block)
     collectMultisigEvent(batch, ev.id, name, ev.args, block.height, at, extrinsic != null ? {id: extrinsic.id, indexInBlock: extrinsic.indexInBlock} : undefined, ev.call)
@@ -790,6 +798,7 @@ async function persist(ctx: Ctx, batch: BatchData): Promise<void> {
     await ctx.store.insert(batch.validatorOffences)
     await ctx.store.upsert([...batch.validatorSteps.values()])
     await ctx.store.upsert([...batch.sessions.values()])
+    await ctx.store.insert(batch.validatorPayouts)
     await ctx.store.upsert(batch.days)
     await ctx.store.upsert(batch.hours)
     await ctx.store.upsert(batch.minerDays)
@@ -875,6 +884,7 @@ async function refreshChainInfo(ctx: Ctx, h: BlockHeader<Fields>, finalizedHeigh
             voteLockingPeriod: voteLocking.get(h),
             submissionDeposit: submission.get(h),
             treasuryAccount: treasuryAccount(h),
+            ...await stakingInfo(h),
             head: parseInt(head.number, 16),
             finalizedHead: Math.min(finalizedHeight, h.height),
         })

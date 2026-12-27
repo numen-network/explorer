@@ -502,6 +502,38 @@ export interface ChartDef {
     granularityLabels?: Record<ChartGranularity, string>
 }
 
+/** Apply the indexed reward rules before selecting a chart view or exporting it. */
+export function rewardChart(def: ChartDef, burnUntil: number | null): ChartDef {
+    if (burnUntil == null) return def
+    if (def.slug === 'block-rewards') {
+        return {
+            ...def,
+            about: 'New coins issued to miners and the validator pot, excluding transaction fees and tips.',
+            valueLabel: 'Total issued',
+            parts: [
+                {key: 'miner', label: 'Miner', color: WARN, pick: d => BigInt(d.rewards)},
+                {key: 'validatorPot', label: 'Validator pot', color: GREEN, pick: d => BigInt(d.validatorPotRewards)},
+            ],
+        }
+    }
+    if (def.slug !== 'fee-split') return def
+    return {
+        ...def,
+        about: 'Fees by recipient or transaction source. Tips include EVM priority fees and are counted separately from the miner’s fee share.',
+        views: def.views?.map(view => view.key !== 'recipient' ? view : {
+            ...view,
+            partsTip: 'Miner + Treasury + Validator pot + Tips',
+            indicatorTip: 'Total fees include the miner, treasury and validator pot shares plus tips.',
+            parts: [
+                {key: 'miner', label: 'Miner', color: WARN, pick: d => BigInt(d.feeMiner)},
+                {key: 'treasury', label: 'Treasury', color: ACCENT, pick: d => BigInt(d.feeTreasury)},
+                {key: 'validatorPot', label: 'Validator pot', color: GREEN, pick: d => BigInt(d.feeValidatorPot)},
+                {key: 'tips', label: 'Tips', color: SUPPORT, pick: d => BigInt(d.tip)},
+            ],
+        }),
+    }
+}
+
 export function chartView(def: ChartDef, raw?: string | string[], ctx?: ChartContext): {def: ChartDef; view: ChartView | null} {
     if (!def.views?.length) return {def, view: null}
     const key = typeof raw === 'string' ? raw : ''
@@ -567,6 +599,8 @@ const weightedAvg = (
 })
 
 // an amount is its planck over the planck in one coin
+const issuedRewards = (d: DailyRow) => BigInt(d.rewards) + BigInt(d.validatorPotRewards)
+
 const amount = (pick: (d: DailyRow) => bigint | string): Reading => ({
     kpiUnit: 'amount',
     values: ({days, decimals}) => days.map(d => [BigInt(pick(d)), 10n ** BigInt(decimals)]),
@@ -725,7 +759,7 @@ export const CHARTS: ChartDef[] = [
         kind: 'bar',
         unit: 'Rewards',
         kpiMode: 'flow',
-        ...amount(d => d.rewards),
+        ...amount(issuedRewards),
     },
     {
         slug: 'miner-income',
@@ -1054,7 +1088,7 @@ export const CHARTS: ChartDef[] = [
         signed: true,
         valueLabel: 'Net Increase',
         valueTip: 'Change in total issuance from the previous close.',
-        overlay: {key: 'rewards', label: 'Block Production Rewards', color: ACCENT, pick: d => BigInt(d.rewards)},
+        overlay: {key: 'rewards', label: 'Block Production Rewards', color: ACCENT, pick: issuedRewards},
         ...amountDiff(d => BigInt(d.issuanceTotal)),
     },
     {

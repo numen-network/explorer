@@ -16,8 +16,13 @@ const newExtrinsicId = () => `0000000000-00000-${String(++lastId).padStart(6, '0
 
 // fields the pages can't render from a plain default
 const SHAPES = {
-    Block: {workHash: HEX},
-    Extrinsic: {id: newExtrinsicId},
+    Block: {workHash: HEX, validatorPotReward: '0', validatorPotFees: '0'},
+    Extrinsic: {id: newExtrinsicId, validatorPotFee: '0'},
+    Account: {feeValidatorPotPaid: '0'},
+    AccountDay: {feeValidatorPot: '0'},
+    DailyStat: {feeValidatorPot: '0', validatorPotRewards: '0'},
+    Validator: {rewards: '0'},
+    Session: {rewardsPaid: '0', rewardsToTreasury: '0'},
     MinedObject: {vertices: OCTAHEDRON_VERTICES},
     MeshTopology: {faces: OCTAHEDRON_FACES},
     Referendum: {timeline: []},

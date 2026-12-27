@@ -1,5 +1,6 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, OneToOne as OneToOne_, Index as Index_, JoinColumn as JoinColumn_, Relation as Relation_, BooleanColumn as BooleanColumn_, StringColumn as StringColumn_, BigIntColumn as BigIntColumn_, IntColumn as IntColumn_, JSONColumn as JSONColumn_, OneToMany as OneToMany_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, OneToOne as OneToOne_, Index as Index_, JoinColumn as JoinColumn_, Relation as Relation_, BooleanColumn as BooleanColumn_, StringColumn as StringColumn_, BigIntColumn as BigIntColumn_, IntColumn as IntColumn_, OneToMany as OneToMany_, JSONColumn as JSONColumn_} from "@subsquid/typeorm-store"
 import {Account} from "./account.model"
+import {ValidatorPayout} from "./validatorPayout.model"
 import {ValidatorOffence} from "./validatorOffence.model"
 
 @Entity_()
@@ -21,7 +22,7 @@ export class Validator {
     active!: boolean
 
     /**
-     * the ValidatorLocks status, Released once LockReleased drops the entry
+     * status of the current lock or bond, Released once the record is removed
      */
     @StringColumn_({nullable: false})
     status!: string
@@ -33,13 +34,40 @@ export class Validator {
     lockExpiry!: number | undefined | null
 
     /**
-     * the reason ValidatorKicked carried, whole, until the next lock
+     * amount in escrow, zero for a seat without stake and null without a bond record
+     */
+    @BigIntColumn_({nullable: true})
+    bondedAmount!: bigint | undefined | null
+
+    /**
+     * scheduled refund height from the bond record
+     */
+    @IntColumn_({nullable: true})
+    unlockBlock!: number | undefined | null
+
+    /**
+     * consecutive offline sessions reported by the validator pallet under escrow staking
+     */
+    @IntColumn_({nullable: true})
+    offlineSessionCount!: number | undefined | null
+
+    /**
+     * session rewards paid to this account since genesis
+     */
+    @BigIntColumn_({nullable: false})
+    rewards!: bigint
+
+    @OneToMany_(() => ValidatorPayout, e => e.validator)
+    payouts!: Relation_<ValidatorPayout[]>
+
+    /**
+     * the full ValidatorKicked reason until the validator rejoins
      */
     @JSONColumn_({nullable: true})
     kicked!: unknown | undefined | null
 
     /**
-     * the RejoinCooldown deadline the kick set, until the next lock
+     * the block at which the validator can rejoin, from RejoinCooldown
      */
     @IntColumn_({nullable: true})
     rejoinCooldown!: number | undefined | null

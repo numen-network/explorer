@@ -1,13 +1,14 @@
 import {chainDbHead, chainProps} from '@/lib/chain'
-import {chartBySlug, chartCsv, chartFetchBounds, chartGranularity, chartView, chartWindow, countBucketMiners, groupLockDays, groupPalletDays, shiftDay, type ChartContext} from '@/lib/charts'
+import {chartBySlug, chartCsv, chartFetchBounds, chartGranularity, chartView, chartWindow, countBucketMiners, groupLockDays, groupPalletDays, rewardChart, shiftDay, type ChartContext} from '@/lib/charts'
 import {chartActiveAccountPeriods, chartCsvDays, chartLockDays, chartMinerDays, chartPalletDays, genesisIssuance} from '@/lib/gql'
 
 export async function GET(request: Request, context: {params: Promise<{slug: string}>}) {
     const {slug} = await context.params
-    const rawDef = chartBySlug(slug)
-    if (!rawDef) return new Response('not found', {status: 404})
-    const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
+    const definition = chartBySlug(slug)
+    if (!definition) return new Response('not found', {status: 404})
     const sp = Object.fromEntries(new URL(request.url).searchParams)
+    const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
+    const rawDef = rewardChart(definition, chain.burnUntil)
     const {def: baseDef, view} = chartView(rawDef, sp.by)
     const byParam = view && view.key !== rawDef.views?.[0].key ? view.key : ''
     const win = chartWindow(sp, head)

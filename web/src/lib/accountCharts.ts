@@ -73,7 +73,7 @@ export function accountChartView(chart: AccountChart, days: Day[], decimals: num
     }
     const labels = days.map(d => d.day)
     const transferable = (r: AccountDayRow) => BigInt(r.transferable)
-    const fee = (d: Day, key: 'feeTreasury' | 'feeMiner' | 'tip') => BigInt(d.own?.[key] ?? 0)
+    const fee = (d: Day, key: 'feeTreasury' | 'feeValidatorPot' | 'feeMiner' | 'tip') => BigInt(d.own?.[key] ?? 0)
     switch (chart) {
         case 'balance':
             return {
@@ -98,9 +98,12 @@ export function accountChartView(chart: AccountChart, days: Day[], decimals: num
         case 'fees':
             return {
                 labels,
-                total: {name: 'Fees', tips: days.map(d => fmtApprox(fee(d, 'feeTreasury') + fee(d, 'feeMiner') + fee(d, 'tip'), decimals, symbol))},
+                total: {name: 'Fees', tips: days.map(d => fmtApprox(fee(d, 'feeTreasury') + fee(d, 'feeValidatorPot') + fee(d, 'feeMiner') + fee(d, 'tip'), decimals, symbol))},
                 series: [
                     {name: 'To treasury', type: 'bar', color: ACCENT, stack: 'fee', ...amounts(d => fee(d, 'feeTreasury'))},
+                    ...(days.some(d => fee(d, 'feeValidatorPot') > 0n) ? [
+                        {name: 'To validator pot', type: 'bar' as const, color: GREEN, stack: 'fee', ...amounts(d => fee(d, 'feeValidatorPot'))},
+                    ] : []),
                     {name: 'To miner', type: 'bar', color: ACCENT_SOFT, stack: 'fee', ...amounts(d => fee(d, 'feeMiner'))},
                     {name: 'Tip', type: 'bar', color: GRAY, stack: 'fee', ...amounts(d => fee(d, 'tip'))},
                 ],

@@ -1,5 +1,6 @@
-import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, IntColumn as IntColumn_, Index as Index_, ManyToOne as ManyToOne_, Relation as Relation_, DateTimeColumn as DateTimeColumn_, StringColumn as StringColumn_} from "@subsquid/typeorm-store"
+import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, IntColumn as IntColumn_, Index as Index_, ManyToOne as ManyToOne_, Relation as Relation_, DateTimeColumn as DateTimeColumn_, StringColumn as StringColumn_, BigIntColumn as BigIntColumn_, OneToMany as OneToMany_} from "@subsquid/typeorm-store"
 import {Event} from "./event.model"
+import {ValidatorPayout} from "./validatorPayout.model"
 
 /**
  * one row per session from genesis on, a boundary block's events before its NewSession count toward the session it closes
@@ -74,4 +75,19 @@ export class Session {
      */
     @IntColumn_({nullable: false})
     kicked!: number
+
+    /**
+     * reward pot payments to validators for this session
+     */
+    @BigIntColumn_({nullable: false})
+    rewardsPaid!: bigint
+
+    /**
+     * unallocated rewards sent to the treasury for this session
+     */
+    @BigIntColumn_({nullable: false})
+    rewardsToTreasury!: bigint
+
+    @OneToMany_(() => ValidatorPayout, e => e.session)
+    payouts!: Relation_<ValidatorPayout[]>
 }

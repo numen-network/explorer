@@ -5,7 +5,7 @@ import {toJSON} from '@subsquid/util-internal-json'
 import {RLP} from 'micro-eth-signer/core/rlp.js'
 import {BatchData} from './batch'
 import {recordLog} from './evmLogs'
-import {Deposit, gasRoundUp} from './fees'
+import {Deposit, FeeRecipients, gasRoundUp} from './fees'
 import {Block, EvmTransaction, Extrinsic} from './model'
 import {Fields, originOf} from './processor'
 import {calls, constants, events, storage} from './types'
@@ -31,9 +31,7 @@ interface EthTx {
     input: Uint8Array
 }
 
-export interface FeeSplit {
-    author: string | undefined
-    treasury: string
+export interface FeeSplit extends FeeRecipients {
     deposits: Map<number, Deposit[]>
 }
 
@@ -120,7 +118,7 @@ function mapTransaction(batch: BatchData, b: BlockData<Fields>, ext: ExtrinsicDa
     if (to != null && contractAddress != null) throw new Error(`call in extrinsic ${ext.id} reports its sender instantiating ${contractAddress}`)
     if (to == null && revert == null && contractAddress == null) throw new Error(`creation in extrinsic ${ext.id} went through without Instantiated`)
     const extrinsic = batch.extrinsicById.get(ext.id)!
-    settleGasRoundUp(extrinsic, gasRoundUp(fees.deposits.get(ext.index) ?? [], payer, fees.author, fees.treasury), receipt.effectiveGasPrice)
+    settleGasRoundUp(extrinsic, gasRoundUp(fees.deposits.get(ext.index) ?? [], payer, fees), receipt.effectiveGasPrice)
     // canonical home of the tx payload is EvmTransaction, keep the call row lean
     batch.callById.get(ext.call!.id)!.args = null
     batch.act(payer, h.height, at)
@@ -193,12 +191,13 @@ function createdBy(own: EventData<Fields>[], from: string): string | undefined {
 }
 
 // what the rounding burns is part of what the transaction cost, short of one gas
-function settleGasRoundUp(extrinsic: Extrinsic, round: {miner: bigint; treasury: bigint}, gasPrice: bigint): void {
-    const burnt = round.miner + round.treasury
+function settleGasRoundUp(extrinsic: Extrinsic, round: ReturnType<typeof gasRoundUp>, gasPrice: bigint): void {
+    const burnt = round.miner + round.treasury + round.validatorPot
     if (burnt === 0n) return
     if (burnt >= gasPrice) throw new Error(`extrinsic ${extrinsic.id} burns ${burnt} rounding its gas up, a whole gas or more at ${gasPrice}`)
     if (extrinsic.fee == null) throw new Error(`extrinsic ${extrinsic.id} rounds its gas up but paid no fee`)
     extrinsic.fee += burnt
     extrinsic.minerFee += round.miner
     extrinsic.treasuryFee += round.treasury
+    extrinsic.validatorPotFee += round.validatorPot
 }

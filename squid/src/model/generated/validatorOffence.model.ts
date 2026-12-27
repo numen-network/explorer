@@ -3,7 +3,7 @@ import {Validator} from "./validator.model"
 import {Event} from "./event.model"
 
 /**
- * one row per validator an ImOnline.SomeOffline names and one per Validator.EquivocationReported
+ * one row per validator named in an offline, equivocation or state proof fraud report
  */
 @Entity_()
 export class ValidatorOffence {
@@ -22,7 +22,7 @@ export class ValidatorOffence {
     validator!: Relation_<Validator>
 
     /**
-     * Offline or Equivocation
+     * Offline, Equivocation or StateProofFraud
      */
     @StringColumn_({nullable: false})
     kind!: string

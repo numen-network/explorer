@@ -1,15 +1,18 @@
 import Approx from '@/components/Approx'
 import Pager from '@/components/Pager'
 import StatTile from '@/components/StatTile'
-import {LockExpiry, RejoinAfter, ValidatorStatus} from '@/components/ValidatorStatus'
+import ValidatorTableFrame from '@/components/ValidatorTableFrame'
+import {BlockLink} from '@/components/links'
+import {LockExpiry, OfflineScore, RejoinAfter, ValidatorStatus} from '@/components/ValidatorStatus'
 import {Card} from '@/components/ui/card'
 import {chainDbHead, windowStart, type ChainProps} from '@/lib/chain'
 import {fmtInt} from '@/lib/format'
-import {validatorOffenceCounts, validatorOffences, type ValidatorRow} from '@/lib/gql'
+import {validatorOffenceCounts, validatorOffences, validatorPayouts, type ValidatorRow} from '@/lib/gql'
 import {OFFENCE_DAYS, OFFENCE_LABEL} from '@/lib/offences'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
 import {validatorRules} from '@/lib/validatorRules'
+import ValidatorRewardsTable from './ValidatorRewardsTable'
 import {ValidatorOffencesTable} from './ValidatorOffencesTable'
 import {tabHref, type TabCtx} from './shared'
 
@@ -26,12 +29,47 @@ export default async function Validator({hex, addr, sp}: TabCtx) {
     )
 }
 
+/** Session payouts with links to the paying block and event. */
+export async function ValidatorRewards({hex, addr, sp, chain, total}: TabCtx & {total: number}) {
+    const pg = paging(sp)
+    const page = await validatorPayouts(hex, pg.size, pg.offset)
+    return (
+        <>
+            <ValidatorTableFrame>
+                <ValidatorRewardsTable rows={page.validatorPayouts} chain={chain} />
+            </ValidatorTableFrame>
+            <Pager paging={pg} total={total} href={tabHref(addr, 'validator-rewards')} />
+        </>
+    )
+}
+
 // the tile the whole Validator group shares, above its tab strip
 export async function ValidatorHead({hex, chain, v}: {hex: string; chain: ChainProps; v: ValidatorRow}) {
-    await loadRuntimes()
     const head = await chainDbHead()
+    await loadRuntimes(head.specVersion)
+    const rules = validatorRules(head, chain)
+    if (rules.bonded) {
+        const amount = (value: string | null) => value == null ? '—' : <Approx planck={value} decimals={chain.decimals} symbol={chain.symbol} breakable />
+        return (
+            <StatTile
+                label="Status"
+                value={<ValidatorStatus v={v} />}
+                beside={[
+                    {label: 'Bonded', value: amount(v.bondedAmount)},
+                    {label: 'Rewards', value: amount(v.rewards), tip: 'Session rewards paid since genesis.'},
+                    {label: 'Offline score', value: <OfflineScore v={v} threshold={rules.offlineThreshold} />},
+                    ...(v.unlockBlock == null ? [] : [{label: 'Unlock block', value: <BlockLink height={v.unlockBlock} />}]),
+                    ...(v.rejoinCooldown != null && v.rejoinCooldown > head.height ? [{label: 'Rejoin after', value: <RejoinAfter v={v} head={head.height} />}] : []),
+                ]}
+                pairs={v.unlockBlock == null && (v.rejoinCooldown ?? 0) <= head.height}
+                grid={v.unlockBlock != null || (v.rejoinCooldown ?? 0) > head.height}
+                chips={v.lastActiveSession == null ? [] : [{text: `#${fmtInt(v.lastActiveSession)}`, note: 'last active session', tone: 'idle'}]}
+                className="mt-4"
+            />
+        )
+    }
     const counts = await validatorOffenceCounts(hex, windowStart(head, OFFENCE_DAYS))
-    return <ValidatorTile v={v} offline={counts.offline.totalCount} equivocations={counts.equivocations.totalCount} chain={chain} head={head.height} renewEvery={validatorRules(head, chain).renewEvery} className="mt-4" />
+    return <ValidatorTile v={v} offline={counts.offline.totalCount} equivocations={counts.equivocations.totalCount} chain={chain} head={head.height} renewEvery={rules.renewEvery} className="mt-4" />
 }
 
 export function ValidatorTile({v, offline, equivocations, chain, head, renewEvery, className}: {v: ValidatorRow; offline: number; equivocations: number; chain: ChainProps; head: number; renewEvery: string; className?: string}) {

@@ -54,7 +54,7 @@ export const loadCounterparty = createLoader(counterpartyFilter)
 export const VALIDATOR_STATES = ['Active', 'Pending', 'ExitRequested', 'Kicked', 'Released'] as const
 export type ValidatorState = (typeof VALIDATOR_STATES)[number]
 
-export const VALIDATOR_SORTS = ['locked'] as const
+export const VALIDATOR_SORTS = ['locked', 'bonded'] as const
 export type ValidatorSortBy = (typeof VALIDATOR_SORTS)[number]
 export interface ValidatorSort {
     by: ValidatorSortBy

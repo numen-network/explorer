@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import {fmtInt} from '@/lib/format'
-import {chainInfo, HEAD} from '../../../../../mock/fixtures.js'
+import {chainInfo, HEAD, numn} from '../../../../../mock/fixtures.js'
 import {GENESIS, mined, signedCall, timestampSet, topology, transfer} from '../../../../../mock/fixtures/blocks.js'
 import {all, cardsFit, drawnCanvases, drawnFaces, expectDotsBetweenFacts, expectInContentBox, expectNoHangingDots, expectShortHashes, expectTimesFit, expectWholeWords} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
@@ -213,5 +213,16 @@ export const WeightAndSize: StoryObj = {
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('Total weight consumed in this block')
         await userEvent.hover(within(size).getByText(`${ALL_CLASSES.block.size} bytes`))
         await expect(await screen.findByRole('tooltip')).toHaveTextContent('Bytes contained in this block')
+    }),
+}
+
+export const SplitReward: StoryObj = {
+    ...detail({...QUIET, block: {...QUIET.block, specVersion: 10400, reward: numn(20), validatorPotReward: numn(10), minerFees: numn(0.027), treasuryFees: '0', validatorPotFees: numn(0.1)}}),
+    play: all(cardsFit, async ({canvas}) => {
+        const reward = canvas.getByText('Block reward').nextElementSibling!
+        expect(reward).toHaveTextContent('30 NUMN')
+        expect(reward).toHaveTextContent('10 NUMN to validator pot')
+        expect(canvas.getByText('Fees & tips').nextElementSibling).toHaveTextContent('0.127 NUMN')
+        expect(canvas.queryByText('Fees to treasury')).toBeNull()
     }),
 }

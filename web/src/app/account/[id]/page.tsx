@@ -31,7 +31,7 @@ import Timeline from '@/components/account/Timeline'
 import TokenTransfers from '@/components/account/TokenTransfers'
 import Transfers from '@/components/account/Transfers'
 import Treasury from '@/components/account/Treasury'
-import Validator, {ValidatorHead} from '@/components/account/Validator'
+import Validator, {ValidatorHead, ValidatorRewards} from '@/components/account/Validator'
 import ValidatorTimeline from '@/components/account/ValidatorTimeline'
 import Vesting from '@/components/account/Vesting'
 import {controlRefIds, controlRoles, lockRows, multisigRole, schedules, tabHref, type Role, type TabCtx} from '@/components/account/shared'
@@ -85,9 +85,9 @@ function NotActivated({hex, addr, symbol}: {hex: string; addr: string; symbol: s
 }
 
 async function AccountPage(props: PageProps<'/account/[id]'>) {
-    await loadRuntimes()
     const {id: raw} = await props.params
     const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
+    await loadRuntimes(head.specVersion)
     const revive = runsRevive(head.specVersion)
     const hex = accountHex(raw)
     if (!hex) notFound()
@@ -221,6 +221,8 @@ async function AccountPage(props: PageProps<'/account/[id]'>) {
     // an exemption alone leaves no Validator row, so the steps answer for themselves
     if (s.nValidatorSteps.totalCount > 0)
         panels.push({slug: 'validator-timeline', label: 'Timeline', group: 'Validator', count: s.nValidatorSteps.totalCount, body: () => <ValidatorTimeline {...ctx} />})
+    if (validator && chain.burnUntil != null)
+        panels.push({slug: 'validator-rewards', label: 'Rewards', group: 'Validator', count: s.nValidatorPayouts.totalCount, body: () => <ValidatorRewards {...ctx} total={s.nValidatorPayouts.totalCount} />})
     if (validator) panels.push({slug: 'validator', label: 'Offences', group: 'Validator', count: s.nOffences.totalCount, body: () => <Validator {...ctx} />})
     if (minedBlocks > 0) panels.push({slug: 'mining', label: 'Mining', count: minedBlocks, body: () => <Mining {...ctx} days={s.minerDays} total={minedBlocks} rewards={BigInt(a.minedRewards)} fees={BigInt(a.minedFees)} />})
     if (s.nProxyOut.totalCount + s.nProxyIn.totalCount > 0)

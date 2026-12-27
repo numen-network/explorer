@@ -36,7 +36,7 @@ export interface BlockContractTotals {
     fees: bigint
 }
 
-const extrinsicFee = (x: Extrinsic): bigint => x.minerFee + x.treasuryFee + (x.tip ?? 0n)
+const extrinsicFee = (x: Extrinsic): bigint => x.minerFee + x.treasuryFee + x.validatorPotFee + (x.tip ?? 0n)
 
 export function calldataSelector(raw: unknown): string | null {
     if (typeof raw !== 'string' || !raw.startsWith('0x') || raw.length < 10) return null
@@ -50,7 +50,7 @@ function soleCallInExtrinsic(extrinsic: Extrinsic, addressLen: number): boolean 
 }
 
 // runs after mapBlock settles extrinsic fees so both EVM txs and standalone
-// Revive.call extrinsics carry their final minerFee, treasuryFee and tip
+// Revive.call extrinsics carry their final fee shares and tip
 export async function collectBlockContracts(
     batch: BatchData,
     b: BlockData<Fields>,

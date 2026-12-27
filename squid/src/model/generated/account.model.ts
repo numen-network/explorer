@@ -208,6 +208,9 @@ export class Account {
     feeTreasuryPaid!: bigint
 
     @BigIntColumn_({nullable: false})
+    feeValidatorPotPaid!: bigint
+
+    @BigIntColumn_({nullable: false})
     feeMinerPaid!: bigint
 
     @BigIntColumn_({nullable: false})

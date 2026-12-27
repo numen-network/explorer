@@ -13,10 +13,14 @@ type Block @entity @index(fields: ["author", "height"]) {
   difficulty: BigInt!
   "minted for the miner on finalization"
   reward: BigInt!
+  "minted for the validator pot on finalization"
+  validatorPotReward: BigInt!
   "fee share and tips the miner collected from the extrinsics in this block"
   minerFees: BigInt!
   "fee share those same extrinsics paid to the treasury"
   treasuryFees: BigInt!
+  "transaction fees deposited into the validator pot"
+  validatorPotFees: BigInt!
   issuanceTotal: BigInt!
   issuanceInactive: BigInt!
   treasuryPot: BigInt!
@@ -68,6 +72,12 @@ type ChainInfo @entity {
   submissionDeposit: BigInt!
   "sovereign account built from the Treasury pallet id"
   treasuryAccount: String!
+  "validator accounts and reward rules at the indexed head, absent before escrow staking"
+  validatorPotAccount: String
+  validatorBondEscrow: String
+  totalBondedEscrow: BigInt
+  "first block with the full validator reward, zero if no burn applies"
+  burnUntil: Int
   "chain head the indexer last saw, not the indexed head"
   head: Int!
   finalizedHead: Int!
@@ -151,6 +161,7 @@ type Account @entity {
   "fees this account paid since genesis, split the way the chain deposited them"
   feesPaid: BigInt! @index
   feeTreasuryPaid: BigInt!
+  feeValidatorPotPaid: BigInt!
   feeMinerPaid: BigInt!
   tipPaid: BigInt!
   "blocks it sealed"
@@ -215,6 +226,8 @@ type Extrinsic @entity @index(fields: ["signer", "id"]) @index(fields: ["blockHe
   minerFee: BigInt!
   "part of the fee that funded the treasury"
   treasuryFee: BigInt!
+  "part of the fee that funded the validator pot"
+  validatorPotFee: BigInt!
 }
 
 "one node of an extrinsic call tree, the root included"
@@ -1415,13 +1428,22 @@ type Validator @entity {
   id: ID!
   account: Account! @unique
   active: Boolean! @index
-  "the ValidatorLocks status, Released once LockReleased drops the entry"
+  "status of the current lock or bond, Released once the record is removed"
   status: String!
   lockedAmount: BigInt!
   lockExpiry: Int
-  "the reason ValidatorKicked carried, whole, until the next lock"
+  "amount in escrow, zero for a seat without stake and null without a bond record"
+  bondedAmount: BigInt
+  "scheduled refund height from the bond record"
+  unlockBlock: Int
+  "consecutive offline sessions reported by the validator pallet under escrow staking"
+  offlineSessionCount: Int
+  "session rewards paid to this account since genesis"
+  rewards: BigInt!
+  payouts: [ValidatorPayout!]! @derivedFrom(field: "validator")
+  "the full ValidatorKicked reason until the validator rejoins"
   kicked: JSON
-  "the RejoinCooldown deadline the kick set, until the next lock"
+  "the block at which the validator can rejoin, from RejoinCooldown"
   rejoinCooldown: Int
   firstSeenBlock: Int!
   "the last session it was active in, null if it never was"
@@ -1429,12 +1451,12 @@ type Validator @entity {
   offences: [ValidatorOffence!]! @derivedFrom(field: "validator")
 }
 
-"one row per validator an ImOnline.SomeOffline names and one per Validator.EquivocationReported"
+"one row per validator named in an offline, equivocation or state proof fraud report"
 type ValidatorOffence @entity {
   "the event id, with the validator after it on an Offline row"
   id: ID!
   validator: Validator! @index
-  "Offline or Equivocation"
+  "Offline, Equivocation or StateProofFraud"
   kind: String!
   event: Event!
   block: Int!
@@ -1464,6 +1486,20 @@ type Session @entity {
   equivocations: Int!
   "Validator.ValidatorKicked events raised in it"
   kicked: Int!
+  "reward pot payments to validators for this session"
+  rewardsPaid: BigInt!
+  "unallocated rewards sent to the treasury for this session"
+  rewardsToTreasury: BigInt!
+  payouts: [ValidatorPayout!]! @derivedFrom(field: "session")
+}
+
+"a payment from the validator pot at the end of a session"
+type ValidatorPayout @entity {
+  id: ID!
+  session: Session! @index
+  validator: Validator! @index
+  event: Event! @unique
+  amount: BigInt!
 }
 
 "one row per Validator event naming an account, with each run of auto-renewals in a row folded into one, plus one per validator genesis wrote"
@@ -1479,6 +1515,8 @@ type ValidatorStep @entity {
   renewals: Int!
   "the ValidatorLocks entry genesis wrote, whole, on a genesis step only"
   genesisLock: JSON
+  "the ValidatorBonds entry at genesis on a chain starting with escrow staking"
+  genesisBond: JSON
   "whether genesis put the account in StakeExemptAccounts, on a genesis step only"
   genesisExempt: Boolean
 }
@@ -1532,10 +1570,13 @@ type DailyStat @entity {
   minersActive: Int!
   "minted for the miners of that day's blocks"
   rewards: BigInt!
+  "block rewards minted for the validator pot that day"
+  validatorPotRewards: BigInt!
   "fee share and tips the miners collected from that day's blocks"
   minerFees: BigInt!
   "part of that day's fees that funded the treasury"
   feeTreasury: BigInt!
+  feeValidatorPot: BigInt!
   "share of that day's fees the miners kept, tips left out"
   feeMiner: BigInt!
   "tips senders added that day, EVM priority fees included"
@@ -1666,6 +1707,7 @@ type AccountDay @entity @index(fields: ["account", "day"]) @index(fields: ["acti
   "fees this account paid, split the way the chain deposited them"
   fees: BigInt!
   feeTreasury: BigInt!
+  feeValidatorPot: BigInt!
   feeMiner: BigInt!
   tip: BigInt!
 }

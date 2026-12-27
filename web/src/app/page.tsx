@@ -167,8 +167,8 @@ function Bar({ratio}: {ratio: number}) {
 }
 
 async function Home({searchParams}: PageProps<'/'>) {
-    await loadRuntimes()
     const [sp, props, heads, head] = await Promise.all([searchParams, chainProps(), chainHeads(), chainDbHead()])
+    await loadRuntimes(head.specVersion)
     const cut = upcomingWindow(head.height, props.blockTime)
     const data = await homeData(windowStart(head, 1), windowStart(head, 30), head.timestamp, cut)
     const evmLabelData =
@@ -199,7 +199,7 @@ async function Home({searchParams}: PageProps<'/'>) {
         vertices: o.vertices,
         faces: o.topology.faces,
     }))
-    const halving = data.blocks[0] ? halvingAt(data.blocks[0].height, data.blocks[0].specVersion) : null
+    const halving = data.blocks[0] ? halvingAt(data.blocks[0].height, data.blocks[0].specVersion, props.burnUntil) : null
     const upcoming = data.blocks[0] ? deadlines(data, cut, blocksConstant(data.blocks[0].specVersion, 'Referenda.UndecidingTimeout')) : []
     const external = CONFIG.networks[props.evmChainId]?.external ?? []
 

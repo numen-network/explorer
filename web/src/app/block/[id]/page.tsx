@@ -22,7 +22,7 @@ import {FinalityBadge} from '@/components/blockStatus'
 import {Card} from '@/components/ui/card'
 import {EvmLabelsProvider} from '@/components/wellKnown'
 import {withEventViews, withExtrinsicErrors} from '@/lib/args'
-import {chainProps} from '@/lib/chain'
+import {chainProps, type ChainProps} from '@/lib/chain'
 import {datedOrGenesis} from '@/lib/config'
 import {parseDigest} from '@/lib/digest'
 import {isH256} from '@/lib/evm'
@@ -33,7 +33,7 @@ import {formatBlockMeta, pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
 import {parseInt32} from '@/lib/route'
 import {markArgs} from '@/lib/argMarks'
-import {blockMaxLength, blockMaxRefTime, loadRuntimes} from '@/lib/runtime'
+import {blockMaxLength, blockMaxRefTime, fundsValidatorPot, loadRuntimes} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import {DigestTable} from './tables'
 import {withHeads} from '@/components/withHeads'
@@ -52,8 +52,20 @@ export async function generateMetadata(props: PageProps<'/block/[id]'>) {
     return pageMeta(fallback)
 }
 
+function Allocation({miner, pot, chain}: {miner: string; pot: string; chain: ChainProps}) {
+    const amount = (value: string | bigint) => fmtBalance(value, chain.decimals, chain.symbol)
+    return (
+        <>
+            <div className="font-medium">{amount(BigInt(miner) + BigInt(pot))}</div>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                <span><span className="text-foreground">{amount(miner)}</span> to miner</span>
+                <span><span className="text-foreground">{amount(pot)}</span> to validator pot</span>
+            </div>
+        </>
+    )
+}
+
 async function BlockPage(props: PageProps<'/block/[id]'>) {
-    await loadRuntimes()
     const {id} = await props.params
     if (parseInt32(id) == null && !isH256(id)) notFound()
     const sp = await props.searchParams
@@ -62,6 +74,7 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
     const [chain, data] = await Promise.all([chainProps(), blockDetail(id, {limit: pg.size, offset: pg.offset}, tab)])
     const block = data.blocks[0]
     if (!block) notFound()
+    await loadRuntimes(block.specVersion)
     const eventRows = withEventViews(data.events)
     const [, tokenLabels] = await Promise.all([
         markArgs(eventRows.map(r => r.view)),
@@ -214,13 +227,26 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
                     <DetailRow label="Miner">
                         {block.author ? <AccountLink full addr={ss58Encode(block.author.id, chain.ss58)} acc={block.author} /> : '—'}
                     </DetailRow>
-                    <DetailRow label="Reward">
-                        <Tip text="minted reward plus the miner's cut of any fees and tips paid here">
-                            <span>{minerTake.length > 0 ? minerTake.map(v => fmtBalance(v, chain.decimals, chain.symbol)).join(' + ') : '—'}</span>
-                        </Tip>
-                    </DetailRow>
-                    {block.treasuryFees !== '0' && (
-                        <DetailRow label="Fees to treasury">{fmtBalance(block.treasuryFees, chain.decimals, chain.symbol)}</DetailRow>
+                    {fundsValidatorPot(block.specVersion) ? (
+                        <>
+                            <DetailRow label="Block reward" tip={`New ${chain.symbol} issued in this block.`}>
+                                <Allocation miner={block.reward} pot={block.validatorPotReward} chain={chain} />
+                            </DetailRow>
+                            <DetailRow label="Fees &amp; tips" tip="The miner’s share includes tips.">
+                                <Allocation miner={block.minerFees} pot={block.validatorPotFees} chain={chain} />
+                            </DetailRow>
+                        </>
+                    ) : (
+                        <>
+                            <DetailRow label="Reward">
+                                <Tip text="minted reward plus the miner's cut of any fees and tips paid here">
+                                    <span>{minerTake.length > 0 ? minerTake.map(v => fmtBalance(v, chain.decimals, chain.symbol)).join(' + ') : '—'}</span>
+                                </Tip>
+                            </DetailRow>
+                            {block.treasuryFees !== '0' && (
+                                <DetailRow label="Fees to treasury">{fmtBalance(block.treasuryFees, chain.decimals, chain.symbol)}</DetailRow>
+                            )}
+                        </>
                     )}
                     <DetailRow label="Difficulty">{fmtInt(block.difficulty)}</DetailRow>
                     <DetailRow label="Nonce">

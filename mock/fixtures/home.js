@@ -127,6 +127,8 @@ export function chainDays(head = HEAD) {
             referendaTotal: Math.min(12, Math.floor(d / 9)),
             minersActive: Math.max(1, Math.round((22 + 6 * swing(d, 6)) * Math.min(1, share * 4))),
             rewards: numn(REWARD * blocks),
+            validatorPotRewards: '0',
+            feeValidatorPot: '0',
             minerFees: String(feeMinerBig + tipBig),
             feeTreasury: String(feeTreasuryBig),
             feeMiner: String(feeMinerBig),

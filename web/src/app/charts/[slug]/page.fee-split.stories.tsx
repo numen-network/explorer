@@ -1,7 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, waitFor, within} from 'storybook/test'
 import {chartBySlug, chartCsv, chartView, shiftDay} from '@/lib/charts'
-import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
+import {chainInfo, GENESIS_HASH, HEAD, headUnder, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {cardsFit, categoriesIn, columnTexts, expectDotsBetweenFacts, expectFits, expectLegibleAxes, expectPagersFit, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
@@ -364,3 +364,27 @@ export const OneDayBySource = feeSplitStory(
     },
     {by: 'source'}
 )
+
+const acrossUpgrade = [
+    makeDay('2026-12-01', feeDay(numn(8), numn(2), '0', numn(10), '0')),
+    makeDay('2026-12-02', {...feeDay('0', numn(2), '0', numn(10), '0'), feeValidatorPot: numn(8), fees: numn(10)}),
+]
+
+export const FeeRecipientsAcrossUpgrade: StoryObj = {
+    ...pageStory(
+        {...headUnder(10400), chainInfos: [{...chainInfo, totalBondedEscrow: '0', burnUntil: 4_799_997}], ...dailyMock(acrossUpgrade)},
+        {params: {slug: 'fee-split'}, searchParams: {r: 'all'}}
+    ),
+    play: async context => {
+        const {canvas, canvasElement} = context
+        const card = (label: string) => canvas.getAllByText(label)[0].closest('[data-slot=card]')
+        expect(card('Validator pot')).toHaveTextContent('8 NUMN')
+        expect(card('Validator pot')).toHaveTextContent('40.00%')
+        expect(card('Treasury')).toHaveTextContent('8 NUMN')
+        expect(card('Miner')).toHaveTextContent('4 NUMN')
+        expect(canvas.getByText('Total fees').parentElement).toHaveTextContent('20 NUMN')
+        expect(canvas.getByText('Runtime 10400')).toBeVisible()
+        expectFits(canvasElement)
+        await cardsFit(context)
+    },
+}

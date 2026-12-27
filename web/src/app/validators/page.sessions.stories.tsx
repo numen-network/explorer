@@ -1,10 +1,10 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
-import {expect} from 'storybook/test'
+import {expect, screen} from 'storybook/test'
 import {all, cardsFit, columnTexts, expectPagersFit, progressIn} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import ValidatorsPage from './page'
-import {at, chainInfo, HEAD} from '../../../../mock/fixtures.js'
-import {INT_MAX, running, session, sessions} from './page.stories.helpers'
+import {at, chainInfo, HEAD, numn} from '../../../../mock/fixtures.js'
+import {INT_MAX, running, session, sessions, staking} from './page.stories.helpers'
 
 export default {title: 'Pages/Validators/Sessions', ...pageMeta(ValidatorsPage)}
 
@@ -153,4 +153,29 @@ export const CappedAt10k: StoryObj = {
         expect(canvasElement.querySelectorAll('tbody tr')).toHaveLength(20)
         expectPagersFit(canvasElement)
     },
+}
+
+export const SessionRewards: StoryObj = {
+    ...sessions([
+        running(),
+        session(16_665, {rewardsPaid: numn(451.2), rewardsToTreasury: numn(150.4)}),
+        session(16_664, {rewardsPaid: '0', rewardsToTreasury: numn(600)}),
+        session(16_663, {rewardsPaid: '0', rewardsToTreasury: '0'}),
+        session(14_999, {offline: 1}),
+    ], {}, staking),
+    play: all(cardsFit, async ({canvasElement, userEvent}) => {
+        expect(columnTexts(canvasElement, /^Rewards/)).toEqual(['—', '601.6 NUMN', '600 NUMN', '0 NUMN', '—'])
+        expect(columnTexts(canvasElement, /^Offline/).at(-1)).toBe('1')
+        expect(canvasElement.querySelector('thead th:last-child')?.textContent).toMatch(/^Rewards/)
+        expect(canvasElement.querySelector('td:last-child [role=progressbar]')).toBeNull()
+        const target = canvasElement.querySelector<HTMLElement>('tbody tr:nth-child(2) td:last-child [tabindex]')!
+        target.scrollIntoView({inline: 'end', block: 'center'})
+        await userEvent.hover(target)
+        const tip = await screen.findByRole('tooltip')
+        expect(tip).toHaveTextContent('451.2 NUMN')
+        expect(tip).toHaveTextContent('75.00%')
+        expect(tip).toHaveTextContent('150.4 NUMN')
+        expect(tip).toHaveTextContent('25.00%')
+        await userEvent.unhover(target)
+    }),
 }

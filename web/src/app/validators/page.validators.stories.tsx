@@ -1,11 +1,11 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
-import {acct, HEAD, identity} from '../../../../mock/fixtures.js'
+import {acct, HEAD, identity, numn, paged} from '../../../../mock/fixtures.js'
 import {all, cardsFit, columnTexts, expectAddressForm, expectFits, expectPagersFit, filterOptions} from '../../../.storybook/fit'
-import {lastPage, pageMeta} from '../../../.storybook/page'
+import {lastPage, pageMeta, pageStory} from '../../../.storybook/page'
 import {fmtInt} from '@/lib/format'
 import ValidatorsPage from './page'
-import {DAY, exempt, filteredValidators, genesis, INT_MAX, kicked, inactive, many, offences, released, U128_MAX, validator, validators} from './page.stories.helpers'
+import {DAY, exempt, filteredValidators, genesis, INT_MAX, kicked, inactive, many, offences, released, staking, U128_MAX, validator, validators} from './page.stories.helpers'
 
 export default {title: 'Pages/Validators/Validators', ...pageMeta(ValidatorsPage)}
 
@@ -227,4 +227,28 @@ export const FilteredSortedPager: StoryObj = {
         expect([q.get('status'), q.get('q'), q.get('sort'), q.get('order'), q.get('page')]).toEqual(['Active', 'nu', 'locked', 'desc', '2'])
         expectPagersFit(canvasElement)
     },
+}
+
+const seats = [
+    validator(1, {...exempt, bondedAmount: '0', offlineSessionCount: 0, rewards: '0'}),
+    validator(2, {...exempt, bondedAmount: numn(320_000), offlineSessionCount: 1, rewards: numn(451.2)}),
+    validator(3, {...inactive('ExitRequested', 4), bondedAmount: numn(200_000), unlockBlock: HEAD + 241_920}),
+    validator(4, released(8)),
+]
+
+export const BondedSeats: StoryObj = {
+    ...pageStory({
+        ...staking,
+        validators: ({where, ...args}: {where?: {bondedAmount_gt?: string}; limit: number}) =>
+            where?.bondedAmount_gt ? [seats[2]] : paged(seats)(args),
+        validatorsConnection: {totalCount: seats.length},
+    }),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, /^Bonded/)).toEqual(['0 NUMN', '320,000 NUMN', '200,000 NUMN', '—'])
+        expect(columnTexts(canvasElement, /^Offline score/)).toEqual(['0 / 6', '1 / 6', '—', '—'])
+        expect(columnTexts(canvasElement, /^Rewards/)[1]).toBe('451.2 NUMN')
+        expect(columnTexts(canvasElement, 'Unlock block')[2]).toContain('#1,241,920')
+        expect(canvasElement.textContent).toContain('520K NUMN')
+        expect(canvasElement.querySelector('th a[href*="sort=bonded"]')).not.toBeNull()
+    }),
 }

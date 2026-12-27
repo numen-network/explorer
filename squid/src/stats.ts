@@ -132,6 +132,7 @@ export function accumulateDay(
         | 'difficultyMax'
         | 'blocks'
         | 'rewards'
+        | 'validatorPotRewards'
         | 'minerFees'
         | 'weightNormalRefTime'
         | 'weightOperationalRefTime'
@@ -151,6 +152,7 @@ export function accumulateDay(
             evmTxs: 0,
             fees: 0n,
             feeTreasury: 0n,
+            feeValidatorPot: 0n,
             feeMiner: 0n,
             tip: 0n,
             evmFees: 0n,
@@ -168,6 +170,7 @@ export function accumulateDay(
             contractCallFees: 0n,
             referendaNew: 0,
             rewards: 0n,
+            validatorPotRewards: 0n,
             minerFees: 0n,
             tsFirst: at,
             tsLast: at,
@@ -186,6 +189,7 @@ export function accumulateDay(
     d.evmTxs += delta.evmTxs
     d.fees += delta.fees
     d.feeTreasury += delta.feeTreasury
+    d.feeValidatorPot += delta.feeValidatorPot
     d.feeMiner += delta.feeMiner
     d.tip += delta.tip
     d.evmFees += delta.evmFees
@@ -203,6 +207,7 @@ export function accumulateDay(
     d.contractCallFees += delta.contractCallFees
     d.referendaNew += delta.referendaNew
     d.rewards += block.reward
+    d.validatorPotRewards += block.validatorPotReward
     d.minerFees += block.minerFees
     d.tsLast = at
     d.difficultyClose = block.difficulty
@@ -364,8 +369,10 @@ export async function finalizeStats(
                 referendaTotal: referendaTotal,
                 minersActive: 0,
                 rewards: 0n,
+                validatorPotRewards: 0n,
                 minerFees: 0n,
                 feeTreasury: 0n,
+                feeValidatorPot: 0n,
                 feeMiner: 0n,
                 tip: 0n,
                 evmFees: 0n,
@@ -410,8 +417,10 @@ export async function finalizeStats(
         row.referendaTotal += delta.referendaNew
         row.minersActive += newMiners.get(day) ?? 0
         row.rewards += delta.rewards
+        row.validatorPotRewards += delta.validatorPotRewards
         row.minerFees += delta.minerFees
         row.feeTreasury += delta.feeTreasury
+        row.feeValidatorPot += delta.feeValidatorPot
         row.feeMiner += delta.feeMiner
         row.tip += delta.tip
         row.evmFees += delta.evmFees
@@ -610,6 +619,7 @@ export async function finalizeAccountDays(ctx: {store: any}, batch: BatchData): 
                     transferOutVolume: 0n,
                     fees: 0n,
                     feeTreasury: 0n,
+                    feeValidatorPot: 0n,
                     feeMiner: 0n,
                     tip: 0n,
                 })
@@ -625,14 +635,16 @@ export async function finalizeAccountDays(ctx: {store: any}, batch: BatchData): 
             row.transferInVolume += d.transferInVolume
             row.transferOutVolume += d.transferOutVolume
             row.feeTreasury += d.feeTreasury
+            row.feeValidatorPot += d.feeValidatorPot
             row.feeMiner += d.feeMiner
             row.tip += d.tip
-            row.fees = row.feeTreasury + row.feeMiner + row.tip
+            row.fees = row.feeTreasury + row.feeValidatorPot + row.feeMiner + row.tip
             batch.accountDays.push(row)
-            const feeDelta = d.feeTreasury + d.feeMiner + d.tip
+            const feeDelta = d.feeTreasury + d.feeValidatorPot + d.feeMiner + d.tip
             if (feeDelta > 0n) {
                 const a = batch.accounts.get(d.account)!
                 a.feeTreasuryPaid += d.feeTreasury
+                a.feeValidatorPotPaid += d.feeValidatorPot
                 a.feeMinerPaid += d.feeMiner
                 a.tipPaid += d.tip
                 a.feesPaid += feeDelta

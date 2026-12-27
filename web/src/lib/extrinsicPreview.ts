@@ -29,6 +29,7 @@ export interface ExtrinsicPreviewData {
     tip: string | null
     minerFee: string
     treasuryFee: string
+    validatorPotFee: string
     refTime: string
     proofSize: string
     dispatchClass: string

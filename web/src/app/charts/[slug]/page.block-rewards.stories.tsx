@@ -4,7 +4,7 @@ import HalvingProgress from '@/components/HalvingProgress'
 import {shiftDay} from '@/lib/charts'
 import {fmtApprox} from '@/lib/format'
 import {halvingAt} from '@/lib/halving'
-import {BLOCK_TIME, GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
+import {BLOCK_TIME, chainInfo, GENESIS_HASH, HEAD, headUnder, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {cardsFit, columnTexts, expectFits, expectLegibleAxes, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
@@ -195,3 +195,25 @@ export const RangeIndependent = halvingStory(
     },
     {after: '2025-01-01', before: '2025-01-05'}
 )
+
+export const IssuanceAcrossUpgrade: StoryObj = {
+    ...pageStory(
+        {
+            ...headUnder(10400),
+            chainInfos: [{...chainInfo, totalBondedEscrow: '0', burnUntil: 4_799_997}],
+            ...dailyMock([makeDay('2026-12-01', numn(16)), {...makeDay('2026-12-02', numn(20)), validatorPotRewards: numn(10)}]),
+        },
+        {params: {slug: 'block-rewards'}, searchParams: {r: 'all'}}
+    ),
+    play: async context => {
+        const {canvas, canvasElement} = context
+        const stats = canvasElement.querySelector('[data-slot=halving-progress]')!
+        expect(stats).toHaveTextContent('30 NUMN')
+        expect(stats).toHaveTextContent('40 NUMN')
+        expect(stats).toHaveTextContent('#12,500,000')
+        expect(canvas.getAllByText('Total issued')[0].parentElement).toHaveTextContent('46 NUMN')
+        expect(canvasElement.querySelector('a[href="/block/900001"]')).toBeVisible()
+        expectFits(canvasElement)
+        await cardsFit(context)
+    },
+}

@@ -55,6 +55,12 @@ export class Block {
     reward!: bigint
 
     /**
+     * minted for the validator pot on finalization
+     */
+    @BigIntColumn_({nullable: false})
+    validatorPotReward!: bigint
+
+    /**
      * fee share and tips the miner collected from the extrinsics in this block
      */
     @BigIntColumn_({nullable: false})
@@ -65,6 +71,12 @@ export class Block {
      */
     @BigIntColumn_({nullable: false})
     treasuryFees!: bigint
+
+    /**
+     * transaction fees deposited into the validator pot
+     */
+    @BigIntColumn_({nullable: false})
+    validatorPotFees!: bigint
 
     @BigIntColumn_({nullable: false})
     issuanceTotal!: bigint

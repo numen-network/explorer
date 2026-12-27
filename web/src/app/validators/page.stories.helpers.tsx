@@ -1,5 +1,10 @@
-import {account, acct, at, chainInfo, HEAD, identity, numn, paged, person} from '../../../../mock/fixtures.js'
+import {account, acct, at, chainInfo, HEAD, headUnder, identity, numn, paged, person} from '../../../../mock/fixtures.js'
 import {pageStory} from '../../../.storybook/page'
+
+export const staking = {
+    ...headUnder(10400),
+    chainInfos: [{...chainInfo, totalBondedEscrow: numn(520_000), burnUntil: 4_799_997}],
+}
 
 const SESSION = Math.floor(HEAD / chainInfo.sessionLength)
 export const DAY = 86_400 / chainInfo.blockTime

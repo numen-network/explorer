@@ -79,6 +79,22 @@ export const Transfer: StoryObj = {
 
 export const TransferWithTip = feesAddUp(tipped)
 
+const funded = of(transfer)
+const [payment] = funded.extrinsics
+
+export const ValidatorPotFee: StoryObj = {
+    ...detail({
+        ...funded,
+        extrinsics: [{...payment, block: {...payment.block, specVersion: 10400}, validatorPotFee: payment.treasuryFee, treasuryFee: '0'}],
+    }),
+    play: all(cardsFit, async ({canvas}) => {
+        const fee = canvas.getByText('Fee').nextElementSibling as HTMLElement
+        const recipient = within(fee).getByText(/^to validator pot/)
+        expect(planck(recipient.textContent!)).toBe(BigInt(payment.treasuryFee))
+        expect(within(fee).queryByText(/^to treasury/)).toBeNull()
+    }),
+}
+
 export const Unsigned: StoryObj = {
     ...detail(pick(mined(H, [timestampSet]), 0)),
     play: async ({canvas, userEvent}) => {

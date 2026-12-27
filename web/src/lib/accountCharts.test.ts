@@ -12,6 +12,7 @@ const row = (day: string): AccountDayRow => ({
     transfersIn: 1,
     transfersOut: 0,
     feeTreasury: '80',
+    feeValidatorPot: '0',
     feeMiner: '20',
     tip: '0',
 })

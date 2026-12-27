@@ -39,6 +39,7 @@ export interface FeeRankRow {
     acc: AccountRef
     fees: string
     feeTreasury: string
+    feeValidatorPot: string
     feeMiner: string
     tip: string
 }
@@ -75,14 +76,15 @@ export function rankTransferDays(
 }
 
 export function rankFeeDays(days: AccountDayFeeRow[]): {rows: FeeRankRow[]; totalFees: string} {
-    const byAcc = new Map<string, {acc: AccountRef; fees: bigint; feeTreasury: bigint; feeMiner: bigint; tip: bigint}>()
+    const byAcc = new Map<string, {acc: AccountRef; fees: bigint; feeTreasury: bigint; feeValidatorPot: bigint; feeMiner: bigint; tip: bigint}>()
     let totalFees = 0n
     for (const d of days) {
         const f = BigInt(d.fees)
         if (f <= 0n) continue
-        const cur = byAcc.get(d.account.id) ?? {acc: d.account, fees: 0n, feeTreasury: 0n, feeMiner: 0n, tip: 0n}
+        const cur = byAcc.get(d.account.id) ?? {acc: d.account, fees: 0n, feeTreasury: 0n, feeValidatorPot: 0n, feeMiner: 0n, tip: 0n}
         cur.fees += f
         cur.feeTreasury += BigInt(d.feeTreasury)
+        cur.feeValidatorPot += BigInt(d.feeValidatorPot)
         cur.feeMiner += BigInt(d.feeMiner)
         cur.tip += BigInt(d.tip)
         byAcc.set(d.account.id, cur)
@@ -96,6 +98,7 @@ export function rankFeeDays(days: AccountDayFeeRow[]): {rows: FeeRankRow[]; tota
             acc: r.acc,
             fees: String(r.fees),
             feeTreasury: String(r.feeTreasury),
+            feeValidatorPot: String(r.feeValidatorPot),
             feeMiner: String(r.feeMiner),
             tip: String(r.tip),
         }))

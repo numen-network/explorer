@@ -28,7 +28,9 @@
     "System.BlockWeights",
     "Treasury.PalletId",
     "Validator.SessionPeriod",
-    "Validator.SessionOffset"
+    "Validator.SessionOffset",
+    "Validator.RewardPot",
+    "Validator.BondEscrow"
   ],
   "storage": [
     "System.Account",
@@ -74,6 +76,10 @@
     "Treasury.Approvals",
     "Validator.ValidatorLocks",
     "Validator.StakeExemptAccounts",
-    "Validator.RejoinCooldown"
+    "Validator.RejoinCooldown",
+    "Validator.ValidatorBonds",
+    "Validator.TotalBondedEscrow",
+    "Validator.OfflineSessionCount",
+    "BlockReward.BurnUntil"
   ]
 }

@@ -59,6 +59,7 @@ export async function GET(_request: Request, context: {params: Promise<{id: stri
         tip: x.tip,
         minerFee: x.minerFee,
         treasuryFee: x.treasuryFee,
+        validatorPotFee: x.validatorPotFee,
         refTime: x.refTime,
         proofSize: x.proofSize,
         dispatchClass: x.dispatchClass,

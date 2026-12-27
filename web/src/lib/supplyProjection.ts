@@ -25,6 +25,7 @@ export interface NextIssuancePeriod {
     startDay: string
     // null when the next halving drops the block reward to zero forever
     endDay: string | null
+    increase: boolean
     reduction: string
 }
 
@@ -42,41 +43,9 @@ export interface SupplyProjectionData {
 
 export const fmtUtcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
 
-function rewardOfEra(initial: bigint, era: number): bigint {
-    return era >= 128 ? 0n : initial >> BigInt(era)
-}
-
 export function annualIssuanceOf(reward: bigint, blockTime: number): bigint {
     if (reward <= 0n || blockTime <= 0) return 0n
     return (reward * YEAR_SECONDS) / BigInt(blockTime)
-}
-
-// exact remaining block rewards from height + 1 until integer halving reaches zero
-export function remainingEmission(initial: bigint, interval: number, height: number): bigint {
-    if (interval <= 0 || initial <= 0n) return 0n
-    let era = Math.floor(Math.max(0, height) / interval)
-    let reward = rewardOfEra(initial, era)
-    if (reward === 0n) return 0n
-    let total = reward * BigInt((era + 1) * interval - 1 - Math.max(0, height))
-    era++
-    reward = rewardOfEra(initial, era)
-    const span = BigInt(interval)
-    while (reward > 0n) {
-        total += reward * span
-        era++
-        reward = rewardOfEra(initial, era)
-    }
-    return total
-}
-
-function zeroRewardEra(initial: bigint): number {
-    let era = 0
-    while (era < 128 && rewardOfEra(initial, era) > 0n) era++
-    return era
-}
-
-function formatReduction(currentReward: bigint, nextReward: bigint): string {
-    return fmtPct(currentReward - nextReward, currentReward).replace(/\.00%$/, '%')
 }
 
 export function buildSupplyProjection({
@@ -95,43 +64,35 @@ export function buildSupplyProjection({
     if (history.length === 0 || halving.interval <= 0 || blockTime <= 0) return null
 
     const interval = halving.interval
-    const blockMs = BigInt(blockTime) * 1000n
+    const blockMs = blockTime * 1000
     const last = history[history.length - 1]
     const nowTs = Date.parse(last.tsLast)
     if (!Number.isFinite(nowTs)) return null
 
     const headIssuance = BigInt(last.issuanceTotal)
     const currentEra = Math.floor(Math.max(0, headHeight) / interval)
-    const currentReward = rewardOfEra(halving.initial, currentEra)
+    const {steps} = halving
+    const currentReward = halving.reward
     const expectedTs = (targetHeight: number) => nowTs + (targetHeight - headHeight) * blockTime * 1000
     const pt = (ts: number, planck: bigint): SupplyPoint => ({ts, y: planckToNum(planck, decimals), planck: String(planck)})
 
     const actualSupply: SupplyPoint[] = history.map(d => pt(Date.parse(d.tsLast), BigInt(d.issuanceTotal)))
     const firstTs = actualSupply[0].ts
 
-    // reconstruct era transitions within history from cumulative block counts
     const totalHistoryBlocks = history.reduce((sum, d) => sum + d.blocks, 0)
-    let cumBlocks = Math.max(0, headHeight - totalHistoryBlocks)
-    const firstDayEra = Math.floor(Math.max(1, cumBlocks + history[0].blocks) / interval)
-    const actualIssuance: SupplyPoint[] = [pt(firstTs, annualIssuanceOf(rewardOfEra(halving.initial, firstDayEra), blockTime))]
-
-    for (let i = 0; i < history.length; i++) {
-        const d = history[i]
-        const before = cumBlocks
-        cumBlocks += d.blocks
-        if (i === 0 || d.blocks <= 0) continue
-        const eBefore = Math.floor(Math.max(1, before) / interval)
-        const eAfter = Math.floor(cumBlocks / interval)
-        if (eAfter > eBefore) {
-            const t0 = Date.parse(d.tsFirst)
-            const t1 = Date.parse(d.tsLast)
-            for (let e = eBefore + 1; e <= eAfter; e++) {
-                const frac = Math.max(0, Math.min(1, (e * interval - before) / d.blocks))
-                const ts = Math.round(t0 + (t1 - t0) * frac)
-                if (ts > actualIssuance[actualIssuance.length - 1].ts && ts < nowTs) {
-                    actualIssuance.push(pt(ts, annualIssuanceOf(rewardOfEra(halving.initial, e), blockTime)))
-                }
-            }
+    let height = Math.max(0, headHeight - totalHistoryBlocks) + history[0].blocks
+    const first = steps.findLast(step => step.height <= height)!
+    const actualIssuance: SupplyPoint[] = [pt(firstTs, annualIssuanceOf(first.reward, blockTime))]
+    let change = steps.indexOf(first) + 1
+    for (const day of history.slice(1)) {
+        const before = height
+        height += day.blocks
+        while (change < steps.length && steps[change].height <= height) {
+            const step = steps[change++]
+            const t0 = Date.parse(day.tsFirst)
+            const fraction = (step.height - before - 1) / Math.max(1, day.blocks - 1)
+            const ts = Math.round(t0 + (Date.parse(day.tsLast) - t0) * fraction)
+            if (ts > actualIssuance.at(-1)!.ts && ts < nowTs) actualIssuance.push(pt(ts, annualIssuanceOf(step.reward, blockTime)))
         }
     }
     const currentAnnual = annualIssuanceOf(currentReward, blockTime)
@@ -139,7 +100,7 @@ export function buildSupplyProjection({
         actualIssuance.push(pt(nowTs, currentAnnual))
     }
 
-    const asymptoticCap = headIssuance + remainingEmission(halving.initial, interval, headHeight)
+    const asymptoticCap = headIssuance + halving.remaining
 
     if (currentReward === 0n) {
         const startTs = firstTs < nowTs ? firstTs : nowTs - DAY_MS
@@ -156,18 +117,18 @@ export function buildSupplyProjection({
         }
     }
 
-    const nextEra = currentEra + 1
-    const nextReward = rewardOfEra(halving.initial, nextEra)
-    const nextStartTs = expectedTs(nextEra * interval)
-    const nextEndTs = nextReward > 0n ? expectedTs((nextEra + 1) * interval) : null
+    const future = steps.filter(step => step.height > headHeight)
+    const next = future[0]
+    const difference = next.reward - currentReward
     const nextPeriod: NextIssuancePeriod = {
-        annualIssuance: String(annualIssuanceOf(nextReward, blockTime)),
-        startDay: fmtUtcDay(nextStartTs),
-        endDay: nextEndTs != null ? fmtUtcDay(nextEndTs) : null,
-        reduction: formatReduction(currentReward, nextReward),
+        annualIssuance: String(annualIssuanceOf(next.reward, blockTime)),
+        startDay: fmtUtcDay(expectedTs(next.height)),
+        endDay: future[1] ? fmtUtcDay(expectedTs(future[1].height)) : null,
+        increase: difference > 0n,
+        reduction: fmtPct(difference > 0n ? difference : -difference, currentReward).replace(/\.00%$/, '%'),
     }
 
-    const zeroEra = zeroRewardEra(halving.initial)
+    const zeroEra = Math.floor(steps.at(-1)!.height / interval)
     const targetEra = Math.min(currentEra + FUTURE_ERAS, zeroEra + 1)
     const rawEndTs = expectedTs(targetEra * interval)
     const snappedEndTs = Date.UTC(new Date(rawEndTs).getUTCFullYear(), 0, 1)
@@ -176,29 +137,31 @@ export function buildSupplyProjection({
     const plannedIssuance: SupplyPoint[] = [pt(nowTs, currentAnnual)]
     const projectedSupply: SupplyPoint[] = [pt(nowTs, headIssuance)]
 
+    let projectedHeight = headHeight
     let prevTs = nowTs
     let supply = headIssuance
-    let era = currentEra
-    let nextEraTs = expectedTs((era + 1) * interval)
+    let reward = currentReward
+    let nextStep = 0
+    let nextChange = expectedTs(next.height)
     const dNow = new Date(nowTs)
     let nextMonthTs = Date.UTC(dNow.getUTCFullYear(), dNow.getUTCMonth() + 1, 1)
 
     while (prevTs < endTs) {
-        const ptTs = Math.min(nextMonthTs, nextEraTs, endTs)
-        const r = rewardOfEra(halving.initial, era)
-        if (r > 0n) {
-            supply += (r * BigInt(ptTs - prevTs)) / blockMs
-            if (supply > asymptoticCap) supply = asymptoticCap
-        }
-        if (ptTs === nextEraTs) {
-            era++
-            nextEraTs = expectedTs((era + 1) * interval)
+        const ptTs = Math.min(nextMonthTs, nextChange, endTs)
+        const target = headHeight + Math.floor((ptTs - nowTs) / blockMs)
+        supply += reward * BigInt(target - projectedHeight)
+        projectedHeight = target
+        if (ptTs === nextChange) {
+            const step = future[nextStep++]
+            supply += step.reward - reward
+            reward = step.reward
+            nextChange = future[nextStep] ? expectedTs(future[nextStep].height) : Infinity
         }
         if (ptTs === nextMonthTs) {
             const d = new Date(nextMonthTs)
             nextMonthTs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)
         }
-        plannedIssuance.push(pt(ptTs, annualIssuanceOf(rewardOfEra(halving.initial, era), blockTime)))
+        plannedIssuance.push(pt(ptTs, annualIssuanceOf(reward, blockTime)))
         projectedSupply.push(pt(ptTs, supply))
         prevTs = ptTs
     }

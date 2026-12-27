@@ -47,8 +47,10 @@ export interface BlockRow {
     logs?: string[]
     difficulty: string
     reward: string
+    validatorPotReward: string
     minerFees: string
     treasuryFees: string
+    validatorPotFees: string
     nonce: string | null
     workHash: string | null
     specVersion: number
@@ -132,8 +134,10 @@ export interface DailyRow {
     referendaTotal: number
     minersActive: number
     rewards: string
+    validatorPotRewards: string
     minerFees: string
     feeTreasury: string
+    feeValidatorPot: string
     feeMiner: string
     tip: string
     evmFees: string
@@ -160,10 +164,10 @@ export interface DailyRow {
 const IDENTITY_REF = `id identityDisplay identityJson identitySubName identitySubData identitySuper { identityDisplay identityJson }`
 const ACCOUNT_REF = `${IDENTITY_REF} username`
 
-const BLOCK_FIELDS = `id height hash parentHash timestamp extrinsicCount eventCount difficulty reward minerFees treasuryFees nonce workHash specVersion author { ${ACCOUNT_REF} }`
+const BLOCK_FIELDS = `id height hash parentHash timestamp extrinsicCount eventCount difficulty reward validatorPotReward minerFees treasuryFees validatorPotFees nonce workHash specVersion author { ${ACCOUNT_REF} }`
 const TRANSFER_FIELDS = `id amount timestamp call { pallet method } from { ${ACCOUNT_REF} } to { ${ACCOUNT_REF} } block { height } extrinsic { id }`
 const BASELINE_FIELDS = `difficulty issuanceTotal issuanceInactive treasuryPot cumExtrinsicsSigned cumTransfers cumEvmTxs`
-const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable issuanceReserved issuanceFrozen lockedAccounts reservedAccounts treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose difficultySum difficultyMin difficultyMax baseFeeClose feeMultiplierClose accountsTotal accountsActive referendaTotal minersActive rewards minerFees feeTreasury feeMiner tip evmFees substrateFees weightNormalRefTime weightOperationalRefTime weightMandatoryRefTime weightMaxRefTime blockSize blockSizeMax evmGasUsed contractCalls cumContractCalls contractsDeployed contractsTotal contractCallGas cumContractCallGas contractCallFees cumContractCallFees cumContractCallers`
+const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable issuanceReserved issuanceFrozen lockedAccounts reservedAccounts treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose difficultySum difficultyMin difficultyMax baseFeeClose feeMultiplierClose accountsTotal accountsActive referendaTotal minersActive rewards validatorPotRewards minerFees feeTreasury feeValidatorPot feeMiner tip evmFees substrateFees weightNormalRefTime weightOperationalRefTime weightMandatoryRefTime weightMaxRefTime blockSize blockSizeMax evmGasUsed contractCalls cumContractCalls contractsDeployed contractsTotal contractCallGas cumContractCallGas contractCallFees cumContractCallFees cumContractCallers`
 
 // a transfer is keyed by the event that raised it, so id order is event order
 const TRANSFER_ORDER = '[timestamp_DESC, id_DESC]'
@@ -438,6 +442,7 @@ export function transferAccountDays(side: 'sent' | 'received', since: string) {
 export interface FeeAccountAllRow extends AccountRef {
     feesPaid: string
     feeTreasuryPaid: string
+    feeValidatorPotPaid: string
     feeMinerPaid: string
     tipPaid: string
 }
@@ -450,7 +455,7 @@ export function feeAccountsAllPage(limit: number, offset: number) {
         dailyStats: {cumFees: string}[]
     }>(
         `query ($limit: Int!, $offset: Int!) {
-            accounts(where: {feesPaid_gt: "0"}, orderBy: [feesPaid_DESC, id_ASC], limit: $limit, offset: $offset) { ${ACCOUNT_REF} feesPaid feeTreasuryPaid feeMinerPaid tipPaid }
+            accounts(where: {feesPaid_gt: "0"}, orderBy: [feesPaid_DESC, id_ASC], limit: $limit, offset: $offset) { ${ACCOUNT_REF} feesPaid feeTreasuryPaid feeValidatorPotPaid feeMinerPaid tipPaid }
             top: accounts(where: {feesPaid_gt: "0"}, orderBy: [feesPaid_DESC, id_ASC], limit: 5) { ${ACCOUNT_REF} feesPaid }
             conn: accountsConnection(where: {feesPaid_gt: "0"}, orderBy: id_ASC) { totalCount }
             dailyStats(orderBy: date_DESC, limit: 1) { cumFees }
@@ -463,6 +468,7 @@ export interface AccountDayFeeRow {
     account: AccountRef
     fees: string
     feeTreasury: string
+    feeValidatorPot: string
     feeMiner: string
     tip: string
 }
@@ -470,7 +476,7 @@ export interface AccountDayFeeRow {
 export function feeAccountDays(since: string) {
     return gql<{accountDays: AccountDayFeeRow[]}>(
         `query ($since: String!) {
-            accountDays(where: {day_gte: $since, fees_gt: "0"}, orderBy: id_ASC) { account { ${ACCOUNT_REF} } fees feeTreasury feeMiner tip }
+            accountDays(where: {day_gte: $since, fees_gt: "0"}, orderBy: id_ASC) { account { ${ACCOUNT_REF} } fees feeTreasury feeValidatorPot feeMiner tip }
         }`,
         {since}
     ).then(r => r.accountDays)
@@ -769,6 +775,7 @@ export interface ExtrinsicRow {
     tip: string | null
     minerFee: string
     treasuryFee: string
+    validatorPotFee: string
     signer: AccountRef | null
     block: {height: number; timestamp: string; specVersion: number}
     // set when the row stands for one call of the extrinsic, whose name,
@@ -802,7 +809,7 @@ export interface EventRow {
     block: {height: number; timestamp: string; specVersion: number}
 }
 
-const EXTRINSIC_FIELDS = `id indexInBlock hash pallet method leafCalls success error fee tip minerFee treasuryFee signer { ${ACCOUNT_REF} } block { height timestamp specVersion }`
+const EXTRINSIC_FIELDS = `id indexInBlock hash pallet method leafCalls success error fee tip minerFee treasuryFee validatorPotFee signer { ${ACCOUNT_REF} } block { height timestamp specVersion }`
 const CALL_FIELDS = `id address pallet method args success origin { ${ACCOUNT_REF} } events(orderBy: indexInBlock_ASC) { pallet method } block { specVersion } subcalls(limit: 1) { id }`
 const EVENT_FIELDS = `id indexInBlock phase pallet method args call { id pallet method } extrinsic { id } block { height timestamp specVersion }`
 
@@ -962,6 +969,7 @@ export function preimagesByHash(hashes: string[]) {
 }
 
 export interface RuntimeVersionRow {
+    firstBlock: number
     specName: string
     specVersion: number
     implName: string
@@ -992,7 +1000,7 @@ export async function runtimeSpecVersions(): Promise<number[]> {
 }
 
 export async function runtimeVersions(specVersions: number[]): Promise<RuntimeVersionRow[]> {
-    const data = await gql<{runtimeVersions: RuntimeVersionRow[]}>(`query ($specVersions: [Int!]) { runtimeVersions(where: {specVersion_in: $specVersions}) { specName specVersion implName implVersion metadata } }`, {specVersions})
+    const data = await gql<{runtimeVersions: RuntimeVersionRow[]}>(`query ($specVersions: [Int!]) { runtimeVersions(where: {specVersion_in: $specVersions}) { specName specVersion implName implVersion firstBlock metadata } }`, {specVersions})
     return data.runtimeVersions
 }
 
@@ -1581,6 +1589,7 @@ export interface AccountSummary {
     nExtrinsics: {totalCount: number}
     nTimeline: {totalCount: number}
     nOffences: {totalCount: number}
+    nValidatorPayouts: {totalCount: number}
     nValidatorSteps: {totalCount: number}
     nSubs: {totalCount: number}
     /** The account's own Delegated and Undelegated steps, oldest first. */
@@ -1653,6 +1662,7 @@ export function accountSummary(idHex: string) {
             nExtrinsics: extrinsicsConnection(orderBy: id_ASC, where: {signer: ${self}}) { totalCount }
             nTimeline: eventsConnection(orderBy: id_ASC, where: ${identityWhere(idHex)}) { totalCount }
             nOffences: validatorOffencesConnection(orderBy: id_ASC, where: {validator: ${self}}) { totalCount }
+            nValidatorPayouts: validatorPayoutsConnection(orderBy: id_ASC, where: {validator: ${self}}) { totalCount }
             nValidatorSteps: validatorStepsConnection(orderBy: id_ASC, where: {account: ${self}}) { totalCount }
             nSubs: accountsConnection(orderBy: id_ASC, where: {identitySuper: ${self}}) { totalCount }
             delegationSteps: delegationActions(where: {who: ${self}}, orderBy: [block_ASC, indexInBlock_ASC, id_ASC]) { id method conviction balance block track { id name } target { ${ACCOUNT_REF} } }
@@ -3372,7 +3382,7 @@ interface CallHit {
 // a call a referendum enacted names that referendum
 const callRow = ({id, address, pallet, method, success, block, extrinsic: x, referendum}: CallHit): ExtrinsicRow =>
     x == null
-        ? {id, indexInBlock: 0, hash: '', pallet, method, leafCalls: null, success, error: null, fee: null, tip: null, minerFee: '0', treasuryFee: '0', signer: null, block, call: {id, within: null, referendum: referendum!.index}}
+        ? {id, indexInBlock: 0, hash: '', pallet, method, leafCalls: null, success, error: null, fee: null, tip: null, minerFee: '0', treasuryFee: '0', validatorPotFee: '0', signer: null, block, call: {id, within: null, referendum: referendum!.index}}
         : {
               ...x,
               pallet,
@@ -5514,6 +5524,10 @@ export interface ValidatorRow {
     status: string
     lockedAmount: string
     lockExpiry: number | null
+    bondedAmount: string | null
+    unlockBlock: number | null
+    offlineSessionCount: number | null
+    rewards: string
     kicked: unknown
     rejoinCooldown: number | null
     firstSeenBlock: number
@@ -5521,7 +5535,7 @@ export interface ValidatorRow {
     account: AccountRef
 }
 
-const VALIDATOR_FIELDS = `id active status lockedAmount lockExpiry kicked rejoinCooldown firstSeenBlock lastActiveSession account { ${ACCOUNT_REF} }`
+const VALIDATOR_FIELDS = `id active status lockedAmount lockExpiry bondedAmount unlockBlock offlineSessionCount rewards kicked rejoinCooldown firstSeenBlock lastActiveSession account { ${ACCOUNT_REF} }`
 
 export interface ValidatorOffenceRow {
     id: string
@@ -5541,6 +5555,26 @@ export function validatorOffenceCounts(idHex: string, since: string | null) {
             equivocations: validatorOffencesConnection(orderBy: id_ASC, where: {${MY_OFFENCES}, kind_eq: "Equivocation", timestamp_gt: $since}) { totalCount }
         }`,
         {id: idHex, since}
+    )
+}
+
+/** A session payment and the transfer that settled it. */
+export interface ValidatorPayoutRow {
+    id: string
+    amount: string
+    session: {index: number}
+    event: {indexInBlock: number; block: {height: number; timestamp: string}}
+}
+
+/** Payments to one validator, ordered by the original event. */
+export function validatorPayouts(id: string, limit: number, offset: number) {
+    return gql<{validatorPayouts: ValidatorPayoutRow[]}>(
+        `query ($id: String!, $limit: Int!, $offset: Int!) {
+            validatorPayouts(where: {validator: {id_eq: $id}}, orderBy: id_DESC, limit: $limit, offset: $offset) {
+                id amount session { index } event { indexInBlock block { height timestamp } }
+            }
+        }`,
+        {id, limit, offset}
     )
 }
 
@@ -5570,6 +5604,7 @@ export interface ValidatorEventStepRow {
     event: ValidatorStepEvent
     lastEvent: ValidatorStepEvent
     genesisLock: null
+    genesisBond: null
     genesisExempt: null
 }
 
@@ -5579,7 +5614,8 @@ export interface ValidatorGenesisStepRow {
     event: null
     lastEvent: null
     genesisLock: {amount: string; expiryBlock: number} | null
-    genesisExempt: boolean
+    genesisBond: {amount: string; unlockBlock?: number} | null
+    genesisExempt: boolean | null
 }
 
 export type ValidatorStepRow = ValidatorEventStepRow | ValidatorGenesisStepRow
@@ -5591,7 +5627,7 @@ export function validatorSteps(idHex: string, limit: number, offset: number) {
     return gql<{steps: ValidatorStepRow[]; all: {totalCount: number}}>(
         `query ($id: String!, $limit: Int!, $offset: Int!) {
             steps: validatorSteps(where: {${mine}}, orderBy: id_DESC, limit: $limit, offset: $offset) {
-                id renewals event { ${STEP_EVENT} } lastEvent { ${STEP_EVENT} } genesisLock genesisExempt
+                id renewals event { ${STEP_EVENT} } lastEvent { ${STEP_EVENT} } genesisLock genesisBond genesisExempt
             }
             all: validatorStepsConnection(orderBy: id_DESC, where: {${mine}}) { totalCount }
         }`,
@@ -5628,9 +5664,9 @@ const STATE_WHERE: Record<ValidatorState, string> = {
     Released: 'status_eq: "Released"',
 }
 
-const VALIDATOR_SORT_FIELD: Record<ValidatorSortBy, string> = {locked: 'lockedAmount'}
+const VALIDATOR_SORT_FIELD: Record<ValidatorSortBy, string> = {locked: 'lockedAmount', bonded: 'bondedAmount'}
 
-const validatorOrder = (sort: ValidatorSort | null) => `[${sort ? `${VALIDATOR_SORT_FIELD[sort.by]}_${sort.dir.toUpperCase()}, ` : ''}lastActiveSession_DESC_NULLS_LAST, id_ASC]`
+const validatorOrder = (sort: ValidatorSort | null) => `[${sort ? `${VALIDATOR_SORT_FIELD[sort.by]}_${sort.dir.toUpperCase()}${sort.by === 'bonded' ? '_NULLS_LAST' : ''}, ` : ''}lastActiveSession_DESC_NULLS_LAST, id_ASC]`
 
 // the status counts follow the search so each option says what picking it shows
 export async function validatorsPage(since: string | null, state: ValidatorState | null, {account, name}: AccountSearch, sort: ValidatorSort | null, limit: number, offset: number) {
@@ -5670,7 +5706,7 @@ export function validatorHistory(event: string, {account, name}: AccountSearch, 
     return gql<{steps: ValidatorHistoryRow[]; conn: {totalCount: number}}>(
         `query (${vars ? `${vars}, ` : ''}$limit: Int!, $offset: Int!) {
             steps: validatorSteps(where: {${where}}, orderBy: id_DESC, limit: $limit, offset: $offset) {
-                id renewals event { ${STEP_EVENT} } lastEvent { ${STEP_EVENT} } genesisLock genesisExempt account { ${ACCOUNT_REF} }
+                id renewals event { ${STEP_EVENT} } lastEvent { ${STEP_EVENT} } genesisLock genesisBond genesisExempt account { ${ACCOUNT_REF} }
             }
             conn: validatorStepsConnection(orderBy: id_DESC, where: {${where}}) { totalCount }
         }`,
@@ -5687,15 +5723,25 @@ export interface SessionRow {
     offline: number
     equivocations: number
     kicked: number
+    rewardsPaid: string
+    rewardsToTreasury: string
 }
 
 export function sessionsPage(limit: number, offset: number, head: number) {
     return gql<{sessions: SessionRow[]}>(
         `query ($limit: Int!, $offset: Int!, $head: Int!) {
-            sessions(where: {startBlock_lte: $head}, orderBy: index_DESC, limit: $limit, offset: $offset) { index startBlock timestamp endBlock validatorCount offline equivocations kicked }
+            sessions(where: {startBlock_lte: $head}, orderBy: index_DESC, limit: $limit, offset: $offset) { index startBlock timestamp endBlock validatorCount offline equivocations kicked rewardsPaid rewardsToTreasury }
         }`,
         {limit, offset, head}
     )
+}
+
+/** Stake waiting for a scheduled refund, still included in total escrow. */
+export async function unbondingTotal(): Promise<bigint> {
+    const {validators} = await gql<{validators: {bondedAmount: string}[]}>(
+        `query { validators(where: {unlockBlock_isNull: false, bondedAmount_gt: "0"}, orderBy: id_ASC) { bondedAmount } }`
+    )
+    return validators.reduce((sum, v) => sum + BigInt(v.bondedAmount), 0n)
 }
 
 // a lock stays on an exiting or kicked validator until LockReleased zeroes it
@@ -5759,11 +5805,12 @@ export interface AccountDayRow {
     transfersIn: number
     transfersOut: number
     feeTreasury: string
+    feeValidatorPot: string
     feeMiner: string
     tip: string
 }
 
-const ACCOUNT_DAY_FIELDS = 'day free reserved frozen transferable extrinsics transfersIn transfersOut feeTreasury feeMiner tip'
+const ACCOUNT_DAY_FIELDS = 'day free reserved frozen transferable extrinsics transfersIn transfersOut feeTreasury feeValidatorPot feeMiner tip'
 
 // the days from since to until, and the last one before since, whose close
 // the window opens on. an empty since reaches back to the first day

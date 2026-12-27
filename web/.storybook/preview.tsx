@@ -170,6 +170,7 @@ const preview: Preview = {
                             'Registrar | Current',
                             'Registrar | History',
                             'Validator | Timeline',
+                            'Validator | Rewards',
                             'Validator | Offences',
                             'Mining',
                             'Proxies',

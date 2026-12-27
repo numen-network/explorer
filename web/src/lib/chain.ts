@@ -16,6 +16,8 @@ export interface ChainProps {
     voteLockingPeriod: number
     submissionDeposit: string
     treasuryAccount: string
+    burnUntil: number | null
+    totalBondedEscrow: string | null
     genesis: string
 }
 
@@ -47,7 +49,7 @@ const chainInfo = cache(async (): Promise<{info: InfoRow; genesis: string; dbHea
         ongoing: {totalCount: number}
     }>(
         `query {
-            chainInfos(limit: 1) { name symbol decimals ss58 blockTime existentialDeposit evmChainId nativeErc20 sessionLength sessionOffset voteLockingPeriod submissionDeposit treasuryAccount head finalizedHead }
+            chainInfos(limit: 1) { name symbol decimals ss58 blockTime existentialDeposit evmChainId nativeErc20 sessionLength sessionOffset voteLockingPeriod submissionDeposit treasuryAccount burnUntil totalBondedEscrow head finalizedHead }
             genesis: blocks(where: {height_eq: 0}, limit: 1) { hash }
             dbHead: blocks(orderBy: height_DESC, limit: 1) { height timestamp specVersion }
             primeStates(limit: 1) { account { id } }

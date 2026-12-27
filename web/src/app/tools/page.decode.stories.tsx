@@ -1,6 +1,7 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {http, HttpResponse} from 'msw'
 import {expect, fireEvent, screen, userEvent, waitFor, within} from 'storybook/test'
+import {loadedSpecVersions} from '@/lib/runtime'
 import {DECODE_TOO_LARGE_ERROR, MAX_DECODE_HEX_BYTES, type DecodeRequest} from '@/lib/toolsDecode'
 import {decodeHexPayload} from '@/lib/toolsDecodeServer'
 import {all, cardsFit} from '../../../.storybook/fit'
@@ -19,7 +20,8 @@ import {
 
 export default {title: 'Pages/Tools/Decode', ...pageMeta(ToolsPage)}
 
-const SIGNED_HEX = sampleSignedExtrinsicHex()
+const LATEST_SPEC = Math.max(...loadedSpecVersions())
+const SIGNED_HEX = sampleSignedExtrinsicHex(10200)
 const EVM_SIGNED_HEX = sampleEvmSignedExtrinsicHex()
 const RAW_SIGNER_HEX = sampleRawSignerExtrinsicHex()
 const BARE_HEX = sampleBareExtrinsicHex()
@@ -39,14 +41,16 @@ export const Empty: StoryObj = {
 }
 
 export const SignedExtrinsic: StoryObj = {
-    ...toolsStory({searchParams: {tab: 'decode'}}),
+    ...toolsStory({specVersion: LATEST_SPEC, searchParams: {tab: 'decode'}}),
     play: async ctx => {
         const {canvas} = ctx
         const input = canvas.getByPlaceholderText('Enter signed extrinsic or call data hex')
+        const decode = canvas.getByRole('button', {name: 'Decode'})
         fireEvent.change(input, {target: {value: SIGNED_HEX}})
-        await userEvent.click(canvas.getByRole('button', {name: 'Decode'}))
+        await userEvent.click(decode)
         await waitFor(() => expect(canvas.getByText('Signed extrinsic · v4')).toBeInTheDocument())
-        expect(canvas.getByText('Spec 10200')).toBeInTheDocument()
+        const transaction = within(canvas.getByText('Transaction').closest<HTMLElement>('[data-slot=card]')!)
+        expect(transaction.getByText(`Spec ${LATEST_SPEC}`)).toBeInTheDocument()
         expect(canvas.getAllByText('System.remark').length).toBeGreaterThanOrEqual(2)
         expect(canvas.getByText('42')).toBeInTheDocument()
         expect(canvas.getByText('Mortal · period 64 · phase 16')).toBeInTheDocument()
@@ -54,6 +58,14 @@ export const SignedExtrinsic: StoryObj = {
         expect(canvas.getByText('Sr25519')).toBeInTheDocument()
         expect(canvas.getByText('hello')).toBeInTheDocument()
         await cardsFit(ctx)
+
+        await userEvent.click(canvas.getByRole('combobox', {name: 'Runtime'}))
+        await userEvent.click(await screen.findByRole('option', {name: 'Spec 10200'}))
+        await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+        await userEvent.click(decode)
+        await waitFor(() => expect(transaction.getByText('Spec 10200')).toBeInTheDocument())
+        expect(canvas.getAllByText('System.remark').length).toBeGreaterThanOrEqual(2)
+        expect(canvas.getByText('42')).toBeInTheDocument()
     },
 }
 

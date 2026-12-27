@@ -120,4 +120,10 @@ export class Extrinsic {
      */
     @BigIntColumn_({nullable: false})
     treasuryFee!: bigint
+
+    /**
+     * part of the fee that funded the validator pot
+     */
+    @BigIntColumn_({nullable: false})
+    validatorPotFee!: bigint
 }

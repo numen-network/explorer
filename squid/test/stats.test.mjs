@@ -11,6 +11,7 @@ const ZERO_DELTA = {
     evmTxs: 0,
     fees: 0n,
     feeTreasury: 0n,
+    feeValidatorPot: 0n,
     feeMiner: 0n,
     tip: 0n,
     evmFees: 0n,
@@ -31,6 +32,7 @@ function makeBlock(height, difficulty) {
         height,
         difficulty,
         reward: 0n,
+        validatorPotReward: 0n,
         minerFees: 0n,
         weightNormalRefTime: 0n,
         weightOperationalRefTime: 0n,
@@ -38,6 +40,24 @@ function makeBlock(height, difficulty) {
         size: 0,
     })
 }
+
+test('a day spanning the upgrade keeps the treasury and validator pot separate', () => {
+    const batch = new BatchData()
+    const at = new Date('2026-12-03T12:00:00Z')
+    const before = makeBlock(5, 1n)
+    const after = makeBlock(6, 1n)
+    before.reward = 16n
+    after.reward = 20n
+    after.validatorPotReward = 10n
+    accumulateDay(batch, before, at, {height: 5}, {...ZERO_DELTA, fees: 5n, feeMiner: 1n, feeTreasury: 4n})
+    accumulateDay(batch, after, at, {height: 6}, {...ZERO_DELTA, fees: 10n, feeMiner: 2n, feeValidatorPot: 8n})
+    const day = batch.dayDeltas.get('2026-12-03')
+    assert.equal(day.rewards, 36n)
+    assert.equal(day.validatorPotRewards, 10n)
+    assert.equal(day.fees, 15n)
+    assert.equal(day.feeTreasury, 4n)
+    assert.equal(day.feeValidatorPot, 8n)
+})
 
 test('accumulateDay tracks exact difficulty sum, min, max, and close per UTC day without float loss', () => {
     const batch = new BatchData()

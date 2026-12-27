@@ -27,7 +27,7 @@ import {formatExtrinsicMeta, pageMeta} from '@/lib/metadata'
 import {paging, type Paging} from '@/lib/paging'
 import {parseCanonicalId} from '@/lib/route'
 import {markArgs} from '@/lib/argMarks'
-import {loadRuntimes} from '@/lib/runtime'
+import {fundsValidatorPot, loadRuntimes} from '@/lib/runtime'
 import {ss58Encode} from '@/lib/ss58'
 import {withHeads} from '@/components/withHeads'
 import {MultisigPanel} from './multisig'
@@ -103,6 +103,7 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
     const data = await extrinsicDetail(canonical[0], canonical[1], {limit: pg.size, offset: pg.offset}, tab)
     const x = data.extrinsics[0]
     if (!x) notFound()
+    const paysPot = x.validatorPotFee !== '0' || (x.fee === '0' && fundsValidatorPot(x.block.specVersion))
     const path = `/extrinsic/${x.block.height}-${x.indexInBlock}`
     const callRows = withCallViews(data.calls)
     const eventRows = withEventViews(data.events)
@@ -191,7 +192,11 @@ async function ExtrinsicPage(props: PageProps<'/extrinsic/[id]'>) {
                             <>
                                 {fmtBalance(x.fee, chain.decimals, chain.symbol)}
                                 <div className="mt-0.5 text-xs text-muted-foreground">to miner {fmtBalance(x.minerFee, chain.decimals, chain.symbol)}</div>
-                                <div className="text-xs text-muted-foreground">to treasury {fmtBalance(x.treasuryFee, chain.decimals, chain.symbol)}</div>
+                                <div className="text-xs text-muted-foreground">
+                                    {paysPot
+                                        ? `to validator pot ${fmtBalance(x.validatorPotFee, chain.decimals, chain.symbol)}`
+                                        : `to treasury ${fmtBalance(x.treasuryFee, chain.decimals, chain.symbol)}`}
+                                </div>
                             </>
                         ) : (
                             '—'

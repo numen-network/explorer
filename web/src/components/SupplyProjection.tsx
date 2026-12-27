@@ -48,7 +48,7 @@ export default function SupplyProjection({
                                         <div data-slot="supply-summary-cell" className="min-w-0">
                                             <div className="text-xs leading-snug text-muted-foreground">
                                                 Next issuance rate
-                                                <HelpTip text={`Scheduled annual mining issuance after the next halving, based on the ${blockTime}s target block time.`} />
+                                                <HelpTip text={`Scheduled annual issuance after the next reward change, based on the ${blockTime}s target block time.`} />
                                             </div>
                                             <div data-slot="supply-summary-value" className="mt-1 text-[17px] leading-7 font-semibold tracking-tight wrap-anywhere">
                                                 <Approx planck={next.annualIssuance} decimals={decimals} symbol={`${symbol} / year`} breakable />
@@ -57,7 +57,7 @@ export default function SupplyProjection({
                                         <div data-slot="supply-summary-cell" className="min-w-0">
                                             <div className="text-xs leading-snug text-muted-foreground">
                                                 Expected period
-                                                <HelpTip text={`Estimated UTC date range of the next halving era, calculated from HalvingInterval and the ${blockTime}s target block time.`} />
+                                                <HelpTip text={`Estimated dates for the next issuance rate, based on the ${blockTime}s target block time.`} />
                                             </div>
                                             <div data-slot="supply-summary-value" className="mt-1 text-[17px] leading-7 font-semibold tracking-tight">
                                                 {next.endDay ? (
@@ -71,8 +71,8 @@ export default function SupplyProjection({
                                         </div>
                                         <div data-slot="supply-summary-cell" className="min-w-0">
                                             <div className="text-xs leading-snug text-muted-foreground">
-                                                Reduction
-                                                <HelpTip text="Percentage drop in block reward at the next halving." />
+                                                {next.increase ? 'Increase' : 'Reduction'}
+                                                <HelpTip text="Percentage change in the next block reward relative to the current reward." />
                                             </div>
                                             <div data-slot="supply-summary-value" className="mt-1 text-[17px] leading-7 font-semibold tracking-tight wrap-anywhere">
                                                 {next.reduction}
@@ -88,7 +88,7 @@ export default function SupplyProjection({
                                 <div className="flex gap-4">
                                     <dt className="w-16 shrink-0 text-muted-foreground">About</dt>
                                     <dd>
-                                        Block rewards start at {fmtBalance(halving.initial, decimals, symbol)} and halve every {fmtCount(halving.interval, 'block')}. Future dates and annual rates assume the {blockTime}s target block time, with total supply approaching {fmtApprox(data.asymptoticCap, decimals, symbol)}.
+                                        The gross block reward starts at {fmtBalance(halving.initial, decimals, symbol)} under the current rules and halves every {fmtCount(halving.interval, 'block')}. Future dates and annual rates assume the {blockTime}s target block time, with total supply approaching {fmtApprox(data.asymptoticCap, decimals, symbol)}.
                                     </dd>
                                 </div>
                             </dl>

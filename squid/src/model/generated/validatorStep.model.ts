@@ -48,6 +48,12 @@ export class ValidatorStep {
     genesisLock!: unknown | undefined | null
 
     /**
+     * the ValidatorBonds entry at genesis on a chain starting with escrow staking
+     */
+    @JSONColumn_({nullable: true})
+    genesisBond!: unknown | undefined | null
+
+    /**
      * whether genesis put the account in StakeExemptAccounts, on a genesis step only
      */
     @BooleanColumn_({nullable: true})

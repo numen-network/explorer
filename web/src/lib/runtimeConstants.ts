@@ -119,6 +119,7 @@ const BLOCK_CONSTANTS = new Set([
     'Validator.SessionPeriod',
     'Validator.SessionOffset',
     'Validator.LockDuration',
+    'Validator.UnbondingDuration',
     'Validator.RenewInterval',
     'Validator.RejoinCooldownPeriod',
     'ConvictionVoting.VoteLockingPeriod',

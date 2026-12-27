@@ -4,11 +4,15 @@ import {isH160} from '@/lib/evm'
 import {runtimeSpecVersions, runtimeVersions, type RuntimeVersionRow} from '@/lib/gql'
 
 const runtimes = new Map<number, Runtime>()
+const firstBlocks = new Map<number, number>()
 let synced = false
 let inflight: Promise<void> | null = null
 
 export function addRuntimes(rows: RuntimeVersionRow[]): void {
-    for (const row of rows) runtimes.set(row.specVersion, new Runtime(row, row.metadata))
+    for (const row of rows) {
+        runtimes.set(row.specVersion, new Runtime(row, row.metadata))
+        firstBlocks.set(row.specVersion, row.firstBlock)
+    }
 }
 
 // the sync readers below only see what this has loaded, every page awaits it first.
@@ -44,17 +48,33 @@ function constantAt(specVersion: number, name: `${string}.${string}`): unknown {
     return knownRuntime(specVersion).getConstant(name)
 }
 
+/** The first block executed by each indexed runtime, in activation order. */
+export function runtimeActivations(headSpec: number) {
+    return [...firstBlocks]
+        .filter(([spec]) => spec <= headSpec)
+        .map(([specVersion, firstBlock]) => ({specVersion, firstBlock}))
+        .sort((a, b) => a.firstBlock - b.firstBlock || a.specVersion - b.specVersion)
+}
+
+/** Whether this block's runtime splits issuance with the validator pot. */
+export const fundsValidatorPot = (specVersion: number) => knownRuntime(specVersion).hasStorageItem('BlockReward.BurnUntil')
+
+/** The first indexed runtime to fund the validator pot. */
+export function firstRewardRuntime(headSpec: number) {
+    return runtimeActivations(headSpec).find(r => fundsValidatorPot(r.specVersion))
+}
+
 // revive keeps the H160 to account mapping in OriginalAccount, a Frontier runtime has no such map
 export const runsRevive = (specVersion: number) => knownRuntime(specVersion).hasStorageItem('Revive.OriginalAccount')
 
 // the events a pallet declares, in the order its metadata lists them
-export function palletEvents(specVersion: number, pallet: string): string[] {
+export function palletEvents(specVersion: number, pallet: string, field?: string): string[] {
     const {types, event} = knownRuntime(specVersion).description
     const all = types[event]
     const own = all.kind === TypeKind.Variant ? all.variants.find(v => v.name === pallet) : undefined
     const list = own && types[own.fields[0].type]
     if (list?.kind !== TypeKind.Variant) throw new Error(`spec ${specVersion} declares no ${pallet} events`)
-    return list.variants.map(v => v.name)
+    return list.variants.filter(v => !field || v.fields.some(f => f.name === field)).map(v => v.name)
 }
 
 // a block count constant such as Referenda.UndecidingTimeout, as the runtime at that version declares it

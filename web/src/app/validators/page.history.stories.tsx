@@ -1,12 +1,12 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {getRouter} from '@storybook/nextjs-vite/navigation.mock'
 import {expect, screen, waitFor, within} from 'storybook/test'
-import {account, acct, chainInfo, identity} from '../../../../mock/fixtures.js'
+import {account, acct, chainInfo, identity, numn} from '../../../../mock/fixtures.js'
 import {validatorEveryStep} from '../../../../mock/fixtures/accounts.js'
 import {all, cardsFit, expectPagersFit, expectTimesFit, filterOptions} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import ValidatorsPage from './page'
-import {GENESIS, history, withAccount} from './page.stories.helpers'
+import {GENESIS, history, staking, withAccount} from './page.stories.helpers'
 
 export default {title: 'Pages/Validators/History', ...pageMeta(ValidatorsPage)}
 
@@ -189,4 +189,24 @@ export const LongName: StoryObj = {
         expectTimesFit(canvasElement)
         expect(timelineItems(canvasElement)).toHaveLength(1)
     }),
+}
+
+export const EscrowHistory: StoryObj = {
+    ...history([
+        withAccount(3, at('0000999981-11111-000001', 'UnbondingScheduled', {amount: numn(270_000), unlockBlock: 1_241_920}, '2026-11-27T12:00:00Z', null)),
+        withAccount(3, at('0000999980-11111-000002', 'ValidatorBondIncreased', {added: numn(70_000), totalBond: numn(270_000)}, '2026-11-27T11:59:50Z', null)),
+        MAINNET[0],
+        withAccount(1, {id: 'genesis', renewals: 0, event: null, lastEvent: null, genesisBond: {amount: '0'}}),
+    ], {}, staking),
+    play: all(cardsFit, async ({canvasElement}) => {
+        expect(labels(canvasElement).slice(0, 2)).toEqual(['Unbonding scheduled', 'Bond increased'])
+        expect(canvasElement.textContent).toContain('270,000 NUMN')
+        expect(canvasElement.textContent).toContain('#1,241,920')
+        expect(timelineItems(canvasElement).at(-1)).not.toHaveTextContent('Stake exempt')
+    }),
+}
+
+export const HistoricLockFilter: StoryObj = {
+    ...history([], {event: 'ValidatorLocked'}, staking),
+    play: async ({canvas}) => expect(canvas.getByRole('combobox', {name: 'Event'})).toHaveTextContent('ValidatorLocked'),
 }

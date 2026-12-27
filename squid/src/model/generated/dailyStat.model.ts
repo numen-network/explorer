@@ -152,6 +152,12 @@ export class DailyStat {
     rewards!: bigint
 
     /**
+     * block rewards minted for the validator pot that day
+     */
+    @BigIntColumn_({nullable: false})
+    validatorPotRewards!: bigint
+
+    /**
      * fee share and tips the miners collected from that day's blocks
      */
     @BigIntColumn_({nullable: false})
@@ -162,6 +168,9 @@ export class DailyStat {
      */
     @BigIntColumn_({nullable: false})
     feeTreasury!: bigint
+
+    @BigIntColumn_({nullable: false})
+    feeValidatorPot!: bigint
 
     /**
      * share of that day's fees the miners kept, tips left out

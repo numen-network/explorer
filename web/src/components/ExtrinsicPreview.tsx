@@ -70,6 +70,7 @@ export function ExtrinsicPreview({row, chain, cache}: {row: ExtrinsicRow; chain:
     const tip = data ? data.tip : row.tip
     const minerFee = data ? data.minerFee : row.minerFee
     const treasuryFee = data ? data.treasuryFee : row.treasuryFee
+    const potFee = data ? data.validatorPotFee : row.validatorPotFee
     const errorName = row.success === false ? (row.errorName ?? data?.errorName ?? null) : null
     const errorDoc = row.success === false ? (row.errorDoc ?? data?.errorDoc ?? null) : null
     const parentFailed = row.success === null && data != null && !data.success
@@ -161,7 +162,11 @@ export function ExtrinsicPreview({row, chain, cache}: {row: ExtrinsicRow; chain:
                                 <span className="font-mono">{fmtBalance(fee, chain.decimals, chain.symbol)}</span>
                                 <DotRow className="gap-y-0.5 text-xs text-muted-foreground">
                                     <span>to miner {fmtBalance(minerFee, chain.decimals, chain.symbol)}</span>
-                                    <span>to treasury {fmtBalance(treasuryFee, chain.decimals, chain.symbol)}</span>
+                                    {potFee !== '0' ? (
+                                        <span>to validator pot {fmtBalance(potFee, chain.decimals, chain.symbol)}</span>
+                                    ) : (
+                                        <span>to treasury {fmtBalance(treasuryFee, chain.decimals, chain.symbol)}</span>
+                                    )}
                                 </DotRow>
                             </div>
                         ) : (

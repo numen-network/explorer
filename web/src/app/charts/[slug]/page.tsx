@@ -12,11 +12,12 @@ import DotRow from '@/components/DotRow'
 import HalvingProgress from '@/components/HalvingProgress'
 import KeyIndicators, {StockKeyIndicators} from '@/components/KeyIndicators'
 import KpiValueView from '@/components/KpiValueView'
-import {Jump} from '@/components/links'
+import {BlockLink, Jump} from '@/components/links'
 import Pager from '@/components/Pager'
 import SegmentedControl from '@/components/SegmentedControl'
 import StatList, {type StatItem} from '@/components/StatList'
 import StatTile from '@/components/StatTile'
+import {TimeCell} from '@/components/TimeCell'
 import SupplyProjection from '@/components/SupplyProjection'
 import {OverlaySeriesChart, RangeSeriesChart, SeriesChart, StackedSeriesChart, type OverlaySeries, type RangeSeries, type StackedPart} from '@/components/charts'
 import {buttonVariants} from '@/components/ui/button'
@@ -45,6 +46,7 @@ import {
     countBucketMiners,
     groupLockDays,
     groupPalletDays,
+    rewardChart,
     shiftDay,
     stockIndicators,
     type ChartContext,
@@ -52,11 +54,11 @@ import {
     type Ratio,
 } from '@/lib/charts'
 import {fmtInt, fmtPct, pctToNum, planckToNum} from '@/lib/format'
-import {chartActiveAccountPeriods, chartLockDays, chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
+import {blockTime, chartActiveAccountPeriods, chartLockDays, chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
-import {loadRuntimes} from '@/lib/runtime'
+import {firstRewardRuntime, loadRuntimes} from '@/lib/runtime'
 import {buildSupplyProjection} from '@/lib/supplyProjection'
 import {withHeads} from '@/components/withHeads'
 
@@ -74,13 +76,16 @@ export function generateStaticParams() {
 
 async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const {slug} = await props.params
-    const rawDef = chartBySlug(slug)
-    if (!rawDef) notFound()
+    const definition = chartBySlug(slug)
+    if (!definition) notFound()
     const sp = await props.searchParams
+    const [chain, head] = await Promise.all([chainProps(), chainDbHead()])
+    const rawDef = rewardChart(definition, chain.burnUntil)
     const {def: baseDef, view} = chartView(rawDef, sp.by)
     const byParam = view && view.key !== rawDef.views?.[0].key ? view.key : ''
     const pg = paging(sp)
     const isRewards = slug === 'block-rewards'
+    const isSplit = chain.burnUntil != null && (isRewards || slug === 'fee-split')
     const isIssuance = slug === 'issuance'
     const isMiners = slug === 'miners'
     const isActiveAccounts = slug === 'active-accounts'
@@ -88,7 +93,8 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const isLocks = slug === 'supply-composition' && view?.key === 'locks'
     const granularity = chartGranularity(sp.g)
     const isDaily = granularity === 'day'
-    const [chain, head] = await Promise.all([chainProps(), chainDbHead(), isRewards || isIssuance ? loadRuntimes() : Promise.resolve()])
+    if (isRewards || isIssuance || isSplit) await loadRuntimes(head.specVersion)
+    const activation = isSplit ? firstRewardRuntime(head.specVersion) : undefined
     const win = chartWindow(sp, head)
     const bounds = chartFetchBounds(win, granularity)
     const headDay = head.timestamp?.slice(0, 10) ?? null
@@ -97,18 +103,19 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const tableAuxAfter = bounds.priorAfter || (bounds.after ? shiftDay(bounds.after, -1) : '')
     const auxAfter = !tableAuxAfter || !kpiSince ? '' : tableAuxAfter < kpiSince ? tableAuxAfter : kpiSince
     const auxBefore = !bounds.before || !kpiUntil ? '' : bounds.before > kpiUntil ? bounds.before : kpiUntil
-    const [data, minerRows, activePeriodRows, palletRows, lockRows, mined, supplyHistory, genesis] = await Promise.all([
+    const [data, minerRows, activePeriodRows, palletRows, lockRows, mined, supplyHistory, genesis, activationTime] = await Promise.all([
         chartSeries(bounds.after, bounds.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset}, bounds.priorAfter, !isDaily),
         isMiners && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isActiveAccounts && granularity !== 'day' ? chartActiveAccountPeriods(granularity, bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isPallets ? chartPalletDays(auxAfter, auxBefore) : Promise.resolve([]),
         isLocks ? chartLockDays(auxAfter, auxBefore) : Promise.resolve([]),
-        isRewards ? minedRewardsTotal() : Promise.resolve(0n),
+        isRewards && chain.burnUntil == null ? minedRewardsTotal() : Promise.resolve(0n),
         isIssuance ? issuanceHistory() : Promise.resolve({days: [], height: null}),
         baseDef.diffGenesis === 'issuance' ? genesisIssuance() : Promise.resolve(null),
+        activation && activation.firstBlock > 0 ? blockTime(activation.firstBlock) : null,
     ])
     const supplyHeight = supplyHistory.height ?? head.height
-    const halving = isRewards ? halvingAt(head.height, head.specVersion) : isIssuance ? halvingAt(supplyHeight, head.specVersion) : null
+    const halving = isRewards || isIssuance ? halvingAt(isRewards ? head.height : supplyHeight, head.specVersion, chain.burnUntil) : null
     const supplyProjection = isIssuance && halving ? buildSupplyProjection({history: supplyHistory.days, halving, headHeight: supplyHeight, blockTime: chain.blockTime, decimals: chain.decimals}) : null
     const distinct =
         isMiners && !isDaily
@@ -169,6 +176,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const values: Ratio[] = isDaily
         ? def.values(input)
         : buckets.map(b => bucketReading(def, b, chain.decimals, chain.symbol, granularity, distinct, chartCtx) ?? [0n, 0n])
+    const periodTotal = isSplit ? values.reduce((sum, [v]) => sum + v, 0n) : 0n
     const labels = isDaily ? input.days.map(d => d.id) : buckets.map(b => b.label)
     const sublabels = granularity === 'week' ? buckets.map(b => b.sublabel!) : undefined
     const partMeta = def.parts?.map(p => ({key: p.key, label: p.label, ...(p.tip ? {tip: p.tip} : {})}))
@@ -251,7 +259,39 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
         const s = q.toString()
         return `/charts/${slug}${s ? `?${s}` : ''}`
     }
-    const hasTop = kpis.length > 0 || indicators.length > 0 || stockIndicatorData != null || halving != null
+    const metrics = (
+        <>
+            {stockIndicatorData && <StockKeyIndicators data={stockIndicatorData} decimals={chain.decimals} symbol={chain.symbol} />}
+            {indicators.length > 0 && partMeta && (
+                <KeyIndicators
+                    totalLabel={totalLabel}
+                    totalTip={def.indicatorTip}
+                    parts={partMeta}
+                    rows={indicators}
+                    decimals={chain.decimals}
+                    symbol={chain.symbol}
+                />
+            )}
+            {kpis.length > 0 && (
+                <div data-slot="chart-kpis" className="mt-3 @container">
+                    <StatList items={kpis} className="@min-[480px]:hidden" />
+                    <div className={cn('hidden gap-4 @min-[480px]:grid @min-[480px]:grid-cols-2', fiveKpis ? '@min-[640px]:grid-cols-6' : '@min-[860px]:grid-cols-4')}>
+                        {kpis.map((item, i) => (
+                            <StatTile
+                                key={item.label}
+                                {...item}
+                                className={cn(
+                                    'sm:[--card-spacing:--spacing(4)]',
+                                    fiveKpis && (i < 2 ? '@min-[640px]:col-span-3' : i === 4 ? 'col-span-2' : '@min-[640px]:col-span-2')
+                                )}
+                            />
+                        ))}
+                    </div>
+                </div>
+            )}
+        </>
+    )
+    const hasTop = isSplit || kpis.length > 0 || indicators.length > 0 || stockIndicatorData != null || halving != null
 
     return (
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
@@ -288,32 +328,27 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         ))}
                     </DotRow>
                 )}
-                {stockIndicatorData && <StockKeyIndicators data={stockIndicatorData} decimals={chain.decimals} symbol={chain.symbol} />}
-                {indicators.length > 0 && partMeta && (
-                    <KeyIndicators
-                        totalLabel={totalLabel}
-                        totalTip={def.indicatorTip}
-                        parts={partMeta}
-                        rows={indicators}
-                        decimals={chain.decimals}
-                        symbol={chain.symbol}
-                    />
-                )}
-                {kpis.length > 0 && (
-                    <div data-slot="chart-kpis" className="mt-3 @container">
-                        <StatList items={kpis} className="@min-[480px]:hidden" />
-                        <div className={cn('hidden gap-4 @min-[480px]:grid @min-[480px]:grid-cols-2', fiveKpis ? '@min-[640px]:grid-cols-6' : '@min-[860px]:grid-cols-4')}>
-                            {kpis.map((item, i) => (
+                {!isSplit && metrics}
+                {isSplit && !isRewards && def.parts && (
+                    <div className="mt-3 grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 md:grid-cols-4">
+                        {def.parts.map(part => {
+                            const amount = input.days.reduce((sum, d) => sum + part.pick(d), 0n)
+                            const share = (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="size-2 rounded-full" style={{backgroundColor: part.color}} />
+                                    {fmtPct(amount, periodTotal)}
+                                </span>
+                            )
+                            return (
                                 <StatTile
-                                    key={item.label}
-                                    {...item}
-                                    className={cn(
-                                        'sm:[--card-spacing:--spacing(4)]',
-                                        fiveKpis && (i < 2 ? '@min-[640px]:col-span-3' : i === 4 ? 'col-span-2' : '@min-[640px]:col-span-2')
-                                    )}
+                                    key={part.key}
+                                    className={view?.key === 'source' ? 'md:col-span-2' : undefined}
+                                    label={part.label}
+                                    value={<Approx planck={amount} decimals={chain.decimals} symbol={chain.symbol} breakable />}
+                                    chips={[{text: share, note: 'of total', tone: 'idle'}]}
                                 />
-                            ))}
-                        </div>
+                            )
+                        })}
                     </div>
                 )}
                 {isRewards && halving && (
@@ -339,6 +374,12 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                 <ChartFrame title={frameTitle} filename={baseName} enabled={buckets.length > 0}>
                     <Card className={`${hasTop ? 'mt-4' : 'mt-3'} min-w-0 gap-3 py-4 [--card-spacing:--spacing(5)] max-sm:[--card-spacing:--spacing(4)]`}>
                         <CardHeader className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+                            {isSplit && (
+                                <div className="flex flex-wrap items-center gap-2 text-sm">
+                                    <span className="font-semibold">{isRewards ? 'Total issued' : 'Total fees'}</span>
+                                    <span className="text-muted-foreground"><Approx planck={periodTotal} decimals={chain.decimals} symbol={chain.symbol} breakable /></span>
+                                </div>
+                            )}
                             <SegmentedControl
                                 aria-label="Granularity"
                                 options={GRANULARITIES.map(([k, label]) => ({
@@ -436,6 +477,14 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                                     )}
                                 </ChartStage>
                             )}
+                            {activation && (
+                                <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+                                    <span className="font-medium text-foreground">Runtime {activation.specVersion}</span>
+                                    <span>·</span>
+                                    <BlockLink height={activation.firstBlock} />
+                                    {activationTime && <><span>·</span><TimeCell iso={activationTime} /></>}
+                                </div>
+                            )}
                             <dl className="mt-4 border-t pt-4 text-sm">
                                 <div className="flex gap-4">
                                     <dt className="w-16 shrink-0 text-muted-foreground">About</dt>
@@ -445,6 +494,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         </CardContent>
                     </Card>
                 </ChartFrame>
+                {isSplit && metrics}
                 <Card size="flush" className="mt-4">
                     {total > 0 && (
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5 max-sm:px-4">

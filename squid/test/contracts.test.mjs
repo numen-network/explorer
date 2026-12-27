@@ -46,8 +46,8 @@ function makeMemoryStore() {
     }
 }
 
-function makeExtrinsic(id, {minerFee = 100n, treasuryFee = 400n, tip = 0n, leafCalls = null} = {}) {
-    return new Extrinsic({id, minerFee, treasuryFee, tip, leafCalls})
+function makeExtrinsic(id, {minerFee = 100n, treasuryFee = 400n, validatorPotFee = 0n, tip = 0n, leafCalls = null} = {}) {
+    return new Extrinsic({id, minerFee, treasuryFee, validatorPotFee, tip, leafCalls})
 }
 
 function makeStateAt(codes) {
@@ -129,7 +129,7 @@ test('collectBlockContracts extracts selectors from Frontier EVM txs and EVM.cal
 test('collectBlockContracts extracts selectors from Revive.call and Revive.eth_call and skips nested eth_transact calls', async () => {
     const batch = new BatchData()
     const at = new Date('2026-09-02T10:00:00.000Z')
-    const ext1 = makeExtrinsic('ext-r1')
+    const ext1 = makeExtrinsic('ext-r1', {treasuryFee: 0n, validatorPotFee: 401n, tip: 2n})
     const ext2 = makeExtrinsic('ext-r2')
     const ext3 = makeExtrinsic('ext-r3')
     for (const x of [ext1, ext2, ext3]) batch.extrinsicById.set(x.id, x)
@@ -167,6 +167,7 @@ test('collectBlockContracts extracts selectors from Revive.call and Revive.eth_c
 
     const totals = await collectBlockContracts(batch, block, 'revive', at, 0, CODE_STATE)
     assert.equal(totals.calls, 2)
+    assert.equal(totals.fees, 1003n)
     assert.deepEqual(
         batch.contractCalls.map(c => ({caller: c.caller, selector: c.selector, failed: c.failed})),
         [

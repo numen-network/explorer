@@ -1,12 +1,12 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {accountTransfers, delegatedFrom, delegatedVoteActionRows, delegatedVoteOut, delegationAction, delegationActionRows, EVERY_PAYOUT, EVERY_REFUND, funds, HOLDING, identitySet, JJFU_OFFLINE, ME, membership, MULTISIG_ENDS, multisigOp, NOT_HELD, proxyFor, seatEntries, seatTimeline, seatVerdicts, SIGNATORIES, subject, SUBJECT_EVM, subRows, subUnder, tokenTransferRows, validatorLifecycle, validatorRow, vote, voteAction, voteActionRows} from '../../../../../mock/fixtures/accounts.js'
-import {HEAD, identity, numn, PEOPLE} from '../../../../../mock/fixtures.js'
+import {chainInfo, HEAD, identity, numn, PEOPLE} from '../../../../../mock/fixtures.js'
 import {evmAddress, tokenApproval, tokenApprovalEvent, units, WTMR} from '../../../../../mock/fixtures/evm.js'
 import {tabCount} from '../../../../.storybook/fit'
-import {pageMeta} from '../../../../.storybook/page'
+import {pageMeta, pageStory} from '../../../../.storybook/page'
 import AccountPage from './page'
-import {wellKnown, story, voting, named, mapped, staked, subTabs, strip, viewOptions, asAddress, lock, PARTIAL} from './page.stories.helpers'
+import {build, wellKnown, story, voting, named, mapped, staked, subTabs, strip, viewOptions, asAddress, lock, PARTIAL} from './page.stories.helpers'
 
 export default {title: 'Pages/Account/Tabs', ...pageMeta(AccountPage), decorators: [wellKnown]}
 
@@ -90,8 +90,34 @@ export const EveryRegistrarTab: StoryObj = {
         ]),
 }
 
-// a validator's two tabs, each counted
+const bonded = subject()
+
 export const EveryValidatorTab: StoryObj = {
+    ...pageStory(
+        {
+            ...build({
+                account: bonded,
+                specVersion: 10400,
+                validator: validatorRow({bondedAmount: '0', lockedAmount: '0', lockExpiry: null, offlineSessionCount: 0, rewards: numn(600)}),
+                offences: JJFU_OFFLINE,
+                steps: validatorLifecycle(),
+            }),
+            chainInfos: [{...chainInfo, totalBondedEscrow: '0', burnUntil: 4_799_997}],
+            validatorPayoutsConnection: {totalCount: 3},
+        },
+        {params: {id: bonded.id}, searchParams: {tab: 'validator-timeline'}}
+    ),
+    play: async ({canvasElement}) => {
+        expect(tabCount(canvasElement, 'validator-timeline')).toBe('10')
+        expect(strip(canvasElement, 'Validator', 'tab')).toEqual([
+            ['validator-timeline', '5', 'page'],
+            ['validator-rewards', '3', null],
+            ['validator', '2', null],
+        ])
+    },
+}
+
+export const LegacyValidatorTabs: StoryObj = {
     ...story({account: staked(), validator: validatorRow({active: false, status: 'Kicked', kicked: {__kind: 'Offline'}}), offences: JJFU_OFFLINE, steps: validatorLifecycle()}, {tab: 'validator-timeline'}),
     play: async ({canvasElement}) =>
         expect(strip(canvasElement, 'Validator', 'tab')).toEqual([

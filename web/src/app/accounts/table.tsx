@@ -145,6 +145,9 @@ export function FeeRankTable({rows, first, totalFees, windowed, chain}: {rows: F
                 feeCol.display({id: 'fees', header: 'Fees', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => <AmountCell planck={row.original.fees} chain={chain} />}),
                 feeCol.display({id: 'percentage', header: 'Percentage', meta: {align: 'right'}, cell: ({row}) => <ShareBar part={row.original.fees} whole={totalFees} />}),
                 feeCol.display({id: 'treasury', header: 'To treasury', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => <AmountCell planck={row.original.feeTreasury} chain={chain} />}),
+                ...(chain.burnUntil == null ? [] : [
+                    feeCol.display({id: 'validatorPot', header: 'To validator pot', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => <AmountCell planck={row.original.feeValidatorPot} chain={chain} />}),
+                ]),
                 feeCol.display({id: 'miner', header: 'To miner', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => <AmountCell planck={row.original.feeMiner} chain={chain} />}),
                 feeCol.display({id: 'tip', header: 'Tip', meta: {align: 'right', cellClassName: 'font-mono'}, cell: ({row}) => <AmountCell planck={row.original.tip} chain={chain} />}),
             ]),
