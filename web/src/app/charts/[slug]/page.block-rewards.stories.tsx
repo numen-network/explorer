@@ -208,6 +208,7 @@ export const IssuanceAcrossUpgrade: StoryObj = {
     play: async context => {
         const {canvas, canvasElement} = context
         const stats = canvasElement.querySelector('[data-slot=halving-progress]')!
+        expect(stats.nextElementSibling).toHaveAttribute('data-slot', 'chart-kpis')
         expect(stats.children[0]).toHaveTextContent('Block reward40 NUMN20 · miner10 · validator pot10 · burn')
         expect(stats.children[1]).toHaveTextContent('Burn ends#4,942,74810 NUMN unminted per block')
         expect(stats).toHaveTextContent('#12,500,000')

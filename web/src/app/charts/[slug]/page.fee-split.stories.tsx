@@ -377,7 +377,8 @@ export const FeeRecipientsAcrossUpgrade: StoryObj = {
     ),
     play: async context => {
         const {canvas, canvasElement} = context
-        const card = (label: string) => canvas.getAllByText(label)[0].closest('[data-slot=card]')
+        const card = (label: string) => canvas.getAllByText(label)[0].closest<HTMLElement>('[data-slot=card]')
+        expect(canvasElement.querySelector('[data-slot=key-indicators] + div')).toContainElement(card('Validator pot'))
         expect(card('Validator pot')).toHaveTextContent('8 NUMN')
         expect(card('Validator pot')).toHaveTextContent('40.00%')
         expect(card('Treasury')).toHaveTextContent('8 NUMN')

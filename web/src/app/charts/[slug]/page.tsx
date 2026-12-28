@@ -328,7 +328,17 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         ))}
                     </DotRow>
                 )}
-                {!isSplit && metrics}
+                {isRewards && halving && (
+                    <HalvingProgress
+                        halving={halving}
+                        mined={mined}
+                        blockTime={chain.blockTime}
+                        decimals={chain.decimals}
+                        symbol={chain.symbol}
+                        className="mt-3"
+                    />
+                )}
+                {metrics}
                 {isSplit && !isRewards && def.parts && (
                     <div className="mt-3 grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 md:grid-cols-4">
                         {def.parts.map(part => {
@@ -350,16 +360,6 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                             )
                         })}
                     </div>
-                )}
-                {isRewards && halving && (
-                    <HalvingProgress
-                        halving={halving}
-                        mined={mined}
-                        blockTime={chain.blockTime}
-                        decimals={chain.decimals}
-                        symbol={chain.symbol}
-                        className={kpis.length > 0 || indicators.length > 0 ? 'mt-4' : 'mt-3'}
-                    />
                 )}
                 {isIssuance && halving && (
                     <SupplyProjection
@@ -494,7 +494,6 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                         </CardContent>
                     </Card>
                 </ChartFrame>
-                {isSplit && metrics}
                 <Card size="flush" className="mt-4">
                     {total > 0 && (
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5 max-sm:px-4">
