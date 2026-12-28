@@ -29,6 +29,7 @@ import {isH256} from '@/lib/evm'
 import {uniqueEvmAddresses} from '@/lib/evmLabels'
 import {fmtBalance, fmtCount, fmtInt, fmtPct, shortHash} from '@/lib/format'
 import {blockDetail, blockMeta, evmLabels} from '@/lib/gql'
+import {rewardEraAt} from '@/lib/halving'
 import {formatBlockMeta, pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
 import {parseInt32} from '@/lib/route'
@@ -52,14 +53,16 @@ export async function generateMetadata(props: PageProps<'/block/[id]'>) {
     return pageMeta(fallback)
 }
 
-function Allocation({miner, pot, chain}: {miner: string; pot: string; chain: ChainProps}) {
+function Allocation({miner, pot, chain, gross}: {miner: string; pot: string; chain: ChainProps; gross?: bigint}) {
     const amount = (value: string | bigint) => fmtBalance(value, chain.decimals, chain.symbol)
+    const paid = BigInt(miner) + BigInt(pot)
     return (
         <>
-            <div className="font-medium">{amount(BigInt(miner) + BigInt(pot))}</div>
+            <div className="font-medium">{amount(gross ?? paid)}</div>
             <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 <span><span className="text-foreground">{amount(miner)}</span> to miner</span>
                 <span><span className="text-foreground">{amount(pot)}</span> to validator pot</span>
+                {gross != null && <span><span className="text-foreground">{amount(gross - paid)}</span> burned</span>}
             </div>
         </>
     )
@@ -229,8 +232,8 @@ async function BlockPage(props: PageProps<'/block/[id]'>) {
                     </DetailRow>
                     {fundsValidatorPot(block.specVersion) ? (
                         <>
-                            <DetailRow label="Block reward" tip={`New ${chain.symbol} issued in this block.`}>
-                                <Allocation miner={block.reward} pot={block.validatorPotReward} chain={chain} />
+                            <DetailRow label="Block reward" tip="The gross reward includes the burn. Only the miner and validator pot shares are minted.">
+                                <Allocation miner={block.reward} pot={block.validatorPotReward} chain={chain} gross={block.height === 0 ? 0n : rewardEraAt(block.height, block.specVersion).gross} />
                             </DetailRow>
                             <DetailRow label="Fees &amp; tips" tip="The miner’s share includes tips.">
                                 <Allocation miner={block.minerFees} pot={block.validatorPotFees} chain={chain} />

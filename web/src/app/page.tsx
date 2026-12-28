@@ -554,7 +554,7 @@ async function Home({searchParams}: PageProps<'/'>) {
                         <InfoCell label="Spec version">{data.blocks[0]?.specVersion ?? '—'}</InfoCell>
                         <InfoCell label="PoScan protocol">{data.minedObjects[0]?.protocol ?? '—'}</InfoCell>
                         <InfoCell label="EVM chain id">{props.evmChainId}</InfoCell>
-                        <InfoCell label="Block reward">{halving ? fmtBalance(halving.reward, props.decimals, props.symbol) : '—'}</InfoCell>
+                        <InfoCell label="Block reward">{halving ? fmtBalance(halving.split?.full ?? halving.reward, props.decimals, props.symbol) : '—'}</InfoCell>
                         <InfoCell label="Next halving">
                             {halving?.next ? (
                                 <DotRow align="end">

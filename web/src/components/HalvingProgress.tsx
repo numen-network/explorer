@@ -27,23 +27,26 @@ export default function HalvingProgress({
 }) {
     if (halving.split) {
         const {miner, pot, full, burnUntil} = halving.split
+        const burn = full - halving.reward
+        const ended = burnUntil > 0 && burn === 0n
         const amount = (n: bigint) => <Approx planck={n} decimals={decimals} symbol={symbol} breakable />
         return (
             <div data-slot="halving-progress" className={cn('grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 sm:grid-cols-3', className)}>
                 <StatTile
                     className="min-[380px]:col-span-2 sm:col-span-1"
                     label="Block reward"
-                    value={amount(halving.reward)}
+                    value={amount(full)}
                     chips={[
                         {text: <Approx planck={miner} decimals={decimals} />, note: 'miner', tone: 'warn'},
                         {text: <Approx planck={pot} decimals={decimals} />, note: 'validator pot', tone: 'pos'},
+                        {text: <Approx planck={burn} decimals={decimals} />, note: 'burn', tone: 'neg'},
                     ]}
                 />
                 <StatTile
-                    label="Full issuance"
-                    value={amount(full)}
-                    tip="The full validator share starts at this block."
-                    chips={[{text: `#${fmtInt(burnUntil)}`, note: 'start', tone: 'idle'}]}
+                    label={ended ? 'Burn ended' : 'Burn ends'}
+                    value={burnUntil ? `#${fmtInt(burnUntil)}` : '—'}
+                    tip={burnUntil ? 'From this block on, the validator pot receives its full share of the block reward.' : undefined}
+                    foot={burn > 0n ? <>{amount(burn)} unminted per block</> : 'No active burn'}
                 />
                 <StatTile
                     label="Next halving"

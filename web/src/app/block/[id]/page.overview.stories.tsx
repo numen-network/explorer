@@ -220,9 +220,22 @@ export const SplitReward: StoryObj = {
     ...detail({...QUIET, block: {...QUIET.block, specVersion: 10400, reward: numn(20), validatorPotReward: numn(10), minerFees: numn(0.027), treasuryFees: '0', validatorPotFees: numn(0.1)}}),
     play: all(cardsFit, async ({canvas}) => {
         const reward = canvas.getByText('Block reward').nextElementSibling!
-        expect(reward).toHaveTextContent('30 NUMN')
+        expect(reward.firstElementChild).toHaveTextContent(/^40 NUMN$/)
+        expect(reward).toHaveTextContent('20 NUMN to miner')
         expect(reward).toHaveTextContent('10 NUMN to validator pot')
-        expect(canvas.getByText('Fees & tips').nextElementSibling).toHaveTextContent('0.127 NUMN')
+        expect(reward).toHaveTextContent('10 NUMN burned')
+        const fees = canvas.getByText('Fees & tips').nextElementSibling!
+        expect(fees).toHaveTextContent('0.127 NUMN')
+        expect(fees).not.toHaveTextContent('burned')
         expect(canvas.queryByText('Fees to treasury')).toBeNull()
+    }),
+}
+
+export const SplitRewardAfterHalving: StoryObj = {
+    ...detail(mined(12_500_000, [timestampSet], {traits: {specVersion: 10400, reward: numn(10), validatorPotReward: numn(10)}})),
+    play: all(cardsFit, async ({canvas}) => {
+        const reward = canvas.getByText('Block reward').nextElementSibling!
+        expect(reward.firstElementChild).toHaveTextContent(/^20 NUMN$/)
+        expect(reward).toHaveTextContent('10 NUMN to miner10 NUMN to validator pot0 NUMN burned')
     }),
 }

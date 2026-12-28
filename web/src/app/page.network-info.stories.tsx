@@ -42,6 +42,11 @@ export const FirstEra: StoryObj = {
     play: async ({canvasElement}) => expectHalving(canvasElement, /^16 NUMN$/, /^·#12,500,000·in 3y 7mo$/),
 }
 
+export const BlockRewardDuringBurn: StoryObj = {
+    ...pageStory(home({...many, specVersion: 10400, bonds: ['0', '0', '0']})),
+    play: async ({canvasElement}) => expectHalving(canvasElement, /^40 NUMN$/, /^·#12,500,000·in 3y 7mo$/),
+}
+
 export const HalvingNextBlock: StoryObj = {
     ...pageStory(home({head: HALVING - 1, days: []})),
     play: async ({canvasElement}) => expectHalving(canvasElement, /^16 NUMN$/, /^·#12,500,000·in 10s$/),

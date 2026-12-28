@@ -1,9 +1,9 @@
 import type {StoryObj} from '@storybook/nextjs-vite'
 import * as echarts from 'echarts'
-import {expect, waitFor} from 'storybook/test'
+import {expect, screen, waitFor} from 'storybook/test'
 import {annualizedInflationRate, shiftDay} from '@/lib/charts'
 import {fmtPctMove} from '@/lib/format'
-import {GENESIS_HASH, HEAD, numn} from '../../../../../mock/fixtures.js'
+import {chainInfo, GENESIS_HASH, HEAD, headUnder, numn} from '../../../../../mock/fixtures.js'
 import {DAILY} from '../../../../../mock/fixtures/home.js'
 import {axisTexts, cardsFit, expectFits, expectLegibleAxes, lastTooltipLines, legendsIn, tooltipsInView} from '../../../../.storybook/fit'
 import {pageMeta, pageStory} from '../../../../.storybook/page'
@@ -93,6 +93,19 @@ export const Empty = checked(chart('issuance', NONE), ({canvas}) => {
 })
 
 export const OneDay = chart('issuance', FIRST)
+
+export const BurnEndIncrease: StoryObj = {
+    ...pageStory(
+        {...headUnder(10400), chainInfos: [{...chainInfo, totalBondedEscrow: '0', burnUntil: 4_942_748}], ...dailyMock(DAILY)},
+        {params: {slug: 'issuance'}, searchParams: {}}
+    ),
+    play: async ({canvasElement, userEvent}) => {
+        const summary = supplyCard(canvasElement).querySelector('[data-slot=supply-next-period]')!
+        expect(summary).toHaveTextContent('Increase33.33%')
+        await userEvent.hover(summary.querySelectorAll('svg')[2])
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Percentage change in issuance per block')
+    },
+}
 
 export const ManyDays = checked(chart('issuance', DAILY), async context => {
     const {canvasElement} = context

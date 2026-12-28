@@ -56,14 +56,18 @@ function emissionAfter(steps: RewardStep[], height: number) {
     }, 0n)
 }
 
-/** Block reward at the given height, with the indexed activation heights for historical rates. */
-export function halvingAt(height: number, specVersion: number, burnUntil: number | null = null): Halving {
+/** Gross reward before the burn, using the runtime that executed the block. */
+export function rewardEraAt(height: number, specVersion: number) {
     const initial = balanceConstant(specVersion, 'BlockReward.InitialReward')
     const interval = blocksConstant(specVersion, 'BlockReward.HalvingInterval')
-    const steps = schedule(specVersion, burnUntil)
     const era = Math.floor(height / interval)
-    const gross = initial >> BigInt(era)
-    const next = (era + 1) * interval
+    return {initial, interval, gross: initial >> BigInt(era), next: (era + 1) * interval}
+}
+
+/** Block reward at the given height, with the indexed activation heights for historical rates. */
+export function halvingAt(height: number, specVersion: number, burnUntil: number | null = null): Halving {
+    const steps = schedule(specVersion, burnUntil)
+    const {initial, interval, gross, next} = rewardEraAt(height, specVersion)
     const funded = fundsValidatorPot(specVersion)
     if (funded && burnUntil == null) throw new Error('Missing burn boundary at block ' + height)
     const split = funded && burnUntil != null ? {...rewardSplit(gross, height, burnUntil), full: gross, burnUntil} : null

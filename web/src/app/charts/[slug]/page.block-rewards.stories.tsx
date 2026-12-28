@@ -200,7 +200,7 @@ export const IssuanceAcrossUpgrade: StoryObj = {
     ...pageStory(
         {
             ...headUnder(10400),
-            chainInfos: [{...chainInfo, totalBondedEscrow: '0', burnUntil: 4_799_997}],
+            chainInfos: [{...chainInfo, totalBondedEscrow: '0', burnUntil: 4_942_748}],
             ...dailyMock([makeDay('2026-12-01', numn(16)), {...makeDay('2026-12-02', numn(20)), validatorPotRewards: numn(10)}]),
         },
         {params: {slug: 'block-rewards'}, searchParams: {r: 'all'}}
@@ -208,12 +208,32 @@ export const IssuanceAcrossUpgrade: StoryObj = {
     play: async context => {
         const {canvas, canvasElement} = context
         const stats = canvasElement.querySelector('[data-slot=halving-progress]')!
-        expect(stats).toHaveTextContent('30 NUMN')
-        expect(stats).toHaveTextContent('40 NUMN')
+        expect(stats.children[0]).toHaveTextContent('Block reward40 NUMN20 · miner10 · validator pot10 · burn')
+        expect(stats.children[1]).toHaveTextContent('Burn ends#4,942,74810 NUMN unminted per block')
         expect(stats).toHaveTextContent('#12,500,000')
         expect(canvas.getAllByText('Total issued')[0].parentElement).toHaveTextContent('46 NUMN')
         expect(canvasElement.querySelector('a[href="/block/900001"]')).toBeVisible()
         expectFits(canvasElement)
+        await cardsFit(context)
+    },
+}
+
+export const BurnBoundary: StoryObj = {
+    ...chart('block-rewards', NONE),
+    render: () => (
+        <div className="space-y-6">
+            {[HEAD + 1, HEAD, 0].map(until => (
+                <HalvingProgress key={until} halving={halvingAt(HEAD, 10400, until)} mined={0n} blockTime={BLOCK_TIME} decimals={18} symbol="NUMN" />
+            ))}
+        </div>
+    ),
+    play: async context => {
+        const [before, at, none] = context.canvasElement.querySelectorAll('[data-slot=halving-progress]')
+        expect(before).toHaveTextContent('Burn ends#1,000,001')
+        expect(before).toHaveTextContent('10 · validator pot10 · burn')
+        expect(at).toHaveTextContent('Burn ended#1,000,000')
+        expect(none).toHaveTextContent('Burn ends—No active burn')
+        for (const row of [at, none]) expect(row).toHaveTextContent('40 NUMN20 · miner20 · validator pot0 · burn')
         await cardsFit(context)
     },
 }

@@ -48,7 +48,7 @@ export default function SupplyProjection({
                                         <div data-slot="supply-summary-cell" className="min-w-0">
                                             <div className="text-xs leading-snug text-muted-foreground">
                                                 Next issuance rate
-                                                <HelpTip text={`Scheduled annual issuance after the next reward change, based on the ${blockTime}s target block time.`} />
+                                                <HelpTip text={`Estimated annual issuance at the next per-block rate, assuming a ${blockTime}s block time.`} />
                                             </div>
                                             <div data-slot="supply-summary-value" className="mt-1 text-[17px] leading-7 font-semibold tracking-tight wrap-anywhere">
                                                 <Approx planck={next.annualIssuance} decimals={decimals} symbol={`${symbol} / year`} breakable />
@@ -72,7 +72,7 @@ export default function SupplyProjection({
                                         <div data-slot="supply-summary-cell" className="min-w-0">
                                             <div className="text-xs leading-snug text-muted-foreground">
                                                 {next.increase ? 'Increase' : 'Reduction'}
-                                                <HelpTip text="Percentage change in the next block reward relative to the current reward." />
+                                                <HelpTip text="Percentage change in issuance per block from the current rate to the next." />
                                             </div>
                                             <div data-slot="supply-summary-value" className="mt-1 text-[17px] leading-7 font-semibold tracking-tight wrap-anywhere">
                                                 {next.reduction}
