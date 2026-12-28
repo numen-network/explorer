@@ -25,7 +25,6 @@ export interface NextIssuancePeriod {
     startDay: string
     // null when the next halving drops the block reward to zero forever
     endDay: string | null
-    increase: boolean
     reduction: string
 }
 
@@ -118,14 +117,15 @@ export function buildSupplyProjection({
     }
 
     const future = steps.filter(step => step.height > headHeight)
-    const next = future[0]
-    const difference = next.reward - currentReward
+    const grossAt = (height: number) => halving.initial >> BigInt(Math.floor(height / interval))
+    const gross = grossAt(headHeight)
+    const nextGross = gross >> 1n
+    const nextHeight = (currentEra + 1) * interval
     const nextPeriod: NextIssuancePeriod = {
-        annualIssuance: String(annualIssuanceOf(next.reward, blockTime)),
-        startDay: fmtUtcDay(expectedTs(next.height)),
-        endDay: future[1] ? fmtUtcDay(expectedTs(future[1].height)) : null,
-        increase: difference > 0n,
-        reduction: fmtPct(difference > 0n ? difference : -difference, currentReward).replace(/\.00%$/, '%'),
+        annualIssuance: String(annualIssuanceOf(nextGross, blockTime)),
+        startDay: fmtUtcDay(expectedTs(nextHeight)),
+        endDay: nextGross > 0n ? fmtUtcDay(expectedTs(nextHeight + interval)) : null,
+        reduction: fmtPct(gross - nextGross, gross).replace(/\.00%$/, '%'),
     }
 
     const zeroEra = Math.floor(steps.at(-1)!.height / interval)
@@ -134,7 +134,7 @@ export function buildSupplyProjection({
     const snappedEndTs = Date.UTC(new Date(rawEndTs).getUTCFullYear(), 0, 1)
     const endTs = targetEra <= zeroEra && snappedEndTs > nowTs ? snappedEndTs : rawEndTs
 
-    const plannedIssuance: SupplyPoint[] = [pt(nowTs, currentAnnual)]
+    const plannedIssuance: SupplyPoint[] = [pt(nowTs, annualIssuanceOf(gross, blockTime))]
     const projectedSupply: SupplyPoint[] = [pt(nowTs, headIssuance)]
 
     let projectedHeight = headHeight
@@ -142,7 +142,7 @@ export function buildSupplyProjection({
     let supply = headIssuance
     let reward = currentReward
     let nextStep = 0
-    let nextChange = expectedTs(next.height)
+    let nextChange = expectedTs(future[0].height)
     const dNow = new Date(nowTs)
     let nextMonthTs = Date.UTC(dNow.getUTCFullYear(), dNow.getUTCMonth() + 1, 1)
 
@@ -161,7 +161,8 @@ export function buildSupplyProjection({
             const d = new Date(nextMonthTs)
             nextMonthTs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)
         }
-        plannedIssuance.push(pt(ptTs, annualIssuanceOf(reward, blockTime)))
+        const plannedReward = grossAt(target)
+        plannedIssuance.push(pt(ptTs, annualIssuanceOf(plannedReward, blockTime)))
         projectedSupply.push(pt(ptTs, supply))
         prevTs = ptTs
     }

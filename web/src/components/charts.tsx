@@ -1668,15 +1668,9 @@ export function SupplyProjectionChart({
     const hasFuture = data.plannedIssuance.length > 0 && data.projectedSupply.length > 0
     const actualSupplyMap = new Map(data.actualSupply.map(p => [p.ts, p.planck]))
     const projectedSupplyMap = new Map(data.projectedSupply.map(p => [p.ts, p.planck]))
-    const allIssuance = hasFuture ? [...data.actualIssuance, ...data.plannedIssuance.slice(1)] : data.actualIssuance
-
     const rateAt = (ts: number) => {
-        let rate = allIssuance[0].planck
-        for (const p of allIssuance) {
-            if (p.ts <= ts) rate = p.planck
-            else break
-        }
-        return rate
+        const rates = ts <= data.nowTs ? data.actualIssuance : data.plannedIssuance
+        return rates.findLast(p => p.ts <= ts)!.planck
     }
 
     const supplyYs = [...data.actualSupply, ...data.projectedSupply].map(p => p.y)

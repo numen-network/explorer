@@ -94,16 +94,16 @@ export const Empty = checked(chart('issuance', NONE), ({canvas}) => {
 
 export const OneDay = chart('issuance', FIRST)
 
-export const BurnEndIncrease: StoryObj = {
+export const HalvingDuringBurnPeriod: StoryObj = {
     ...pageStory(
         {...headUnder(10400), chainInfos: [{...chainInfo, totalBondedEscrow: '0', burnUntil: 4_942_748}], ...dailyMock(DAILY)},
         {params: {slug: 'issuance'}, searchParams: {}}
     ),
     play: async ({canvasElement, userEvent}) => {
         const summary = supplyCard(canvasElement).querySelector('[data-slot=supply-next-period]')!
-        expect(summary).toHaveTextContent('Increase33.33%')
+        expect(summary).toHaveTextContent('Reduction50%')
         await userEvent.hover(summary.querySelectorAll('svg')[2])
-        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Percentage change in issuance per block')
+        await expect(await screen.findByRole('tooltip')).toHaveTextContent('Percentage decrease in the gross block reward')
     },
 }
 

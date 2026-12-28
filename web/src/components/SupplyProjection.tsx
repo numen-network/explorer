@@ -71,8 +71,8 @@ export default function SupplyProjection({
                                         </div>
                                         <div data-slot="supply-summary-cell" className="min-w-0">
                                             <div className="text-xs leading-snug text-muted-foreground">
-                                                {next.increase ? 'Increase' : 'Reduction'}
-                                                <HelpTip text="Percentage change in issuance per block from the current rate to the next." />
+                                                Reduction
+                                                <HelpTip text="Percentage decrease in the gross block reward at the next halving." />
                                             </div>
                                             <div data-slot="supply-summary-value" className="mt-1 text-[17px] leading-7 font-semibold tracking-tight wrap-anywhere">
                                                 {next.reduction}
@@ -88,7 +88,7 @@ export default function SupplyProjection({
                                 <div className="flex gap-4">
                                     <dt className="w-16 shrink-0 text-muted-foreground">About</dt>
                                     <dd>
-                                        The gross block reward starts at {fmtBalance(halving.initial, decimals, symbol)} under the current rules and halves every {fmtCount(halving.interval, 'block')}. Future dates and annual rates assume the {blockTime}s target block time, with total supply approaching {fmtApprox(data.asymptoticCap, decimals, symbol)}.
+                                        The gross block reward starts at {fmtBalance(halving.initial, decimals, symbol)} under the current rules and halves every {fmtCount(halving.interval, 'block')}. Planned issuance uses the full block reward. Projected supply accounts for scheduled burns. Future dates and annual rates assume the {blockTime}s target block time, with total supply approaching {fmtApprox(data.asymptoticCap, decimals, symbol)}.
                                     </dd>
                                 </div>
                             </dl>

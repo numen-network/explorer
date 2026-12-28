@@ -50,14 +50,20 @@ describe('Indexed reward rules', () => {
         expect(rewardSplit(7n, 3, 3)).toEqual({miner: 3n, pot: 4n})
     })
 
-    it('projects actual issuance through the upgrade and the start of full issuance', () => {
+    it('uses gross rewards for planned issuance and net rewards for projected supply', () => {
         const headHeight = boundary + 1
         const halving = halvingAt(headHeight, 10400, full)
         const history = ['2026-11-01', '2026-11-02'].map(id => ({id, blocks: 2, tsFirst: id + 'T00:00:00Z', tsLast: id + 'T00:00:10Z', issuanceTotal: String(unit)}))
         const data = buildSupplyProjection({history, halving, headHeight, blockTime: 10, decimals: 18})!
         expect(data.actualIssuance.map(p => BigInt(p.planck))).toEqual([16n, 30n, 30n].map(n => annualIssuanceOf(n * unit, 10)))
-        expect(data.nextPeriod).toMatchObject({increase: true, annualIssuance: String(annualIssuanceOf(40n * unit, 10))})
+        const annual = (reward: bigint) => String(annualIssuanceOf(reward * unit, 10))
+        const atHalving = data.nowTs + (halving.interval - headHeight) * 10_000
+        expect(data.nextPeriod).toMatchObject({annualIssuance: annual(20n), startDay: new Date(atHalving).toISOString().slice(0, 10), reduction: '50%'})
+        expect(data.plannedIssuance[0].planck).toBe(annual(40n))
+        expect(data.plannedIssuance.find(p => p.ts === atHalving)?.planck).toBe(annual(20n))
+        expect(data.plannedIssuance.every((p, i, points) => i === 0 || p.y <= points[i - 1].y)).toBe(true)
         const atFull = data.nowTs + (full - headHeight) * 10_000
+        expect(data.plannedIssuance.find(p => p.ts === atFull)?.planck).toBe(annual(40n))
         const projected = data.projectedSupply.find(p => p.ts === atFull)!
         expect(BigInt(projected.planck)).toBe(unit + (BigInt(full - headHeight - 1) * 30n + 40n) * unit)
         const elapsed = (BigInt(boundary - 1) * 16n + 2n * 30n) * unit
