@@ -210,3 +210,14 @@ export const HistoricLockFilter: StoryObj = {
     ...history([], {event: 'ValidatorLocked'}, staking),
     play: async ({canvas}) => expect(canvas.getByRole('combobox', {name: 'Event'})).toHaveTextContent('ValidatorLocked'),
 }
+
+export const StateProofFilter: StoryObj = {
+    ...history([bareGenesis], {event: 'StateProofSubmitted'}, staking),
+    play: async ({canvas, canvasElement}) => {
+        await expect(canvas.getByRole('combobox', {name: 'Event'})).toHaveTextContent('All')
+        const options = await filterOptions(canvasElement, 'Event')
+        expect(options).not.toContain('StateProofSubmitted')
+        expect(options).toContain('StateProofFraudSlashed')
+        expect(labels(canvasElement)).toEqual(['Genesis'])
+    },
+}
