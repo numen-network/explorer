@@ -5,7 +5,7 @@ import {TimelineList} from '@/components/timeline'
 import {ValidatorStep} from '@/components/ValidatorStep'
 import {loadSearch} from '@/lib/actionFilters'
 import type {ChainProps, DbHead} from '@/lib/chain'
-import {accountSearch, STATE_PROOF_SUBMITTED, validatorHistory} from '@/lib/gql'
+import {accountSearch, HIDDEN_VALIDATOR_HISTORY_EVENTS, validatorHistory} from '@/lib/gql'
 import {paging} from '@/lib/paging'
 import {loadedSpecVersions, palletEvents} from '@/lib/runtime'
 
@@ -14,7 +14,7 @@ type SearchParams = Record<string, string | string[] | undefined>
 export default async function ValidatorHistory({sp, chain, head}: {sp: SearchParams; chain: ChainProps; head: DbHead}) {
     const pg = paging(sp)
     const methods = loadedSpecVersions().filter(spec => spec <= head.specVersion).flatMap(spec => palletEvents(spec, 'Validator', 'who'))
-    const events = [...new Set(methods)].filter(method => method !== STATE_PROOF_SUBMITTED)
+    const events = [...new Set(methods)].filter(method => !HIDDEN_VALIDATOR_HISTORY_EVENTS.includes(method))
     const event = events.includes(String(sp.event)) ? String(sp.event) : ''
     const q = loadSearch(sp).q.trim()
     const history = await validatorHistory(event, accountSearch(q), pg.size, pg.offset)

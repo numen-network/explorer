@@ -5639,9 +5639,9 @@ export interface ValidatorListRow extends ValidatorRow {
     offences: {kind: string}[]
 }
 
-export const STATE_PROOF_SUBMITTED = 'StateProofSubmitted'
+export const HIDDEN_VALIDATOR_HISTORY_EVENTS: readonly string[] = ['StateProofSubmitted', 'GrandpaVoteRecorded', 'StallPrevoteRecorded']
 // Genesis steps have no event. Keep the OR inside AND so other filters apply to both branches.
-const HISTORY_STEP = `renewals_eq: 0, AND: [{OR: [{event_isNull: true}, {event: {method_not_eq: "${STATE_PROOF_SUBMITTED}"}}]}]`
+const HISTORY_STEP = `renewals_eq: 0, AND: [{OR: [{event_isNull: true}, {event: {method_not_in: ${JSON.stringify(HIDDEN_VALIDATOR_HISTORY_EVENTS)}}}]}]`
 
 export function validatorsSummary(head: number) {
     return gql<{all: {totalCount: number}; active: {totalCount: number}; pending: {totalCount: number}; history: {totalCount: number}; sessions: {totalCount: number}}>(
