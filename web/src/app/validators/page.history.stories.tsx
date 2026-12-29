@@ -80,7 +80,10 @@ export const EveryStep: StoryObj = {
             'Genesis',
         ])
         const items = timelineItems(canvasElement)
-        await expect(within(items[1]).getAllByRole('link')[0]).toHaveAttribute('href', expect.stringMatching(/^\/account\/nu/))
+        for (const item of items) {
+            expect(within(item).getAllByRole('link')[0]).toHaveAttribute('href', expect.stringMatching(/^\/account\/nu/))
+            expect(within(item).queryByRole('button', {name: 'Copy to clipboard'})).toBeNull()
+        }
         await expect(within(items[1]).getByText('Offline')).toBeVisible()
         await expect(within(items[7]).getByText('Equivocation')).toBeVisible()
         await expect(within(items[11]).getByText('Amount')).toBeVisible()

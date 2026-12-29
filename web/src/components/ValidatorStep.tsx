@@ -76,7 +76,7 @@ function stepTitle(label: string, account: AccountRef | undefined, chain: ChainP
     if (account == null) return label
     return (
         <>
-            <AccountLink addr={ss58Encode(account.id, chain.ss58)} acc={account} /> <span className="font-normal text-muted-foreground">·</span> {label}
+            <AccountLink addr={ss58Encode(account.id, chain.ss58)} acc={account} copy={false} /> <span className="font-normal text-muted-foreground">·</span> {label}
         </>
     )
 }
