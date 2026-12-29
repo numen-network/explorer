@@ -231,24 +231,25 @@ export const FilteredSortedPager: StoryObj = {
 
 const seats = [
     validator(1, {...exempt, bondedAmount: '0', offlineSessionCount: 0, rewards: '0'}),
-    validator(2, {...exempt, bondedAmount: numn(320_000), offlineSessionCount: 1, rewards: numn(451.2)}),
-    validator(3, {...inactive('ExitRequested', 4), bondedAmount: numn(200_000), unlockBlock: HEAD + 241_920}),
+    validator(2, {...exempt, bondedAmount: numn(320_001), offlineSessionCount: 1, rewards: numn(451.2)}),
+    validator(3, {...inactive('ExitRequested', 4), bondedAmount: numn(200_000), unlockBlock: HEAD + 241_920, rewards: '1200020614041256000000'}),
     validator(4, released(8)),
 ]
 
 export const BondedSeats: StoryObj = {
     ...pageStory({
         ...staking,
+        chainInfos: [{...staking.chainInfos[0], totalBondedEscrow: numn(520_001)}],
         validators: ({where, ...args}: {where?: {bondedAmount_gt?: string}; limit: number}) =>
             where?.bondedAmount_gt ? [seats[2]] : paged(seats)(args),
         validatorsConnection: {totalCount: seats.length},
     }),
     play: all(cardsFit, async ({canvasElement}) => {
-        expect(columnTexts(canvasElement, /^Bonded/)).toEqual(['0 NUMN', '320,000 NUMN', '200,000 NUMN', '—'])
+        expect(columnTexts(canvasElement, /^Bonded/)).toEqual(['0 NUMN', '≈320K NUMN', '200K NUMN', '—'])
         expect(columnTexts(canvasElement, /^Offline score/)).toEqual(['0 / 6', '1 / 6', '—', '—'])
-        expect(columnTexts(canvasElement, /^Rewards/)[1]).toBe('451.2 NUMN')
+        expect(columnTexts(canvasElement, /^Rewards/)).toEqual(['0 NUMN', '451.2 NUMN', '≈1,200.02 NUMN', '0 NUMN'])
         expect(columnTexts(canvasElement, 'Unlock block')[2]).toContain('#1,241,920')
-        expect(canvasElement.textContent).toContain('520K NUMN')
+        expect(canvasElement.textContent).toContain('≈520K NUMN')
         expect(canvasElement.querySelector('th a[href*="sort=bonded"]')).not.toBeNull()
     }),
 }

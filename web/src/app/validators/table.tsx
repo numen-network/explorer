@@ -2,6 +2,7 @@
 
 import {useMemo, type ReactNode} from 'react'
 import AccountLink from '@/components/AccountLink'
+import Approx from '@/components/Approx'
 import {columnsFor, DataTable} from '@/components/DataTable'
 import {NONE} from '@/components/Detail'
 import HelpTip from '@/components/HelpTip'
@@ -36,9 +37,10 @@ function AmountHead({children, symbol}: {children: ReactNode; symbol: string}) {
     return <div>{children}<div className="text-[10px] text-dim md:hidden">{symbol}</div></div>
 }
 
-function Amount({value, chain}: {value: string | bigint | null; chain: ChainProps}) {
+function Amount({value, chain, approx = false}: {value: string | bigint | null; chain: ChainProps; approx?: boolean}) {
     if (value == null) return NONE
-    return <>{fmtBalance(value, chain.decimals)}<span className="max-md:hidden"> {chain.symbol}</span></>
+    const figure = approx ? <Approx planck={value} decimals={chain.decimals} /> : fmtBalance(value, chain.decimals)
+    return <>{figure}<span className="max-md:hidden"> {chain.symbol}</span></>
 }
 
 export function ValidatorsTable({rows, chain, head, rules, sorting, filtered}: {rows: ValidatorListRow[]; chain: ChainProps; head: number; rules: ValidatorRules; sorting: ValidatorSorting; filtered: boolean}) {
@@ -62,13 +64,13 @@ export function ValidatorsTable({rows, chain, head, rules, sorting, filtered}: {
                         id: 'bonded',
                         header: () => <AmountHead symbol={chain.symbol}><SortHead label="Bonded" href={sorting.hrefs.bonded} dir={sorting.sort?.dir} /></AmountHead>,
                         meta: num,
-                        cell: ({row}) => <Amount value={row.original.bondedAmount} chain={chain} />,
+                        cell: ({row}) => <Amount value={row.original.bondedAmount} chain={chain} approx />,
                     }),
                     col.display({
                         id: 'rewards',
                         header: () => <AmountHead symbol={chain.symbol}>Rewards<HelpTip text="Session rewards paid since genesis." /></AmountHead>,
                         meta: num,
-                        cell: ({row}) => <Amount value={row.original.rewards} chain={chain} />,
+                        cell: ({row}) => <Amount value={row.original.rewards} chain={chain} approx />,
                     }),
                     col.display({
                         id: 'score',
