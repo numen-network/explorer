@@ -1,5 +1,6 @@
 'use client'
 
+import {ChevronRight} from 'lucide-react'
 import {useMemo, type ReactNode} from 'react'
 import AccountLink from '@/components/AccountLink'
 import Approx from '@/components/Approx'
@@ -20,6 +21,7 @@ import type {SessionRow, ValidatorListRow, ValidatorWeights} from '@/lib/gql'
 import {OFFENCE_LABEL} from '@/lib/offences'
 import {ss58Encode} from '@/lib/ss58'
 import {Weight, WeightHead} from './Weight'
+import {SessionDetails} from './SessionDetails'
 import type {ValidatorRules} from '@/lib/validatorRules'
 
 const col = columnsFor<ValidatorListRow>()
@@ -163,7 +165,7 @@ function SessionRewards({s, head, chain, from}: {s: SessionRow; head: number; ch
     const paid = BigInt(s.rewardsPaid)
     const treasury = BigInt(s.rewardsToTreasury)
     const total = paid + treasury
-    const amount = <Amount value={total} chain={chain} />
+    const amount = <Amount value={total} chain={chain} approx />
     if (total === 0n) return amount
     const recipients = [
         {label: 'Validators', value: paid, tone: 'bg-good'},
@@ -189,28 +191,71 @@ function SessionRewards({s, head, chain, from}: {s: SessionRow; head: number; ch
 }
 
 export function SessionsTable({rows, head, length, rewardsFrom, chain}: {rows: SessionRow[]; head: number; length: number; rewardsFrom?: number; chain: ChainProps}) {
-    const showOffline = rewardsFrom == null || rows.some(s => s.offline > 0)
-    const columns = useMemo(
-        () =>
-            sessionCol.columns([
-                sessionCol.display({id: 'id', header: rewardsFrom == null ? 'ID' : 'Session', meta: {className: 'w-full', cellClassName: 'font-mono'}, cell: ({row}) => `#${fmtInt(row.original.index)}`}),
-                sessionCol.display({id: 'begin', header: rewardsFrom == null ? 'Block Begin' : 'Block begin', meta: {align: 'right'}, cell: ({row}) => <BlockLink height={row.original.startBlock} />}),
-                sessionCol.display({id: 'end', header: rewardsFrom == null ? 'Block End' : 'Block end', meta: {align: 'right'}, cell: ({row}) => <SessionEnd s={row.original} head={head} length={length} />}),
-                sessionCol.display({id: 'time', header: () => <TimeModeButton />, meta: {cellClassName: 'text-muted-foreground'}, cell: ({row}) => <TimeCell iso={row.original.timestamp} />}),
-                sessionCol.display({id: 'validators', header: 'Validators', meta: num, cell: ({row}) => fmtInt(row.original.validatorCount)}),
-                ...(showOffline ? [sessionCol.display({id: 'offline', header: 'Offline', meta: num, cell: ({row}) => fmtInt(row.original.offline)})] : []),
-                sessionCol.display({id: 'equivocations', header: 'Equivocations', meta: num, cell: ({row}) => fmtInt(row.original.equivocations)}),
-                sessionCol.display({id: 'kicked', header: 'Kicked', meta: num, cell: ({row}) => fmtInt(row.original.kicked)}),
-                ...(rewardsFrom == null ? [] : [
-                    sessionCol.display({
-                        id: 'rewards',
-                        header: () => <AmountHead symbol={chain.symbol}>Rewards</AmountHead>,
-                        meta: num,
-                        cell: ({row}) => <SessionRewards s={row.original} chain={chain} head={head} from={rewardsFrom} />,
-                    }),
-                ]),
+    const legacy = rewardsFrom == null
+    const showOffline = legacy || rows.some(s => s.offline > 0)
+    const columns = useMemo(() => {
+        const validators = sessionCol.display({id: 'validators', header: 'Validators', meta: num, cell: ({row}) => fmtInt(row.original.validatorCount)})
+        return sessionCol.columns([
+            sessionCol.display({
+                id: 'id', header: legacy ? 'ID' : 'Session', meta: {className: 'w-full', cellClassName: 'font-mono'},
+                cell: ({row}) => row.getCanExpand() ? (
+                    <button type="button" data-expand aria-expanded={row.getIsExpanded()} className="inline-flex cursor-pointer items-center gap-1.5 aria-expanded:text-primary">
+                        <ChevronRight className={row.getIsExpanded() ? 'size-3 rotate-90' : 'size-3'} />
+                        #{fmtInt(row.original.index)}
+                    </button>
+                ) : `#${fmtInt(row.original.index)}`,
+            }),
+            ...(legacy ? [] : [
+                validators,
+                sessionCol.display({
+                    id: 'paid', header: () => <>Paid<HelpTip text="Validators who received a payout for this session." /></>, meta: num,
+                    cell: ({row}) => row.original.endBlock == null || row.original.endBlock + 1 < rewardsFrom ? NONE : fmtInt(row.original.paidCount),
+                }),
+                sessionCol.display({
+                    id: 'qualified', header: 'Qualified', meta: num,
+                    cell: ({row: {original: s}}) => s.qualifiedCount == null ? NONE : (
+                        <Tip text={`${fmtInt(s.assessedCount! - s.qualifiedCount)} missed`}><span tabIndex={0}>{fmtPct(s.qualifiedCount, s.assessedCount)}</span></Tip>
+                    ),
+                }),
+                sessionCol.display({
+                    id: 'anchored', header: 'Anchored', meta: num,
+                    cell: ({row: {original: s}}) => {
+                        if (s.finalityAdvanced == null) return NONE
+                        if (s.finalityAdvanced) return <span className="text-good">Yes</span>
+                        if (s.endBlock == null) return 'Pending'
+                        return <span className="text-warn">No</span>
+                    },
+                }),
             ]),
-        [head, length, chain, rewardsFrom, showOffline]
+            sessionCol.display({id: 'begin', header: legacy ? 'Block Begin' : 'Block begin', meta: {align: 'right'}, cell: ({row}) => <BlockLink height={row.original.startBlock} />}),
+            sessionCol.display({id: 'end', header: legacy ? 'Block End' : 'Block end', meta: {align: 'right'}, cell: ({row}) => <SessionEnd s={row.original} head={head} length={length} />}),
+            sessionCol.display({id: 'time', header: () => <TimeModeButton />, meta: {cellClassName: 'text-muted-foreground'}, cell: ({row}) => <TimeCell iso={row.original.timestamp} />}),
+            ...(legacy ? [validators] : []),
+            ...(showOffline ? [sessionCol.display({id: 'offline', header: 'Offline', meta: num, cell: ({row}) => fmtInt(row.original.offline)})] : []),
+            sessionCol.display({id: 'equivocations', header: 'Equivocations', meta: num, cell: ({row}) => fmtInt(row.original.equivocations)}),
+            ...(legacy ? [] : [sessionCol.display({id: 'fraud', header: 'Proof fraud', meta: num, cell: ({row}) => fmtInt(row.original.proofFrauds)})]),
+            sessionCol.display({
+                id: 'kicked', header: 'Kicked', meta: num,
+                cell: ({row}) => row.original.kickBreaker
+                    ? <Tip text="The offline kick circuit breaker tripped."><span tabIndex={0} className="text-warn">{fmtInt(row.original.kicked)} · Paused</span></Tip>
+                    : fmtInt(row.original.kicked),
+            }),
+            ...(legacy ? [] : [sessionCol.display({
+                id: 'rewards',
+                header: () => <AmountHead symbol={chain.symbol}>Rewards</AmountHead>,
+                meta: num,
+                cell: ({row}) => <SessionRewards s={row.original} chain={chain} head={head} from={rewardsFrom} />,
+            })]),
+        ])
+    }, [head, length, chain, rewardsFrom, showOffline, legacy])
+    return (
+        <DataTable
+            className={legacy ? undefined : compact}
+            columns={columns}
+            rows={rows}
+            getRowId={s => String(s.index)}
+            canExpand={s => !legacy && s.totalVotingWeight != null && s.validatorCount > 0}
+            expand={s => <SessionDetails index={s.index} liveHead={s.endBlock == null ? head : null} chain={chain} />}
+        />
     )
-    return <DataTable className={rewardsFrom == null ? undefined : compact} columns={columns} rows={rows} getRowId={s => String(s.index)} />
 }

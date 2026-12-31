@@ -5753,7 +5753,45 @@ export async function validatorSnapshot(height: number) {
     return {session: sessions[0], issuance: blocks[0].issuanceTotal}
 }
 
+export interface Prevote {
+    account: {id: string}
+    targetNumber: number
+    targetHash: string
+    round: string
+    setId: string
+    recordedAt: number
+    isCanonical: boolean
+}
+
+/** Current voters and their stall evidence, newest replacements first. */
+export function stallEvidence(index: number) {
+    return gql<{validators: {account: AccountRef; votingWeight: string}[]; stallPrevotes: Prevote[]}>(
+        `query ($index: Int!) {
+            validators(where: {votingWeight_isNull: false}, orderBy: [votingWeight_DESC, id_ASC]) { votingWeight account { ${ACCOUNT_REF} } }
+            stallPrevotes(where: {session: {index_eq: $index}}, orderBy: id_DESC) { account { id } targetNumber targetHash round setId recordedAt isCanonical }
+        }`, {index}
+    )
+}
+
+export interface DutyRow {
+    validator: {account: AccountRef}
+    votingWeight: string | null
+    paidWeight: string | null
+    voted: boolean
+    voteExempt: boolean
+    proof1: {challenged: boolean} | null
+    proof2: {challenged: boolean} | null
+    qualified: boolean | null
+}
+
 export interface SessionRow {
+    totalVotingWeight: string | null
+    proofFrauds: number
+    paidCount: number
+    assessedCount: number | null
+    qualifiedCount: number | null
+    finalityAdvanced: boolean | null
+    kickBreaker: {id: string} | null
     index: number
     startBlock: number
     timestamp: string | null
@@ -5769,10 +5807,37 @@ export interface SessionRow {
 export function sessionsPage(limit: number, offset: number, head: number) {
     return gql<{sessions: SessionRow[]}>(
         `query ($limit: Int!, $offset: Int!, $head: Int!) {
-            sessions(where: {startBlock_lte: $head}, orderBy: index_DESC, limit: $limit, offset: $offset) { index startBlock timestamp endBlock validatorCount offline equivocations kicked rewardsPaid rewardsToTreasury }
+            sessions(where: {startBlock_lte: $head}, orderBy: index_DESC, limit: $limit, offset: $offset) {
+                index startBlock timestamp endBlock validatorCount offline equivocations kicked rewardsPaid rewardsToTreasury
+                totalVotingWeight paidCount assessedCount qualifiedCount proofFrauds finalityAdvanced kickBreaker { id }
+            }
         }`,
         {limit, offset, head}
     )
+}
+
+export interface SessionBreakdown extends ValidatorWeights {
+    endBlock: number | null
+    isMigrationGrace: boolean
+    duties: DutyRow[]
+    payouts: {validator: {id: string}; amount: string}[]
+}
+
+/** Duty evidence and payouts for a single session with an indexed weight snapshot. */
+export async function sessionBreakdown(index: number) {
+    const {sessions} = await gql<{sessions: SessionBreakdown[]}>(
+        `query ($index: Int!) {
+            sessions(where: {index_eq: $index, totalVotingWeight_isNull: false}, limit: 1) {
+                endBlock totalVotingWeight totalPaidWeight isMigrationGrace
+                duties(orderBy: [votingWeight_DESC_NULLS_LAST, paidWeight_DESC_NULLS_LAST, id_ASC]) {
+                    validator { account { ${ACCOUNT_REF} } } votingWeight paidWeight voted voteExempt proof1 proof2 qualified
+                }
+                payouts { validator { id } amount }
+            }
+        }`,
+        {index}
+    )
+    return sessions[0]
 }
 
 /** Stake waiting for a scheduled refund, still included in total escrow. */

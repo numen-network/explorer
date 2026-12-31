@@ -3,7 +3,7 @@ import {expect, screen} from 'storybook/test'
 import {all, cardsFit, columnTexts, expectPagersFit, progressIn} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import ValidatorsPage from './page'
-import {at, chainInfo, HEAD, numn} from '../../../../mock/fixtures.js'
+import {account, at, chainInfo, HEAD, numn} from '../../../../mock/fixtures.js'
 import {INT_MAX, running, session, sessions, stakingHead} from './page.stories.helpers'
 
 export default {title: 'Pages/Validators/Sessions', ...pageMeta(ValidatorsPage)}
@@ -177,5 +177,29 @@ export const SessionRewards: StoryObj = {
         expect(tip).toHaveTextContent('150.4 NUMN')
         expect(tip).toHaveTextContent('25.00%')
         await userEvent.unhover(target)
+    }),
+}
+
+export const SessionChecks: StoryObj = {
+    ...sessions([session(16_665, {
+        validatorCount: 2, paidCount: 1, totalVotingWeight: '400000', totalPaidWeight: '200000',
+        assessedCount: 2, qualifiedCount: 1, finalityAdvanced: true, proofFrauds: 1, kickBreaker: {id: '1'},
+        duties: [
+            {validator: {account: {id: account(1)}}, votingWeight: '200000', paidWeight: '200000', voted: false, voteExempt: true, proof1: {challenged: false}, proof2: {challenged: false}, qualified: true},
+            {validator: {account: {id: account(2)}}, votingWeight: '200000', paidWeight: '0', voted: true, voteExempt: false, proof1: {challenged: true}, proof2: null, qualified: false},
+        ],
+        payouts: [{validator: {id: account(1)}, amount: numn(200)}],
+        rewardsPaid: numn(200),
+    })], {}, stakingHead),
+    play: all(cardsFit, async ({canvas, userEvent, canvasElement}) => {
+        expect(columnTexts(canvasElement, 'Qualified')).toEqual(['50.00%'])
+        expect(columnTexts(canvasElement, 'Proof fraud')).toEqual(['1'])
+        expect(canvas.queryByText('Offline')).toBeNull()
+        await userEvent.click(canvas.getByRole('button', {name: '#16,665'}))
+        expect(await canvas.findByText('Checks')).toBeVisible()
+        expect(canvas.getAllByText('Vote')).toHaveLength(2)
+        expect(canvas.getByRole('group', {name: /Passed.*Exempt/s})).toBeVisible()
+        expect(canvas.getByRole('group', {name: /Missed.*Challenged/s})).toBeVisible()
+        expect(canvas.getByText('0.00%')).toBeVisible()
     }),
 }

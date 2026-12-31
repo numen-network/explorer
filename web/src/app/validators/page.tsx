@@ -14,6 +14,7 @@ import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
 import {stakingYield, validatorRules, type ValidatorRules} from '@/lib/validatorRules'
 import ValidatorHistory from './history'
+import StallWarning from './StallWarning'
 import ValidatorSessions from './sessions'
 import {ValidatorsTable} from './table'
 import {withHeads} from '@/components/withHeads'
@@ -132,6 +133,7 @@ async function ValidatorsPage(props: PageProps<'/validators'>) {
                     </>
                 )}
             </div>
+            {snapshot && snapshot.session.stalledSessions > 0 && <StallWarning session={snapshot.session} chain={chain} />}
             <div className="mt-4">
                 <TabNav aria-label="Validators" items={tabs.items} />
                 <div className="mt-4">{tabs.active.body()}</div>

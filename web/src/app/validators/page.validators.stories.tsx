@@ -268,3 +268,23 @@ export const BondedSeats: StoryObj = {
         expect(canvasElement.querySelector('th a[href*="sort=bonded"]')).not.toBeNull()
     }),
 }
+
+export const Stalled: StoryObj = {
+    ...pageStory({
+        ...staking,
+        sessions: [{...staking.sessions[0], stalledSessions: 2, anchorBlock: HEAD - 142, grandpaSetId: '6', totalPaidWeight: '0'}],
+        validators: ({where}: {where?: {bondedAmount_gt?: string}}) => where?.bondedAmount_gt ? [] : seats.slice(0, 2),
+        validatorsConnection: validatorCounts(seats.slice(0, 2)),
+        stallPrevotes: [
+            {account: seats[0].account, setId: '6', round: '812', targetNumber: HEAD - 130, isCanonical: true, recordedAt: HEAD - 5},
+            {account: seats[0].account, setId: '6', round: '811', targetNumber: HEAD - 131, isCanonical: false, recordedAt: HEAD - 15},
+        ],
+    }),
+    play: all(cardsFit, async ({canvas}) => {
+        expect(canvas.getByRole('alert')).toHaveTextContent('No finality advance for 2 sessions')
+        expect(canvas.getByText('38.46% canonical')).toBeVisible()
+        expect(canvas.getByText('61.53% not recorded')).toBeVisible()
+        expect(canvas.getByText('Canonical')).toBeVisible()
+        expect(canvas.queryByText('811')).toBeNull()
+    }),
+}

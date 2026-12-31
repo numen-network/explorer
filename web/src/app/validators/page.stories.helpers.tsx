@@ -1,3 +1,4 @@
+import {http, HttpResponse} from 'msw'
 import {account, acct, at, chainInfo, HEAD, headUnder, identity, numn, paged, person} from '../../../../mock/fixtures.js'
 import {pageStory} from '../../../.storybook/page'
 
@@ -138,7 +139,7 @@ export const session = (index: number, traits: object = {}) => ({
 // the session the head block sits in, still running
 export const running = (traits: object = {}) => session(SESSION, {endBlock: null, ...traits})
 
-export const sessions = (rows: object[], searchParams: Record<string, string> = {}, data: object = {}) =>
+export const sessions = (rows: {index: number}[], searchParams: Record<string, string> = {}, data: object = {}) =>
     pageStory(
         {
             validators: [],
@@ -148,5 +149,8 @@ export const sessions = (rows: object[], searchParams: Record<string, string> = 
             sessions: (args: {limit: number; offset?: number}) => args.limit === 1 ? staking.sessions : paged(rows)(args),
             ...data,
         },
-        {searchParams: {tab: 'sessions', ...searchParams}}
+        {
+            searchParams: {tab: 'sessions', ...searchParams},
+            msw: [http.get('*/api/validators/session/:index', ({params}) => HttpResponse.json(rows.find(s => s.index === Number(params.index))))],
+        }
     )
