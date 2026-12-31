@@ -339,10 +339,9 @@ async function nameGroups(
     includeCatalog = true
 ): Promise<SuggestGroup[]> {
     const groups: SuggestGroup[] = []
-    const primeHex = found.primeStates[0]?.account.id ?? null
 
     // Accounts: well-known system accounts + matched accounts + non-primary usernames + username authorities
-    const wellKnownAccs = includeCatalog ? matchWellKnownAccounts(q, chain, primeHex) : []
+    const wellKnownAccs = includeCatalog ? matchWellKnownAccounts(q, chain.evmChainId) : []
     const accSeen = new Set<string>()
     const accItems: SuggestItem[] = []
     for (const wk of wellKnownAccs) {

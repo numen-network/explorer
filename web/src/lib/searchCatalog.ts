@@ -1,6 +1,7 @@
 import type {ChainProps} from './chain'
 import {CHARTS} from './charts'
 import {CONFIG} from './config'
+import {isH160, isH256} from './evm'
 import {builtinEvent, builtinFunction, formatEventSignature, formatFunctionSignature} from './evmAbi'
 import {lookupFourByte} from './fourbyte'
 import {knownRuntime, loadedSpecVersions, runtimePrecompiles} from './runtime'
@@ -75,15 +76,15 @@ function raceTimeout<T>(promise: Promise<T>, timeoutMs: number | undefined, fall
     return Promise.race([promise, new Promise<T>(resolve => setTimeout(() => resolve(fallback), timeoutMs))])
 }
 
-export function matchWellKnownAccounts(query: string, chain: ChainProps, primeHex: string | null): WellKnownAccountMatch[] {
+export function matchWellKnownAccounts(query: string, evmChainId: number): WellKnownAccountMatch[] {
     const q = query.trim().toLowerCase()
     if (q.length < 2) return []
+    const accounts = CONFIG.networks[evmChainId]?.accounts ?? {}
     const hits: WellKnownAccountMatch[] = []
-    if (chain.treasuryAccount && CONFIG.wellKnown.treasury.label.toLowerCase().includes(q)) {
-        hits.push({hex: chain.treasuryAccount.toLowerCase(), label: CONFIG.wellKnown.treasury.label, emoji: CONFIG.wellKnown.treasury.emoji, note: 'System'})
-    }
-    if (primeHex && CONFIG.wellKnown.prime.label.toLowerCase().includes(q)) {
-        hits.push({hex: primeHex.toLowerCase(), label: CONFIG.wellKnown.prime.label, emoji: CONFIG.wellKnown.prime.emoji, note: 'System'})
+    for (const [hex, info] of Object.entries(accounts)) {
+        if (!isH256(hex)) continue
+        const match = [info, info.alias].find(entry => entry?.label.toLowerCase().includes(q))
+        if (match) hits.push({hex, label: match.label, emoji: match.emoji, note: 'System'})
     }
     return hits
 }
@@ -102,6 +103,7 @@ export function matchStaticContracts(query: string, chain: ChainProps): Contract
 
     const wellKnown = CONFIG.networks[chain.evmChainId]?.accounts ?? {}
     for (const [addr, info] of Object.entries(wellKnown)) {
+        if (!isH160(addr)) continue
         if (info.label.toLowerCase().includes(q) || info.project?.toLowerCase().includes(q)) {
             const note = info.project && !info.label.toLowerCase().includes(info.project.toLowerCase()) ? info.project : undefined
             push({address: addr, label: info.label, emoji: info.emoji, note})
@@ -149,6 +151,7 @@ export async function resolveEvmContractLabel(
     chain: ChainProps,
     timeoutMs?: number
 ): Promise<{label: string; emoji?: string; verified?: boolean} | null> {
+    if (!isH160(address)) return null
     const key = address.toLowerCase()
     const known = CONFIG.networks[chain.evmChainId]?.accounts[key]
     if (known) return {label: known.label, emoji: known.emoji}

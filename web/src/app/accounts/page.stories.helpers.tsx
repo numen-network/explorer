@@ -1,7 +1,5 @@
 import type {Decorator} from '@storybook/nextjs-vite'
 import {WellKnownProvider} from '@/components/wellKnown'
-import {ss58Encode} from '@/lib/ss58'
-import {PRIME_KEY} from '../../../../mock/fixtures/accounts.js'
 import {chainInfo, GENESIS_HASH, HEAD, issuance, numn} from '../../../../mock/fixtures.js'
 import {pageStory} from '../../../.storybook/page'
 
@@ -14,7 +12,7 @@ export const genesisBlocks = ({where}: {where?: {height_eq?: number}} = {}) =>
     where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height: 0, timestamp: null, specVersion: 10200}]
 
 export const wellKnown: Decorator = Story => (
-    <WellKnownProvider treasury={ss58Encode(chainInfo.treasuryAccount, chainInfo.ss58)} prime={ss58Encode(PRIME_KEY.id, chainInfo.ss58)} evmChainId={chainInfo.evmChainId}>
+    <WellKnownProvider evmChainId={chainInfo.evmChainId}>
         <Story />
     </WellKnownProvider>
 )

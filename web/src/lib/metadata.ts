@@ -1,7 +1,7 @@
 import type {Metadata} from 'next'
 import {shortAddr} from '@/components/AddressText'
 import type {ChainProps} from '@/lib/chain'
-import {CONFIG, datedOrGenesis, tokenProfile, wellKnownAccount} from '@/lib/config'
+import {datedOrGenesis, tokenProfile, wellKnownAccount} from '@/lib/config'
 import {pairLabel, resolveEvmLabel} from '@/lib/evmLabels'
 import {camelLabel, extrinsicPath, fmtApprox, fmtCount, fmtDateTime, fmtInt, shortHash, trackLabel} from '@/lib/format'
 import type {
@@ -156,13 +156,10 @@ export function formatAccountMeta(
     hex: string,
     addr: string,
     account: AccountMetaRow | null,
-    chain: Pick<ChainProps, 'decimals' | 'symbol' | 'evmChainId' | 'treasuryAccount'>
+    chain: Pick<ChainProps, 'decimals' | 'symbol' | 'evmChainId'>
 ): Metadata {
     const short = shortAddr(addr)
-    const name =
-        identityLabel(account ?? undefined) ??
-        wellKnownAccount(hex, chain.evmChainId)?.label ??
-        (hex === chain.treasuryAccount ? CONFIG.wellKnown.treasury.label : undefined)
+    const name = identityLabel(account ?? undefined) ?? wellKnownAccount(hex, chain.evmChainId)?.label
     const title = name ? `${truncateText(name, TITLE_MAX - 14)} (${short})` : `Account ${short}`
     const feeds = atomAlternates([{url: `/account/${addr}/atom.xml`, title}])
     if (!account) return {...pageMeta(title, `Not activated · ${addr}`), ...feeds}

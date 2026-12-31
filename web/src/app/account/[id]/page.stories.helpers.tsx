@@ -2,13 +2,12 @@ import type {Decorator} from '@storybook/nextjs-vite'
 import * as echarts from 'echarts'
 import {expect, waitFor, within} from 'storybook/test'
 import {WellKnownProvider} from '@/components/wellKnown'
-import {ss58Encode} from '@/lib/ss58'
-import {accountPage, funds, ME, MULTISIG_ENDS, multisigOp, PRIME_KEY, SIGNATORIES, subject, SUBJECT, SUBJECT_EVM} from '../../../../../mock/fixtures/accounts.js'
+import {accountPage, funds, ME, MULTISIG_ENDS, multisigOp, SIGNATORIES, subject, SUBJECT, SUBJECT_EVM} from '../../../../../mock/fixtures/accounts.js'
 import {chainInfo, identity, numn} from '../../../../../mock/fixtures.js'
 import {pageStory} from '../../../../.storybook/page'
 
 export const wellKnown: Decorator = Story => (
-    <WellKnownProvider treasury={ss58Encode(chainInfo.treasuryAccount, chainInfo.ss58)} prime={ss58Encode(PRIME_KEY.id, chainInfo.ss58)} evmChainId={chainInfo.evmChainId}>
+    <WellKnownProvider evmChainId={chainInfo.evmChainId}>
         <Story />
     </WellKnownProvider>
 )

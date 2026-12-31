@@ -2,7 +2,7 @@ import {generateAtomFeed, type AtomFeed} from 'feedsmith'
 import {shortAddr} from '@/components/AddressText'
 import {rawSteps, type RawStep} from '@/components/timeline'
 import type {ChainProps, DbHead} from '@/lib/chain'
-import {CONFIG, datedOrGenesis, wellKnownAccount} from '@/lib/config'
+import {datedOrGenesis, wellKnownAccount} from '@/lib/config'
 import {convictionLabel, decisionOf, type VoteShape} from '@/lib/conviction'
 import {camelLabel, extrinsicPath, fmtApprox, fmtBalance, fmtInt, shortHash, trackLabel} from '@/lib/format'
 import type {
@@ -97,17 +97,12 @@ function renderAtom({selfPath, pagePath, title, subtitle, entries, chain, head}:
     return generateAtomFeed(feed, {strict: true})
 }
 
-function actorName(acc: AccountRef | null | undefined, chain: Pick<ChainProps, 'ss58' | 'evmChainId' | 'treasuryAccount'>): string | null {
+function actorName(acc: AccountRef | null | undefined, chain: Pick<ChainProps, 'ss58' | 'evmChainId'>): string | null {
     if (!acc) return null
-    return (
-        identityLabel(acc) ??
-        wellKnownAccount(acc.id, chain.evmChainId)?.label ??
-        (acc.id === chain.treasuryAccount ? CONFIG.wellKnown.treasury.label : undefined) ??
-        shortAddr(ss58Encode(acc.id, chain.ss58))
-    )
+    return identityLabel(acc) ?? wellKnownAccount(acc.id, chain.evmChainId)?.label ?? shortAddr(ss58Encode(acc.id, chain.ss58))
 }
 
-function actorAuthor(acc: AccountRef | null | undefined, chain: Pick<ChainProps, 'ss58' | 'evmChainId' | 'treasuryAccount'>): AtomFeed.Person<true>[] | undefined {
+function actorAuthor(acc: AccountRef | null | undefined, chain: Pick<ChainProps, 'ss58' | 'evmChainId'>): AtomFeed.Person<true>[] | undefined {
     const name = actorName(acc, chain)
     if (!acc || !name) return undefined
     return [{name: cleanXml(name), uri: `${siteUrl()}/account/${ss58Encode(acc.id, chain.ss58)}`}]
@@ -778,10 +773,7 @@ export function buildAccountFeed(hex: string, data: AccountFeedData, chain: Chai
         }
     }
 
-    const name =
-        identityLabel(data.account ?? undefined) ??
-        wellKnownAccount(hex, chain.evmChainId)?.label ??
-        (hex === chain.treasuryAccount ? CONFIG.wellKnown.treasury.label : undefined)
+    const name = identityLabel(data.account ?? undefined) ?? wellKnownAccount(hex, chain.evmChainId)?.label
     const short = shortAddr(addr)
     const title = name ? `${truncateText(name, TITLE_MAX - 14)} (${short}) · Numen Explorer` : `Account ${short} · Numen Explorer`
     return renderAtom({

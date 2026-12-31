@@ -46,7 +46,7 @@ const HASH = '0x' + 'ab'.repeat(32)
 const CONTRACT_A = '0x000000000000000000000000000000000000c001'
 const CONTRACT_B = '0x000000000000000000000000000000000000c002'
 const HYPERLANE_BRIDGE = '0x0cd52bf83734f86bf3c1e74b702a816001299e96'
-const HYPERLANE_MAILBOX = '0x945e0ed8322dee37052ef17f6ec81648e6f5e832'
+const HYPERLANE_HOOK = '0x35e3d979512ed11e348defdb0416b9e2c9fa5272'
 const TOPIC_VERIFIED_ADDR = '0x000000000000000000000000000000000000c009'
 const ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 const UNKNOWN_TOPIC = '0x' + 'ef'.repeat(32)
@@ -89,7 +89,7 @@ const STONES_NFT = nftCollection(0, 'ERC721')
 
 export const OneNftRedirects = pageStory(hits([], [], [STONES_NFT]), {searchParams: {q: 'genesis stones'}, redirect: `/nft/${STONES_NFT.id}`})
 
-export const OneContractRedirects = pageStory(hits([], []), {searchParams: {q: 'mailbox'}, redirect: `/address/${HYPERLANE_MAILBOX}`})
+export const OneContractRedirects = pageStory(hits([], []), {searchParams: {q: 'hyperlane hook'}, redirect: `/address/${HYPERLANE_HOOK}`})
 
 export const OneReferendumRedirects = pageStory(hits([], [], [], [GRANT_REF]), {searchParams: {q: 'q4 nova grants'}, redirect: `/referendum/${GRANT_REF.index}`})
 
@@ -762,8 +762,8 @@ export const ParserBoundaries: StoryObj = {
         expect(matchSnippet(`${'a'.repeat(68)} ${'b'.repeat(11)}term`, 'term')).toBe(`…${'b'.repeat(11)}term`)
         expect(matchSnippet(`${'a'.repeat(69)} ${'b'.repeat(10)}term`, 'term')).toBe(`…${'a'.repeat(13)} ${'b'.repeat(10)}term`)
 
-        expect(matchWellKnownAccounts('t', CHAIN, null)).toEqual([])
-        expect(matchWellKnownAccounts('tr', CHAIN, null)).toHaveLength(1)
+        expect(matchWellKnownAccounts('t', CHAIN.evmChainId)).toEqual([])
+        expect(matchWellKnownAccounts('tr', CHAIN.evmChainId).map(hit => hit.label)).toEqual(['Treasury', 'Automated Registrar'])
         expect(matchStaticContracts('h', CHAIN)).toEqual([])
         expect(matchStaticContracts('hy', CHAIN).length).toBeGreaterThan(0)
         expect(matchRuntimeConstants('sp', CHAIN)).toEqual([])

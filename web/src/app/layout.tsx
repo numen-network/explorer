@@ -13,7 +13,6 @@ import {tokenAssets} from '@/lib/assets'
 import {chainLayout} from '@/lib/chain'
 import {siteUrl} from '@/lib/metadata'
 import {loadRuntimes, runtimePrecompiles} from '@/lib/runtime'
-import {ss58Encode} from '@/lib/ss58'
 import './globals.css'
 
 const inter = Inter({subsets: ['latin'], variable: '--font-inter'})
@@ -38,15 +37,11 @@ export default async function RootLayout({children}: {children: ReactNode}) {
     await loadRuntimes(layout?.headSpec).catch(() => undefined)
     const chain = layout?.chain ?? null
     const heads = layout?.heads ?? null
-    const prime = layout?.prime
     const ongoing = layout?.ongoing ?? 0
-    const addr = (hex: string | undefined) => (chain && hex ? ss58Encode(hex, chain.ss58) : '')
     return (
         <html lang="en" className={inter.variable}>
             <body className="flex min-h-dvh flex-col">
                 <WellKnownProvider
-                    treasury={addr(chain?.treasuryAccount)}
-                    prime={addr(prime)}
                     evmChainId={chain?.evmChainId ?? 0}
                     nativeErc20={chain?.nativeErc20 ?? ''}
                     symbol={chain?.symbol ?? ''}

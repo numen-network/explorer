@@ -5,6 +5,7 @@ import {shortHash} from '@/lib/format'
 import type {IdentityRef} from '@/lib/identity'
 import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, person} from '../../../mock/fixtures.js'
+import {PRIME_KEY} from '../../../mock/fixtures/accounts.js'
 import {evmAddress, WTMR} from '../../../mock/fixtures/evm.js'
 import {MOCK_TOKEN_LOGO, withNetworkConfig} from '../../.storybook/networkConfig'
 import AccountLink from './AccountLink'
@@ -20,13 +21,12 @@ type Story = StoryObj<typeof meta>
 const ss58 = (hex: string) => ss58Encode(hex, chainInfo.ss58)
 
 const TREASURY = ss58(chainInfo.treasuryAccount)
-const PRIME = person(0)
 const BRIDGE_EVM = '0x0cd52bf83734f86bf3c1e74b702a816001299e96'
 const BRIDGE_HEX = BRIDGE_EVM + 'ee'.repeat(12)
 
 const CASES: [label: string, id: string, acc?: IdentityRef][] = [
     ['treasury', chainInfo.treasuryAccount],
-    ['prime with an identity of its own', PRIME.id, PRIME],
+    ['prime with an identity of its own', PRIME_KEY.id, PRIME_KEY],
     ['network well-known account', BRIDGE_HEX],
     ['identity', person(1).id, person(1)],
     ['no identity', person(2).id],
@@ -64,48 +64,30 @@ function readPrecedenceRows(root: HTMLElement) {
 }
 
 export const TreasuryAndPrimePrecedence: Story = {
-    render: () => (
-        <div className="space-y-8">
-            <div data-testid="with-prime" className="space-y-2">
-                <div className="text-xs font-medium text-muted-foreground">Prime set</div>
-                <WellKnownProvider treasury={TREASURY} prime={ss58(PRIME.id)} evmChainId={chainInfo.evmChainId}>
-                    <Grid>{lines}</Grid>
-                </WellKnownProvider>
-            </div>
-            <div data-testid="no-prime" className="space-y-2">
-                <div className="text-xs font-medium text-muted-foreground">Prime empty</div>
-                <WellKnownProvider treasury={TREASURY} prime="" evmChainId={chainInfo.evmChainId}>
-                    <Grid>{lines}</Grid>
-                </WellKnownProvider>
-            </div>
-        </div>
-    ),
-    play: async ({canvas}) => {
+    render: () => <Grid>{lines}</Grid>,
+    play: async ({canvasElement}) => {
         const bareFull = ss58(person(2).id)
         const bareShort = shortAddr(bareFull)
-        const expected = (primeLabel: string) => [
+        expect(readPrecedenceRows(canvasElement)).toEqual([
             ['treasury', '\u{1F3DB}\u{FE0F}Treasury', '\u{1F3DB}\u{FE0F}Treasury', shortAddr(TREASURY)],
-            ['prime with an identity of its own', primeLabel, primeLabel, shortAddr(ss58(PRIME.id))],
+            ['prime with an identity of its own', '\u{1F511}Prime', '\u{1F511}Prime', shortAddr(ss58(PRIME_KEY.id))],
             ['network well-known account', '\u{1F309}Hyperlane Bridge', '\u{1F309}Hyperlane Bridge', shortAddr(ss58(BRIDGE_HEX))],
             ['identity', 'Orbit Labs', 'Orbit Labs', shortAddr(ss58(person(1).id))],
             ['no identity', bareShort, bareFull, bareShort],
-        ]
-
-        expect(readPrecedenceRows(canvas.getByTestId('with-prime'))).toEqual(expected('\u{1F511}Prime'))
-        expect(readPrecedenceRows(canvas.getByTestId('no-prime'))).toEqual(expected('Polaris Guild'))
+        ])
     },
 }
 
 export const NetworkAccountsScopedToMainnet: Story = {
     render: () => (
         <div className="space-y-4 text-sm">
-            <WellKnownProvider treasury={TREASURY} prime="" evmChainId={32026}>
+            <WellKnownProvider evmChainId={32026}>
                 <div data-testid="mainnet" className="flex flex-wrap items-center gap-6">
                     <AccountLink addr={ss58(BRIDGE_HEX)} />
                     <EvmAddrLink addr={BRIDGE_EVM} full />
                 </div>
             </WellKnownProvider>
-            <WellKnownProvider treasury={TREASURY} prime="" evmChainId={320261}>
+            <WellKnownProvider evmChainId={320261}>
                 <div data-testid="testnet" className="flex flex-wrap items-center gap-6">
                     <AccountLink addr={ss58(BRIDGE_HEX)} />
                     <EvmAddrLink addr={BRIDGE_EVM} />
@@ -134,7 +116,7 @@ const ROUTER_HEX = ROUTER_EVM + 'ee'.repeat(12)
 export const ContractWithoutEmoji: Story = withNetworkConfig(
     {
         render: () => (
-            <WellKnownProvider treasury={TREASURY} prime="" evmChainId={32026}>
+            <WellKnownProvider evmChainId={32026}>
                 <Grid>
                     <span className="text-xs text-muted-foreground">SS58 mapped</span>
                     <AccountLink addr={ss58(ROUTER_HEX)} />
@@ -197,8 +179,6 @@ function Row({label, children}: {label: string; children: ReactNode}) {
 export const NestedProviderAndTokenProfiles: Story = {
     render: () => (
         <WellKnownProvider
-            treasury={TREASURY}
-            prime=""
             evmChainId={32026}
             nativeErc20={chainInfo.nativeErc20}
             symbol={chainInfo.symbol}
@@ -218,7 +198,7 @@ export const NestedProviderAndTokenProfiles: Story = {
                         </span>
                     </div>
                 </Row>
-                <WellKnownProvider treasury="" prime="" evmChainId={32026}>
+                <WellKnownProvider evmChainId={32026}>
                     <Row label="nested same chainId">
                         <div className="flex flex-wrap items-center gap-4">
                             <span data-testid="same-custom">
@@ -234,7 +214,7 @@ export const NestedProviderAndTokenProfiles: Story = {
                         </div>
                     </Row>
                 </WellKnownProvider>
-                <WellKnownProvider treasury="" prime="" evmChainId={320261}>
+                <WellKnownProvider evmChainId={320261}>
                     <Row label="nested different chainId">
                         <div className="flex flex-wrap items-center gap-4">
                             <span data-testid="other-custom">

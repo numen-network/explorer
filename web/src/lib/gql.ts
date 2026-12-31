@@ -1581,7 +1581,6 @@ export interface AccountSummary {
     validators: ValidatorRow[]
     registrar: RegistrarRow[]
     retiredRegistrars: {index: number}[]
-    prime: {id: string}[]
     minerDays: {day: string; blocks: number}[]
     nAccountDays: {totalCount: number}
     curated: {totalCount: number}
@@ -1654,7 +1653,6 @@ export function accountSummary(idHex: string) {
             validators(where: {account: ${self}}, limit: 1) { ${VALIDATOR_FIELDS} }
             registrar: registrars(where: {account: ${self}}, orderBy: index_ASC, limit: 1) { ${REGISTRAR_FIELDS} }
             retiredRegistrars: registrars(where: {retiredAt_isNull: false}) { index }
-            prime: primeStates(where: {account: ${self}}, limit: 1) { id }
             minerDays: minerDayStats(where: {account: ${self}}, orderBy: day_DESC, limit: 60) { day blocks }
             nAccountDays: accountDaysConnection(orderBy: id_ASC, where: {account: ${self}}) { totalCount }
             curated: bountiesConnection(orderBy: index_ASC, where: {curator: ${self}}) { totalCount }
@@ -6605,7 +6603,6 @@ export async function searchNames(q: string, page: Slice) {
         eventKindCount: {totalCount: number}
         tracks: SearchTrackHit[]
         runtimeVersions: SearchRuntimeVersionHit[]
-        primeStates: {account: {id: string}}[]
     }>(
         `query ($q: String!, $limit: Int!, $offset: Int!${extraVars ? `, ${extraVars}` : ''}) {
             accounts(where: ${account}, orderBy: ${LABEL_ORDER}, limit: $limit, offset: $offset) { ${SEARCH_ACCOUNT_FIELDS} }
@@ -6628,7 +6625,6 @@ export async function searchNames(q: string, page: Slice) {
             eventKindCount: eventKindsConnection(where: ${kindWhere}, orderBy: id_ASC) { totalCount }
             tracks(where: ${trackWhere}, orderBy: index_ASC, limit: 20) { id index name maxSpend }
             runtimeVersions(where: {specName_containsInsensitive: $q}, orderBy: specVersion_DESC, limit: 10) { specVersion specName firstBlock }
-            primeStates(limit: 1) { account { id } }
         }`,
         vars
     )
@@ -7372,9 +7368,14 @@ export interface SitemapData {
     identities: {id: string}[]
 }
 
-export function sitemapData(): Promise<SitemapData> {
-    return gql<SitemapData>(
+export function sitemapData() {
+    return gql<SitemapData & {
+        chainInfos: {ss58: number; treasuryAccount: string}[]
+        primeStates: {account: {id: string}}[]
+    }>(
         `query {
+            chainInfos(limit: 1) { ss58 treasuryAccount }
+            primeStates(limit: 1) { account { id } }
             referendums(orderBy: index_DESC, limit: ${SITEMAP_LIMITS.referendums}) { index lastActivityAt }
             bounties(orderBy: index_DESC, limit: ${SITEMAP_LIMITS.bounties}) { index }
             tokens(orderBy: ${TOKEN_ORDER}, limit: ${SITEMAP_LIMITS.tokens}) { id }

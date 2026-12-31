@@ -304,8 +304,6 @@ const LABEL_CASES: [label: string, addr: string][] = [
 export const EvmAddressLabels: Story = {
     render: () => (
         <WellKnownProvider
-            treasury=""
-            prime=""
             evmChainId={chainInfo.evmChainId}
             nativeErc20={chainInfo.nativeErc20}
             symbol={chainInfo.symbol}
@@ -498,8 +496,6 @@ const CONTRACT_MARK_CASES: [label: string, addr: string, expectSc: boolean][] = 
 export const ContractMarks: Story = {
     render: () => (
         <WellKnownProvider
-            treasury=""
-            prime=""
             evmChainId={chainInfo.evmChainId}
             nativeErc20={chainInfo.nativeErc20}
             symbol={chainInfo.symbol}

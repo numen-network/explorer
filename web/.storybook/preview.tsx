@@ -15,7 +15,6 @@ import {clearFourByteCache} from '../src/lib/fourbyte'
 import {clearNftMetadataCache} from '../src/lib/nftMetadata'
 import {clearSourcifyAbiCache, clearSourcifyContractsCache} from '../src/lib/sourcify'
 import {clearUniswapCache} from '../src/lib/uniswap'
-import {ss58Encode} from '../src/lib/ss58'
 import {HEAD, chainInfo} from '../../mock/fixtures.js'
 import {WTMR} from '../../mock/fixtures/evm.js'
 import {MOCK_TOKEN_LOGO, networkConfigLoader, restoreNetworkConfig} from './networkConfig'
@@ -227,8 +226,6 @@ const preview: Preview = {
         siteGutters,
         Story => (
             <WellKnownProvider
-                treasury={ss58Encode(chainInfo.treasuryAccount, chainInfo.ss58)}
-                prime=""
                 evmChainId={chainInfo.evmChainId}
                 nativeErc20={chainInfo.nativeErc20}
                 symbol={chainInfo.symbol}

@@ -25,7 +25,7 @@ function Row({label, testId, children}: {label: string; testId: string; children
 // the inline icon scales in em with its surrounding text
 function Lines({chainId, addr, label}: {chainId: number; addr: string; label: string}) {
     return (
-        <WellKnownProvider treasury="" prime="" evmChainId={chainId}>
+        <WellKnownProvider evmChainId={chainId}>
             {['text-xs', 'text-sm', 'text-lg font-semibold'].map(size => (
                 <div key={size} className={`${size} py-0.5`}>
                     <TokenIcon addr={addr} />
@@ -49,7 +49,7 @@ export const States: Story = {
                 <Lines chainId={1} addr={WTMR.id} label={WTMR.name} />
             </Row>
             <Row label="sizes (inline, md, lg)" testId="sizes">
-                <WellKnownProvider treasury="" prime="" evmChainId={chainInfo.evmChainId}>
+                <WellKnownProvider evmChainId={chainInfo.evmChainId}>
                     <div className="flex flex-wrap items-center gap-6 text-sm">
                         <div data-testid="size-inline">
                             <TokenIcon addr={WTMR.id} size="inline" />
@@ -95,7 +95,7 @@ const BROKEN_LOGO = '/broken-token.svg'
 export const BrokenLogoFallback: Story = {
     parameters: {msw: [http.get('*/broken-token.svg', () => new HttpResponse(null, {status: 404}))]},
     render: () => (
-        <WellKnownProvider treasury="" prime="" evmChainId={chainInfo.evmChainId} tokenProfiles={{[WTMR.id]: {logo: BROKEN_LOGO}}}>
+        <WellKnownProvider evmChainId={chainInfo.evmChainId} tokenProfiles={{[WTMR.id]: {logo: BROKEN_LOGO}}}>
             <EvmLabelsProvider tokens={[WTMR]}>
                 <div className="divide-y rounded-lg border bg-card px-4 py-1">
                     <Row label="TokenIcon 404" testId="broken-icon">

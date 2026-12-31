@@ -1,5 +1,5 @@
 import data from '../data.js'
-import {account, acct, at, block, chainInfo, GENESIS_HASH, HEAD, HEAD_TIME, hashOf, headUnder, hex, identity, numn, ownVotes, paged, pagedActions, PEOPLE, person, rows, squidId, subData, subOf, transfer, weigh} from '../fixtures.js'
+import {account, at, block, chainInfo, GENESIS_HASH, HEAD, HEAD_TIME, hashOf, headUnder, hex, identity, numn, ownVotes, paged, pagedActions, PEOPLE, person, rows, squidId, subData, subOf, transfer, weigh} from '../fixtures.js'
 import {mined, pick, timestampSet} from './blocks.js'
 import {holding, matchTokenApproval, matchTokenApprovalEvent, matchTokenTransfer} from './evm.js'
 
@@ -9,7 +9,7 @@ export const SUBJECT_EVM = '0x7e57a11ce0000000000000000000000000c0ffee'
 export const ME = {id: SUBJECT, identityDisplay: null}
 
 export const TREASURY = {id: chainInfo.treasuryAccount, identityDisplay: null}
-export const PRIME_KEY = acct(90, identity('Numen Prime Council', {judgements: ['KnownGood']}))
+export const PRIME_KEY = {id: '0xd23460fba7462ff9493b18c9974274af46e6c23ac219cfb0f38930b36275576a', ...identity('Numen Prime Council', {judgements: ['KnownGood']})}
 
 // the chain row the way chainProps() hands it to components
 export const CHAIN = (({name, head, finalizedHead, ...rest}) => ({chain: name, genesis: GENESIS_HASH, ...rest}))(chainInfo)
@@ -867,7 +867,6 @@ export function accountPage({
     offences = [],
     steps = [],
     registrar = null,
-    prime = false,
     minerDays = [],
     minerWindow = [],
     mined = [],
@@ -973,7 +972,6 @@ export function accountPage({
         validatorStepsConnection: count(counts.validatorSteps ?? steps.length),
         registrars: ({where}) =>
             where?.account ? REGISTRARS.filter(r => r.index === registrar) : where?.retiredAt_isNull === false ? REGISTRARS.filter(r => r.retiredAt != null) : REGISTRARS,
-        primeStates: prime ? [{id: 'prime'}] : [],
         // the subject's own day rows, or the window over every miner that ranks it
         minerDayStats: ({where}) => (where.account ? minerDays : minerWindow),
         // the window query and the close before it differ only in day_lt

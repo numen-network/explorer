@@ -9,7 +9,7 @@ import {InlineCopy} from '@/components/CopyBtn'
 import HashText from '@/components/HashText'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
-import {CONFIG, tokenProfile, wellKnownAccount, type TokenProfile, type WellKnown} from '@/lib/config'
+import {tokenProfile, wellKnownAccount, type TokenProfile, type WellKnown} from '@/lib/config'
 import {RECEIPT_TOKEN_TIP, resolveEvmLabel, type EvmLabel, type EvmTokenRef} from '@/lib/evmLabels'
 
 const EMPTY_PRECOMPILES: Record<string, string> = {}
@@ -17,16 +17,12 @@ const EMPTY_TOKENS: Record<string, EvmTokenRef> = {}
 const EMPTY_CONTRACTS: ReadonlySet<string> = new Set()
 
 const Ctx = createContext<{
-    treasury: string
-    prime: string
     evmChainId: number
     nativeErc20: string
     symbol: string
     precompiles: Record<string, string>
     tokenProfiles: Record<string, TokenProfile> | undefined
 }>({
-    treasury: '',
-    prime: '',
     evmChainId: 0,
     nativeErc20: '',
     symbol: '',
@@ -38,8 +34,6 @@ const TokenCtx = createContext<Record<string, EvmTokenRef>>(EMPTY_TOKENS)
 const ContractCtx = createContext<ReadonlySet<string>>(EMPTY_CONTRACTS)
 
 export function WellKnownProvider({
-    treasury,
-    prime,
     evmChainId,
     nativeErc20,
     symbol,
@@ -47,8 +41,6 @@ export function WellKnownProvider({
     tokenProfiles,
     children,
 }: {
-    treasury: string
-    prime: string
     evmChainId: number
     nativeErc20?: string
     symbol?: string
@@ -59,8 +51,6 @@ export function WellKnownProvider({
     const parent = useContext(Ctx)
     const value = useMemo(
         () => ({
-            treasury,
-            prime,
             evmChainId,
             nativeErc20: (nativeErc20 ?? parent.nativeErc20).toLowerCase(),
             symbol: symbol ?? parent.symbol,
@@ -68,8 +58,6 @@ export function WellKnownProvider({
             tokenProfiles: tokenProfiles ?? (evmChainId === parent.evmChainId ? parent.tokenProfiles : undefined),
         }),
         [
-            treasury,
-            prime,
             evmChainId,
             nativeErc20,
             symbol,
@@ -116,10 +104,7 @@ export function EvmLabelsProvider({
 }
 
 export function useWellKnown(addr: string): WellKnown | null {
-    const {treasury, prime, evmChainId} = useContext(Ctx)
-    if (addr === treasury) return CONFIG.wellKnown.treasury
-    if (addr === prime) return CONFIG.wellKnown.prime
-    return wellKnownAccount(addr, evmChainId)
+    return wellKnownAccount(addr, useContext(Ctx).evmChainId)
 }
 
 export function useTokenProfile(addr: string): TokenProfile | null {

@@ -1,6 +1,5 @@
 import type {Decorator, StoryObj} from '@storybook/nextjs-vite'
 import {WellKnownProvider} from '@/components/wellKnown'
-import {ss58Encode} from '@/lib/ss58'
 import data, {referenda} from '../../../../mock/data.js'
 import {PRIME_KEY} from '../../../../mock/fixtures/accounts.js'
 import {acct, at, chainInfo, GENESIS_HASH, HEAD, hex, PEOPLE, squidId} from '../../../../mock/fixtures.js'
@@ -15,7 +14,7 @@ export const SINCE_BLOCK = 412_800
 export const SINCE_ISO = '2026-10-31T18:12:00.000Z'
 
 export const wellKnown: Decorator = Story => (
-    <WellKnownProvider treasury={ss58Encode(chainInfo.treasuryAccount, chainInfo.ss58)} prime={ss58Encode(PRIME_KEY.id, chainInfo.ss58)} evmChainId={chainInfo.evmChainId}>
+    <WellKnownProvider evmChainId={chainInfo.evmChainId}>
         <Story />
     </WellKnownProvider>
 )

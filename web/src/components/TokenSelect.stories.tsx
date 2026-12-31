@@ -7,7 +7,7 @@ import {expectFits, expectInContentBox, filterOptions} from '../../.storybook/fi
 import TokenSelect from './TokenSelect'
 
 const icons: Decorator = Story => (
-    <WellKnownProvider treasury="" prime="" evmChainId={chainInfo.evmChainId}>
+    <WellKnownProvider evmChainId={chainInfo.evmChainId}>
         <Story />
     </WellKnownProvider>
 )

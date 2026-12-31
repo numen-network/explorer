@@ -2,6 +2,7 @@ import type {StoryObj} from '@storybook/nextjs-vite'
 import {expect, within} from 'storybook/test'
 import {ss58Encode} from '@/lib/ss58'
 import {PEOPLE, acct, chainInfo, identity, paged, subOf} from '../../../../mock/fixtures.js'
+import {PRIME_KEY} from '../../../../mock/fixtures/accounts.js'
 import {all, cardsFit, expectFits, expectPagersFit} from '../../../.storybook/fit'
 import {lastPage, pageMeta} from '../../../.storybook/page'
 import SearchPage from './page'
@@ -109,12 +110,10 @@ export const WellKnownTreasury: StoryObj = {
 }
 
 export const WellKnownPrime: StoryObj = {
-    ...results('prime', [PEOPLE[1]], [], {tab: 'accounts'}, [], [], [], {
-        primeStates: [{account: {id: PEOPLE[0].id}}],
-    }),
+    ...results('prime', [PEOPLE[1]], [], {tab: 'accounts'}),
     play: async ({canvas, canvasElement}) => {
         const rows = accountRows(canvasElement)
-        expect(rows.map(r => r.getAttribute('href'))).toEqual(hrefs([PEOPLE[0], PEOPLE[1]]))
+        expect(rows.map(r => r.getAttribute('href'))).toEqual(hrefs([PRIME_KEY, PEOPLE[1]]))
         expect(canvas.getByText('System')).toBeVisible()
         expect(rows[0].textContent).toContain('\u{1F511}')
         expect(rows[0].querySelector('mark')?.textContent).toBe('Prime')

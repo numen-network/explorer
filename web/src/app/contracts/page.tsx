@@ -132,6 +132,7 @@ function staticMatchedAddresses(query: string, chain: ChainProps): string[] {
     const hits: string[] = []
     const wellKnown = CONFIG.networks[chain.evmChainId]?.accounts ?? {}
     for (const [addr, info] of Object.entries(wellKnown)) {
+        if (!isH160(addr)) continue
         if (info.label.toLowerCase().includes(needle) || info.project?.toLowerCase().includes(needle)) hits.push(addr.toLowerCase())
     }
     if (chain.nativeErc20 && `${chain.symbol} (native)`.toLowerCase().includes(needle)) {

@@ -2,8 +2,6 @@ import type {Decorator} from '@storybook/nextjs-vite'
 import type {RequestHandler} from 'msw'
 import {WellKnownProvider} from '@/components/wellKnown'
 import {utcYesterdayBounds} from '@/lib/day'
-import {ss58Encode} from '@/lib/ss58'
-import {PRIME_KEY} from '../../../../mock/fixtures/accounts.js'
 import {evmAddress, NUMN, pair, token, WTMR} from '../../../../mock/fixtures/evm.js'
 import {chainInfo, GENESIS_HASH, HEAD, issuance} from '../../../../mock/fixtures.js'
 import {pageStory} from '../../../.storybook/page'
@@ -17,7 +15,7 @@ export const pinnedBlocks =
         where?.height_eq === 0 ? [{height: 0, hash: GENESIS_HASH}] : [{height: HEAD, timestamp, specVersion: 10300}]
 
 export const wellKnown: Decorator = Story => (
-    <WellKnownProvider treasury={ss58Encode(chainInfo.treasuryAccount, chainInfo.ss58)} prime={ss58Encode(PRIME_KEY.id, chainInfo.ss58)} evmChainId={chainInfo.evmChainId}>
+    <WellKnownProvider evmChainId={chainInfo.evmChainId}>
         <Story />
     </WellKnownProvider>
 )

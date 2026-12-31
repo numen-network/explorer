@@ -1,5 +1,5 @@
 import {tokenAssets} from './assets'
-import {isRevivePaddedAccount, reviveEvmAddress} from './evm'
+import {isH256, isRevivePaddedAccount, reviveEvmAddress} from './evm'
 import {ss58TryDecode} from './ss58'
 import type {TokenProfile} from './tokenProfile'
 
@@ -8,6 +8,8 @@ export type {TokenLinkKey, TokenLinks, TokenProfile} from './tokenProfile'
 export interface WellKnown {
     label: string
     emoji?: string
+    tone?: 'primary' | 'warn'
+    alias?: {label: string; emoji?: string}
     project?: string
     website?: string
     description?: string
@@ -26,8 +28,8 @@ export interface UniswapConfig {
 
 interface Network {
     // genesis carries no timestamp, this is when the network launched
-    genesisTime: string
-    // protocol contracts and bridge operators keyed by lowercase EVM address
+    genesisTime?: string
+    // Native account IDs and EVM addresses in lowercase hex
     accounts: Record<string, WellKnown>
     // official contracts on other chains linked from Network info
     external?: ExternalRef[]
@@ -39,7 +41,15 @@ const BRIDGE = '\u{1F309}'
 const HYPERLANE = {emoji: BRIDGE, project: 'Hyperlane', website: 'https://hyperlane.xyz'} as const
 const MONEY_BAG = '\u{1F4B0}'
 
-// every value the explorer shows that the chain does not hold, filled in by hand
+function externalRef(label: string, address: string, baseUrl: string): ExternalRef {
+    return {label, address, href: baseUrl + address}
+}
+
+const BASE = {
+    numn: externalRef('Base NUMN', '0xC947c4c1AA52D1651CeE45d63C7f08aAa140aDF3', 'https://basescan.org/token/'),
+    uniswapV3: externalRef('Base Uniswap v3', '0x5602e17D192CD9ec52B839C1f8A32f29f55Ee4b1', 'https://app.uniswap.org/explore/pools/base/'),
+}
+
 export const CONFIG = {
     socials: {
         github: 'https://github.com/numen-network/explorer',
@@ -49,19 +59,15 @@ export const CONFIG = {
         bitcointalk: 'https://bitcointalk.org/index.php?action=profile;u=3763959',
         youtube: 'https://www.youtube.com/@numen_network',
     },
-    wellKnown: {
-        treasury: {emoji: '\u{1F3DB}\u{FE0F}', label: 'Treasury'},
-        prime: {emoji: '\u{1F511}', label: 'Prime'},
-        validatorBondEscrow: {address: '0x6d6f646c70792f766c626e640000000000000000000000000000000000000000', emoji: MONEY_BAG, label: 'Validator Bond Escrow'},
-        validatorRewardPot: {address: '0x6d6f646c70792f766c706f740000000000000000000000000000000000000000', emoji: MONEY_BAG, label: 'Validator Reward Pot'},
-        automatedRegistrar: {address: '0xe02f0d696b3b9eecad3e7bf0e651a7c4d8ec8925a8ae9662a268655d1da26546', emoji: '\u{1FAAA}', label: 'Automated Registrar'},
-    },
-    // keyed by EVM chain id, a network missing here has none of these values,
-    // like the testnet, which restarts at any time
     networks: {
         32026: {
             genesisTime: '2026-09-14T01:00:00Z',
             accounts: {
+                '0x6d6f646c70792f74727372790000000000000000000000000000000000000000': {emoji: '\u{1F3DB}\u{FE0F}', label: 'Treasury'},
+                '0xd23460fba7462ff9493b18c9974274af46e6c23ac219cfb0f38930b36275576a': {emoji: '\u{1F511}', label: 'Prime', tone: 'warn'},
+                '0x6d6f646c70792f766c626e640000000000000000000000000000000000000000': {emoji: MONEY_BAG, label: 'Validator Bond Escrow'},
+                '0x6d6f646c70792f766c706f740000000000000000000000000000000000000000': {emoji: MONEY_BAG, label: 'Validator Reward Pot'},
+                '0xe02f0d696b3b9eecad3e7bf0e651a7c4d8ec8925a8ae9662a268655d1da26546': {emoji: '\u{1FAAA}', label: 'Automated Registrar'},
                 '0x0cd52bf83734f86bf3c1e74b702a816001299e96': {...HYPERLANE, label: 'Hyperlane Bridge'},
                 '0x31122dee12ef19c33ab9a6e6cfb5d505b83ed362': {...HYPERLANE, label: 'Hyperlane Fee'},
                 '0x945e0ed8322dee37052ef17f6ec81648e6f5e832': {...HYPERLANE, label: 'Hyperlane Mailbox'},
@@ -81,39 +87,48 @@ export const CONFIG = {
                 '0xadc527c355f37a8c8bf93e942657d955e610b112': {...HYPERLANE, label: 'Hyperlane Validator'},
                 '0xc72c05f9a8605f69a05c4f88c386454fc9522778': {...HYPERLANE, label: 'Hyperlane Deployer'},
             },
-            external: [
-                {
-                    label: 'Base NUMN',
-                    address: '0xC947c4c1AA52D1651CeE45d63C7f08aAa140aDF3',
-                    href: 'https://basescan.org/token/0xC947c4c1AA52D1651CeE45d63C7f08aAa140aDF3',
-                },
-                {
-                    label: 'Base Uniswap v3',
-                    address: '0x5602e17D192CD9ec52B839C1f8A32f29f55Ee4b1',
-                    href: 'https://app.uniswap.org/explore/pools/base/0x5602e17D192CD9ec52B839C1f8A32f29f55Ee4b1',
-                },
-            ],
-            uniswap: {
-                network: 'base',
-                token: '0xC947c4c1AA52D1651CeE45d63C7f08aAa140aDF3',
+            external: Object.values(BASE),
+            uniswap: {network: 'base', token: BASE.numn.address},
+        },
+        320261: {
+            accounts: {
+                '0x6d6f646c70792f74727372790000000000000000000000000000000000000000': {emoji: '\u{1F3DB}\u{FE0F}', label: 'Treasury'},
+                '0xd23460fba7462ff9493b18c9974274af46e6c23ac219cfb0f38930b36275576a': {emoji: '\u{1F511}', label: 'Prime', tone: 'warn'},
+                '0x6d6f646c70792f766c626e640000000000000000000000000000000000000000': {emoji: MONEY_BAG, label: 'Validator Bond Escrow'},
+                '0x6d6f646c70792f766c706f740000000000000000000000000000000000000000': {emoji: MONEY_BAG, label: 'Validator Reward Pot'},
+                '0xe02f0d696b3b9eecad3e7bf0e651a7c4d8ec8925a8ae9662a268655d1da26546': {emoji: '\u{1FAAA}', label: 'Automated Registrar'},
             },
+        },
+        320262: {
+            accounts: {
+                '0x6d6f646c70792f74727372790000000000000000000000000000000000000000': {emoji: '\u{1F3DB}\u{FE0F}', label: 'Treasury'},
+                '0xd43593c715fdd31c61141abd04a99fd6822c8558854ccde39a5684e7a56da27d': {
+                    emoji: '\u{1F511}', label: 'Prime', tone: 'warn',
+                    alias: {emoji: '\u{1FAAA}', label: 'Automated Registrar'},
+                },
+                '0x6d6f646c70792f766c626e640000000000000000000000000000000000000000': {emoji: MONEY_BAG, label: 'Validator Bond Escrow'},
+                '0x6d6f646c70792f766c706f740000000000000000000000000000000000000000': {emoji: MONEY_BAG, label: 'Validator Reward Pot'},
+            },
+        },
+        8453: {
+            accounts: Object.fromEntries(Object.values(BASE).map(ref => [ref.address.toLowerCase(), ref])),
         },
     } as Record<number, Network>,
 }
 
-const wellKnownByAddress = new Map<string, WellKnown>()
-for (const entry of Object.values(CONFIG.wellKnown)) {
-    if (!('address' in entry)) continue
-    const {address, ...info} = entry
-    wellKnownByAddress.set(address, info)
-    wellKnownByAddress.set(reviveEvmAddress(address), info)
+const mappedAccounts = new Map<string, WellKnown>()
+for (const [chainId, {accounts}] of Object.entries(CONFIG.networks)) {
+    for (const [address, info] of Object.entries(accounts)) {
+        if (isH256(address)) mappedAccounts.set(`${chainId}:${reviveEvmAddress(address)}`, info)
+    }
 }
 
+/** Resolves an SS58 address, native account ID or EVM address on the given network. */
 export function wellKnownAccount(id: string, evmChainId: number): WellKnown | null {
     const hex = (id.startsWith('0x') ? id : ss58TryDecode(id))?.toLowerCase()
     if (!hex) return null
     const key = isRevivePaddedAccount(hex) ? hex.slice(0, 42) : hex
-    return CONFIG.networks[evmChainId]?.accounts[key] ?? wellKnownByAddress.get(key) ?? null
+    return CONFIG.networks[evmChainId]?.accounts[key] ?? mappedAccounts.get(`${evmChainId}:${key}`) ?? null
 }
 
 export function tokenProfile(addr: string, evmChainId: number): TokenProfile | null {

@@ -2,7 +2,6 @@ import type {Decorator, StoryObj} from '@storybook/nextjs-vite'
 import {expect, screen, within} from 'storybook/test'
 import {WellKnownProvider} from '@/components/wellKnown'
 import {fmtBalance} from '@/lib/format'
-import {ss58Encode} from '@/lib/ss58'
 import {chainInfo, transfer as transferRow} from '../../../../../mock/fixtures.js'
 import {PRIME_KEY, transferCases} from '../../../../../mock/fixtures/accounts.js'
 import {batchAll, multisigBatch, proxied, transfer} from '../../../../../mock/fixtures/blocks.js'
@@ -12,7 +11,7 @@ import ExtrinsicPage from './page'
 import {H, of, detail, payout} from './page.stories.helpers'
 
 const wellKnown: Decorator = Story => (
-    <WellKnownProvider treasury={ss58Encode(chainInfo.treasuryAccount, chainInfo.ss58)} prime={ss58Encode(PRIME_KEY.id, chainInfo.ss58)} evmChainId={chainInfo.evmChainId}>
+    <WellKnownProvider evmChainId={chainInfo.evmChainId}>
         <Story />
     </WellKnownProvider>
 )

@@ -352,16 +352,15 @@ async function SearchPage(props: PageProps<'/search'>) {
 
     if (!hashResolved) {
         const [found, verifiedContracts] = await Promise.all([searchNames(q, {limit: pg.size, offset: pg.offset}), matchVerifiedContracts(q, chain.evmChainId)])
-        const primeHex = found.primeStates[0]?.account.id ?? null
-        wellKnownAccounts = pg.offset === 0 ? matchWellKnownAccounts(q, chain, primeHex) : []
-        const wellKnownCount = matchWellKnownAccounts(q, chain, primeHex).length
+        const known = matchWellKnownAccounts(q, chain.evmChainId)
+        wellKnownAccounts = pg.offset === 0 ? known : []
         const seenAccIds = new Set([...wellKnownAccounts.map(w => w.hex), ...found.accounts.map(a => a.id.toLowerCase())])
         accounts = found.accounts
         extraUsernames = found.usernames.filter(u => !seenAccIds.has(u.owner.id.toLowerCase()))
         const dropped = found.usernames.length - extraUsernames.length
         const usernameTotal = Math.max(extraUsernames.length, found.usernameCount.totalCount - dropped)
         usernameAuthorities = pg.offset === 0 ? found.usernameAuthorities : []
-        accountTotal = found.accountCount.totalCount + wellKnownCount + usernameTotal + found.usernameAuthorities.length
+        accountTotal = found.accountCount.totalCount + known.length + usernameTotal + found.usernameAuthorities.length
 
         tokens = found.tokens
         nftCollections = found.nftCollections

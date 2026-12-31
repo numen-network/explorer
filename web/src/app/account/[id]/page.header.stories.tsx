@@ -6,7 +6,7 @@ import {controlRoles, multisigRole} from '@/components/account/shared'
 import {shortHash} from '@/lib/format'
 import type {AccountRef, AccountSummary, ProxyRow} from '@/lib/gql'
 import {ss58Encode} from '@/lib/ss58'
-import {accountTransfers, CHAIN, delegatedFrom, EVERY_PAYOUT, FULL_FIELDS, minedDays, multisigOp, payout, proxyDelays, proxyFor, pureCreatedBy, SIGNATORIES, subject, SUBJECT, SUBJECT_EVM, subUnder, TREASURY, validatorRow} from '../../../../../mock/fixtures/accounts.js'
+import {accountTransfers, CHAIN, delegatedFrom, EVERY_PAYOUT, FULL_FIELDS, minedDays, multisigOp, payout, PRIME_KEY, proxyDelays, proxyFor, pureCreatedBy, SIGNATORIES, subject, SUBJECT, SUBJECT_EVM, subUnder, TREASURY, validatorRow} from '../../../../../mock/fixtures/accounts.js'
 import {chainInfo, hashOf, HEAD, identity, PEOPLE} from '../../../../../mock/fixtures.js'
 import {AVATAR_HOST, avatars} from '../../../../.storybook/avatar'
 import {all, cardsFit, expectFits, type Play} from '../../../../.storybook/fit'
@@ -177,11 +177,9 @@ export const IdentityFallbacks: StoryObj = {
 const badgeTones = (root: HTMLElement) => badges(root).map(b => [b.textContent, b.dataset.variant])
 const tones = (root: HTMLElement) => Object.fromEntries(badgeTones(root))
 
-// the treasury account wearing every other role as well, in the order the page adds them
 export const EveryRole: StoryObj = {
     ...story({
-        account: subject({id: TREASURY.id, evmAddress: SUBJECT_EVM}),
-        prime: true,
+        account: subject({id: PRIME_KEY.id, evmAddress: SUBJECT_EVM}),
         validator: validatorRow(),
         minerDays: minedDays(30),
         registrar: 2,
@@ -190,14 +188,13 @@ export const EveryRole: StoryObj = {
         payouts: EVERY_PAYOUT,
         curated: 1,
         delegationsIn: delegatedFrom(3),
-        multisigOps: [multisigOp(0, {multisig: TREASURY, approvals: SIGNATORIES.slice(1, 3), signatories: SIGNATORIES, threshold: 3})],
+        multisigOps: [multisigOp(0, {multisig: PRIME_KEY, approvals: SIGNATORIES.slice(1, 3), signatories: SIGNATORIES, threshold: 3})],
         proxiesIn: proxyFor(2),
         pure: pureCreatedBy(PEOPLE[0], HEAD - 9_000),
         proxiesOut: proxyDelays(PEOPLE[1], 'Governance', [100]),
     }),
     play: all(headerFits, async ({canvasElement}) =>
         expect(badgeTones(canvasElement)).toEqual([
-            ['Treasury', 'primary'],
             ['Prime', 'warn'],
             ['Active validator', 'pos'],
             ['Miner', 'primary'],
@@ -419,7 +416,7 @@ export const ForeignSs58Url: StoryObj = {
     }),
 }
 
-// widest display name, long username, all 14 role badges, full socials, and unbroken bio stay within 320px
+// widest display name, long username, role badges, full socials, and unbroken bio stay within 320px
 export const LongNamesAndAllRoles: StoryObj = {
     ...story({
         account: named({
@@ -431,7 +428,6 @@ export const LongNamesAndAllRoles: StoryObj = {
             evmAddress: SUBJECT_EVM,
             username: 'extraordinarily-long-account-handle.numen',
         }),
-        prime: true,
         validator: validatorRow(),
         minerDays: minedDays(30),
         registrar: 2,
@@ -447,6 +443,7 @@ export const LongNamesAndAllRoles: StoryObj = {
     }),
     play: all(headerFits, cardsFit, async ({canvasElement}) => {
         expect(heading(canvasElement)).toBe('W'.repeat(32))
-        expect(roles(canvasElement)).toHaveLength(14)
+        expect(roles(canvasElement)).toHaveLength(13)
+        expect(badgeTones(canvasElement)[0]).toEqual(['Treasury', 'primary'])
     }),
 }

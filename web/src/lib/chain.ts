@@ -15,7 +15,6 @@ export interface ChainProps {
     sessionOffset: number
     voteLockingPeriod: number
     submissionDeposit: string
-    treasuryAccount: string
     burnUntil: number | null
     totalBondedEscrow: string | null
     genesis: string
@@ -40,19 +39,17 @@ export interface DbHead {
     specVersion: number
 }
 
-const chainInfo = cache(async (): Promise<{info: InfoRow; genesis: string; dbHead: DbHead; prime: string | undefined; ongoing: number}> => {
-    const {chainInfos, genesis, dbHead, primeStates, ongoing} = await gql<{
+const chainInfo = cache(async (): Promise<{info: InfoRow; genesis: string; dbHead: DbHead; ongoing: number}> => {
+    const {chainInfos, genesis, dbHead, ongoing} = await gql<{
         chainInfos: InfoRow[]
         genesis: {hash: string}[]
         dbHead: DbHead[]
-        primeStates: {account: {id: string}}[]
         ongoing: {totalCount: number}
     }>(
         `query {
-            chainInfos(limit: 1) { name symbol decimals ss58 blockTime existentialDeposit evmChainId nativeErc20 sessionLength sessionOffset voteLockingPeriod submissionDeposit treasuryAccount burnUntil totalBondedEscrow head finalizedHead }
+            chainInfos(limit: 1) { name symbol decimals ss58 blockTime existentialDeposit evmChainId nativeErc20 sessionLength sessionOffset voteLockingPeriod submissionDeposit burnUntil totalBondedEscrow head finalizedHead }
             genesis: blocks(where: {height_eq: 0}, limit: 1) { hash }
             dbHead: blocks(orderBy: height_DESC, limit: 1) { height timestamp specVersion }
-            primeStates(limit: 1) { account { id } }
             ongoing: referendumsConnection(where: {status_eq: Ongoing}, orderBy: index_ASC) { totalCount }
         }`
     )
@@ -64,7 +61,6 @@ const chainInfo = cache(async (): Promise<{info: InfoRow; genesis: string; dbHea
         info: chainInfos[0],
         genesis: genesis[0].hash,
         dbHead: dbHead[0],
-        prime: primeStates[0]?.account.id,
         ongoing: ongoing.totalCount,
     }
 })
@@ -84,14 +80,13 @@ export async function chainDbHead(): Promise<DbHead> {
     return (await chainInfo()).dbHead
 }
 
-export async function chainLayout(): Promise<{chain: ChainProps; heads: Heads; headSpec: number; prime: string | undefined; ongoing: number}> {
-    const {info, genesis, dbHead, prime, ongoing} = await chainInfo()
+export async function chainLayout(): Promise<{chain: ChainProps; heads: Heads; headSpec: number; ongoing: number}> {
+    const {info, genesis, dbHead, ongoing} = await chainInfo()
     const {name, head, finalizedHead, ...props} = info
     return {
         chain: {chain: name, genesis, ...props},
         heads: {best: head, finalized: finalizedHead, indexed: dbHead.height, indexedAt: dbHead.timestamp},
         headSpec: dbHead.specVersion,
-        prime,
         ongoing,
     }
 }

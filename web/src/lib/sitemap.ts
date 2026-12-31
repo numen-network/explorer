@@ -1,5 +1,4 @@
 import type {MetadataRoute} from 'next'
-import {chainLayout} from '@/lib/chain'
 import {CHARTS} from '@/lib/charts'
 import {sitemapData, type SitemapData} from '@/lib/gql'
 import {siteUrl} from '@/lib/metadata'
@@ -81,6 +80,7 @@ export function createSitemapLoader(
 }
 
 export const loadSitemap = createSitemapLoader(async base => {
-    const [{chain, prime}, data] = await Promise.all([chainLayout(), sitemapData()])
-    return buildSitemapEntries(base, chain.ss58, data, {prime, treasuryAccount: chain.treasuryAccount})
+    const data = await sitemapData()
+    const {ss58, treasuryAccount} = data.chainInfos[0]
+    return buildSitemapEntries(base, ss58, data, {prime: data.primeStates[0]?.account.id, treasuryAccount})
 })
