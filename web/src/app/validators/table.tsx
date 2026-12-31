@@ -12,26 +12,38 @@ import {BlockLink} from '@/components/links'
 import SortHead from '@/components/SortHead'
 import {TimeCell, TimeModeButton} from '@/components/TimeCell'
 import {Progress} from '@/components/ui/progress'
-import {LockExpiry, OfflineScore, RejoinAfter, ValidatorStatus} from '@/components/ValidatorStatus'
+import {LockExpiry, OfflineScore, RejoinAfter, ValidatorDeadline, ValidatorStatus} from '@/components/ValidatorStatus'
 import type {ValidatorSort, ValidatorSortBy} from '@/lib/actionFilters'
 import type {ChainProps} from '@/lib/chain'
 import {fmtBalance, fmtInt, fmtPct} from '@/lib/format'
-import type {SessionRow, ValidatorListRow} from '@/lib/gql'
+import type {SessionRow, ValidatorListRow, ValidatorWeights} from '@/lib/gql'
 import {OFFENCE_LABEL} from '@/lib/offences'
 import {ss58Encode} from '@/lib/ss58'
+import {Weight, WeightHead} from './Weight'
 import type {ValidatorRules} from '@/lib/validatorRules'
 
 const col = columnsFor<ValidatorListRow>()
 const num = {align: 'right', cellClassName: 'font-mono'} as const
 const tally = (v: ValidatorListRow, kind: string) => v.offences.filter(o => o.kind === kind).length
 
-/** The order the list runs in, null while it runs by last session, and where each sortable heading leads. */
+/** Server ordering and links for sortable headings. */
 export interface ValidatorSorting {
     sort: ValidatorSort | null
     hrefs: Record<ValidatorSortBy, string>
+    weightOrders: {by: 'voting' | 'reward'; dir: 'asc' | 'desc'; href: string}[]
 }
 
-const compact = 'md:[&_th]:px-2.5 md:[&_td]:px-2.5 md:[&_th:first-child]:pl-4 md:[&_td:first-child]:pl-4 md:[&_th:last-child]:pr-4 md:[&_td:last-child]:pr-4 max-md:[&_td]:px-2 max-md:[&_th]:px-2 max-md:[&_td]:text-[13px] max-md:[&_td:first-child]:pl-3 max-md:[&_th:first-child]:pl-3'
+const compact = '[&_th]:px-1.5 [&_td:not([colspan])]:px-1.5 [&_th:first-child]:pl-3.5 [&_td:first-child:not([colspan])]:pl-3.5 [&_th:last-child]:pr-3.5 [&_td:last-child:not([colspan])]:pr-3.5 max-md:[&_td:not([colspan])]:text-[13px] max-md:[&_th]:px-1 max-md:[&_td:not([colspan])]:px-1 max-md:[&_td:first-child:not([colspan])]:pl-2.5 max-md:[&_th:first-child]:pl-2.5'
+
+function qualification(v: ValidatorListRow) {
+    let assessed = v.partial.length
+    let passed = v.partial.filter(r => r.qualified).length
+    for (const day of v.days) {
+        assessed += day.assessed
+        passed += day.qualified
+    }
+    return fmtPct(passed, assessed)
+}
 
 function Offences({v}: {v: ValidatorListRow}) {
     const equivocations = tally(v, 'Equivocation')
@@ -53,7 +65,7 @@ function Amount({value, chain, approx = false}: {value: string | bigint | null; 
     return <>{figure}<span className="max-md:hidden"> {chain.symbol}</span></>
 }
 
-export function ValidatorsTable({rows, chain, head, rules, sorting, filtered}: {rows: ValidatorListRow[]; chain: ChainProps; head: number; rules: ValidatorRules; sorting: ValidatorSorting; filtered: boolean}) {
+export function ValidatorsTable({rows, chain, head, rules, weights, sorting, filtered}: {weights?: ValidatorWeights; rows: ValidatorListRow[]; chain: ChainProps; head: number; rules: ValidatorRules; sorting: ValidatorSorting; filtered: boolean}) {
     const columns = useMemo(
         () =>
             col.columns([
@@ -61,26 +73,37 @@ export function ValidatorsTable({rows, chain, head, rules, sorting, filtered}: {
                     col.display({
                         id: 'validator',
                         header: 'Validator',
-                        meta: {className: 'w-full min-w-28 md:min-w-36'},
+                        meta: {className: 'w-full min-w-41 md:min-w-47 max-md:[&_.truncate]:text-xs'},
                         cell: ({row}) => (
                             <div className="grid justify-items-start gap-1">
                                 <AccountLink addr={ss58Encode(row.original.account.id, chain.ss58)} acc={row.original.account} />
-                                <span className="md:hidden"><ValidatorStatus v={row.original} /></span>
+                                <ValidatorStatus v={row.original} />
                             </div>
                         ),
                     }),
-                    col.display({id: 'status', header: 'Status', meta: {className: 'hidden md:table-cell'}, cell: ({row}) => <ValidatorStatus v={row.original} />}),
+                    col.display({
+                        id: 'weight',
+                        header: () => <WeightHead sorting={sorting} />,
+                        meta: {...num, className: 'min-w-29 md:min-w-31', cellClassName: '[&_div>span.font-mono]:text-foreground'},
+                        cell: ({row}) => weights ? <Weight row={row.original} totals={weights} sort={sorting.sort} /> : NONE,
+                    }),
                     col.display({
                         id: 'bonded',
-                        header: () => <AmountHead symbol={chain.symbol}><SortHead label="Bonded" href={sorting.hrefs.bonded} dir={sorting.sort?.dir} /></AmountHead>,
+                        header: () => <AmountHead symbol={chain.symbol}><SortHead label="Bonded" href={sorting.hrefs.bonded} dir={sorting.sort?.by === 'bonded' ? sorting.sort.dir : undefined} /></AmountHead>,
                         meta: num,
                         cell: ({row}) => <Amount value={row.original.bondedAmount} chain={chain} approx />,
                     }),
                     col.display({
                         id: 'rewards',
-                        header: () => <AmountHead symbol={chain.symbol}>Rewards<HelpTip text="Session rewards paid since genesis." /></AmountHead>,
+                        header: () => <AmountHead symbol={chain.symbol}><SortHead label="Rewards" href={sorting.hrefs.rewards} dir={sorting.sort?.by === 'rewards' ? sorting.sort.dir : undefined} /><HelpTip text="Session rewards paid since genesis." /></AmountHead>,
                         meta: num,
                         cell: ({row}) => <Amount value={row.original.rewards} chain={chain} approx />,
+                    }),
+                    col.display({
+                        id: 'qualified',
+                        header: () => <>Qualified (30d)<HelpTip text="Share of assessed sessions passed in the last 30 days. Excludes the current session and migration grace." /></>,
+                        meta: num,
+                        cell: ({row}) => qualification(row.original),
                     }),
                     col.display({
                         id: 'score',
@@ -88,14 +111,20 @@ export function ValidatorsTable({rows, chain, head, rules, sorting, filtered}: {
                         meta: num,
                         cell: ({row}) => <OfflineScore v={row.original} threshold={rules.offlineThreshold} />,
                     }),
-                    col.display({id: 'unlock', header: 'Unlock block', meta: num, cell: ({row}) => row.original.unlockBlock == null ? NONE : <BlockLink height={row.original.unlockBlock} />}),
+                    ...(rows.some(v => v.unlockBlock != null) ? [col.display({
+                        id: 'unlock', header: 'Unlock block', meta: num,
+                        cell: ({row}) => row.original.unlockBlock == null ? NONE : <ValidatorDeadline height={row.original.unlockBlock} head={head} blockTime={chain.blockTime} />,
+                    })] : []),
                 ] : [
                     col.display({id: 'validator', header: 'Validator', meta: {className: 'w-full'}, cell: ({row}) => <AccountLink full addr={ss58Encode(row.original.account.id, chain.ss58)} acc={row.original.account} />}),
                     col.display({id: 'status', header: 'Status', cell: ({row}) => <ValidatorStatus v={row.original} />}),
                     col.display({id: 'locked', header: () => <SortHead label="Locked" href={sorting.hrefs.locked} dir={sorting.sort?.by === 'locked' ? sorting.sort.dir : undefined} />, meta: num, cell: ({row}) => fmtBalance(row.original.lockedAmount, chain.decimals, chain.symbol)}),
                     col.display({id: 'expiry', header: 'Lock expiry', meta: num, cell: ({row}) => <LockExpiry v={row.original} renewEvery={rules.renewEvery} />}),
                 ]),
-                col.display({id: 'rejoin', header: 'Rejoin after', meta: num, cell: ({row}) => <RejoinAfter v={row.original} head={head} />}),
+                ...(!rules.bonded || rows.some(v => (v.rejoinCooldown ?? 0) > head) ? [col.display({
+                    id: 'rejoin', header: 'Rejoin after', meta: num,
+                    cell: ({row}) => <RejoinAfter v={row.original} head={head} blockTime={rules.bonded ? chain.blockTime : undefined} />,
+                })] : []),
                 ...(!rules.bonded ? [col.display({id: 'offline', header: OFFENCE_LABEL.Offline, meta: num, cell: ({row}) => fmtInt(tally(row.original, 'Offline'))})] : []),
                 rules.bonded
                     ? col.display({id: 'offences', header: 'Offences (30d)', meta: num, cell: ({row}) => <Offences v={row.original} />})
@@ -103,7 +132,7 @@ export function ValidatorsTable({rows, chain, head, rules, sorting, filtered}: {
                 col.display({id: 'first', header: 'First seen', meta: {align: 'right'}, cell: ({row}) => <BlockLink height={row.original.firstSeenBlock} />}),
                 col.display({id: 'session', header: 'Last session', meta: num, cell: ({row}) => (row.original.lastActiveSession != null ? `#${fmtInt(row.original.lastActiveSession)}` : '—')}),
             ]),
-        [chain, head, rules, sorting]
+        [chain, head, rules, sorting, rows, weights]
     )
     return <DataTable className={rules.bonded ? compact : undefined} columns={columns} rows={rows} empty={filtered ? emptyText('validators', true) : undefined} getRowId={v => v.id} />
 }

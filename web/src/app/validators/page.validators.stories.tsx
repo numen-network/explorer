@@ -5,7 +5,7 @@ import {all, cardsFit, columnTexts, expectAddressForm, expectFits, expectPagersF
 import {lastPage, pageMeta, pageStory} from '../../../.storybook/page'
 import {fmtInt} from '@/lib/format'
 import ValidatorsPage from './page'
-import {DAY, exempt, filteredValidators, genesis, INT_MAX, kicked, inactive, many, offences, released, staking, U128_MAX, validator, validators} from './page.stories.helpers'
+import {DAY, exempt, filteredValidators, genesis, INT_MAX, kicked, inactive, many, offences, released, staking, U128_MAX, validator, validatorCounts, validators} from './page.stories.helpers'
 
 export default {title: 'Pages/Validators/Validators', ...pageMeta(ValidatorsPage)}
 
@@ -230,9 +230,9 @@ export const FilteredSortedPager: StoryObj = {
 }
 
 const seats = [
-    validator(1, {...exempt, offences: [{kind: 'StateProofFraud'}], bondedAmount: '0', offlineSessionCount: 0, rewards: '0'}),
-    validator(2, {...exempt, bondedAmount: numn(320_001), offlineSessionCount: 1, rewards: numn(451.2)}),
-    validator(3, {...inactive('ExitRequested', 4), bondedAmount: numn(200_000), unlockBlock: HEAD + 241_920, rewards: '1200020614041256000000'}),
+    validator(1, {...exempt, votingWeight: '200000', paidWeight: '0', days: [{day: '2026-12-01', assessed: 10, qualified: 9}], offences: [{kind: 'StateProofFraud'}], bondedAmount: '0', offlineSessionCount: 0, rewards: '0'}),
+    validator(2, {...exempt, votingWeight: '320000', paidWeight: '320000', bondedAmount: numn(320_001), offlineSessionCount: 1, rewards: numn(451.2)}),
+    validator(3, {...inactive('ExitRequested', 4), bondedAmount: numn(200_000), unlockBlock: HEAD + 241_920, rejoinCooldown: HEAD + DAY, rewards: '1200020614041256000000'}),
     validator(4, released(8)),
 ]
 
@@ -242,15 +242,29 @@ export const BondedSeats: StoryObj = {
         chainInfos: [{...staking.chainInfos[0], totalBondedEscrow: numn(520_001)}],
         validators: ({where, ...args}: {where?: {bondedAmount_gt?: string}; limit: number}) =>
             where?.bondedAmount_gt ? [seats[2]] : paged(seats)(args),
-        validatorsConnection: {totalCount: seats.length},
+        validatorsConnection: validatorCounts(seats),
     }),
     play: all(cardsFit, async ({canvasElement}) => {
+        expect(canvasElement.querySelector('thead')!.textContent).not.toContain('Checks')
+        expect(canvasElement.querySelector('th a[href*="sort=rewards"]')).not.toBeNull()
+        expect(columnTexts(canvasElement, /^Weight/)[0]).toContain('Voting38.46%Reward0.00%')
+        expect(columnTexts(canvasElement, /^Qualified/)[0]).toBe('90.00%')
         expect(columnTexts(canvasElement, /^Offences/)[0]).toBe('1')
         expect(columnTexts(canvasElement, /^Bonded/)).toEqual(['0 NUMN', '≈320K NUMN', '200K NUMN', '—'])
         expect(columnTexts(canvasElement, /^Offline score/)).toEqual(['0 / 6', '1 / 6', '—', '—'])
         expect(columnTexts(canvasElement, /^Rewards/)).toEqual(['0 NUMN', '451.2 NUMN', '≈1,200.02 NUMN', '0 NUMN'])
         expect(columnTexts(canvasElement, 'Unlock block')[2]).toContain('#1,241,920')
+        expect(columnTexts(canvasElement, 'Rejoin after')[2]).toContain('in 1d')
+        expect(canvasElement.querySelector('a[href="/block/1241920"]')).not.toBeNull()
+        expect(canvasElement.textContent).toContain('0.65%')
         expect(canvasElement.textContent).toContain('≈520K NUMN')
+        const bars = canvasElement.querySelectorAll('td [role=progressbar]')
+        expect(bars).toHaveLength(4)
+        const center = (rect: DOMRect) => rect.top + rect.height / 2
+        for (const bar of bars) {
+            const label = bar.parentElement!.firstElementChild!
+            expect(Math.abs(center(label.getBoundingClientRect()) - center(bar.getBoundingClientRect()))).toBeLessThan(1)
+        }
         expect(canvasElement.querySelector('th a[href*="sort=bonded"]')).not.toBeNull()
     }),
 }

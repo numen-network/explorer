@@ -561,6 +561,8 @@ export const validatorRow = (traits = {}) => ({
     bondedAmount: null,
     unlockBlock: null,
     offlineSessionCount: null,
+    votingWeight: null,
+    paidWeight: null,
     rewards: '0',
     lockExpiry: HEAD + 120_960,
     kicked: null,

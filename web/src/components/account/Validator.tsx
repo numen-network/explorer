@@ -2,12 +2,11 @@ import Approx from '@/components/Approx'
 import Pager from '@/components/Pager'
 import StatTile from '@/components/StatTile'
 import ValidatorTableFrame from '@/components/ValidatorTableFrame'
-import {BlockLink} from '@/components/links'
-import {LockExpiry, OfflineScore, RejoinAfter, ValidatorStatus} from '@/components/ValidatorStatus'
+import {LockExpiry, OfflineScore, RejoinAfter, ValidatorDeadline, ValidatorStatus} from '@/components/ValidatorStatus'
 import {Card} from '@/components/ui/card'
 import {chainDbHead, windowStart, type ChainProps} from '@/lib/chain'
-import {fmtInt} from '@/lib/format'
-import {validatorOffenceCounts, validatorOffences, validatorPayouts, type ValidatorRow} from '@/lib/gql'
+import {fmtInt, fmtPct} from '@/lib/format'
+import {validatorOffenceCounts, validatorOffences, validatorPayouts, validatorSnapshot, type ValidatorRow} from '@/lib/gql'
 import {OFFENCE_DAYS, OFFENCE_LABEL} from '@/lib/offences'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
@@ -49,6 +48,7 @@ export async function ValidatorHead({hex, chain, v}: {hex: string; chain: ChainP
     await loadRuntimes(head.specVersion)
     const rules = validatorRules(head, chain)
     if (rules.bonded) {
+        const {session} = await validatorSnapshot(head.height)
         const amount = (value: string | null) => value == null ? '—' : <Approx planck={value} decimals={chain.decimals} symbol={chain.symbol} breakable />
         return (
             <StatTile
@@ -56,13 +56,13 @@ export async function ValidatorHead({hex, chain, v}: {hex: string; chain: ChainP
                 value={<ValidatorStatus v={v} />}
                 beside={[
                     {label: 'Bonded', value: amount(v.bondedAmount)},
+                    {label: 'Voting weight', value: v.votingWeight == null ? '—' : fmtPct(v.votingWeight, session.totalVotingWeight), tip: 'Share of voting weight in the enacted GRANDPA set.'},
                     {label: 'Rewards', value: amount(v.rewards), tip: 'Session rewards paid since genesis.'},
                     {label: 'Offline score', value: <OfflineScore v={v} threshold={rules.offlineThreshold} />},
-                    ...(v.unlockBlock == null ? [] : [{label: 'Unlock block', value: <BlockLink height={v.unlockBlock} />}]),
-                    ...(v.rejoinCooldown != null && v.rejoinCooldown > head.height ? [{label: 'Rejoin after', value: <RejoinAfter v={v} head={head.height} />}] : []),
+                    ...(v.unlockBlock == null ? [] : [{label: 'Unlock block', value: <ValidatorDeadline height={v.unlockBlock} head={head.height} blockTime={chain.blockTime} />}]),
+                    ...(v.rejoinCooldown != null && v.rejoinCooldown > head.height ? [{label: 'Rejoin after', value: <RejoinAfter v={v} head={head.height} blockTime={chain.blockTime} />}] : []),
                 ]}
-                pairs={v.unlockBlock == null && (v.rejoinCooldown ?? 0) <= head.height}
-                grid={v.unlockBlock != null || (v.rejoinCooldown ?? 0) > head.height}
+                grid
                 chips={v.lastActiveSession == null ? [] : [{text: `#${fmtInt(v.lastActiveSession)}`, note: 'last active session', tone: 'idle'}]}
                 className="mt-4"
             />

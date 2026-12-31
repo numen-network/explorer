@@ -1,9 +1,15 @@
 import {account, acct, at, chainInfo, HEAD, headUnder, identity, numn, paged, person} from '../../../../mock/fixtures.js'
 import {pageStory} from '../../../.storybook/page'
 
-export const staking = {
-    ...headUnder(10400),
+const {blocks} = headUnder(10400)
+export const stakingHead = {
+    blocks: (args: Parameters<typeof blocks>[0]) => blocks(args).map(row => row.height === HEAD ? {...row, issuanceTotal: numn(80_000_000)} : row),
     chainInfos: [{...chainInfo, totalBondedEscrow: numn(520_000), burnUntil: 4_799_997}],
+}
+
+export const staking = {
+    ...stakingHead,
+    sessions: [{index: 16_666, totalVotingWeight: '520000', totalPaidWeight: '320000', stalledSessions: 0}],
 }
 
 const SESSION = Math.floor(HEAD / chainInfo.sessionLength)
@@ -63,6 +69,10 @@ const matchValidator = (v: Row, where: ValidatorWhere = {}) => {
     return true
 }
 
+export const validatorCounts = (rows: Row[]) => ({where}: {where?: ValidatorWhere}) => ({
+    totalCount: rows.filter(v => matchValidator(v, where)).length,
+})
+
 // the tiles and the status select count the validators in counted, telling the
 // active ones and each status apart by the filter
 export const validators = (rows: Row[], searchParams: Record<string, string> = {}, counted = rows) =>
@@ -83,9 +93,7 @@ export const filteredValidators = (rows: Row[], searchParams: Record<string, str
         {
             validators: (args: {where?: ValidatorWhere; limit: number; offset?: number}) => paged(rows.filter(v => matchValidator(v, args.where)))(args),
             validatorStepsConnection: {totalCount: 0},
-            validatorsConnection: ({where = {}}: {where?: ValidatorWhere}) => ({
-                totalCount: rows.filter(v => matchValidator(v, where)).length,
-            }),
+            validatorsConnection: validatorCounts(rows),
         },
         {searchParams}
     )
@@ -136,8 +144,8 @@ export const sessions = (rows: object[], searchParams: Record<string, string> = 
             validators: [],
             validatorsConnection: {totalCount: 0},
             validatorStepsConnection: {totalCount: 0},
-            sessions: paged(rows),
             sessionsConnection: {totalCount: rows.length},
+            sessions: (args: {limit: number; offset?: number}) => args.limit === 1 ? staking.sessions : paged(rows)(args),
             ...data,
         },
         {searchParams: {tab: 'sessions', ...searchParams}}

@@ -5527,6 +5527,8 @@ export interface ValidatorRow {
     bondedAmount: string | null
     unlockBlock: number | null
     offlineSessionCount: number | null
+    votingWeight: string | null
+    paidWeight: string | null
     rewards: string
     kicked: unknown
     rejoinCooldown: number | null
@@ -5535,7 +5537,7 @@ export interface ValidatorRow {
     account: AccountRef
 }
 
-const VALIDATOR_FIELDS = `id active status lockedAmount lockExpiry bondedAmount unlockBlock offlineSessionCount rewards kicked rejoinCooldown firstSeenBlock lastActiveSession account { ${ACCOUNT_REF} }`
+const VALIDATOR_FIELDS = `id active status lockedAmount lockExpiry bondedAmount unlockBlock offlineSessionCount votingWeight paidWeight rewards kicked rejoinCooldown firstSeenBlock lastActiveSession account { ${ACCOUNT_REF} }`
 
 export interface ValidatorOffenceRow {
     id: string
@@ -5636,6 +5638,8 @@ export function validatorSteps(idHex: string, limit: number, offset: number) {
 }
 
 export interface ValidatorListRow extends ValidatorRow {
+    days: {assessed: number; qualified: number}[]
+    partial: {qualified: boolean}[]
     offences: {kind: string}[]
 }
 
@@ -5665,9 +5669,9 @@ const STATE_WHERE: Record<ValidatorState, string> = {
     Released: 'status_eq: "Released"',
 }
 
-const VALIDATOR_SORT_FIELD: Record<ValidatorSortBy, string> = {locked: 'lockedAmount', bonded: 'bondedAmount'}
+const VALIDATOR_SORT_FIELD: Record<ValidatorSortBy, string> = {locked: 'lockedAmount', bonded: 'bondedAmount', voting: 'votingWeight', reward: 'paidWeight', rewards: 'rewards'}
 
-const validatorOrder = (sort: ValidatorSort | null) => `[${sort ? `${VALIDATOR_SORT_FIELD[sort.by]}_${sort.dir.toUpperCase()}${sort.by === 'bonded' ? '_NULLS_LAST' : ''}, ` : ''}lastActiveSession_DESC_NULLS_LAST, id_ASC]`
+const validatorOrder = (sort: ValidatorSort | null) => `[${sort ? `${VALIDATOR_SORT_FIELD[sort.by]}_${sort.dir.toUpperCase()}${sort.by === 'rewards' || sort.by === 'locked' ? '' : '_NULLS_LAST'}, ` : ''}lastActiveSession_DESC_NULLS_LAST, id_ASC]`
 
 // the status counts follow the search so each option says what picking it shows
 export async function validatorsPage(since: string | null, state: ValidatorState | null, {account, name}: AccountSearch, sort: ValidatorSort | null, limit: number, offset: number) {
@@ -5675,14 +5679,22 @@ export async function validatorsPage(since: string | null, state: ValidatorState
     const where = `{${[match, state && STATE_WHERE[state]].filter(Boolean).join(', ')}}`
     const counts = VALIDATOR_STATES.map(s => `${s}: validatorsConnection(where: {${[match, STATE_WHERE[s]].filter(Boolean).join(', ')}}, orderBy: id_ASC) { totalCount }`)
     const vars = [account != null && '$account: String!', name != null && '$name: String!'].filter(Boolean).join(', ')
+    // Sum complete UTC days and only scan individual results on the partial first day.
+    const day = since?.slice(0, 10) ?? null
+    const midnight = day && new Date(Date.parse(day) + 86400000).toISOString()
     const raw = await gql<{validators: ValidatorListRow[]; conn: {totalCount: number}; all: {totalCount: number}} & Record<ValidatorState, {totalCount: number}>>(
-        `query ($since: DateTime, ${vars ? `${vars}, ` : ''}$limit: Int!, $offset: Int!) {
-            validators(where: ${where}, orderBy: ${validatorOrder(sort)}, limit: $limit, offset: $offset) { ${VALIDATOR_FIELDS} offences(where: {timestamp_gt: $since}) { kind } }
+        `query ($since: DateTime, $day: String, $midnight: DateTime, ${vars ? `${vars}, ` : ''}$limit: Int!, $offset: Int!) {
+            validators(where: ${where}, orderBy: ${validatorOrder(sort)}, limit: $limit, offset: $offset) {
+                ${VALIDATOR_FIELDS}
+                offences(where: {timestamp_gt: $since}) { kind }
+                days(where: {day_gt: $day}) { assessed qualified }
+                partial: duties(where: {settledAt_gt: $since, settledAt_lt: $midnight, qualified_isNull: false}) { qualified }
+            }
             conn: validatorsConnection(where: ${where}, orderBy: id_ASC) { totalCount }
             all: validatorsConnection(where: {${match}}, orderBy: id_ASC) { totalCount }
             ${counts.join('\n            ')}
         }`,
-        {since, ...(account != null && {account}), ...(name != null && {name}), limit, offset}
+        {since, day, midnight, ...(account != null && {account}), ...(name != null && {name}), limit, offset}
     )
     return {
         rows: raw.validators,
@@ -5713,6 +5725,32 @@ export function validatorHistory(event: string, {account, name}: AccountSearch, 
         }`,
         {...(event && {event}), ...(account != null && {account}), ...(name != null && {name}), limit, offset}
     )
+}
+
+export interface ValidatorWeights {
+    totalVotingWeight: string | null
+    totalPaidWeight: string | null
+}
+
+export interface ValidatorSnapshot extends ValidatorWeights {
+    index: number
+    stalledSessions: number
+    anchorBlock: number
+    anchorSetId: string
+    grandpaSetId: string
+}
+
+/** Weights and on-chain finality at the indexed tip. */
+export async function validatorSnapshot(height: number) {
+    const {sessions, blocks} = await gql<{sessions: ValidatorSnapshot[]; blocks: {issuanceTotal: string}[]}>(
+        `query ($height: Int!) {
+            sessions(where: {startBlock_lte: $height}, orderBy: index_DESC, limit: 1) {
+                index totalVotingWeight totalPaidWeight stalledSessions anchorBlock anchorSetId grandpaSetId
+            }
+            blocks(where: {height_eq: $height}, limit: 1) { issuanceTotal }
+        }`, {height}
+    )
+    return {session: sessions[0], issuance: blocks[0].issuanceTotal}
 }
 
 export interface SessionRow {

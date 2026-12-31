@@ -1,8 +1,9 @@
 'use client'
 
+import {BlockLink} from '@/components/links'
 import {Tip} from '@/components/Tip'
 import {Badge} from '@/components/ui/badge'
-import {camelLabel, fmtInt} from '@/lib/format'
+import {camelLabel, fmtInt, fmtSpan} from '@/lib/format'
 import type {ValidatorRow} from '@/lib/gql'
 import {variantName} from '@/lib/variant'
 
@@ -50,8 +51,19 @@ export function LockExpiry({v, renewEvery}: {v: Lifecycle; renewEvery: string}) 
     return v.lockExpiry != null ? `#${fmtInt(v.lockExpiry)}` : '—'
 }
 
-// the deadline is the last block that refuses a lock, so once the head reaches
-// it the next block can lock again
-export function RejoinAfter({v, head}: {v: Lifecycle; head: number}) {
-    return v.rejoinCooldown != null && v.rejoinCooldown > head ? `#${fmtInt(v.rejoinCooldown)}` : '—'
+/** Scheduled height and remaining time at the chain's target block interval. */
+export function ValidatorDeadline({height, head, blockTime}: {height: number; head: number; blockTime: number}) {
+    const remaining = (height - head) * blockTime
+    return (
+        <span className="inline-grid justify-items-end">
+            <BlockLink height={height} />
+            {remaining > 0 && <span className="text-[11px] leading-4 font-normal text-muted-foreground">in {fmtSpan(remaining, 'd')}</span>}
+        </span>
+    )
+}
+
+/** The cooldown ends after this block. */
+export function RejoinAfter({v, head, blockTime}: {v: Lifecycle; head: number; blockTime?: number}) {
+    if (v.rejoinCooldown == null || v.rejoinCooldown <= head) return '—'
+    return blockTime == null ? <BlockLink height={v.rejoinCooldown} /> : <ValidatorDeadline height={v.rejoinCooldown} head={head} blockTime={blockTime} />
 }

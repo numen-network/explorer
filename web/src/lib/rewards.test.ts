@@ -8,7 +8,7 @@ import type {DailyRow, RuntimeVersionRow} from './gql'
 import {halvingAt, rewardSplit} from './halving'
 import {addRuntimes, firstRewardRuntime, fundsValidatorPot, palletEvents} from './runtime'
 import {annualIssuanceOf, buildSupplyProjection} from './supplyProjection'
-import {validatorRules} from './validatorRules'
+import {stakingYield, validatorRules} from './validatorRules'
 
 const unit = 10n ** 18n
 const boundary = 1_000_001
@@ -85,4 +85,12 @@ it('separates the two fee recipients without adding pot funding to miner income'
     expect(rankFeeDays(fees).rows[0]).toMatchObject({fees: '214', feeTreasury: '80', feeValidatorPot: '80', feeMiner: '40', tip: '14'})
     const days = accountDaysFilled([{...day, day: fees[0].day, free: '0', reserved: '0', frozen: '0', transferable: '0', transfersIn: 0, transfersOut: 0, extrinsics: 0}], undefined, fees[0].day, fees[0].day, fees[0].day)
     expect(accountChartView('fees', days, 0, 'NUMN').total?.tips).toEqual(['107 NUMN'])
+})
+
+it('annualizes the opening paid weight and keeps the daily pool visible without paid seats', () => {
+    const rules = {...chain, burnUntil: full}
+    const head = {height: boundary, specVersion: 10400, timestamp: null}
+    expect(stakingYield(head, rules, '0')).toEqual({daily: 86_400n * unit, apr: '—', burning: true})
+    expect(stakingYield(head, rules, '3584078').apr).toBe('879.89%')
+    expect(stakingYield({...head, height: full}, rules, '1000000')).toEqual({daily: 172_800n * unit, apr: '6307.20%', burning: false})
 })
