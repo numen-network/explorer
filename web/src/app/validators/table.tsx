@@ -33,6 +33,16 @@ export interface ValidatorSorting {
 
 const compact = 'md:[&_th]:px-2.5 md:[&_td]:px-2.5 md:[&_th:first-child]:pl-4 md:[&_td:first-child]:pl-4 md:[&_th:last-child]:pr-4 md:[&_td:last-child]:pr-4 max-md:[&_td]:px-2 max-md:[&_th]:px-2 max-md:[&_td]:text-[13px] max-md:[&_td:first-child]:pl-3 max-md:[&_th:first-child]:pl-3'
 
+function Offences({v}: {v: ValidatorListRow}) {
+    const equivocations = tally(v, 'Equivocation')
+    const fraud = tally(v, 'StateProofFraud')
+    return (
+        <Tip text={`Equivocations ${fmtInt(equivocations)} · State proof fraud ${fmtInt(fraud)}`}>
+            <span tabIndex={0} className={fraud + equivocations ? 'cursor-help text-destructive' : 'cursor-help'}>{fmtInt(fraud + equivocations)}</span>
+        </Tip>
+    )
+}
+
 function AmountHead({children, symbol}: {children: ReactNode; symbol: string}) {
     return <div>{children}<div className="text-[10px] text-dim md:hidden">{symbol}</div></div>
 }
@@ -87,7 +97,9 @@ export function ValidatorsTable({rows, chain, head, rules, sorting, filtered}: {
                 ]),
                 col.display({id: 'rejoin', header: 'Rejoin after', meta: num, cell: ({row}) => <RejoinAfter v={row.original} head={head} />}),
                 ...(!rules.bonded ? [col.display({id: 'offline', header: OFFENCE_LABEL.Offline, meta: num, cell: ({row}) => fmtInt(tally(row.original, 'Offline'))})] : []),
-                col.display({id: 'equivocations', header: OFFENCE_LABEL.Equivocation, meta: num, cell: ({row}) => fmtInt(tally(row.original, 'Equivocation'))}),
+                rules.bonded
+                    ? col.display({id: 'offences', header: 'Offences (30d)', meta: num, cell: ({row}) => <Offences v={row.original} />})
+                    : col.display({id: 'equivocations', header: OFFENCE_LABEL.Equivocation, meta: num, cell: ({row}) => fmtInt(tally(row.original, 'Equivocation'))}),
                 col.display({id: 'first', header: 'First seen', meta: {align: 'right'}, cell: ({row}) => <BlockLink height={row.original.firstSeenBlock} />}),
                 col.display({id: 'session', header: 'Last session', meta: num, cell: ({row}) => (row.original.lastActiveSession != null ? `#${fmtInt(row.original.lastActiveSession)}` : '—')}),
             ]),

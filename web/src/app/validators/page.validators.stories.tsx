@@ -230,7 +230,7 @@ export const FilteredSortedPager: StoryObj = {
 }
 
 const seats = [
-    validator(1, {...exempt, bondedAmount: '0', offlineSessionCount: 0, rewards: '0'}),
+    validator(1, {...exempt, offences: [{kind: 'StateProofFraud'}], bondedAmount: '0', offlineSessionCount: 0, rewards: '0'}),
     validator(2, {...exempt, bondedAmount: numn(320_001), offlineSessionCount: 1, rewards: numn(451.2)}),
     validator(3, {...inactive('ExitRequested', 4), bondedAmount: numn(200_000), unlockBlock: HEAD + 241_920, rewards: '1200020614041256000000'}),
     validator(4, released(8)),
@@ -245,6 +245,7 @@ export const BondedSeats: StoryObj = {
         validatorsConnection: {totalCount: seats.length},
     }),
     play: all(cardsFit, async ({canvasElement}) => {
+        expect(columnTexts(canvasElement, /^Offences/)[0]).toBe('1')
         expect(columnTexts(canvasElement, /^Bonded/)).toEqual(['0 NUMN', '≈320K NUMN', '200K NUMN', '—'])
         expect(columnTexts(canvasElement, /^Offline score/)).toEqual(['0 / 6', '1 / 6', '—', '—'])
         expect(columnTexts(canvasElement, /^Rewards/)).toEqual(['0 NUMN', '451.2 NUMN', '≈1,200.02 NUMN', '0 NUMN'])
