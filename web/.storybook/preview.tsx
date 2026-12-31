@@ -134,6 +134,7 @@ const preview: Preview = {
                             'Supply Composition',
                             'Locked Share',
                             'Treasury Pot',
+                            'Validator Bonds',
                         ],
                         'Tools',
                         ['Tabs', 'Address', 'Decode', 'Verify'],

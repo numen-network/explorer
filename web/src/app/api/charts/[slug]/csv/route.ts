@@ -21,7 +21,7 @@ export async function GET(request: Request, context: {params: Promise<{slug: str
     const needsGenesis = baseDef.diffGenesis === 'issuance'
     const auxAfter = bounds.priorAfter || (bounds.after ? shiftDay(bounds.after, -1) : '')
     const [{days, prior, priorClose}, minerRows, activePeriodRows, palletRows, lockRows, genesis] = await Promise.all([
-        chartCsvDays(bounds.after, bounds.before, bounds.priorAfter),
+        chartCsvDays(bounds.after, bounds.before, bounds.priorAfter, slug === 'validator-bonds'),
         slug === 'miners' && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isActiveAccounts && granularity !== 'day' ? chartActiveAccountPeriods(granularity, bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isPallets ? chartPalletDays(auxAfter, bounds.before) : Promise.resolve([]),

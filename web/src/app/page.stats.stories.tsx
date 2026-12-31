@@ -42,7 +42,7 @@ export const GenesisOnly: StoryObj = {
         const miners = statOf(canvasElement, '/charts/miners')
         expect(valueOf(miners)).toHaveTextContent(/^0$/)
         expect(chipsOf(miners)).toEqual(['0 · 30d', '0 · total'])
-        const bonds = statOf(canvasElement, '/validators')
+        const bonds = statOf(canvasElement, '/charts/validator-bonds')
         expect(valueOf(bonds)).toHaveTextContent(/^—$/)
         expect(chipsOf(bonds)).toEqual([])
         for (const chart of ['issuance', 'transferable-issuance', 'treasury']) {
@@ -67,8 +67,8 @@ export const Many: StoryObj = {
     play: all(statsFit, async ({canvas, canvasElement}) => {
         expect(canvas.getAllByText('+1,139').filter(chip => chip.checkVisibility())).toHaveLength(1)
         const links = statsOf(canvasElement).map(stat => stat.querySelector('a')?.getAttribute('href'))
-        expect(links.slice(5, 9)).toEqual(['/charts/issuance', '/charts/transferable-issuance', '/charts/treasury', '/validators'])
-        const bonds = statOf(canvasElement, '/validators')
+        expect(links.slice(5, 9)).toEqual(['/charts/issuance', '/charts/transferable-issuance', '/charts/treasury', '/charts/validator-bonds'])
+        const bonds = statOf(canvasElement, '/charts/validator-bonds')
         expect(valueOf(bonds)).toHaveTextContent(/^520K NUMN$/)
         expect(chipsOf(bonds)).toEqual(['−20K · 24h', '+320K · 30d'])
     }),
@@ -111,7 +111,7 @@ export const TruncationEdges: StoryObj = {
         await expect(chips('issuance')).toEqual(['+0.2 · 24h', '+1.15M · 30d'])
         await expect(chips('transferable-issuance')).toEqual(['−2.01 · 24h', '+8.2M · 30d'])
         await expect(chips('treasury')).toEqual(['−1.15 · 24h', '+5.1M · 30d'])
-        const bonds = statOf(canvasElement, '/validators')
+        const bonds = statOf(canvasElement, '/charts/validator-bonds')
         await expect(valueOf(bonds)).toHaveTextContent(/^0 NUMN$/)
         await expect(chipsOf(bonds)).toEqual(['−1.15M · 24h', '0 · 30d'])
         await expect(valueOf(statOf(canvasElement, '/charts/difficulty'))).toHaveTextContent('4.35B')

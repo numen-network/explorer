@@ -26,28 +26,28 @@ async function checkStrip(context: Parameters<NonNullable<StoryObj['play']>>[0],
 export const EveryTab: StoryObj = overviewStory(SAMPLE, {}, async context => {
     await checkStrip(context, 'All')
     expect(tabStates(context.canvasElement)).toEqual([
-        ['/charts', '33', 'page'],
+        ['/charts', '34', 'page'],
         ['/charts?tab=network', '10', null],
         ['/charts?tab=transactions', '6', null],
         ['/charts?tab=contracts', '2', null],
         ['/charts?tab=transfers', '4', null],
         ['/charts?tab=accounts', '3', null],
         ['/charts?tab=governance', '1', null],
-        ['/charts?tab=supply', '7', null],
+        ['/charts?tab=supply', '8', null],
     ])
 })
 
 export const GroupSelected: StoryObj = overviewStory(SAMPLE, {tab: 'network'}, async context => {
     await checkStrip(context, 'Network')
     expect(tabStates(context.canvasElement)).toEqual([
-        ['/charts', '33', null],
+        ['/charts', '34', null],
         ['/charts?tab=network', '10', 'page'],
         ['/charts?tab=transactions', '6', null],
         ['/charts?tab=contracts', '2', null],
         ['/charts?tab=transfers', '4', null],
         ['/charts?tab=accounts', '3', null],
         ['/charts?tab=governance', '1', null],
-        ['/charts?tab=supply', '7', null],
+        ['/charts?tab=supply', '8', null],
     ])
 })
 

@@ -112,6 +112,7 @@ export interface DailyRow {
     fees: string
     tsFirst: string
     tsLast: string
+    totalBondedEscrow: string | null
     issuanceTotal: string
     issuanceInactive: string
     issuanceTransferable: string
@@ -167,7 +168,7 @@ const ACCOUNT_REF = `${IDENTITY_REF} username`
 const BLOCK_FIELDS = `id height hash parentHash timestamp extrinsicCount eventCount difficulty reward validatorPotReward minerFees treasuryFees validatorPotFees nonce workHash specVersion author { ${ACCOUNT_REF} }`
 const TRANSFER_FIELDS = `id amount timestamp call { pallet method } from { ${ACCOUNT_REF} } to { ${ACCOUNT_REF} } block { height } extrinsic { id }`
 const BASELINE_FIELDS = `difficulty issuanceTotal treasuryPot totalBondedEscrow cumExtrinsicsSigned cumTransfers cumEvmTxs`
-const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast issuanceTotal issuanceInactive issuanceTransferable issuanceReserved issuanceFrozen lockedAccounts reservedAccounts treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose difficultySum difficultyMin difficultyMax baseFeeClose feeMultiplierClose accountsTotal accountsActive referendaTotal minersActive rewards validatorPotRewards minerFees feeTreasury feeValidatorPot feeMiner tip evmFees substrateFees weightNormalRefTime weightOperationalRefTime weightMandatoryRefTime weightMaxRefTime blockSize blockSizeMax evmGasUsed contractCalls cumContractCalls contractsDeployed contractsTotal contractCallGas cumContractCallGas contractCallFees cumContractCallFees cumContractCallers`
+const DAILY_FIELDS = `id date blocks extrinsicsSigned transfers transferVolume evmTxs fees tsFirst tsLast totalBondedEscrow issuanceTotal issuanceInactive issuanceTransferable issuanceReserved issuanceFrozen lockedAccounts reservedAccounts treasuryPot cumExtrinsicsSigned cumTransfers cumTransferVolume difficultyClose difficultySum difficultyMin difficultyMax baseFeeClose feeMultiplierClose accountsTotal accountsActive referendaTotal minersActive rewards validatorPotRewards minerFees feeTreasury feeValidatorPot feeMiner tip evmFees substrateFees weightNormalRefTime weightOperationalRefTime weightMandatoryRefTime weightMaxRefTime blockSize blockSizeMax evmGasUsed contractCalls cumContractCalls contractsDeployed contractsTotal contractCallGas cumContractCallGas contractCallFees cumContractCallFees cumContractCallers`
 
 // a transfer is keyed by the event that raised it, so id order is event order
 const TRANSFER_ORDER = '[timestamp_DESC, id_DESC]'
@@ -5773,6 +5774,16 @@ export function stallEvidence(index: number) {
     )
 }
 
+/** Daily validator payments, keyed by the UTC date of the paying block. */
+export async function validatorRewardDays(id: string, from: string) {
+    const data = await gql<{validatorDays: {day: string; rewards: string}[]}>(
+        `query ($id: String!, $from: String!) {
+            validatorDays(where: {validator: {id_eq: $id}, day_gte: $from}, orderBy: day_ASC) { day rewards }
+        }`, {id, from}
+    )
+    return data.validatorDays
+}
+
 export interface DutyRow {
     validator: {account: AccountRef}
     votingWeight: string | null
@@ -5975,16 +5986,17 @@ export function chartLockDays(after: string, before: string): Promise<LockDayRow
     return gql<{lockDayStats: LockDayRow[]}>(`query { lockDayStats(${clause(where)}orderBy: id_ASC) { day lockId amount accounts } }`).then(r => r.lockDayStats)
 }
 
-export function chartSeries(after: string, before: string, kpiSince: string, kpiUntil: string, page: Slice, priorAfter = '', skipTable = false) {
-    const day = [after && `date_gte: "${after}T00:00:00.000Z"`, before && `date_lte: "${before}T00:00:00.000Z"`].filter(Boolean)
-    const kpi = [kpiSince && `date_gte: "${kpiSince}T00:00:00.000Z"`, kpiUntil && `date_lte: "${kpiUntil}T00:00:00.000Z"`].filter(Boolean)
+export function chartSeries(after: string, before: string, kpiSince: string, kpiUntil: string, page: Slice, priorAfter = '', skipTable = false, bondedOnly = false) {
+    const bonded = bondedOnly ? 'totalBondedEscrow_isNull: false' : ''
+    const day = [bonded, after && `date_gte: "${after}T00:00:00.000Z"`, before && `date_lte: "${before}T00:00:00.000Z"`].filter(Boolean)
+    const kpi = [bonded, kpiSince && `date_gte: "${kpiSince}T00:00:00.000Z"`, kpiUntil && `date_lte: "${kpiUntil}T00:00:00.000Z"`].filter(Boolean)
     const prior = after
         ? priorAfter
-            ? `prior: dailyStats(where: {date_gte: "${priorAfter}T00:00:00.000Z", date_lt: "${after}T00:00:00.000Z"}, orderBy: date_ASC) { ${DAILY_FIELDS} }
-               priorClose: dailyStats(where: {date_lt: "${priorAfter}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }`
-            : `prior: dailyStats(where: {date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 2) { ${DAILY_FIELDS} }`
+            ? `prior: dailyStats(where: {${bonded} date_gte: "${priorAfter}T00:00:00.000Z", date_lt: "${after}T00:00:00.000Z"}, orderBy: date_ASC) { ${DAILY_FIELDS} }
+               priorClose: dailyStats(where: {${bonded} date_lt: "${priorAfter}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }`
+            : `prior: dailyStats(where: {${bonded} date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 2) { ${DAILY_FIELDS} }`
         : ''
-    const kpiPrior = kpiSince ? `kpiPrior: dailyStats(where: {date_lt: "${kpiSince}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }` : ''
+    const kpiPrior = kpiSince ? `kpiPrior: dailyStats(where: {${bonded} date_lt: "${kpiSince}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }` : ''
     const tableFields = skipTable
         ? ''
         : `table: dailyStats(${clause(day)}orderBy: date_DESC, limit: $limit, offset: $offset) { ${DAILY_FIELDS} }
@@ -6003,7 +6015,7 @@ export function chartSeries(after: string, before: string, kpiSince: string, kpi
         `query ${sig} {
             series: dailyStats(${clause(day)}orderBy: date_ASC) { ${DAILY_FIELDS} }
             recent: dailyStats(${clause(kpi)}orderBy: date_ASC) { ${DAILY_FIELDS} }
-            earliest: dailyStats(orderBy: date_ASC, limit: 1) { id }
+            earliest: dailyStats(${clause([bonded].filter(Boolean))}orderBy: date_ASC, limit: 1) { id }
             ${tableFields}
             ${prior}
             ${kpiPrior}
@@ -6012,13 +6024,14 @@ export function chartSeries(after: string, before: string, kpiSince: string, kpi
     )
 }
 
-export function chartCsvDays(after: string, before: string, priorAfter = '') {
-    const day = [after && `date_gte: "${after}T00:00:00.000Z"`, before && `date_lte: "${before}T00:00:00.000Z"`].filter(Boolean)
+export function chartCsvDays(after: string, before: string, priorAfter = '', bondedOnly = false) {
+    const bonded = bondedOnly ? 'totalBondedEscrow_isNull: false' : ''
+    const day = [bonded, after && `date_gte: "${after}T00:00:00.000Z"`, before && `date_lte: "${before}T00:00:00.000Z"`].filter(Boolean)
     const prior = after
         ? priorAfter
-            ? `prior: dailyStats(where: {date_gte: "${priorAfter}T00:00:00.000Z", date_lt: "${after}T00:00:00.000Z"}, orderBy: date_ASC) { ${DAILY_FIELDS} }
-               priorClose: dailyStats(where: {date_lt: "${priorAfter}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }`
-            : `prior: dailyStats(where: {date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 2) { ${DAILY_FIELDS} }`
+            ? `prior: dailyStats(where: {${bonded} date_gte: "${priorAfter}T00:00:00.000Z", date_lt: "${after}T00:00:00.000Z"}, orderBy: date_ASC) { ${DAILY_FIELDS} }
+               priorClose: dailyStats(where: {${bonded} date_lt: "${priorAfter}T00:00:00.000Z"}, orderBy: date_DESC, limit: 1) { ${DAILY_FIELDS} }`
+            : `prior: dailyStats(where: {${bonded} date_lt: "${after}T00:00:00.000Z"}, orderBy: date_DESC, limit: 2) { ${DAILY_FIELDS} }`
         : ''
     return gql<{days: DailyRow[]; prior?: DailyRow[]; priorClose?: DailyRow[]}>(
         `query {

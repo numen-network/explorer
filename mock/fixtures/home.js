@@ -105,6 +105,7 @@ export function chainDays(head = HEAD) {
             tsFirst: new Date(start).toISOString(),
             tsLast: new Date(end).toISOString(),
             issuanceTotal,
+            totalBondedEscrow: numn(200_000 * (2 + Math.floor(d / 15))),
             issuanceInactive: treasury,
             issuanceTransferable: String(BigInt(issuanceTotal) - lockedBig),
             issuanceReserved: String(reservedBig),

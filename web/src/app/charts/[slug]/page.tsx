@@ -54,7 +54,7 @@ import {
     type Ratio,
 } from '@/lib/charts'
 import {fmtInt, fmtPct, pctToNum, planckToNum} from '@/lib/format'
-import {blockTime, chartActiveAccountPeriods, chartLockDays, chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal} from '@/lib/gql'
+import {blockTime, chartActiveAccountPeriods, chartLockDays, chartMinerDays, chartPalletDays, chartSeries, genesisIssuance, issuanceHistory, minedRewardsTotal, type DailyRow} from '@/lib/gql'
 import {halvingAt} from '@/lib/halving'
 import {pageMeta} from '@/lib/metadata'
 import {paging} from '@/lib/paging'
@@ -74,6 +74,18 @@ export function generateStaticParams() {
     return CHARTS.map(c => ({slug: c.slug}))
 }
 
+function bondIndicators(days: DailyRow[], today: string | null, chain: {decimals: number; symbol: string}): StatItem[] {
+    if (!today || !days.length) return []
+    return [today, shiftDay(today, -1)].flatMap((date, i) => {
+        const day = days.find(d => d.id === date)
+        const amount = day?.totalBondedEscrow
+        return [
+            {label: i ? 'Yesterday' : 'Total bonded', value: amount == null ? '—' : <Approx planck={amount} decimals={chain.decimals} symbol={chain.symbol} breakable />},
+            {label: i ? 'Yesterday’s share' : 'Bonded share', value: amount == null ? '—' : fmtPct(amount, day!.issuanceTotal)},
+        ]
+    })
+}
+
 async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const {slug} = await props.params
     const definition = chartBySlug(slug)
@@ -86,6 +98,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const pg = paging(sp)
     const isRewards = slug === 'block-rewards'
     const isSplit = chain.burnUntil != null && (isRewards || slug === 'fee-split')
+    const isBonds = slug === 'validator-bonds'
     const isIssuance = slug === 'issuance'
     const isMiners = slug === 'miners'
     const isActiveAccounts = slug === 'active-accounts'
@@ -104,7 +117,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const auxAfter = !tableAuxAfter || !kpiSince ? '' : tableAuxAfter < kpiSince ? tableAuxAfter : kpiSince
     const auxBefore = !bounds.before || !kpiUntil ? '' : bounds.before > kpiUntil ? bounds.before : kpiUntil
     const [data, minerRows, activePeriodRows, palletRows, lockRows, mined, supplyHistory, genesis, activationTime] = await Promise.all([
-        chartSeries(bounds.after, bounds.before, kpiSince, kpiUntil, {limit: pg.size, offset: pg.offset}, bounds.priorAfter, !isDaily),
+        chartSeries(bounds.after, bounds.before, kpiSince, isBonds ? headDay ?? '' : kpiUntil, {limit: pg.size, offset: pg.offset}, bounds.priorAfter, !isDaily, isBonds),
         isMiners && !isDaily ? chartMinerDays(bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isActiveAccounts && granularity !== 'day' ? chartActiveAccountPeriods(granularity, bounds.priorAfter || bounds.after, bounds.before) : Promise.resolve([]),
         isPallets ? chartPalletDays(auxAfter, auxBefore) : Promise.resolve([]),
@@ -184,7 +197,9 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
     const isStockIndicators = hasIndicators && kpiDef.kpiMode === 'stock'
     const stockIndicatorData = isStockIndicators ? stockIndicators(kpiDef, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx) : null
     const indicators = hasIndicators && !isStockIndicators ? chartIndicators(kpiDef, data.recent, headDay, earliestDay) : []
-    const kpis: StatItem[] = hasIndicators
+    const kpis: StatItem[] = isBonds
+        ? bondIndicators(data.recent, headDay, chain)
+        : hasIndicators
         ? []
         : chartKpis(kpiDef, data.recent, headDay, earliestDay, chain.decimals, chain.symbol, kpiCtx).map(k => ({
               label: k.label,
@@ -508,6 +523,7 @@ async function ChartPage(props: PageProps<'/charts/[slug]'>) {
                     )}
                     <ChartDataTable
                         rows={tableRows}
+                        bondedShare={isBonds}
                         valueHeader={chartValueHeader(def, chain.symbol)}
                         valueTip={def.valueTip ?? def.partsTip}
                         parts={partMeta}

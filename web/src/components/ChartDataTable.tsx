@@ -17,6 +17,7 @@ export default function ChartDataTable({
     ratioCols,
     rangeCols,
     overlayHeader,
+    bondedShare = false,
 }: {
     rows: ChartTableRow[]
     valueHeader: string
@@ -27,6 +28,7 @@ export default function ChartDataTable({
     ratioCols?: [string, string]
     rangeCols?: [string, string]
     overlayHeader?: string
+    bondedShare?: boolean
 }) {
     const wide = Boolean(parts || ratioCols || rangeCols || overlayHeader)
     const pad = wide ? 'max-lg:px-2.5' : 'max-sm:px-2.5'
@@ -103,12 +105,12 @@ export default function ChartDataTable({
                     : []),
                 col.display({
                     id: 'change',
-                    header: 'Change',
+                    header: bondedShare ? 'Bonded share' : 'Change',
                     meta: {align: 'right', className: lastPad},
-                    cell: ({row}) => <span className={KPI_TONE[row.original.tone]}>{row.original.change}</span>,
+                    cell: ({row}) => row.original.bondedShare ?? <span className={KPI_TONE[row.original.tone]}>{row.original.change}</span>,
                 }),
             ]),
-        [firstPad, lastPad, overlayHeader, pad, parts, partsShare, partsUnit, rangeCols, ratioCols, valueHeader, valueTip]
+        [bondedShare, firstPad, lastPad, overlayHeader, pad, parts, partsShare, partsUnit, rangeCols, ratioCols, valueHeader, valueTip]
     )
     return <DataTable columns={columns} rows={rows} empty="No Data" getRowId={r => r.date} />
 }

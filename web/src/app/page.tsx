@@ -424,7 +424,7 @@ async function Home({searchParams}: PageProps<'/'>) {
             chips: stockChips(BigInt(today?.treasuryPot ?? 0), r => BigInt(r.treasuryPot)),
         },
         {
-            label: 'Validator bonds', href: '/validators',
+            label: 'Validator bonds', href: '/charts/validator-bonds',
             value: bonded == null ? '—' : <Approx planck={bonded} decimals={props.decimals} symbol={props.symbol} breakable />,
             chips: bonded == null ? undefined : stockChips(BigInt(bonded), r => BigInt(r.totalBondedEscrow ?? 0)),
         },

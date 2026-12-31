@@ -2,11 +2,13 @@ import Approx from '@/components/Approx'
 import Pager from '@/components/Pager'
 import StatTile from '@/components/StatTile'
 import ValidatorTableFrame from '@/components/ValidatorTableFrame'
+import {BarsChart} from '@/components/charts'
+import {shiftDay} from '@/lib/charts'
 import {LockExpiry, OfflineScore, RejoinAfter, ValidatorDeadline, ValidatorStatus} from '@/components/ValidatorStatus'
 import {Card} from '@/components/ui/card'
 import {chainDbHead, windowStart, type ChainProps} from '@/lib/chain'
-import {fmtInt, fmtPct} from '@/lib/format'
-import {validatorOffenceCounts, validatorOffences, validatorPayouts, validatorSnapshot, type ValidatorRow} from '@/lib/gql'
+import {fmtInt, fmtPct, planckToNum} from '@/lib/format'
+import {validatorOffenceCounts, validatorOffences, validatorPayouts, validatorRewardDays, validatorSnapshot, type ValidatorRow} from '@/lib/gql'
 import {OFFENCE_DAYS, OFFENCE_LABEL} from '@/lib/offences'
 import {paging} from '@/lib/paging'
 import {loadRuntimes} from '@/lib/runtime'
@@ -31,9 +33,25 @@ export default async function Validator({hex, addr, sp}: TabCtx) {
 /** Session payouts with links to the paying block and event. */
 export async function ValidatorRewards({hex, addr, sp, chain, total}: TabCtx & {total: number}) {
     const pg = paging(sp)
-    const page = await validatorPayouts(hex, pg.size, pg.offset)
+    const head = await chainDbHead()
+    const today = head.timestamp?.slice(0, 10)
+    const [page, days] = await Promise.all([
+        validatorPayouts(hex, pg.size, pg.offset),
+        today ? validatorRewardDays(hex, shiftDay(today, -29)) : [],
+    ])
+    const values = new Map(days.map(d => [d.day, d.rewards]))
+    const dates = today ? Array.from({length: 30}, (_, i) => shiftDay(today, i - 29)) : []
     return (
         <>
+            {dates.length > 0 && (
+                <Card size="flush" className="mb-3 gap-0 px-5 pt-4 pb-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="text-sm font-semibold">Daily rewards</h2>
+                        <span className="text-xs text-muted-foreground">{chain.symbol} · 30d · UTC</span>
+                    </div>
+                    <BarsChart labels={dates.map(d => d.slice(5))} values={dates.map(d => planckToNum(values.get(d) ?? '0', chain.decimals))} height={175} />
+                </Card>
+            )}
             <ValidatorTableFrame>
                 <ValidatorRewardsTable rows={page.validatorPayouts} chain={chain} />
             </ValidatorTableFrame>

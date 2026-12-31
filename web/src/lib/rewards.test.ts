@@ -2,7 +2,7 @@ import {beforeAll, describe, expect, it} from 'vitest'
 import {readFileSync} from 'node:fs'
 import {accountChartView, accountDaysFilled} from './accountCharts'
 import {rankFeeDays} from './accountRankings'
-import {chartBySlug, chartView, rewardChart} from './charts'
+import {chartBySlug, chartCsv, chartTableRows, chartView, rewardChart} from './charts'
 import type {ChainProps} from './chain'
 import type {DailyRow, RuntimeVersionRow} from './gql'
 import {halvingAt, rewardSplit} from './halving'
@@ -93,4 +93,14 @@ it('annualizes the opening paid weight and keeps the daily pool visible without 
     expect(stakingYield(head, rules, '0')).toEqual({daily: 86_400n * unit, apr: '—', burning: true})
     expect(stakingYield(head, rules, '3584078').apr).toBe('879.89%')
     expect(stakingYield({...head, height: full}, rules, '1000000')).toEqual({daily: 172_800n * unit, apr: '6307.20%', burning: false})
+})
+
+it('uses the closing bond balance and total issuance for the chart and CSV', () => {
+    const def = chartBySlug('validator-bonds')!
+    const days = [
+        {id: '2026-12-31', issuanceTotal: '200', totalBondedEscrow: '25'},
+        {id: '2026-12-30', issuanceTotal: '150', totalBondedEscrow: '15'},
+    ] as DailyRow[]
+    expect(chartTableRows(def, days, [], 0, 'NUMN', 'month')).toMatchObject([{bondedShare: '12.50%', csvValue: '25'}])
+    expect(chartCsv(def, days, [], 0, 'NUMN')).toContain('2026-12-31,25,12.50%')
 })

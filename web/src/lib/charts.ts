@@ -645,7 +645,7 @@ const SUPPLY_LOCKED: ChartPart = {
     key: 'locked',
     label: 'Locked & Reserved',
     color: ACCENT,
-    tip: 'Coins locked by vesting, voting, validator stake, or held as deposits and reserves.',
+    tip: 'Coins locked by vesting, voting or legacy validator locks, plus deposits and reserves.',
     pick: d => BigInt(d.issuanceTotal) - BigInt(d.issuanceTransferable),
 }
 
@@ -653,7 +653,7 @@ const SUPPLY_INACTIVE: ChartPart = {
     key: 'inactive',
     label: 'Inactive',
     color: GRAY,
-    tip: 'Deactivated issuance, mainly the treasury pot and deactivated existential deposits.',
+    tip: 'Includes the treasury pot, validator bonds held in escrow since runtime 10400 and deactivated existential deposits for some EVM accounts.',
     pick: d => BigInt(d.issuanceInactive),
 }
 
@@ -1210,6 +1210,17 @@ export const CHARTS: ChartDef[] = [
         kpiMode: 'stock',
         ...amount(d => d.treasuryPot),
     },
+    {
+        slug: 'validator-bonds',
+        group: 'Supply',
+        title: 'Validator Bonds',
+        about: 'Validator bonds include funds awaiting a refund. The bonded share is the percentage of total issuance held in escrow at each UTC day close. Today’s values update with each indexed block.',
+        kind: 'line',
+        unit: 'Bonded',
+        valueLabel: 'Bonded',
+        kpiMode: 'stock',
+        ...amount(d => d.totalBondedEscrow!),
+    },
 ]
 
 export const GROUPS = [...new Set(CHARTS.map(c => c.group))]
@@ -1659,6 +1670,7 @@ export interface ChartTableRow {
     value: string
     csvValue: string
     change: string
+    bondedShare?: string
     csvChange: string
     tone: KpiTone
     parts?: ChartTablePart[]
@@ -1894,6 +1906,7 @@ export function chartTableRows(
             value,
             csvValue,
             change: move.change,
+            ...(def.slug === 'validator-bonds' && cur ? {bondedShare: fmtPct(cur[0], bucket.days.at(-1)!.issuanceTotal)} : {}),
             csvChange: move.change === '—' ? '' : move.change.replace('−', '-'),
             tone: move.tone,
             ...(parts ? {parts} : {}),
@@ -1932,13 +1945,13 @@ export function chartCsv(
     const ratioHeaders = def.ratioLabels ? [`${def.ratioLabels[0]} (${symbol})`, `${def.ratioLabels[1]} (${symbol})`] : []
     const rangeHeaders = def.range ? ['Low', 'High'] : []
     const overlayHeaders = def.overlay ? [def.overlay.kind === 'count' ? def.overlay.label : `${def.overlay.label} (${symbol})`] : []
-    const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, ...ratioHeaders, ...rangeHeaders, ...overlayHeaders, 'Change'].map(csvCell).join(',')
+    const header = ['Date (UTC)', chartValueHeader(def, symbol), ...partHeaders, ...ratioHeaders, ...rangeHeaders, ...overlayHeaders, def.slug === 'validator-bonds' ? 'Bonded share' : 'Change'].map(csvCell).join(',')
     const lines = chartTableRows(def, rows, [...rows, ...prior], decimals, symbol, granularity, miners, ctx).map(r => {
         const partCells = r.parts?.flatMap(p => (showPartShares ? [p.csvValue, p.csvShare] : [p.csvValue])) ?? []
         const ratioCells = r.ratioParts ? [r.ratioParts[0].csvValue, r.ratioParts[1].csvValue] : []
         const rangeCells = r.range ? [r.range[0].csvValue, r.range[1].csvValue] : []
         const overlayCells = r.overlay ? [r.overlay.csvValue] : []
-        return [r.date, r.csvValue, ...partCells, ...ratioCells, ...rangeCells, ...overlayCells, r.csvChange].map(csvCell).join(',')
+        return [r.date, r.csvValue, ...partCells, ...ratioCells, ...rangeCells, ...overlayCells, r.bondedShare ?? r.csvChange].map(csvCell).join(',')
     })
     return [header, ...lines].join('\r\n') + '\r\n'
 }

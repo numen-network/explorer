@@ -45,6 +45,11 @@ async function ChartsPage(props: PageProps<'/charts'>) {
     const visibleGroups = activeGroup ? [activeGroup] : GROUPS
 
     const seriesOf = (def: ChartDef): ChartCardSeries => {
+        if (def.slug === 'validator-bonds') {
+            const days = windowDays.filter(d => d.totalBondedEscrow != null)
+            const ratios = def.values({...input, days})
+            return {dates: days.map(d => d.id), labels: days.map(d => d.id.slice(5)), values: ratios.map(r => def.plot(r, input)), planck: ratios.map(r => String(r[0]))}
+        }
         const ratios = def.values(input)
         const values = ratios.map(r => def.plot(r, input))
         if (def.parts) {
@@ -133,7 +138,7 @@ async function ChartsPage(props: PageProps<'/charts'>) {
                                         <ChartCard
                                             key={def.slug}
                                             def={def}
-                                            latest={chartKpis(def, history, headDay, earliestDay, chain.decimals, chain.symbol, {history, genesisIssuance: genesis, earliestDay, ...(palletCalls ? {palletCalls} : {})})[0]}
+                                            latest={chartKpis(def, def.slug === 'validator-bonds' ? history.filter(d => d.totalBondedEscrow != null) : history, headDay, earliestDay, chain.decimals, chain.symbol, {history, genesisIssuance: genesis, earliestDay, ...(palletCalls ? {palletCalls} : {})})[0]}
                                             series={seriesOf(def)}
                                             decimals={chain.decimals}
                                             symbol={chain.symbol}
