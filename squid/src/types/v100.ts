@@ -903,6 +903,26 @@ export const ValidatorStatus: sts.Type<ValidatorStatus> = sts.closedEnum(() => {
     }
 })
 
+export interface StoredPendingChange {
+    scheduledAt: number
+    delay: number
+    nextAuthorities: [Public, bigint][]
+    forced?: (number | undefined)
+}
+
+export type Public = Bytes
+
+export const StoredPendingChange: sts.Type<StoredPendingChange> = sts.struct(() => {
+    return  {
+        scheduledAt: sts.number(),
+        delay: sts.number(),
+        nextAuthorities: sts.array(() => sts.tuple(() => [Public, sts.bigint()])),
+        forced: sts.option(() => sts.number()),
+    }
+})
+
+export const Public = sts.bytes()
+
 export type Provider = Provider_Allocation | Provider_AuthorityDeposit | Provider_System
 
 export interface Provider_Allocation {

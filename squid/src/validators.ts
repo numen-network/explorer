@@ -7,6 +7,7 @@ import {STORAGE_PAGE, treasuryAccount} from './stats'
 import {BatchData} from './batch'
 import {Event, Session, Validator, ValidatorOffence, ValidatorPayout, ValidatorStep} from './model'
 import {constants, storage} from './types'
+import {closeQuality, currentQuality, recordPrevote, validatorDays} from './validatorQuality'
 
 type Header = BlockHeader<Fields>
 type StoreContext = Pick<Ctx, 'store'>
@@ -68,6 +69,8 @@ function newSession(index: number, startBlock: number, startEvent: Event | null,
         validatorCount: validators.length,
         offline: 0,
         equivocations: 0,
+        proofFrauds: 0,
+        paidCount: 0,
         kicked: 0,
         rewardsPaid: 0n,
         rewardsToTreasury: 0n,
@@ -196,6 +199,7 @@ async function bookReward(ctx: StoreContext, batch: BatchData, ev: ChainEvent<Fi
     }
     const validator = await loadValidator(ctx, batch, ev.args.to)
     validator.rewards += amount
+    closing.paidCount += 1
     closing.rewardsPaid += amount
     batch.validatorPayouts.push(new ValidatorPayout({id: ev.id, event: new Event({id: ev.id}), session: closing, validator, amount}))
 }
@@ -251,6 +255,9 @@ export async function finalizeValidators(ctx: Ctx, batch: BatchData): Promise<vo
         if (pot != null && (migration || rotation || changed.size)) await refreshBonds(ctx, batch, header, changed, migration || rotation)
         if (migration) for (const who of changed) batch.touch(who, header.height)
     }
+    const head = ctx.blocks[ctx.blocks.length - 1].header
+    if (bonds.is(head)) await currentQuality(ctx, batch, head, await runningSession(ctx, batch))
+    await validatorDays(ctx, batch)
 }
 
 async function applyValidatorEvent(ctx: StoreContext, batch: BatchData, ev: ChainEvent<Fields>, changed: Set<string>) {
@@ -273,6 +280,16 @@ async function applyValidatorEvent(ctx: StoreContext, batch: BatchData, ev: Chai
         case 'Validator.StateProofFraudSlashed': {
             const v = await loadValidator(ctx, batch, args.who)
             recordOffence(batch, v, ev, 'StateProofFraud')
+            const running = await runningSession(ctx, batch)
+            running.proofFrauds += 1
+            break
+        }
+        case 'Validator.StallPrevoteRecorded':
+            await recordPrevote(batch, ev)
+            break
+        case 'Validator.OfflineKickCircuitBreakerTriggered': {
+            const closing = await runningSession(ctx, batch)
+            closing.kickBreaker = new Event({id: ev.id})
             break
         }
         case 'Session.NewSession': {
@@ -280,6 +297,8 @@ async function applyValidatorEvent(ctx: StoreContext, batch: BatchData, ev: Chai
             const closing = await runningSession(ctx, batch)
             if (closing.index !== index - 1) throw new Error(`session ${index} at block ${height} follows running session ${closing.index}`)
             closing.endBlock = height - 1
+            const parent = header.getParent()
+            if (bonds.is(parent)) await closeQuality(batch, parent, closing, new Date(header.timestamp!))
             const set = await syncActiveSet(ctx, batch, index, height, header)
             batch.sessions.set(String(index), newSession(index, height, new Event({id: ev.id}), new Date(header.timestamp!), set))
             break

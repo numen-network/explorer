@@ -1440,6 +1440,12 @@ type Validator @entity {
   unlockBlock: Int
   "consecutive offline sessions reported by the validator pallet under escrow staking"
   offlineSessionCount: Int
+  "GRANDPA weight in the enacted authority set, null outside the set"
+  votingWeight: BigInt
+  "Paid weight from the running session snapshot, null outside the snapshot"
+  paidWeight: BigInt
+  duties: [ValidatorDuty!]! @derivedFrom(field: "validator")
+  days: [ValidatorDay!]! @derivedFrom(field: "validator")
   "session rewards paid to this account since genesis"
   rewards: BigInt!
   payouts: [ValidatorPayout!]! @derivedFrom(field: "validator")
@@ -1486,6 +1492,32 @@ type Session @entity {
   offline: Int!
   "Validator.EquivocationReported events raised in it"
   equivocations: Int!
+  "State proof fraud slashes recorded during this session"
+  proofFrauds: Int!
+  "Payout recipients, excluding the treasury"
+  paidCount: Int!
+  "Null until the session settles under the quality rules"
+  assessedCount: Int
+  qualifiedCount: Int
+  "The offline kick circuit breaker event, including its reported weights"
+  kickBreaker: Event
+  "Enacted GRANDPA set and total vote weight at the last indexed block in this session"
+  grandpaSetId: BigInt
+  totalVotingWeight: BigInt
+  totalPaidWeight: BigInt
+  totalEffectiveWeight: BigInt
+  snapshotStart: Int
+  isMigrationGrace: Boolean
+  finalityAdvanced: Boolean
+  anchorCount: Int
+  "On-chain anchor, independent of the node's local finalized head"
+  anchorBlock: Int
+  anchorHash: String
+  anchorSetId: BigInt
+  anchorRound: BigInt
+  stalledSessions: Int
+  duties: [ValidatorDuty!]! @derivedFrom(field: "session")
+  prevotes: [StallPrevote!]! @derivedFrom(field: "session")
   "Validator.ValidatorKicked events raised in it"
   kicked: Int!
   "reward pot payments to validators for this session"
@@ -1493,6 +1525,49 @@ type Session @entity {
   "unallocated rewards sent to the treasury for this session"
   rewardsToTreasury: BigInt!
   payouts: [ValidatorPayout!]! @derivedFrom(field: "session")
+}
+
+"Quality evidence and weights at the last indexed block of a sitting session"
+type ValidatorDuty @entity @index(fields: ["validator", "settledAt"]) {
+  id: ID!
+  session: Session! @index
+  validator: Validator!
+  grandpaId: String
+  votingWeight: BigInt
+  effectiveWeight: BigInt
+  paidWeight: BigInt
+  voted: Boolean!
+  voteExempt: Boolean!
+  "The two StateProofs records, including their challenge status"
+  proof1: JSON
+  proof2: JSON
+  "Null while running, during migration grace or outside the assessed set"
+  qualified: Boolean
+  settledAt: DateTime
+}
+
+"Session payouts and quality results by UTC settlement day"
+type ValidatorDay @entity @index(fields: ["validator", "day"]) {
+  id: ID!
+  validator: Validator!
+  day: String!
+  rewards: BigInt!
+  assessed: Int!
+  qualified: Int!
+}
+
+"Each recorded stall prevote, including replacements"
+type StallPrevote @entity @index(fields: ["session", "account"]) {
+  id: ID!
+  event: Event! @unique
+  session: Session!
+  account: Account!
+  setId: BigInt!
+  round: BigInt!
+  targetNumber: Int!
+  targetHash: String!
+  isCanonical: Boolean!
+  recordedAt: Int!
 }
 
 "a payment from the validator pot at the end of a session"
@@ -1545,6 +1620,8 @@ type DailyStat @entity {
   baseFeeClose: BigInt!
   "TransactionPayment.NextFeeMultiplier FixedU128 raw value at the day's last block"
   feeMultiplierClose: BigInt!
+  "Validator escrow at UTC close, null before escrow staking"
+  totalBondedEscrow: BigInt
   issuanceTotal: BigInt!
   issuanceInactive: BigInt!
   "every account's transferable balance summed at the day's last block, inactive issuance included"

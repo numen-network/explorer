@@ -1,5 +1,7 @@
 import {Entity as Entity_, Column as Column_, PrimaryColumn as PrimaryColumn_, OneToOne as OneToOne_, Index as Index_, JoinColumn as JoinColumn_, Relation as Relation_, BooleanColumn as BooleanColumn_, StringColumn as StringColumn_, BigIntColumn as BigIntColumn_, IntColumn as IntColumn_, OneToMany as OneToMany_, JSONColumn as JSONColumn_} from "@subsquid/typeorm-store"
 import {Account} from "./account.model"
+import {ValidatorDuty} from "./validatorDuty.model"
+import {ValidatorDay} from "./validatorDay.model"
 import {ValidatorPayout} from "./validatorPayout.model"
 import {ValidatorOffence} from "./validatorOffence.model"
 
@@ -50,6 +52,24 @@ export class Validator {
      */
     @IntColumn_({nullable: true})
     offlineSessionCount!: number | undefined | null
+
+    /**
+     * GRANDPA weight in the enacted authority set, null outside the set
+     */
+    @BigIntColumn_({nullable: true})
+    votingWeight!: bigint | undefined | null
+
+    /**
+     * Paid weight from the running session snapshot, null outside the snapshot
+     */
+    @BigIntColumn_({nullable: true})
+    paidWeight!: bigint | undefined | null
+
+    @OneToMany_(() => ValidatorDuty, e => e.validator)
+    duties!: Relation_<ValidatorDuty[]>
+
+    @OneToMany_(() => ValidatorDay, e => e.validator)
+    days!: Relation_<ValidatorDay[]>
 
     /**
      * session rewards paid to this account since genesis

@@ -44,6 +44,29 @@ function block(version, parent) {
     }
 }
 
+function snapshot(b, index, {weight = 0n, grace = false, anchored = true, members = [who]} = {}) {
+    const hash = '0x' + '33'.repeat(32)
+    const startBlock = index * 60
+    const voting = 200_000n
+    b.put('Validator.CurrentSessionSnapshot', {
+        sessionIndex: index, startBlock, seed: hash, isMigrationGrace: grace, totalPaidWeight: weight,
+        totalEffectiveWeight: voting, finalityAdvanced: anchored, anchorCount: anchored ? 1 : 0,
+    })
+    b.put('Validator.DesiredValidators', members)
+    b.put('Validator.GrandpaAuthoritySets', {
+        sessionIndex: index, effectiveBlock: startBlock, enactBlock: startBlock, isForced: false,
+        totalWeight: voting, members: members.map(owner => ({owner, authorityId: hash, weight: voting})),
+    }, 0n)
+    for (const member of members) {
+        b.put('Validator.SessionValidators', {grandpaId: hash, paidWeight: weight, effectiveWeight: voting}, member)
+    }
+}
+
+function proof(b, index, slot, challenged = false) {
+    const hash = '0x' + '44'.repeat(32)
+    b.put('Validator.StateProofs', {challengeBlock: 1, submittedAt: 1, blockHash: hash, digest: hash, challenged}, index, [slot, who])
+}
+
 function legacyGenesis(version) {
     const genesis = block(version)
     genesis.put('Session.Validators', [who])
@@ -76,6 +99,7 @@ test('the first block executing 10400 reads the migrated seat without a registra
     assert.equal(await bondedEscrowAt(upgrade.header), null)
     const next = block(10400, upgrade)
     next.put('Validator.ValidatorBonds', {amount: 0n, status: active}, who)
+    snapshot(next, 0, {grace: true})
     next.put('BlockReward.BurnUntil', 120)
     await finalizeValidators({store, blocks: [upgrade, next]}, batch)
     const validator = batch.validators.get(who)
@@ -84,6 +108,9 @@ test('the first block executing 10400 reads the migrated seat without a registra
     assert.equal(validator.lockExpiry, null)
     assert.equal(validator.bondedAmount, 0n)
     assert.equal(validator.offlineSessionCount, 0)
+    assert.equal(validator.votingWeight, 200_000n)
+    assert.equal(validator.paidWeight, 0n)
+    assert.equal(batch.validatorDuties[0].qualified, null)
     assert.equal(batch.latestSteps.get(who).genesisLock.expiryBlock, 80)
     assert.equal(batch.validatorSteps.size, 1)
     assert.equal((await stakingInfo(next.header)).burnUntil, 120)
@@ -115,6 +142,7 @@ test('a pending validator keeps its bond through a deferred unlock until the ref
     exit.emit('Validator.ValidatorExitRequested', {who}, 'ApplyExtrinsic')
     exit.put('Validator.ValidatorBonds', bond, who)
     exit.put('Validator.RejoinCooldown', 10, who)
+    snapshot(exit, 0, {members: []})
     await finalizeValidators({store, blocks: [join, exit]}, batch)
     const validator = batch.validators.get(who)
     assert.equal(validator.status, 'ExitRequested')
@@ -126,6 +154,7 @@ test('a pending validator keeps its bond through a deferred unlock until the ref
     deferred.put('Session.Validators', [])
     deferred.put('Validator.ValidatorBonds', {...bond, unlockBlock: 4}, who)
     deferred.put('Validator.RejoinCooldown', 10, who)
+    snapshot(deferred, 1, {members: []})
     await finalizeValidators({store, blocks: [deferred]}, batch)
     assert.equal(validator.unlockBlock, 4)
     assert.equal(validator.bondedAmount, 100n)
@@ -133,6 +162,7 @@ test('a pending validator keeps its bond through a deferred unlock until the ref
     const refund = block(10400, deferred)
     refund.emit('Validator.BondRefunded', {who, amount: 100n})
     refund.put('Validator.RejoinCooldown', 10, who)
+    snapshot(refund, 1, {members: []})
     await finalizeValidators({store, blocks: [refund]}, batch)
     assert.equal(validator.status, 'Released')
     assert.equal(validator.bondedAmount, null)
@@ -157,6 +187,11 @@ test('only initialization transfers out of the pot settle the closing session', 
     next.put('Session.Validators', [who])
     next.put('Validator.ValidatorBonds', {amount: 100n, status: active}, who)
     next.put('Validator.OfflineSessionCount', 1, who)
+    snapshot(paid, 0, {weight: 84n})
+    snapshot(next, 1, {weight: 100n})
+    proof(paid, 0, 0)
+    proof(paid, 0, 1)
+    paid.put('Validator.VotedThisSession', null, who)
     const payout = next.emit('Balances.Transfer', {from: pot, to: who, amount: 84n})
     next.emit('Balances.Transfer', {from: pot, to: treasury, amount: 16n})
     next.emit('Validator.UnallocatedRewardsToTreasury', {sessionIndex: 0, amount: 16n})
@@ -171,6 +206,14 @@ test('only initialization transfers out of the pot settle the closing session', 
     assert.equal(isRewardPayment(deposit, pot), false)
     await finalizeValidators({store, blocks: [genesis, paid, next]}, batch)
     assert.equal(batch.sessions.get('0').rewardsPaid, 84n)
+    assert.equal(batch.sessions.get('0').qualifiedCount, 1)
+    assert.equal(batch.sessions.get('0').totalPaidWeight, 84n)
+    assert.equal(batch.sessions.get('0').paidCount, 1)
+    assert.equal(batch.sessions.get('1').totalPaidWeight, 100n)
+    assert.equal(batch.validatorDuties[0].voted, true)
+    assert.equal(batch.validatorDuties[1].qualified, null)
+    assert.equal(batch.validatorDays[0].rewards, 84n)
+    assert.equal(batch.validatorDays[0].qualified, 1)
     assert.equal(batch.sessions.get('0').rewardsToTreasury, 16n)
     assert.equal(batch.sessions.get('1').rewardsPaid, 0n)
     assert.equal(batch.validators.get(who).rewards, 84n)
@@ -201,4 +244,71 @@ test('fee settlement and Revive gas rounding follow the executing runtime', () =
         deposits[4].who = who
         assert.throws(() => feeShares('tx', 3n, deposits, recipients), /expected fee shares/)
     }
+})
+
+for (const [name, flags, expected] of [
+    ['missing vote', {}, false],
+    ['enacted set change', {exempt: true}, true],
+    ['challenged proof', {vote: true, challenged: true}, false],
+    ['missing proof', {vote: true, missing: true}, false],
+    ['migration grace', {grace: true}, null],
+]) {
+    test(`session qualification with ${name}`, async () => {
+        const batch = new BatchData()
+        const start = block(10400)
+        start.put('Session.Validators', [who])
+        start.put('Validator.ValidatorBonds', {amount: 0n, status: active}, who)
+        await seedGenesisValidators(batch, start.header)
+        const last = block(10400, start)
+        snapshot(last, 0, {grace: flags.grace, anchored: false})
+        last.put('Validator.ValidatorBonds', {amount: 0n, status: active}, who)
+        if (flags.vote) last.put('Validator.VotedThisSession', null, who)
+        if (flags.exempt) last.put('Validator.ActiveSetEnactedBlock', 1)
+        proof(last, 0, 0, flags.challenged)
+        if (!flags.missing) proof(last, 0, 1)
+        if (flags.challenged) last.emit('Validator.StateProofFraudSlashed', {who}, 'ApplyExtrinsic')
+        const next = block(10400, last)
+        snapshot(next, 1, {anchored: false})
+        next.put('Session.Validators', [who])
+        next.put('Validator.ValidatorBonds', {amount: 0n, status: active}, who)
+        const breaker = next.emit('Validator.OfflineKickCircuitBreakerTriggered', {})
+        next.emit('Session.NewSession', {sessionIndex: 1})
+        await finalizeValidators({store, blocks: [last, next]}, batch)
+        const [closed, running] = batch.validatorDuties
+        assert.equal(closed.qualified, expected)
+        assert.equal(closed.voteExempt, !!flags.exempt)
+        assert.equal(closed.session.finalityAdvanced, false)
+        assert.equal(closed.session.kickBreaker.id, breaker.id)
+        assert.equal(closed.session.proofFrauds, flags.challenged ? 1 : 0)
+        assert.equal(running.qualified, null)
+        assert.equal(batch.validatorDays[0].assessed, flags.grace ? 0 : 1)
+        assert.equal(batch.validatorDays[0].qualified, expected ? 1 : 0)
+        assert.equal(batch.validatorDays[0].rewards, 0n)
+    })
+}
+
+test('stall evidence keeps the recorded set and the on-chain anchor', async () => {
+    const batch = new BatchData()
+    const start = block(10400)
+    start.put('Session.Validators', [who])
+    start.put('Validator.ValidatorBonds', {amount: 0n, status: active}, who)
+    await seedGenesisValidators(batch, start.header)
+    const last = block(10400, start)
+    snapshot(last, 0, {anchored: false})
+    const targetHash = '0x' + '88'.repeat(32)
+    const vote = {round: 88n, targetNumber: 1, targetHash, isCanonical: false}
+    last.put('Validator.StalledSessions', 2)
+    last.put('Validator.AnchoredFinality', {blockNumber: 0, blockHash: start.header.hash, setId: 5n, round: 7n})
+    last.put('Validator.StallPrevotes', {...vote, setId: 6n, recordedAt: 1}, 0, who)
+    const event = last.emit('Validator.StallPrevoteRecorded', {who, sessionIndex: 0, ...vote}, 'ApplyExtrinsic')
+    await finalizeValidators({store, blocks: [last]}, batch)
+    const session = batch.sessions.get('0')
+    assert.equal(session.anchorHash, start.header.hash)
+    assert.equal(session.anchorRound, 7n)
+    assert.equal(session.stalledSessions, 2)
+    const [record] = batch.stallPrevotes
+    assert.equal(record.id, event.id)
+    assert.equal(record.setId, 6n)
+    assert.equal(record.account.id, who)
+    assert.equal(record.isCanonical, false)
 })

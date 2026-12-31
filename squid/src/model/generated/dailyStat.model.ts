@@ -70,6 +70,12 @@ export class DailyStat {
     @BigIntColumn_({nullable: false})
     feeMultiplierClose!: bigint
 
+    /**
+     * Validator escrow at UTC close, null before escrow staking
+     */
+    @BigIntColumn_({nullable: true})
+    totalBondedEscrow!: bigint | undefined | null
+
     @BigIntColumn_({nullable: false})
     issuanceTotal!: bigint
 

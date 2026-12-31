@@ -133,6 +133,7 @@ export function accumulateDay(
         | 'blocks'
         | 'rewards'
         | 'validatorPotRewards'
+        | 'totalBondedEscrow'
         | 'minerFees'
         | 'weightNormalRefTime'
         | 'weightOperationalRefTime'
@@ -171,6 +172,7 @@ export function accumulateDay(
             referendaNew: 0,
             rewards: 0n,
             validatorPotRewards: 0n,
+            totalBondedEscrow: null,
             minerFees: 0n,
             tsFirst: at,
             tsLast: at,
@@ -182,6 +184,7 @@ export function accumulateDay(
         }
         batch.dayDeltas.set(day, d)
     }
+    d.totalBondedEscrow = block.totalBondedEscrow ?? null
     d.blocks += 1
     d.extrinsicsSigned += delta.extrinsicsSigned
     d.transfers += delta.transfers
@@ -453,6 +456,7 @@ export async function finalizeStats(
         accountsTotal = row.accountsTotal
         referendaTotal = row.referendaTotal
         const closeBalances = hourBalances.get(closingHour.get(day)!)!
+        row.totalBondedEscrow = delta.totalBondedEscrow
         row.issuanceTotal = issuanceTotal ?? totalIssuanceStore.getDefault(at)
         row.issuanceInactive = issuanceInactive ?? inactiveIssuanceStore.getDefault(at)
         row.baseFeeClose = baseFeeClose

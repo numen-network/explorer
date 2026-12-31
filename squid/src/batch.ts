@@ -62,6 +62,9 @@ import {
     Username,
     UsernameAuthority,
     Validator,
+    ValidatorDay,
+    ValidatorDuty,
+    StallPrevote,
     ValidatorOffence,
     ValidatorPayout,
     ValidatorStep,
@@ -115,6 +118,7 @@ export interface DayDelta {
     referendaNew: number
     rewards: bigint
     validatorPotRewards: bigint
+    totalBondedEscrow: bigint | null
     minerFees: bigint
     tsFirst: Date
     tsLast: Date
@@ -237,6 +241,9 @@ export class BatchData {
     validators = new Map<string, Validator>()
     validatorOffences: ValidatorOffence[] = []
     validatorPayouts: ValidatorPayout[] = []
+    validatorDuties: ValidatorDuty[] = []
+    validatorDays: ValidatorDay[] = []
+    stallPrevotes: StallPrevote[] = []
     validatorSteps = new Map<string, ValidatorStep>()
     // the sessions this batch opened or changed
     sessions = new Map<string, Session>()

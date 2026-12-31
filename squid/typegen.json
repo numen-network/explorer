@@ -80,6 +80,20 @@
     "Validator.ValidatorBonds",
     "Validator.TotalBondedEscrow",
     "Validator.OfflineSessionCount",
+    "Validator.AnchoredFinality",
+    "Validator.StalledSessions",
+    "Validator.StallPrevotes",
+    "Validator.GrandpaAuthoritySets",
+    "Validator.UnsettledForcedSet",
+    "Validator.SupersededGrandpaSets",
+    "Validator.CurrentSessionSnapshot",
+    "Validator.SessionValidators",
+    "Validator.DesiredValidators",
+    "Validator.ActiveSetEnactedBlock",
+    "Validator.VotedThisSession",
+    "Validator.StateProofs",
+    "Grandpa.CurrentSetId",
+    "Grandpa.PendingChange",
     "BlockReward.BurnUntil"
   ]
 }
